@@ -1,10 +1,10 @@
 <script lang="ts">
   import type { DocSummary, FieldDef, PageResult, TypeDef } from '../lib/api/types';
-  import type { ViewConfig } from '../lib/views/config';
+  import type { TableView as TableViewConfig } from '../lib/views/config';
   import { isSortableColumn } from '../lib/views/config';
   import type { ListState } from '../lib/state/listState';
   import { i18n } from '../lib/i18n/index.svelte';
-  import { formatDate, formatDateTime, formatNumber } from '../lib/format/format';
+  import { fieldText } from '../lib/format/fieldValue';
   import { docHref } from '../lib/router/route';
 
   let {
@@ -16,7 +16,7 @@
     onOpen,
   }: {
     type: TypeDef | null;
-    view: ViewConfig;
+    view: TableViewConfig;
     page: PageResult | null;
     list: ListState;
     onSort: (field: string) => void;
@@ -42,23 +42,7 @@
   }
 
   function textOf(doc: DocSummary, column: string): string {
-    if (column === 'id') return doc.id;
-    if (column === 'folder') return doc.folder;
-    if (column === 'tags') return doc.tags.join(', ');
-    if (column === 'created' || column === 'updated') {
-      const value = doc.fields[column];
-      return typeof value === 'string' ? formatDateTime(value, i18n.lang) : '';
-    }
-    const field = fieldOf(column);
-    const value = doc.fields[column];
-    if (value === null || value === undefined || value === '') return '';
-    if (typeof value === 'boolean') return value ? '✓' : '—';
-    if (typeof value === 'number') return formatNumber(value, i18n.lang);
-    if (Array.isArray(value)) return value.join(', ');
-    if (field?.type === 'enum') return field.labels?.[value] ?? value;
-    if (field?.type === 'date') return formatDate(value, i18n.lang);
-    if (field?.type === 'datetime') return formatDateTime(value, i18n.lang);
-    return value;
+    return fieldText(doc, column, type, i18n.lang);
   }
 
   function open(event: MouseEvent, id: string): void {
@@ -118,7 +102,7 @@
                   <span class="tags">
                     {#each doc.tags as tag (tag)}<span class="tag">{tag}</span>{/each}
                   </span>
-                {:else if column === 'list' || fieldOf(column)?.type === 'enum'}
+                {:else if fieldOf(column)?.type === 'enum'}
                   {#if textOf(doc, column) !== ''}
                     <span class="badge enum">{textOf(doc, column)}</span>
                   {/if}

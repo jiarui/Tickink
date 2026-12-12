@@ -41,7 +41,7 @@ TEST_CASE("the tasks plugin's manifest and seed load cleanly") {
     REQUIRE(tasks != nullptr);
     CHECK(tasks->prefix == "/tasks");
     CHECK(tasks->isDefault);
-    CHECK(tasks->views == std::vector<std::string>{"table"});
+    CHECK(tasks->views == std::vector<std::string>{"table", "kanban"});
     CHECK(tasks->seed == dir.file("plugins/tasks/seed"));
 
     // 种子拷进知识库：类型和集合都要没有错误。

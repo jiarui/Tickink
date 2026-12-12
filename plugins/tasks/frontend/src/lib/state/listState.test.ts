@@ -7,8 +7,11 @@ import {
   parseListState,
   setCondition,
   toggleValue,
+  toBoardState,
   withPage,
   withSort,
+  withView,
+  withoutCondition,
 } from './listState';
 
 describe('list state and the address bar', () => {
@@ -75,5 +78,33 @@ describe('list state and the address bar', () => {
   it('keeps the page at one or more', () => {
     const state = parseListState('?col=tasks&page=2');
     expect(withPage(state, 0).page).toBe(1);
+  });
+});
+
+describe('view switching', () => {
+  it('drops the condition on the board field only', () => {
+    const state = parseListState('?col=tasks&q=x&in.state=todo&in.priority=high&tag=a');
+    const without = withoutCondition(state, 'state');
+    expect(without.conditions.map((item) => item.field)).toEqual(['priority']);
+    expect(without.tags).toEqual(['a']);
+    expect(without.q).toBe('x');
+    expect(withoutCondition(without, 'state')).toBe(without);
+  });
+
+  it('clears sort, page and the grouped condition when entering a board', () => {
+    const state = parseListState('?col=tasks&col=x&view=board&in.state=todo&unset.state=1&sort=-due&page=4');
+    const board = toBoardState(state, 'state');
+    expect(board.conditions).toEqual([]);
+    expect(board.sort).toEqual([]);
+    expect(board.page).toBe(1);
+    expect(board.view).toBe('board');
+  });
+
+  it('sets the requested view without touching anything else', () => {
+    const state = parseListState('?col=tasks&in.state=todo&page=2');
+    const next = withView(state, 'board');
+    expect(next.view).toBe('board');
+    expect(next.page).toBe(2);
+    expect(withView(state, undefined).view).toBeUndefined();
   });
 });

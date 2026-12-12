@@ -610,8 +610,20 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK(json(rejected)["details"][0]["code"] == "DOC_FIELD_INVALID");
         CHECK(json(rejected)["details"][0]["params"]["field"] == "state");
 
+        // 看板拖到“未设置”列：fields 里给 null 表示删键，default 不回填。
+        const httplib::Result cleared = patch({{"rev", latest}, {"fields", {{"state", nullptr}}}});
+        REQUIRE(cleared);
+        CHECK(cleared->status == 200);
+        CHECK_FALSE(json(cleared)["fields"].contains("state"));
+        CHECK(dir.read("tasks/T-0003.md").find("state:") == std::string::npos);
+        const std::string lastRev = json(cleared)["rev"];
+        const httplib::Result restored = patch({{"rev", lastRev}, {"fields", {{"state", "todo"}}}});
+        REQUIRE(restored);
+        CHECK(restored->status == 200);
+        const std::string finalRev = json(restored)["rev"];
+
         // 删除不带 Content-Type 也能过这一关，响应没有内容。
-        const httplib::Result removed = client.Delete("/api/doc?id=T-0003&rev=" + latest);
+        const httplib::Result removed = client.Delete("/api/doc?id=T-0003&rev=" + finalRev);
         REQUIRE(removed);
         CHECK(removed->status == 204);
         CHECK(removed->body.empty());

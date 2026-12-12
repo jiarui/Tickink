@@ -1,6 +1,6 @@
 # 任务追踪呈现
 
-TickInk 的第一个呈现插件：首页、表格视图、文档页和附件上传。
+TickInk 的第一个呈现插件：首页、表格视图、看板视图、文档页和附件上传。
 
 ## 目录
 
@@ -44,5 +44,24 @@ npm run dev        # 打开 http://127.0.0.1:5173/tasks/
 
 ## 范围
 
-M3 只有表格视图（`manifest.json` 的 `views` 只声明 `table`，种子也只写 `list` 这一张表）。
-看板在 M4 加，届时要把 `kanban` 同时加进 manifest 和种子；`init` 不覆盖已有文件，旧库要自己补一段视图配置。
+表格（`list`）和看板（`board`）两种视图，文档页对每个集合都有。`manifest.json` 的 `views`
+声明这个呈现能渲染的视图类型，种子在 `seed/tasks/collection.yaml` 里给出两张视图的默认配置。
+
+## 已有知识库补上看板
+
+`tickink init` 不覆盖已有文件，`collection.yaml` 也没有写接口，所以 M4 之前建的库不会自动有看板。
+在 `tasks/collection.yaml` 的 `views:` 下面加一段：
+
+```yaml
+  - view: kanban
+    id: board
+    name: { zh-CN: 看板, en: Board }
+    groupBy: state
+    order: [todo, doing, done]
+    show: [priority, due, assignee]
+    sort: { by: priority, dir: desc }
+```
+
+`groupBy` 必须是枚举字段；`order` 可以只写一部分，没写到的取值按取值表顺序接在后面；
+`show` 是卡片上除编号、标题、标签之外要显示的字段。写错时集合页顶部会说明哪个视图配置有问题，
+表格照常可用。

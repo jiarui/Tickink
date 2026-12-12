@@ -10,6 +10,7 @@
     facets,
     collection,
     list,
+    hiddenField,
     onQuery,
     onToggleTag,
     onToggleValue,
@@ -21,6 +22,7 @@
     facets: Facets | null;
     collection: Collection;
     list: ListState;
+    hiddenField?: string;
     onQuery: (value: string) => void;
     onToggleTag: (tag: string) => void;
     onToggleValue: (field: string, value: string) => void;
@@ -49,7 +51,10 @@
     return list.conditions.find((item) => item.field === field) ?? { field, values: [], unset: false, from: '', to: '' };
   }
 
-  const enumFields = $derived((type?.fields ?? []).filter((field) => field.type === 'enum'));
+  // 看板把 groupBy 这个维度交给列了，筛选条里再出现一行只会让人以为它有用。
+  const enumFields = $derived(
+    (type?.fields ?? []).filter((field) => field.type === 'enum' && field.name !== hiddenField),
+  );
   const dateFields = $derived((type?.fields ?? []).filter((field) => field.type === 'date'));
 
   function facetValues(field: string): { value: string; count: number }[] {

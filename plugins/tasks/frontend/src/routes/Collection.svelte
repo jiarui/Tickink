@@ -8,6 +8,8 @@
   import IssueList from '../components/IssueList.svelte';
   import Pagination from '../components/Pagination.svelte';
   import TableView from '../views/TableView.svelte';
+  import BoardView from '../views/BoardView.svelte';
+  import ViewTabs from '../components/ViewTabs.svelte';
   import { errorText, i18n, viewIssueText } from '../lib/i18n/index.svelte';
   import { formatCount } from '../lib/format/format';
   import { collectionHref, docHref } from '../lib/router/route';
@@ -21,9 +23,11 @@
     hasFilters,
     parseListState,
     setCondition,
+    toBoardState,
     toggleValue,
     withPage,
     withSort,
+    withView,
     type ConditionState,
     type ListState,
   } from '../lib/state/listState';
@@ -35,6 +39,8 @@
     search,
   }: { library: LibraryInfo | null; collection: string; search: string } = $props();
 
+  const implemented = new Set(['table', 'kanban']);
+
   let collection = $state<Collection | null>(null);
   let types = $state<TypeDef[]>([]);
   let page = $state<PageResult | null>(null);
@@ -44,14 +50,19 @@
   let loading = $state(true);
   let creating = $state(false);
   let lastMetaRefresh = 0;
-  let lastListRefresh = 0;
+  let lastFacetRefresh = 0;
+  let lastDocRefresh = 0;
 
   const messages = $derived(i18n.messages);
   const list = $derived(parseListState(search, collectionName));
   const type = $derived(types.find((item) => item.name === collection?.type) ?? null);
-  const parsed = $derived(parseViews(collection?.views ?? null, type, new Set(['table']), i18n.lang));
+  const parsed = $derived(parseViews(collection?.views ?? null, type, implemented, i18n.lang));
   const view = $derived(pickView(parsed.views, collection?.defaultView ?? '', list.view));
+  const board = $derived(view !== undefined && view.type === 'kanban' ? view : null);
+  // 看板的列就是这个维度：进入看板后不再按它筛，排序和页码也只对表格有意义。
+  const base = $derived(board === null ? list : toBoardState(list, board.groupBy));
   const configError = $derived(collection?.configError ?? false);
+  const total = $derived(page?.total ?? facets?.total ?? 0);
 
   $effect(() => {
     const name = collectionName;
@@ -76,17 +87,41 @@
     return () => controller.abort();
   });
 
+  // 看板的列计数也来自这份聚合，所以两种视图都取；条件用 base，和列查询保持一致。
   $effect(() => {
-    const current = list;
-    const lang = i18n.lang;
+    // 集合还没读到时 base 还不知道要按哪个维度归一（看板的 groupBy 在集合配置里），先不取。
+    if (collection === null) return;
+    const current = base;
     const token = refresh.token;
-    const force = token !== lastListRefresh;
-    lastListRefresh = token;
+    const force = token !== lastFacetRefresh;
+    lastFacetRefresh = token;
     const controller = new AbortController();
-    Promise.all([fetchDocs(current, lang, force, controller.signal), fetchFacets(current, force, controller.signal)])
-      .then(([loadedPage, loadedFacets]) => {
-        page = loadedPage;
-        facets = loadedFacets;
+    fetchFacets(current, force, controller.signal)
+      .then((loaded) => {
+        facets = loaded;
+      })
+      .catch((problem) => {
+        if (!isAbort(problem)) facets = null;
+      });
+    return () => controller.abort();
+  });
+
+  $effect(() => {
+    const current = base;
+    const which = view;
+    const token = refresh.token;
+    const force = token !== lastDocRefresh;
+    lastDocRefresh = token;
+    if (which === undefined || which.type !== 'table') {
+      page = null;
+      listError = null;
+      return;
+    }
+    const lang = i18n.lang;
+    const controller = new AbortController();
+    fetchDocs(current, lang, force, controller.signal)
+      .then((loaded) => {
+        page = loaded;
         listError = null;
       })
       .catch((problem) => {
@@ -96,6 +131,14 @@
         }
       });
     return () => controller.abort();
+  });
+
+  // 直接打开带 sort / page / groupBy 条件的看板地址时，把这几样从地址栏去掉（replaceState）。
+  // 地址栏里不能留着看不见的条件，否则分享出去的链接和看到的不是一回事。
+  $effect(() => {
+    if (board === null) return;
+    const normalized = toBoardState(list, board.groupBy);
+    if (buildSearch(normalized) !== buildSearch(list)) apply(normalized, true);
   });
 
   $effect(() => {
@@ -145,6 +188,17 @@
     apply(withSort(list, field));
   }
 
+  // 切视图：目标要是看板，就把只对表格有意义的状态一起去掉（docs/m4.md 2.3）。
+  function viewState(id: string): ListState {
+    const target = parsed.views.find((item) => item.id === id);
+    const next = withView(list, id);
+    return target?.type === 'kanban' ? toBoardState(next, target.groupBy) : next;
+  }
+
+  function viewHref(id: string): string {
+    return collectionHref(buildSearch(viewState(id)));
+  }
+
   function openDoc(id: string): void {
     void router.navigate(docHref(id));
   }
@@ -163,7 +217,7 @@
       {#if collection}
         <span class="muted">
           {type?.label ?? collection.type}
-          {#if page}· {messages.list.total(formatCount(page.total, i18n.lang))}{/if}
+          {#if total > 0}· {messages.list.total(formatCount(total, i18n.lang))}{/if}
         </span>
       {/if}
     </div>
@@ -173,6 +227,10 @@
       </button>
     </div>
   </header>
+
+  {#if parsed.views.length > 1 && view !== undefined}
+    <ViewTabs views={parsed.views} current={view.id} hrefFor={viewHref} />
+  {/if}
 
   {#if error !== null}
     <Banner tone="error" title={messages.app.unexpected}>
@@ -208,7 +266,8 @@
       {type}
       {facets}
       {collection}
-      {list}
+      list={base}
+      hiddenField={board?.groupBy}
       onQuery={setQuery}
       onToggleTag={toggleTag}
       onToggleValue={toggleFieldValue}
@@ -225,8 +284,8 @@
 
     {#if view === undefined}
       <p class="muted">{messages.list.viewMissing}</p>
-    {:else}
-      <TableView {type} {view} {page} {list} onSort={sortBy} onOpen={openDoc} />
+    {:else if view.type === 'table'}
+      <TableView {type} {view} {page} list={base} onSort={sortBy} onOpen={openDoc} />
 
       {#if page !== null && page.items.length === 0}
         <div class="empty">
@@ -248,6 +307,10 @@
           onPage={(next) => apply(withPage(list, next))}
         />
       {/if}
+    {:else if type !== null}
+      {#key view.id}
+        <BoardView {type} view={view} {base} {facets} onOpen={openDoc} />
+      {/key}
     {/if}
   {/if}
 </section>

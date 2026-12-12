@@ -666,3 +666,22 @@ TEST_CASE("concurrent uploads of the same name all get their own file") {
         CHECK(std::filesystem::exists(dir.file(path.substr(1))));
     }
 }
+
+TEST_CASE("deleting a field removes the key and does not refill its default") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", "---\ntype: task\ntitle: 任务\nstate: todo\npriority: high\n---\n");
+    Library library(dir.path);
+
+    // 看板拖到“未设置”列发的就是这一下：删键，`default: todo` 不会把它补回来。
+    const std::string rev = library.document("T-0001", true)->rev;
+    const Library::DocumentContent cleared = library.patch("T-0001", fields({{"state", std::nullopt}}), rev);
+    CHECK(cleared.data->find("state") == nullptr);
+    CHECK(withoutManagedTimes(dir.read("tasks/T-0001.md")) ==
+          "---\ntype: task\ntitle: 任务\npriority: high\n---\n");
+
+    // 拖回某一列时才重新写这个键；新键按 M2 的规则追加在 frontmatter 末尾。
+    library.patch("T-0001", fields({{"state", text("doing")}}), cleared.data->rev);
+    CHECK(withoutManagedTimes(dir.read("tasks/T-0001.md")) ==
+          "---\ntype: task\ntitle: 任务\npriority: high\nstate: doing\n---\n");
+}

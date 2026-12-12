@@ -145,6 +145,29 @@ export function withPage(state: ListState, page: number): ListState {
   return next;
 }
 
+// 去掉某个字段上的所有条件，其余原样保留。看板把 groupBy 这个维度交给列，不再重复筛。
+export function withoutCondition(state: ListState, field: string): ListState {
+  if (!state.conditions.some((item) => item.field === field)) return state;
+  const next = clone(state);
+  next.conditions = next.conditions.filter((item) => item.field !== field);
+  return next;
+}
+
+// 切到看板时的状态：列就是 groupBy 这个维度，排序和页码也只对表格有意义。
+// 地址栏里不能留着看不见的条件（docs/m4.md 2.3）。
+export function toBoardState(state: ListState, groupBy: string): ListState {
+  const next = clone(withoutCondition(state, groupBy));
+  next.sort = [];
+  next.page = 1;
+  return next;
+}
+
+export function withView(state: ListState, view: string | undefined): ListState {
+  const next = clone(state);
+  next.view = view;
+  return next;
+}
+
 // 点表头：单列排序，再点一次反向。引擎会自己补 id 作次级键。
 export function withSort(state: ListState, field: string): ListState {
   const next = clone(state);

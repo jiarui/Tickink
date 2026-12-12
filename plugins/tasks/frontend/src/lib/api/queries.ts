@@ -31,10 +31,13 @@ export function fetchDocs(
   lang: string,
   refresh: boolean,
   signal?: AbortSignal,
+  pageSize?: number,
 ): Promise<PageResult> {
   const params = listQuery(state);
   params.set('lang', lang);
   if (refresh) params.set('refresh', '1');
+  // 看板每列只要 50 张，但要知道“还有多少”，所以 size 可调。
+  if (pageSize !== undefined) params.set('pageSize', String(pageSize));
   return getJson<PageResult>('/api/collection/docs?' + params.toString(), { signal });
 }
 
