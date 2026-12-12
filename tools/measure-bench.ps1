@@ -1,0 +1,120 @@
+﻿# 在 1 万篇的知识库上量 M5 的性能指标。只用 PowerShell 自带的 cmdlet。
+#
+# 用法：
+#   powershell -ExecutionPolicy Bypass -File tools/measure-bench.ps1 `
+#       -Exe build/windows-release/src/host/tickink.exe `
+#       -Library "C:\Users\admin\AppData\Local\Temp\tickink-10k" -Port 7589
+#
+# 生成库之后先跑一次 `tickink check <Library>` 预热（Windows 杀毒首扫），
+# 等 2.5 秒越过修改时间窗口，再用 Release 构建测。见 docs/m5.md 第 5 节。
+
+param(
+    [Parameter(Mandatory = $true)][string]$Exe,
+    [Parameter(Mandatory = $true)][string]$Library,
+    [int]$Port = 7589,
+    [int]$Rounds = 3,
+    [int]$Docs = 10000
+)
+
+$ErrorActionPreference = 'Stop'
+$base = "http://127.0.0.1:$Port"
+$exePath = (Resolve-Path $Exe).Path
+$libPath = (Resolve-Path $Library).Path
+
+function Invoke-Json {
+    param([string]$Uri, [string]$Method = 'Get', [string]$Body = '', [string]$ContentType = 'application/json')
+    if ($Body -ne '') {
+        return Invoke-RestMethod -Uri $Uri -Method $Method -Body $Body -ContentType $ContentType -TimeoutSec 10
+    }
+    return Invoke-RestMethod -Uri $Uri -Method $Method -TimeoutSec 10
+}
+
+function Measure-Ms {
+    param([scriptblock]$Action)
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    & $Action | Out-Null
+    $watch.Stop()
+    return [math]::Round($watch.Elapsed.TotalMilliseconds, 1)
+}
+
+$results = [ordered]@{}
+
+# 1. 冷启动到可用：进程启动到 /api/ping 第一次 200。
+$occupied = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
+if ($occupied) { throw "port $Port is already in use; stop that server first" }
+
+Write-Host "  starting server on port $Port..."
+$process = Start-Process -FilePath $exePath -ArgumentList @('browser', $libPath, '--port', "$Port", '--no-open') -PassThru
+$watch = [System.Diagnostics.Stopwatch]::StartNew()
+$ready = $false
+for ($i = 0; $i -lt 100; $i++) {
+    if ($process.HasExited) { throw "server exited early with code $($process.ExitCode)" }
+    try {
+        $ping = Invoke-Json -Uri "$base/api/ping"
+        if ($ping.api -eq 1) { $ready = $true; break }
+    } catch { Start-Sleep -Milliseconds 100 }
+}
+$watch.Stop()
+if (-not $ready) { throw "server did not become ready on port $Port" }
+Write-Host "  server ready in $($watch.ElapsedMilliseconds)ms; measuring..."
+$results['cold_start_ms'] = [math]::Round($watch.Elapsed.TotalMilliseconds, 1)
+$process.Refresh()
+$results['working_set_mb'] = [math]::Round($process.WorkingSet64 / 1MB, 1)
+
+# 文件刚写完时重扫要逐个比对哈希，先越过 2 秒窗口。
+Start-Sleep -Milliseconds 2500
+
+# 2. 一次全量重扫（文件都没变）：两次 refresh=1 之间取第二次的耗时。
+Write-Host "  measuring rescan..."
+Invoke-Json -Uri "$base/api/library?refresh=1" | Out-Null
+Start-Sleep -Milliseconds 2500
+$results['rescan_ms'] = Measure-Ms { Invoke-Json -Uri "$base/api/library?refresh=1" }
+
+# 3. 列表请求。
+Write-Host "  measuring list..."
+$list = @()
+for ($i = 0; $i -lt $Rounds; $i++) { $list += Measure-Ms { Invoke-Json -Uri "$base/api/collection/docs?name=tasks&pageSize=50" } }
+$results['list_ms'] = [math]::Round(($list | Measure-Object -Average).Average, 1)
+
+# 4. 一次 PATCH：改一个字段，从发出到 200。每次用响应里最新的 rev。
+Write-Host "  finding a document to patch..."
+$found = Invoke-Json -Uri "$base/api/collection/docs?name=tasks&pageSize=1"
+if ($found.items.Count -eq 0) { throw "library has no documents" }
+$docId = $found.items[0].id
+$rev = $found.items[0].rev
+$patchTimes = @()
+for ($i = 0; $i -lt $Rounds; $i++) {
+    $payload = @{ rev = $rev; fields = @{ priority = @('low','medium','high','urgent')[$i % 4] } } | ConvertTo-Json -Compress
+    $before = [System.Diagnostics.Stopwatch]::StartNew()
+    $saved = Invoke-Json -Uri "$base/api/doc?id=$docId" -Method Patch -Body $payload
+    $before.Stop()
+    $patchTimes += [math]::Round($before.Elapsed.TotalMilliseconds, 1)
+    $rev = $saved.rev
+}
+$results['patch_ms'] = [math]::Round(($patchTimes | Measure-Object -Average).Average, 1)
+
+# 5. 看板首屏的后端成本：3 个列查询 + 1 次聚合。浏览器首屏在无桌面环境的 CI 里量不了，
+#    这里量它的后端部分，前端渲染另记。见 docs/m5.md 5.1、6.4。
+Write-Host "  measuring board backend..."
+$boardTimes = @()
+for ($i = 0; $i -lt $Rounds; $i++) {
+    $total = 0.0
+    foreach ($state in @('todo','doing','done')) {
+        $total += Measure-Ms { Invoke-Json -Uri "$base/api/collection/docs?name=tasks&in.state=$state&pageSize=50" }
+    }
+    $total += Measure-Ms { Invoke-Json -Uri "$base/api/collection/facets?name=tasks" }
+    $boardTimes += [math]::Round($total, 1)
+}
+$results['board_backend_ms'] = [math]::Round(($boardTimes | Measure-Object -Average).Average, 1)
+
+# 收尾：停掉服务。browser 命令可能把监听交给子进程，所以按端口再清一次。
+try {
+    Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+    $listeners = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
+    foreach ($listener in $listeners) { Stop-Process -Id $listener.OwningProcess -Force -ErrorAction SilentlyContinue }
+} catch {}
+
+Write-Host "--- M5 performance ($Docs docs) ---"
+foreach ($key in $results.Keys) { Write-Host ("{0,-20} {1}" -f $key, $results[$key]) }
+$results | ConvertTo-Json | Out-File -FilePath (Join-Path $PSScriptRoot 'bench-results.json') -Encoding utf8
+Write-Host "saved: tools/bench-results.json"

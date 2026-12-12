@@ -265,6 +265,28 @@ void handleUpload(const httplib::Request& req, httplib::Response& res, Library& 
     sendJson(res, 201, nlohmann::json({{"path", path}}).dump());
 }
 
+// 呈现清单是宿主的信息：插件在启动时扫描一次，运行期间不变，所以不需要 refresh。
+nlohmann::json presentationsToJson(const PluginSet& plugins, std::string_view lang) {
+    nlohmann::json list = nlohmann::json::array();
+    for (const Plugin& plugin : plugins.plugins) {
+        list.push_back({
+            {"name", plugin.name},
+            {"version", plugin.version},
+            {"label", plugin.label.resolve(lang).value_or(plugin.name)},
+            {"prefix", plugin.prefix},
+            {"views", plugin.views},
+            {"default", plugin.isDefault},
+        });
+    }
+    nlohmann::json warnings = nlohmann::json::array();
+    for (const std::string& warning : plugins.warnings) warnings.push_back(warning);
+    return {
+        {"engine", {{"version", kTickinkVersion}, {"apiVersion", kApiVersion}}},
+        {"presentations", std::move(list)},
+        {"warnings", std::move(warnings)},
+    };
+}
+
 void handleRender(const httplib::Request& req, httplib::Response& res, Library& library) {
     nlohmann::json body;
     try {
@@ -288,6 +310,11 @@ void handleRender(const httplib::Request& req, httplib::Response& res, Library& 
 }
 
 }  // namespace
+
+void handlePresentations(const httplib::Request& req, httplib::Response& res, const PluginSet& plugins) {
+    const std::string lang = normalizeLanguage(req.get_param_value("lang"));
+    sendJson(res, 200, presentationsToJson(plugins, lang).dump());
+}
 
 int httpStatusFor(std::string_view errorCode) {
     using namespace errors;

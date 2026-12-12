@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collectionHref, docHref, homeHref, parseRoute } from './route';
+import { collectionHref, docHref, homeHref, parseRoute, settingsHref } from './route';
 
 const base = '/tasks';
 
@@ -8,6 +8,7 @@ describe('routes', () => {
     expect(parseRoute('/tasks/', '', base)).toEqual({ kind: 'entry' });
     expect(parseRoute('/tasks', '', base)).toEqual({ kind: 'entry' });
     expect(parseRoute('/tasks/home', '', base)).toEqual({ kind: 'home' });
+    expect(parseRoute('/tasks/settings', '', base)).toEqual({ kind: 'settings' });
   });
 
   it('parses a collection page with its search', () => {
@@ -30,6 +31,7 @@ describe('routes', () => {
 
   it('builds prefixed urls', () => {
     expect(homeHref(base)).toBe('/tasks/home');
+    expect(settingsHref(base)).toBe('/tasks/settings');
     expect(collectionHref('?col=tasks', base)).toBe('/tasks/c?col=tasks');
     expect(docHref('T-0001', '', base)).toBe('/tasks/d?id=T-0001');
     expect(docHref('~tasks/会议记录.md', '', base)).toContain('tasks%2F');

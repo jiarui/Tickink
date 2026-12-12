@@ -1,0 +1,8 @@
+﻿{
+    "cold_start_ms":  2132.5,
+    "working_set_mb":  42.3,
+    "rescan_ms":  48.8,
+    "list_ms":  10.7,
+    "patch_ms":  133.9,
+    "board_backend_ms":  123
+}

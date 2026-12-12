@@ -267,6 +267,9 @@ struct HttpServer::Impl {
         const httplib::Server::Handler api = [this](const httplib::Request& req, httplib::Response& res) {
             handleApi(req, res, library);
         };
+        server->Get("/api/presentations", [this](const httplib::Request& req, httplib::Response& res) {
+            handlePresentations(req, res, plugins);
+        });
         for (const char* path : {"/api/ping", "/api/library", "/api/types", "/api/collection", "/api/collection/docs",
                                  "/api/collection/facets", "/api/doc", "/api/doc/backlinks"}) {
             server->Get(path, api);

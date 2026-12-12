@@ -1,0 +1,61 @@
+# Linux 构建与测试。Windows 构建机就是本机，日常在本地跑，这里不重复。
+# 仓库没有 remote 时工作流不会执行；第一次 push 之后到 Actions 页看结果。
+# 见 docs/linux.md 和 docs/m5.md 第 6 节。
+
+name: Linux CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: plugins/tasks/frontend/package-lock.json
+
+      - name: Set up vcpkg
+        uses: lukka/run-vcpkg@v11
+        with:
+          # vcpkg.json 的 builtin-baseline 决定依赖版本；vcpkg 由这个 action 拉取。
+          runVcpkgInstall: false
+
+      - name: Install C++ dependencies
+        run: "$VCPKG_ROOT/vcpkg" install --triplet x64-linux
+        env:
+          VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+
+      - name: Configure
+        run: cmake --preset linux-release
+        env:
+          VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+
+      - name: Build
+        run: cmake --build --preset linux-release
+        env:
+          VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+
+      - name: Test (Catch2 via CTest)
+        run: ctest --preset linux-release --output-on-failure
+        env:
+          VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+
+      - name: Front-end checks
+        working-directory: plugins/tasks/frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run check
+          npm test

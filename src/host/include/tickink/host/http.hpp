@@ -29,6 +29,9 @@ void sendJson(httplib::Response& res, int status, std::string body);
 // 库的接口：/api/*。path 是 req.path，方法已经由路由分好了。
 void handleApi(const httplib::Request& req, httplib::Response& res, Library& library);
 
+// 宿主的接口：呈现清单来自插件目录，不属于库。
+void handlePresentations(const httplib::Request& req, httplib::Response& res, const PluginSet& plugins);
+
 // 附件：/raw/<相对知识库根的路径>。
 void handleRaw(const httplib::Request& req, httplib::Response& res, Library& library);
 

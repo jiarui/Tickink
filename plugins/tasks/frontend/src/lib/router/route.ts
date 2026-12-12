@@ -1,6 +1,7 @@
 export type Route =
   | { kind: 'entry' }
   | { kind: 'home' }
+  | { kind: 'settings' }
   | { kind: 'collection'; collection: string; search: string }
   | { kind: 'doc'; id: string; anchor: string }
   | { kind: 'notFound'; path: string };
@@ -16,6 +17,7 @@ export function parseRoute(pathname: string, search: string, base = basePath()):
   if (base !== '' && path.startsWith(base)) path = path.slice(base.length);
   if (path === '' || path === '/') return { kind: 'entry' };
   if (path === '/home') return { kind: 'home' };
+  if (path === '/settings') return { kind: 'settings' };
   if (path === '/c') {
     const collection = new URLSearchParams(search).get('col');
     if (!collection) return { kind: 'notFound', path: pathname + search };
@@ -33,6 +35,10 @@ export function parseRoute(pathname: string, search: string, base = basePath()):
 // base 只在测试里显式传：运行时用构建时的前缀。
 export function homeHref(base = basePath()): string {
   return base + '/home';
+}
+
+export function settingsHref(base = basePath()): string {
+  return base + '/settings';
 }
 
 // search 形如 "?col=…"，原样拼在前缀后面。

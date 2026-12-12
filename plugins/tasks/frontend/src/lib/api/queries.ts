@@ -6,6 +6,7 @@ import type {
   FieldValue,
   LibraryInfo,
   PageResult,
+  Presentations,
   Rendered,
   TypeDef,
 } from './types';
@@ -17,6 +18,11 @@ export function fetchLibrary(refresh: boolean, signal?: AbortSignal): Promise<Li
 
 export function fetchTypes(lang: string, refresh: boolean, signal?: AbortSignal): Promise<TypeDef[]> {
   return getJson<TypeDef[]>('/api/types' + queryString({ lang, refresh: refresh ? '1' : undefined }), { signal });
+}
+
+// 呈现清单在启动时扫描一次，运行期间不变，不需要 refresh 参数。
+export function fetchPresentations(lang: string, signal?: AbortSignal): Promise<Presentations> {
+  return getJson<Presentations>('/api/presentations' + queryString({ lang }), { signal });
 }
 
 export function fetchCollection(name: string, refresh: boolean, signal?: AbortSignal): Promise<Collection> {

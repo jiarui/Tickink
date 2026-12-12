@@ -439,6 +439,38 @@ TEST_CASE("documents and configuration are serialized to the shape the front-end
     CHECK(collectionJson["render"]["rawHtml"] == false);
 }
 
+TEST_CASE("the presentation manifest is an empty array when no plugin is installed") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    Library library(dir.path);
+    PluginSet plugins;
+    plugins.warnings.push_back("presentation 'notes' was skipped: no web/ directory");
+
+    HttpServer server(library, plugins);
+    const int port = server.raw().bind_to_any_port("127.0.0.1");
+    REQUIRE(port > 0);
+    server.setPort(port);
+    std::thread serving([&server] { server.raw().listen_after_bind(); });
+
+    httplib::Client client("127.0.0.1", port);
+    client.set_connection_timeout(std::chrono::milliseconds(2000));
+    httplib::Result result;
+    for (int i = 0; i < 100 && !result; ++i) {
+        result = client.Get("/api/presentations");
+        if (!result) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    REQUIRE(result);
+    CHECK(result->status == 200);
+    const nlohmann::json json = nlohmann::json::parse(result->body);
+    CHECK(json["presentations"].is_array());
+    CHECK(json["presentations"].empty());
+    REQUIRE(json["warnings"].size() == 1);
+    CHECK(json["warnings"][0] == "presentation 'notes' was skipped: no web/ directory");
+
+    server.raw().stop();
+    serving.join();
+}
+
 TEST_CASE("a port that is already taken cannot be bound again, and the next port still can") {
     test::TempDir first;
     test::makeTaskLibrary(first);
@@ -555,6 +587,28 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK(contains(json(rendered)["html"].get<std::string>(), "data-tickink-doc=\"T-0002\""));
         REQUIRE(json(rendered)["warnings"].size() == 1);
         CHECK(json(rendered)["warnings"][0]["target"] == "T-9999.md");
+    }
+
+    SECTION("the presentation manifest api") {
+        const httplib::Result result = get("/api/presentations?lang=en");
+        REQUIRE(result);
+        CHECK(result->status == 200);
+        CHECK(json(result)["engine"]["version"] == kTickinkVersion);
+        CHECK(json(result)["engine"]["apiVersion"] == kApiVersion);
+        REQUIRE(json(result)["presentations"].size() == 1);
+        CHECK(json(result)["presentations"][0]["name"] == "tasks");
+        CHECK(json(result)["presentations"][0]["version"] == "0.1.0");
+        CHECK(json(result)["presentations"][0]["label"] == "Tasks");
+        CHECK(json(result)["presentations"][0]["prefix"] == "/tasks");
+        CHECK((json(result)["presentations"][0]["views"] == std::vector<std::string>{"table", "kanban"}));
+        CHECK(json(result)["presentations"][0]["default"] == true);
+        CHECK(json(result)["warnings"].is_array());
+        CHECK(json(result)["warnings"].empty());
+
+        // 和 /api/types 一样按 lang 解析 label；空参数归 en。
+        const httplib::Result zh = get("/api/presentations?lang=zh-CN");
+        REQUIRE(zh);
+        CHECK(json(zh)["presentations"][0]["label"] == "任务追踪");
     }
 
     SECTION("the write api") {

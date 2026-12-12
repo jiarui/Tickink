@@ -110,3 +110,19 @@ export interface Rendered {
   html: string;
   warnings: { code: string; target: string }[];
 }
+
+// GET /api/presentations：宿主扫描到的呈现清单，运行期间不变。见 docs/m5.md 第 4 节。
+export interface Presentation {
+  name: string;
+  version: string;
+  label: string;
+  prefix: string;
+  views: string[];
+  default: boolean;
+}
+
+export interface Presentations {
+  engine: { version: string; apiVersion: number };
+  presentations: Presentation[];
+  warnings: string[];
+}

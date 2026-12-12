@@ -1,0 +1,278 @@
+<script lang="ts">
+  import type { LibraryInfo, Presentations, TypeDef } from '../lib/api/types';
+  import { fetchPresentations, fetchTypes } from '../lib/api/queries';
+  import { isAbort } from '../lib/api/client';
+  import Banner from '../components/Banner.svelte';
+  import { errorText, i18n, viewIssueText, type Lang } from '../lib/i18n/index.svelte';
+  import { formatCount } from '../lib/format/format';
+  import { buildOverview, type Overview } from '../lib/settings/overview';
+  import { collectionHref, homeHref } from '../lib/router/route';
+  import { router } from '../lib/router/router.svelte';
+  import { flushActive } from '../lib/save/active';
+  import { refresh } from '../lib/state/refresh.svelte';
+
+  let { library }: { library: LibraryInfo | null } = $props();
+
+  const messages = $derived(i18n.messages);
+  let types = $state<TypeDef[] | null>(null);
+  let typeError = $state<unknown>(null);
+  let presentations = $state<Presentations | null>(null);
+  let presentationError = $state<unknown>(null);
+  let copiedFor = $state('');
+  let copyFailedFor = $state('');
+  let lastKey = '';
+
+  // 类型和呈现清单都按语言重新取（label 在引擎里解析）。刷新按钮也走这里。
+  $effect(() => {
+    const lang = i18n.lang;
+    const token = refresh.token;
+    const key = lang + ':' + token;
+    if (key === lastKey) return;
+    lastKey = key;
+    const controller = new AbortController();
+
+    fetchTypes(lang, token !== 0, controller.signal)
+      .then((value) => {
+        types = value;
+        typeError = null;
+      })
+      .catch((problem) => {
+        if (isAbort(problem)) return;
+        typeError = problem;
+        types = null;
+      });
+
+    fetchPresentations(lang, controller.signal)
+      .then((value) => {
+        presentations = value;
+        presentationError = null;
+      })
+      .catch((problem) => {
+        if (isAbort(problem)) return;
+        presentationError = problem;
+        presentations = null;
+      });
+
+    return () => controller.abort();
+  });
+
+  const overview = $derived<Overview | null>(
+    library === null ? null : buildOverview(library, typeError ? null : types, presentationError ? null : presentations, i18n.lang),
+  );
+
+  async function pickLanguage(event: Event): Promise<void> {
+    const lang = (event.currentTarget as HTMLSelectElement).value as Lang;
+    if (!(await flushActive())) return;
+    i18n.set(lang);
+    refresh.bump();
+  }
+
+  function goHome(event: MouseEvent): void {
+    event.preventDefault();
+    void router.navigate(homeHref());
+  }
+
+  function openCollection(event: MouseEvent, name: string): void {
+    event.preventDefault();
+    void router.navigate(collectionHref('?col=' + encodeURIComponent(name)));
+  }
+
+  async function copySnippet(event: MouseEvent, collection: string, snippet: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(snippet);
+      copiedFor = collection;
+      copyFailedFor = '';
+      window.setTimeout(() => {
+        if (copiedFor === collection) copiedFor = '';
+      }, 3000);
+    } catch {
+      // 权限被拒时退回到选中本行的文本，让用户自己按 Ctrl+C。
+      copyFailedFor = collection;
+      const row = (event.currentTarget as HTMLElement).closest('tr');
+      const area = row?.nextElementSibling?.querySelector('textarea') as HTMLTextAreaElement | null;
+      requestAnimationFrame(() => {
+        area?.focus();
+        area?.select();
+      });
+    }
+  }
+</script>
+
+<section class="page settings-page">
+  <header class="page-header">
+    <div class="page-title">
+      <h1>{messages.settings.title}</h1>
+      <a href={homeHref()} onclick={goHome}>{messages.settings.backHome}</a>
+    </div>
+  </header>
+
+  {#if library === null || overview === null}
+    <Banner tone="error" title={messages.settings.library.missing}>
+      <button type="button" class="button" onclick={() => refresh.bump()}>{messages.app.retry}</button>
+    </Banner>
+  {:else}
+    <section class="settings-block">
+      <h2>{messages.settings.language.title}</h2>
+      <p class="muted">{messages.settings.language.hint}</p>
+      <label class="setting-field">
+        <span>{messages.nav.language}</span>
+        <select value={i18n.lang} onchange={pickLanguage}>
+          <option value="zh-CN">{messages.settings.language.chinese}</option>
+          <option value="en">{messages.settings.language.english}</option>
+        </select>
+      </label>
+    </section>
+
+    <section class="settings-block">
+      <h2>{messages.settings.library.title}</h2>
+      <dl class="settings-facts">
+        <dt>{messages.settings.library.path}</dt>
+        <dd class="mono">{overview.path}</dd>
+        <dt>{messages.settings.library.documents}</dt>
+        <dd>{formatCount(overview.docCount, i18n.lang)}</dd>
+        <dt>{messages.settings.library.types}</dt>
+        <dd>{formatCount(overview.typeCount, i18n.lang)}</dd>
+        <dt>{messages.settings.library.collections}</dt>
+        <dd>{formatCount(overview.collectionCount, i18n.lang)}</dd>
+      </dl>
+      <p class="muted">{messages.settings.library.layout}</p>
+      <button type="button" class="button ghost" onclick={() => refresh.bump()}>{messages.settings.library.reload}</button>
+    </section>
+
+    <section class="settings-block">
+      <h2>{messages.settings.collections.title}</h2>
+      {#if overview.collections.length === 0}
+        <p class="muted">{messages.settings.collections.empty}</p>
+      {:else}
+        <div class="settings-table-wrap">
+          <table class="settings-table">
+            <thead>
+              <tr>
+                <th>{messages.settings.collections.name}</th>
+                <th>{messages.settings.collections.type}</th>
+                <th>{messages.settings.collections.prefix}</th>
+                <th>{messages.settings.collections.documents}</th>
+                <th>{messages.settings.collections.views}</th>
+                <th>{messages.settings.collections.problems}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each overview.collections as row (row.name)}
+                <tr>
+                  <td data-label={messages.settings.collections.name}>
+                    <a href={collectionHref('?col=' + encodeURIComponent(row.name))} onclick={(event) => openCollection(event, row.name)}>{row.name}</a>
+                    {#if row.configError}<span class="badge error">{messages.settings.collections.configError}</span>{/if}
+                  </td>
+                  <td data-label={messages.settings.collections.type}>{row.typeLabel}</td>
+                  <td class="mono" data-label={messages.settings.collections.prefix}>{row.idPrefix}</td>
+                  <td data-label={messages.settings.collections.documents}>{formatCount(row.docCount, i18n.lang)}</td>
+                  <td data-label={messages.settings.collections.views}>
+                    <div class="view-chips">
+                      {#each row.views as view (view.id)}
+                        <span class="chip">{view.name}{#if view.isDefault}<span class="chip-note"> · {messages.settings.collections.default}</span>{/if}</span>
+                      {/each}
+                    </div>
+                  </td>
+                  <td data-label={messages.settings.collections.problems}>{row.issueCount > 0 ? formatCount(row.issueCount, i18n.lang) : '—'}</td>
+                </tr>
+                {#if row.boardSnippet !== null || row.boardHint !== null}
+                  <tr class="snippet-row">
+                    <td colspan="6">
+                      <div class="snippet">
+                        <strong>{messages.settings.snippet.missing}</strong>
+                        {#if row.boardSnippet !== null}
+                          <button type="button" class="button ghost" onclick={(event) => void copySnippet(event, row.name, row.boardSnippet ?? '')}>
+                            {copiedFor === row.name ? messages.settings.snippet.copied : messages.settings.snippet.copy}
+                          </button>
+                          <p class="muted">{messages.settings.snippet.where}</p>
+                          <textarea class="snippet-text mono" readonly rows="5" value={row.boardSnippet}></textarea>
+                          {#if copyFailedFor === row.name}<p class="snippet-error">{messages.settings.snippet.failed}</p>{/if}
+                        {:else if row.boardHint === 'noEnum'}
+                          <p class="muted">{messages.settings.snippet.noEnum}</p>
+                        {:else if row.boardHint === 'noType'}
+                          <p class="muted">{messages.settings.viewProblems.typesUnavailable}</p>
+                        {/if}
+                      </div>
+                    </td>
+                  </tr>
+                {/if}
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+
+      <h3>{messages.settings.viewProblems.title}</h3>
+      {#if !overview.typesAvailable}
+        <p class="muted">{messages.settings.viewProblems.typesUnavailable}</p>
+      {:else if overview.problems.length === 0}
+        <p class="muted">{messages.settings.viewProblems.empty}</p>
+      {:else}
+        <ul class="issues">
+          {#each overview.problems as problem, index (problem.collection + ':' + problem.code + ':' + index)}
+            <li class="issue issue-warning">
+              <span class="issue-dot" aria-hidden="true"></span>
+              <span class="issue-text">
+                {messages.settings.viewProblems.item(problem.collection, viewIssueText(problem.code, problem.params, i18n.lang))}
+              </span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+
+    <section class="settings-block">
+      <h2>{messages.settings.presentation.title}</h2>
+      {#if presentationError}
+        <Banner tone="error" title={messages.settings.presentation.loadFailed}>
+          <p>{errorText(presentationError, i18n.lang)}</p>
+        </Banner>
+      {:else if presentations === null}
+        <p class="muted">{messages.app.loading}</p>
+      {:else}
+        <dl class="settings-facts">
+          <dt>{messages.settings.presentation.engineVersion}</dt>
+          <dd class="mono">{presentations.engine.version}</dd>
+          <dt>{messages.settings.presentation.apiVersion}</dt>
+          <dd class="mono">{presentations.engine.apiVersion}</dd>
+        </dl>
+
+        {#if presentations.presentations.length === 0}
+          <p class="muted">{messages.settings.presentation.none}</p>
+        {:else}
+          <div class="settings-table-wrap">
+            <table class="settings-table">
+              <thead>
+                <tr>
+                  <th>{messages.settings.presentation.name}</th>
+                  <th>{messages.settings.presentation.version}</th>
+                  <th>{messages.settings.presentation.prefix}</th>
+                  <th>{messages.settings.presentation.views}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each presentations.presentations as plugin (plugin.name)}
+                  <tr>
+                    <td data-label={messages.settings.presentation.name}>{plugin.label}{#if plugin.default}<span class="chip-note"> · {messages.settings.presentation.isDefault}</span>{/if}</td>
+                    <td class="mono" data-label={messages.settings.presentation.version}>{plugin.version}</td>
+                    <td class="mono" data-label={messages.settings.presentation.prefix}>{plugin.prefix}</td>
+                    <td data-label={messages.settings.presentation.views}>{plugin.views.join(', ')}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {/if}
+
+        {#if presentations.warnings.length > 0}
+          <h3>{messages.settings.presentation.warnings}</h3>
+          <ul class="issues">
+            {#each presentations.warnings as warning, index (index)}
+              <li class="issue issue-warning"><span class="issue-dot" aria-hidden="true"></span><span class="issue-text mono">{warning}</span></li>
+            {/each}
+          </ul>
+        {/if}
+      {/if}
+    </section>
+  {/if}
+</section>

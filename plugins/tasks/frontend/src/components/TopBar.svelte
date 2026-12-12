@@ -2,7 +2,7 @@
   import type { LibraryInfo } from '../lib/api/types';
   import { i18n, type Lang } from '../lib/i18n/index.svelte';
   import { router } from '../lib/router/router.svelte';
-  import { collectionHref, homeHref, type Route } from '../lib/router/route';
+  import { collectionHref, homeHref, settingsHref, type Route } from '../lib/router/route';
   import { flushActive } from '../lib/save/active';
   import { refresh } from '../lib/state/refresh.svelte';
 
@@ -15,6 +15,11 @@
   function goHome(event: MouseEvent): void {
     event.preventDefault();
     void router.navigate(homeHref());
+  }
+
+  function goSettings(event: MouseEvent): void {
+    event.preventDefault();
+    void router.navigate(settingsHref());
   }
 
   function pickCollection(event: Event): void {
@@ -47,6 +52,7 @@
 
   <nav class="topbar-nav">
     <a href={homeHref()} onclick={goHome} class:active={route.kind === 'home'}>{messages.nav.home}</a>
+    <a href={settingsHref()} onclick={goSettings} class:active={route.kind === 'settings'}>{messages.nav.settings}</a>
   </nav>
 
   <label class="topbar-collection">

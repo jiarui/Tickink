@@ -13,6 +13,7 @@
   import DocPage from './routes/Doc.svelte';
   import Home from './routes/Home.svelte';
   import NotFound from './routes/NotFound.svelte';
+  import Settings from './routes/Settings.svelte';
 
   let library = $state<LibraryInfo | null>(null);
   let loadError = $state<unknown>(null);
@@ -55,7 +56,14 @@
 
   $effect(() => {
     const name = library?.name ?? 'TickInk';
-    const page = route.kind === 'home' ? messages.nav.home : route.kind === 'collection' ? route.collection : '';
+    const page =
+      route.kind === 'home'
+        ? messages.nav.home
+        : route.kind === 'settings'
+          ? messages.settings.title
+          : route.kind === 'collection'
+            ? route.collection
+            : '';
     document.title = page === '' ? name : page + ' · ' + name;
   });
 </script>
@@ -73,6 +81,8 @@
       </div>
     {:else if route.kind === 'home'}
       <Home {library} />
+    {:else if route.kind === 'settings'}
+      <Settings {library} />
     {:else if route.kind === 'collection'}
       <CollectionPage {library} collection={route.collection} search={route.search} />
     {:else if route.kind === 'doc'}
