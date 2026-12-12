@@ -1,0 +1,466 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstdlib>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "support/temp_dir.hpp"
+#include "tickink/library/library.hpp"
+#include "tickink/model/error.hpp"
+#include "tickink/model/issue.hpp"
+#include "tickink/model/query.hpp"
+#include "tickink/platform/file.hpp"
+#include "tickink/platform/path.hpp"
+
+using namespace tickink;
+
+namespace {
+
+const Issue* find(const std::vector<Issue>& issues, std::string_view code) {
+    for (const Issue& issue : issues) {
+        if (issue.code == code) return &issue;
+    }
+    return nullptr;
+}
+
+std::vector<std::string> list(Library& library, const std::string& collection) {
+    Query query;
+    query.collection = collection;
+    query.pageSize = 500;
+    std::vector<std::string> out;
+    for (const auto& doc : library.query(query, true).items) out.push_back(doc->id);
+    return out;
+}
+
+std::string param(const Issue& issue, std::string_view key) {
+    for (const Issue::Param& entry : issue.params) {
+        if (entry.first == key) return entry.second;
+    }
+    return std::string("<missing>");
+}
+
+}  // namespace
+
+TEST_CASE("a library loads its types, collections and documents") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001", "state: doing\npriority: high\n"));
+    dir.write("tasks/T-0002.md", test::task("T-0002", "state: todo\ntags: [frontend, auth]\n"));
+    dir.write("tasks/官网改版/T-0003.md", test::task("T-0003", "state: done\n"));
+
+    Library library(dir.path);
+    const LibraryInfo info = library.info(false);
+    CHECK(info.issues.empty());
+    CHECK_FALSE(info.path.empty());
+    REQUIRE(info.collections.size() == 1);
+
+    const CollectionDef& tasks = info.collections[0];
+    CHECK(tasks.name == "tasks");
+    CHECK(tasks.typeName == "task");
+    CHECK(tasks.idPrefix == "T");
+    CHECK(tasks.storage == "folder");
+    CHECK(tasks.defaultView == "list");
+    CHECK_FALSE(tasks.configError);
+    CHECK(tasks.docCount == 3);
+    CHECK_FALSE(tasks.rawHtml);
+
+    // views 整段归呈现管，库只保证原样递过去，连 null 也是 null。
+    REQUIRE(tasks.views.isSequence());
+    REQUIRE(tasks.views.sequence.size() == 2);
+    CHECK(tasks.views.sequence[0].find("view")->text == "table");
+    const ConfigValue* order = tasks.views.sequence[1].find("order");
+    REQUIRE(order != nullptr);
+    CHECK(order->sequence[3].kind == ConfigValue::Kind::Null);
+
+    // 子文件夹树只列有文档的文件夹。
+    REQUIRE(tasks.folders.size() == 1);
+    CHECK(tasks.folders[0].path == "官网改版");
+    CHECK(tasks.folders[0].docCount == 1);
+    CHECK(tasks.folders[0].children.empty());
+
+    CHECK((list(library, "tasks") == std::vector<std::string>{"T-0001", "T-0002", "T-0003"}));
+
+    const auto doc = library.document("T-0001", false);
+    REQUIRE(doc != nullptr);
+    CHECK(doc->number == "T-0001");
+    CHECK(doc->collection == "tasks");
+    CHECK(doc->folder.empty());
+    CHECK(doc->path == "tasks/T-0001.md");
+    CHECK(doc->typeName == "task");
+    CHECK(doc->title == "任务 T-0001");
+    CHECK(doc->rev.size() == 16);
+    CHECK(doc->find("state")->value.text == "doing");
+    CHECK(doc->editable);
+    CHECK_FALSE(doc->hasErrors());
+    CHECK(library.document("T-0003", false)->folder == "官网改版");
+
+    // 类型定义也读得出来。
+    const std::optional<TypeDef> type = library.type("task", false);
+    REQUIRE(type.has_value());
+    CHECK(type->valid());
+    CHECK(type->field("state") != nullptr);
+    CHECK_FALSE(library.type("note", false).has_value());
+
+    // 正文和原始文件读的是磁盘上此刻的内容。
+    const Library::DocumentContent content = library.readDocument("T-0002", false);
+    REQUIRE(content.data != nullptr);
+    CHECK(content.body == "## 描述\n\n正文");
+    CHECK(content.raw == test::task("T-0002", "state: todo\ntags: [frontend, auth]\n"));
+    CHECK(content.data->tags == std::vector<std::string>{"frontend", "auth"});
+}
+
+TEST_CASE("documents are validated against their type and every problem names the line") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001", "state: nope\n"));
+    dir.write("tasks/T-0002.md", "---\ntype: task\nstate: todo\n---\n");
+    dir.write("tasks/T-0003.md", test::task("T-0003", "parent: T-0099\ndue: 2026-13-40\n"));
+    dir.write("tasks/T-0004.md", test::task("T-0004", "mood: good\n"));
+    dir.write("tasks/T-0005.md", "---\ntype: note\ntitle: 别的类型\n---\n");
+    dir.write("tasks/T-0006.md", test::task("T-0006", "due:\n"));
+    dir.write("tasks/T-0007.md", test::task("T-0007", "tags: [ok, \"a b\"]\n"));
+
+    Library library(dir.path);
+
+    // 值不合法：错误，行号指到出问题的那一行（文件的第 4 行）。
+    const auto bad = library.document("T-0001", false);
+    const Issue* invalid = find(bad->issues, issue_code::kDocFieldInvalid);
+    REQUIRE(invalid != nullptr);
+    CHECK(invalid->file == "tasks/T-0001.md");
+    CHECK(invalid->line == 4);
+    CHECK(param(*invalid, "field") == "state");
+    CHECK(bad->editable);  // 能在属性面板里改
+    CHECK(bad->hasErrors());
+
+    // 必填字段缺失。
+    const auto missing = library.document("T-0002", false);
+    REQUIRE(find(missing->issues, issue_code::kDocFieldRequired) != nullptr);
+
+    // 引用指向不存在的编号只是警告；日期不合法是错误。
+    const auto refs = library.document("T-0003", false);
+    const Issue* ref = find(refs->issues, issue_code::kDocRefNotFound);
+    REQUIRE(ref != nullptr);
+    CHECK(ref->severity == Issue::Severity::Warning);
+    CHECK(param(*ref, "ref") == "T-0099");
+    CHECK(ref->line == 4);
+    REQUIRE(find(refs->issues, issue_code::kDocFieldInvalid) != nullptr);
+
+    // 类型没声明的键原样保留，只提醒。
+    const auto extra = library.document("T-0004", false);
+    const Issue* undeclared = find(extra->issues, issue_code::kDocKeyUndeclared);
+    REQUIRE(undeclared != nullptr);
+    CHECK(undeclared->severity == Issue::Severity::Warning);
+    CHECK_FALSE(extra->hasErrors());
+    CHECK(extra->find("mood")->value.text == "good");
+
+    // type 和集合不一致：结构问题，应用里只读。
+    const auto foreign = library.document("T-0005", false);
+    const Issue* mismatch = find(foreign->issues, issue_code::kDocTypeMismatch);
+    REQUIRE(mismatch != nullptr);
+    CHECK(param(*mismatch, "expected") == "task");
+    CHECK(param(*mismatch, "actual") == "note");
+    CHECK_FALSE(foreign->editable);
+
+    // 没写值（key:）不等于空串。
+    REQUIRE(find(library.document("T-0006", false)->issues, issue_code::kDocFieldInvalid) != nullptr);
+
+    // 标签里不能有空白。写成列表时一个值就是一个标签。
+    const auto tags = library.document("T-0007", false);
+    REQUIRE(find(tags->issues, issue_code::kDocFieldInvalid) != nullptr);
+    CHECK(tags->tags == std::vector<std::string>{"ok", "a b"});
+}
+
+TEST_CASE("a broken document is listed but read-only") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001", "state: todo\nstate: doing\n"));
+    dir.write("tasks/T-0002.md", "no frontmatter here\n");
+    dir.write("tasks/T-0003.md", "---\ntype: task\ntitle: [unclosed\n---\n");
+
+    Library library(dir.path);
+    REQUIRE(library.info(false).collections[0].docCount == 3);
+    for (const char* id : {"T-0001", "T-0002", "T-0003"}) {
+        INFO(id);
+        const auto doc = library.document(id, false);
+        CHECK_FALSE(doc->editable);
+        CHECK(doc->hasErrors());
+    }
+    REQUIRE(find(library.document("T-0001", false)->issues, issue_code::kDocKeyDuplicate) != nullptr);
+    REQUIRE(find(library.document("T-0002", false)->issues, issue_code::kDocFrontmatterMissing) != nullptr);
+    REQUIRE(find(library.document("T-0003", false)->issues, issue_code::kDocFrontmatterBroken) != nullptr);
+}
+
+TEST_CASE("the id falls back to the path when the file name is not a usable number") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    dir.write("tasks/会议记录.md", test::task("会议记录"));
+    dir.write("tasks/X-0002.md", test::task("X-0002"));
+    dir.write("tasks/T-0003.md", test::task("T-0003"));
+    dir.write("tasks/子目录/T-0003.md", test::task("T-0003"));
+
+    Library library(dir.path);
+
+    // 文件名不符合编号规则。
+    const auto notes = library.document("~tasks/会议记录.md", false);
+    REQUIRE(notes != nullptr);
+    CHECK(notes->number.empty());
+    REQUIRE(find(notes->issues, issue_code::kDocIdInvalid) != nullptr);
+    CHECK(notes->editable);  // 正文和属性照常能改
+
+    // 前缀和集合不一致。
+    const auto wrong = library.document("~tasks/X-0002.md", false);
+    REQUIRE(wrong != nullptr);
+    const Issue* mismatch = find(wrong->issues, issue_code::kDocPrefixMismatch);
+    REQUIRE(mismatch != nullptr);
+    CHECK(param(*mismatch, "expected") == "T");
+    CHECK(param(*mismatch, "actual") == "X");
+
+    // 编号重复：两篇都标成错误，各用各的路径型 id，引擎不猜哪一篇是对的。
+    REQUIRE(library.document("~tasks/T-0003.md", false) != nullptr);
+    REQUIRE(library.document("~tasks/子目录/T-0003.md", false) != nullptr);
+    CHECK(find(library.document("~tasks/T-0003.md", false)->issues, issue_code::kDocIdDuplicate) != nullptr);
+    CHECK(find(library.document("~tasks/子目录/T-0003.md", false)->issues, issue_code::kDocIdDuplicate) != nullptr);
+    // 这个编号不再指向任何一篇文档。
+    CHECK_THROWS_AS(library.document("T-0003", false), tickink::Error);
+    CHECK(library.document("T-0001", false) != nullptr);
+}
+
+TEST_CASE("collection configuration errors make the collection read-only") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    // 和 tasks 用同一个前缀：两个集合都算配置错误。
+    dir.write("notes/collection.yaml", "type: task\nidPrefix: T\n");
+    dir.write("notes/T-0009.md", test::task("T-0009"));
+    // 引用了一个不存在的类型。
+    dir.write("drafts/collection.yaml", "type: ghost\nidPrefix: D\n");
+    dir.write("drafts/D-0001.md", test::task("D-0001"));
+    // 前缀的格式不对。
+    dir.write("logs/collection.yaml", "type: task\nidPrefix: t\n");
+    // 根目录自己不能是集合。
+    dir.write("collection.yaml", "type: task\nidPrefix: R\n");
+
+    Library library(dir.path);
+    const LibraryInfo info = library.info(false);
+    REQUIRE(info.collections.size() == 4);
+
+    const auto named = [](const LibraryInfo& source, const std::string& name) -> const CollectionDef* {
+        for (const CollectionDef& collection : source.collections) {
+            if (collection.name == name) return &collection;
+        }
+        return nullptr;
+    };
+    // 和 tasks 用同一个前缀：两个集合都算配置错误。
+    REQUIRE(named(info, "notes") != nullptr);
+    REQUIRE(named(info, "tasks") != nullptr);
+    REQUIRE(named(info, "drafts") != nullptr);
+    REQUIRE(named(info, "logs") != nullptr);
+    CHECK(named(info, "notes")->configError);
+    CHECK(named(info, "tasks")->configError);
+    CHECK(named(info, "drafts")->configError);
+    CHECK(named(info, "logs")->configError);
+
+    CHECK(find(named(info, "notes")->issues, issue_code::kCollectionPrefixDuplicate) != nullptr);
+    CHECK(find(named(info, "tasks")->issues, issue_code::kCollectionPrefixDuplicate) != nullptr);
+    const Issue* ghost = find(named(info, "drafts")->issues, issue_code::kCollectionTypeNotFound);
+    REQUIRE(ghost != nullptr);
+    CHECK(ghost->file == "drafts/collection.yaml");
+    CHECK(param(*ghost, "type") == "ghost");
+    REQUIRE(find(named(info, "logs")->issues, issue_code::kCollectionPrefixInvalid) != nullptr);
+    REQUIRE(find(info.issues, issue_code::kCollectionAtRoot) != nullptr);
+
+    // 配置有错误的集合照常列出，但在应用里只读。
+    CHECK_FALSE(library.document("T-0009", false)->editable);
+    CHECK_FALSE(library.document("D-0001", false)->editable);
+    CHECK_FALSE(library.document("T-0001", false)->editable);
+    CHECK(named(info, "logs")->docCount == 0);
+}
+
+TEST_CASE("a type file with errors makes the collections that use it read-only") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("types/task.yaml", "fields:\n  title: { type: stringy }\n");
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+
+    Library library(dir.path);
+    const LibraryInfo info = library.info(false);
+    REQUIRE_FALSE(info.issues.empty());
+    REQUIRE(find(info.issues, issue_code::kTypeFieldTypeUnknown) != nullptr);
+    CHECK(info.collections[0].configError);
+    REQUIRE(find(info.collections[0].issues, issue_code::kCollectionTypeInvalid) != nullptr);
+    // 类型不好用，字段校验整个跳过，文档只读。
+    const auto doc = library.document("T-0001", false);
+    CHECK_FALSE(doc->editable);
+    CHECK(doc->configError);
+}
+
+TEST_CASE("nested collections take their folder out of the parent") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    dir.write("tasks/官网改版/T-0002.md", test::task("T-0002"));
+    dir.write("tasks/官网改版/二期/S-0001.md", test::task("S-0001"));
+    dir.write("tasks/官网改版/二期/collection.yaml", "type: task\nidPrefix: S\n");
+
+    Library library(dir.path);
+    const LibraryInfo info = library.info(false);
+    REQUIRE(info.collections.size() == 2);
+    CHECK(info.collections[0].name == "tasks");
+    CHECK(info.collections[1].name == "tasks/官网改版/二期");
+    CHECK(info.collections[0].docCount == 2);
+    CHECK(info.collections[1].docCount == 1);
+    CHECK(library.document("S-0001", false)->collection == "tasks/官网改版/二期");
+    CHECK(library.document("S-0001", false)->folder.empty());
+
+    // 二期 从父集合的树里摘了出去。
+    REQUIRE(info.collections[0].folders.size() == 1);
+    CHECK(info.collections[0].folders[0].path == "官网改版");
+    CHECK(info.collections[0].folders[0].children.empty());
+    CHECK(info.collections[0].folders[0].docCount == 1);
+
+    // 子文件夹只用来分组：更深一层的树也列出来。
+    dir.write("tasks/官网改版/a/b/T-0003.md", test::task("T-0003"));
+    const LibraryInfo rescanned = library.info(true);
+    REQUIRE(rescanned.collections[0].folders[0].children.size() == 1);
+    CHECK(rescanned.collections[0].folders[0].children[0].path == "官网改版/a");
+    CHECK(rescanned.collections[0].folders[0].children[0].children[0].path == "官网改版/a/b");
+}
+
+TEST_CASE("files that are not documents are left alone") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("README.md", "---\ntype: task\ntitle: 根目录的说明\n---\n");
+    dir.write("files/manual.md", "---\ntype: task\ntitle: 附件目录里的 md\n---\n");
+    dir.write("tasks/.隐藏/T-0001.md", test::task("T-0001"));
+    dir.write("tasks/T-0002.txt", test::task("T-0002"));
+    dir.write("tasks/draft.md", test::task("draft"));
+    dir.write("types/README.yaml", "not a type\n");
+
+    Library library(dir.path);
+    REQUIRE(library.info(false).collections.size() == 1);
+    // 集合文件夹里文件名不符合编号规则的 md 是“有错误的文档”，不是“不是文档”。
+    CHECK((list(library, "tasks") == std::vector<std::string>{"~tasks/draft.md"}));
+    CHECK(find(library.document("~tasks/draft.md", false)->issues, issue_code::kDocIdInvalid) != nullptr);
+}
+
+#ifdef _WIN32
+TEST_CASE("a directory junction inside a collection is not followed") {
+    // 目录联接不用管理员权限就能建。建它和删它都交给 cmd；删必须用 rmdir，只删联接本身。
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    test::TempDir outside;
+    outside.write("T-9001.md", test::task("T-9001"));
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+
+    const std::filesystem::path link = dir.file("tasks/link");
+    const std::string quotedLink = "\"" + platform::pathToUtf8(link) + "\"";
+    const std::string quotedTarget = "\"" + platform::pathToUtf8(outside.path) + "\"";
+    std::system(("cmd /c mklink /J " + quotedLink + " " + quotedTarget + " > nul").c_str());
+    REQUIRE(platform::isJunction(link));
+    CHECK_FALSE(platform::isJunction(dir.file("tasks")));
+    CHECK_FALSE(platform::isJunction(dir.file("types/task.yaml")));
+
+    Library library(dir.path);
+    // 联接指向库外：里面的 md 不是文档，联接自己也不进子文件夹树。
+    CHECK((list(library, "tasks") == std::vector<std::string>{"T-0001"}));
+    CHECK(library.info(false).collections[0].folders.empty());
+
+    std::system(("cmd /c rmdir " + quotedLink).c_str());
+    CHECK_FALSE(platform::isJunction(link));
+}
+#endif
+
+TEST_CASE("changes made outside are picked up by the next rescan") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001", "state: todo\n"));
+
+    Library library(dir.path);
+    const std::string before = library.document("T-0001", false)->rev;
+
+    dir.write("tasks/T-0002.md", test::task("T-0002"));
+    dir.write("tasks/T-0001.md", test::task("T-0001", "state: doing\n"));
+
+    // 读请求有节流：刚扫过，还没到下一次。
+    CHECK_THROWS_AS(library.document("T-0002", false), tickink::Error);
+
+    // refresh 强制重扫：新建的看得到，改过的 rev 变了。
+    CHECK(library.document("T-0002", true) != nullptr);
+    CHECK(library.document("T-0001", true)->rev != before);
+    CHECK(library.document("T-0001", true)->find("state")->value.text == "doing");
+    CHECK(library.readDocument("T-0001", true).body == "## 描述\n\n正文");
+
+    dir.remove("tasks/T-0002.md");
+    CHECK_THROWS_AS(library.document("T-0002", true), tickink::Error);
+}
+
+TEST_CASE("things that do not exist raise the documented errors") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+
+    try {
+        Library library(dir.path / "missing");
+        FAIL("a missing directory must not open");
+    } catch (const tickink::Error& e) {
+        CHECK(e.code == errors::kLibraryNotFound);
+    }
+
+    Library library(dir.path);
+    try {
+        library.collection("nope", false);
+        FAIL("a missing collection must not be found");
+    } catch (const tickink::Error& e) {
+        CHECK(e.code == errors::kCollectionNotFound);
+        CHECK(e.params == std::vector<Issue::Param>{{"collection", "nope"}});
+    }
+    try {
+        library.document("T-9999", false);
+        FAIL("a missing document must not be found");
+    } catch (const tickink::Error& e) {
+        CHECK(e.code == errors::kDocNotFound);
+    }
+    try {
+        library.backlinks("T-9999");
+        FAIL("backlinks for a missing document must not be found");
+    } catch (const tickink::Error& e) {
+        CHECK(e.code == errors::kDocNotFound);
+    }
+    // 第一版的反向链接是空的，接口先留出来。
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    REQUIRE(library.document("T-0001", true) != nullptr);
+    CHECK(library.backlinks("T-0001").empty());
+}
+
+TEST_CASE("attachments are only served from the attachment directories") {
+    test::TempDir dir;
+    dir.write("types/task.yaml", std::string("attachments: tasks/assets\n") + test::kTaskType);
+    dir.write("tasks/collection.yaml", test::kTasksCollection);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    dir.write("files/截图.png", "png");
+    dir.write("tasks/assets/a.png", "png");
+    dir.write("tasks/T-0001.md.bak", "secret");
+    dir.write("secret.txt", "secret");
+
+    Library library(dir.path);
+    CHECK(std::filesystem::equivalent(library.attachmentPath("files/截图.png"), dir.file("files/截图.png")));
+    CHECK(std::filesystem::equivalent(library.attachmentPath("tasks/assets/a.png"), dir.file("tasks/assets/a.png")));
+
+    for (const char* bad : {"../secret.txt", "tasks/T-0001.md", "tasks/T-0001.md.bak", "secret.txt", "/files/截图.png",
+                            "files/../secret.txt", "files/../../secret.txt", "files/a.png:x", "types/task.yaml"}) {
+        INFO(bad);
+        try {
+            library.attachmentPath(bad);
+            FAIL(std::string("must be rejected: ") + bad);
+        } catch (const tickink::Error& e) {
+            CHECK(e.code == errors::kPathInvalid);
+        }
+    }
+    try {
+        library.attachmentPath("files/missing.png");
+        FAIL("a missing attachment must not be found");
+    } catch (const tickink::Error& e) {
+        CHECK(e.code == errors::kNotFound);
+    }
+}

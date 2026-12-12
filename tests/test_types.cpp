@@ -1,0 +1,347 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "tickink/library/attachments.hpp"
+#include "tickink/library/library.hpp"
+#include "tickink/library/loader.hpp"
+#include "tickink/library/paths.hpp"
+#include "tickink/model/document.hpp"
+#include "tickink/model/issue.hpp"
+#include "tickink/model/lang.hpp"
+#include "tickink/model/scalar.hpp"
+#include "tickink/model/utf8.hpp"
+
+using namespace tickink;
+
+namespace {
+
+const Issue* find(const std::vector<Issue>& issues, std::string_view code) {
+    for (const Issue& issue : issues) {
+        if (issue.code == code) return &issue;
+    }
+    return nullptr;
+}
+
+// 只有一个字段定义的类型，外面套上最小可用的 frontmatter。
+TypeDef field(const std::string& definition) { return loadType("x", "fields:\n  f: " + definition + "\n", "types/x.yaml"); }
+
+}  // namespace
+
+TEST_CASE("a well-formed type definition loads") {
+    const TypeDef type = loadType(
+        "task",
+        "label: { zh-CN: 任务, en: Task }\n"
+        "bodyTemplate: |\n"
+        "  ## 描述\n"
+        "attachments: tasks/assets/\n"
+        "fields:\n"
+        "  title:\n"
+        "    type: string\n"
+        "    required: true\n"
+        "    label: { zh-CN: 标题, en: Title }\n"
+        "  state:\n"
+        "    type: enum\n"
+        "    values: [todo, doing, done]\n"
+        "    default: todo\n"
+        "    labels:\n"
+        "      todo: { zh-CN: 待办, en: To do }\n"
+        "  created: { type: datetime, managed: created }\n"
+        "unknownKey: ignored\n",
+        "types/task.yaml");
+
+    REQUIRE(type.valid());
+    CHECK(type.name == "task");
+    CHECK(type.file == "types/task.yaml");
+    CHECK(type.labelFor("zh-CN") == "任务");
+    CHECK(type.labelFor("en") == "Task");
+    CHECK(type.bodyTemplate == std::optional<std::string>("## 描述\n"));
+    // 结尾的斜杠被去掉。
+    CHECK(type.attachments == std::optional<std::string>("tasks/assets"));
+    REQUIRE(type.fields.size() == 3);
+    CHECK(type.fields[0].name == "title");
+    CHECK(type.fields[0].required);
+    CHECK(type.fields[0].labelFor("zh-CN") == "标题");
+    CHECK(type.fields[1].default_->text == "todo");
+    CHECK(type.fields[1].valueLabel("todo", "zh-CN") == "待办");
+    CHECK(type.fields[1].valueLabel("todo", "en") == "To do");
+    CHECK(type.fields[1].valueLabel("doing", "zh-CN") == "doing");  // 没有显示名的取值回到取值本身
+    CHECK(type.fields[2].managed == Managed::Created);
+    CHECK(type.field("state") == &type.fields[1]);
+    CHECK(type.field("nope") == nullptr);
+}
+
+TEST_CASE("labels fall back from the current language to English to the identifier") {
+    const TypeDef type = loadType("x", "label: 名字\nfields:\n  f: { type: string, label: { zh-CN: 字段 } }\n", "types/x.yaml");
+    CHECK(type.labelFor("en") == "名字");     // 字符串写法对所有语言都一样
+    CHECK(type.fields[0].labelFor("zh-CN") == "字段");
+    CHECK(type.fields[0].labelFor("en") == "f");  // 没有英文就回到字段名
+
+    const TypeDef bare = loadType("x", "fields:\n  f: { type: enum, values: [a, b] }\n", "types/x.yaml");
+    CHECK(bare.labelFor("zh-CN") == "x");
+    CHECK(bare.fields[0].valueLabel("a", "en") == "a");
+}
+
+TEST_CASE("language tags are reduced to the two interface languages") {
+    CHECK(normalizeLanguage("zh-CN") == "zh-CN");
+    CHECK(normalizeLanguage("zh-TW") == "zh-CN");
+    CHECK(normalizeLanguage("zh-HK") == "zh-CN");
+    CHECK(normalizeLanguage("zh") == "zh-CN");
+    CHECK(normalizeLanguage("ZH-tw") == "zh-CN");
+    CHECK(normalizeLanguage("en-US") == "en");
+    CHECK(normalizeLanguage("fr") == "en");
+    CHECK(normalizeLanguage("") == "en");
+}
+
+TEST_CASE("problems in a type definition are reported with file and line") {
+    struct Case {
+        const char* name;
+        std::string definition;
+        std::string_view code;
+    };
+    const Case cases[] = {
+        {"unknown field type", "{ type: colour }", issue_code::kTypeFieldTypeUnknown},
+        {"no field type", "{ required: true }", issue_code::kTypeFieldInvalid},
+        {"field is not a mapping", "string", issue_code::kTypeFieldInvalid},
+        {"enum without values", "{ type: enum }", issue_code::kTypeEnumNoValues},
+        {"enum with an empty list", "{ type: enum, values: [] }", issue_code::kTypeEnumNoValues},
+        {"duplicate enum value", "{ type: enum, values: [a, b, a] }", issue_code::kTypeEnumDuplicateValue},
+        {"enum value is not an identifier", "{ type: enum, values: [Not-Lower] }", issue_code::kTypeEnumValueInvalid},
+        {"enum value is a yaml 1.1 boolean", "{ type: enum, values: [on, off] }", issue_code::kTypeEnumValueAmbiguous},
+        {"enum value is a yaml 1.1 null word", "{ type: enum, values: [n, null] }", issue_code::kTypeEnumValueAmbiguous},
+        {"default is not one of the values", "{ type: enum, values: [a], default: b }",
+         issue_code::kTypeEnumDefaultNotInValues,},
+        {"default does not fit the type", "{ type: number, default: abc }", issue_code::kTypeFieldDefaultInvalid},
+        {"managed on a non-datetime field", "{ type: string, managed: updated }", issue_code::kTypeManagedNotDatetime},
+        {"managed value is unknown", "{ type: datetime, managed: sometime }", issue_code::kTypeManagedInvalid},
+        {"required is not a boolean", "{ type: string, required: yes }", issue_code::kTypeFieldInvalid},
+        {"label is not text", "{ type: string, label: [a, b] }", issue_code::kTypeLabelInvalid},
+        {"labels is not a mapping", "{ type: enum, values: [a], labels: [a] }", issue_code::kTypeLabelsInvalid},
+    };
+    for (const Case& item : cases) {
+        INFO(item.name);
+        const TypeDef type = field(item.definition);
+        const Issue* issue = find(type.issues, item.code);
+        REQUIRE(issue != nullptr);
+        // fields: 在第 1 行，字段定义在第 2 行。
+        CHECK(issue->file == "types/x.yaml");
+        CHECK(issue->line == 2);
+        CHECK_FALSE(type.valid());
+    }
+
+    // created 和 updated 只能由引擎托管，而且各管各的。
+    const auto named = [](const std::string& definition) {
+        return loadType("x", "fields:\n  " + definition + "\n", "types/x.yaml");
+    };
+    REQUIRE(find(named("created: { type: datetime }").issues, issue_code::kTypeManagedRequired) != nullptr);
+    REQUIRE(find(named("created: { type: datetime, managed: updated }").issues, issue_code::kTypeManagedRequired) !=
+            nullptr);
+    REQUIRE(find(named("updated: { type: string }").issues, issue_code::kTypeManagedRequired) != nullptr);
+    CHECK(named("updated: { type: datetime, managed: updated }").valid());
+    // 别的名字也可以托管。
+    CHECK(field("{ type: datetime, managed: updated }").valid());
+}
+
+TEST_CASE("system keys cannot be declared as fields") {
+    for (const char* name : {"type", "tags", "id", "folder"}) {
+        const TypeDef type = loadType("x", std::string("fields:\n  ") + name + ": { type: string }\n", "types/x.yaml");
+        INFO(name);
+        REQUIRE(find(type.issues, issue_code::kTypeFieldNameInvalid) != nullptr);
+    }
+    const TypeDef type = loadType("x", "fields:\n  Upper: { type: string }\n", "types/x.yaml");
+    REQUIRE(find(type.issues, issue_code::kTypeFieldNameInvalid) != nullptr);
+}
+
+TEST_CASE("attachment directories are validated") {
+    const auto attachments = [](const std::string& path) {
+        return loadType("x", "attachments: " + path + "\nfields: {}\n", "types/x.yaml");
+    };
+    for (const char* bad : {"/abs", "../out", "types", "types/task", ".hidden", "tasks/.hidden", "tasks\\assets", "a//b",
+                            "CON", "tasks/CON/a", "tasks/a."}) {
+        INFO(bad);
+        const TypeDef type = attachments(bad);
+        REQUIRE(find(type.issues, issue_code::kTypeAttachmentsInvalid) != nullptr);
+        CHECK_FALSE(type.valid());
+    }
+    // 结尾的空格和冒号要加引号才写得进 YAML。
+    CHECK(find(attachments("\"tasks/a \"").issues, issue_code::kTypeAttachmentsInvalid) != nullptr);
+    CHECK(find(attachments("\"tasks/a:\"").issues, issue_code::kTypeAttachmentsInvalid) != nullptr);
+    CHECK(attachments("tasks/assets").attachments == std::optional<std::string>("tasks/assets"));
+    CHECK(attachments("files/图片").valid());
+}
+
+TEST_CASE("type files that cannot be parsed are reported") {
+    const TypeDef broken = loadType("x", "fields:\n  f: { type: string\n", "types/x.yaml");
+    REQUIRE(find(broken.issues, issue_code::kTypeYamlSyntax) != nullptr);
+
+    const TypeDef notMapping = loadType("x", "- a\n", "types/x.yaml");
+    REQUIRE(find(notMapping.issues, issue_code::kTypeNotMapping) != nullptr);
+
+    const TypeDef badName = loadType("Task", "fields: {}\n", "types/Task.yaml");
+    REQUIRE(find(badName.issues, issue_code::kTypeNameInvalid) != nullptr);
+
+    const TypeDef empty = loadType("x", "", "types/x.yaml");
+    CHECK_FALSE(empty.valid());
+
+    const TypeDef noFields = loadType("x", "label: 名字\n", "types/x.yaml");
+    CHECK(noFields.valid());
+}
+
+TEST_CASE("values are checked against field types") {
+    const FieldDef text = field("{ type: string }").fields[0];
+    CHECK(conformsToType(ConfigValue::makeScalar("a b", ScalarStyle::Plain, 0), FieldType::String, text));
+    CHECK_FALSE(conformsToType(ConfigValue::makeScalar("a\nb", ScalarStyle::Plain, 0), FieldType::String, text));
+    CHECK_FALSE(conformsToType(ConfigValue::makeScalar("", ScalarStyle::Plain, 0), FieldType::String, text));
+    CHECK(conformsToType(ConfigValue::makeScalar("", ScalarStyle::DoubleQuoted, 0), FieldType::String, text));
+
+    const TypeDef enums = field("{ type: enum, values: [a, b] }");
+    CHECK(conformsToType(ConfigValue::makeScalar("a", ScalarStyle::Plain, 0), FieldType::Enum, enums.fields[0]));
+    CHECK_FALSE(conformsToType(ConfigValue::makeScalar("c", ScalarStyle::Plain, 0), FieldType::Enum, enums.fields[0]));
+
+    const TypeDef refs = field("{ type: refs }");
+    ConfigValue list;
+    list.kind = ConfigValue::Kind::Sequence;
+    list.sequence.push_back(ConfigValue::makeScalar("T-0001", ScalarStyle::Plain, 0));
+    CHECK(conformsToType(list, FieldType::Refs, refs.fields[0]));
+    CHECK_FALSE(conformsToType(ConfigValue::makeScalar("T-0001", ScalarStyle::Plain, 0), FieldType::Refs, refs.fields[0]));
+}
+
+TEST_CASE("scalars are typed by the yaml 1.2 core schema") {
+    CHECK(parseBoolean("true").value());
+    CHECK_FALSE(parseBoolean("FALSE").value());
+    CHECK_FALSE(parseBoolean("yes").has_value());
+    CHECK_FALSE(parseBoolean("on").has_value());
+
+    CHECK(parseNumber("42")->integer);
+    CHECK(parseNumber("42")->asInteger == 42);
+    CHECK(parseNumber("-7")->asInteger == -7);
+    CHECK(parseNumber("0x1F")->asInteger == 31);
+    CHECK(parseNumber("0o17")->asInteger == 15);
+    CHECK_FALSE(parseNumber("1.5")->integer);
+    CHECK(parseNumber("1e3")->asReal == 1000.0);
+    CHECK_FALSE(parseNumber("1e").has_value());
+    CHECK_FALSE(parseNumber(".").has_value());
+    CHECK_FALSE(parseNumber("abc").has_value());
+    CHECK_FALSE(parseNumber("").has_value());
+    CHECK_FALSE(parseNumber("99999999999999999999").has_value());
+    CHECK(parseNumber("-9223372036854775808")->asInteger == std::numeric_limits<std::int64_t>::min());
+    CHECK_FALSE(parseNumber("-9223372036854775809").has_value());
+
+    CHECK(classifyScalar("~") == ScalarType::Null);
+    CHECK(classifyScalar("null") == ScalarType::Null);
+    CHECK(classifyScalar("TRUE") == ScalarType::Boolean);
+    CHECK(classifyScalar("0012") == ScalarType::Integer);
+    CHECK(classifyScalar("1.5") == ScalarType::Float);
+    CHECK(classifyScalar("T-0001") == ScalarType::String);
+    CHECK(classifyScalar("yes") == ScalarType::String);
+
+    CHECK(isDate("2026-12-20"));
+    CHECK(isDate("2024-02-29"));
+    CHECK_FALSE(isDate("2026-02-29"));
+    CHECK_FALSE(isDate("2026-13-01"));
+    CHECK_FALSE(isDate("2026-1-1"));
+    CHECK(isDatetime("2026-12-09T05:00:00Z"));
+    CHECK_FALSE(isDatetime("2026-12-09T24:00:00Z"));
+    CHECK_FALSE(isDatetime("2026-12-09T05:00:00"));
+    CHECK_FALSE(isDatetime("2026-12-09 05:00:00Z"));
+}
+
+TEST_CASE("document numbers are parsed and compared by their numeric part") {
+    REQUIRE(parseDocNumber("T-0001").has_value());
+    REQUIRE(parseDocNumber("AB12-0001").has_value());
+    REQUIRE(parseDocNumber("TOOL-0001").has_value());  // 前缀最多 4 个字符
+    CHECK(parseDocNumber("T-00001")->digits == "00001");
+
+    for (const char* bad : {"t-0001", "T-123", "T-0001.md", "TOOLONG-0001", "TOOL5-0001", "T0001", "T-", "-0001", "T-000a",
+                            "1T-0001"}) {
+        INFO(bad);
+        CHECK_FALSE(parseDocNumber(bad).has_value());
+    }
+
+    // 不按字符串比较，否则 T-10000 会排在 T-9999 前面。
+    CHECK(compareDocIds("T-9999", "T-10000") < 0);
+    CHECK(compareDocIds("T-0002", "T-00010") < 0);
+    CHECK(compareDocIds("T-0002", "T-0002") == 0);
+    CHECK(compareDocIds("AB12-0001", "T-0001") < 0);  // 前缀按码位比
+    // 编号在路径型 id 之前，路径型 id 之间按码位比较。
+    CHECK(compareDocIds("T-0001", "~tasks/x.md") < 0);
+    CHECK(compareDocIds("~tasks/a.md", "~tasks/b.md") < 0);
+
+    CHECK(isPathDocId("~tasks/会议记录.md"));
+    CHECK_FALSE(isPathDocId("T-0001"));
+    CHECK(pathDocId("tasks/会议记录.md") == "~tasks/会议记录.md");
+}
+
+TEST_CASE("relative paths are normalized without touching the file system") {
+    CHECK(normalizeConfigPath("a/b/c") == std::optional<std::string>("a/b/c"));
+    CHECK(normalizeConfigPath("tasks/assets/") == std::optional<std::string>("tasks/assets"));
+    CHECK(normalizeConfigPath("a/./b") == std::optional<std::string>("a/b"));
+    for (const char* bad : {"", "/a", "a/../b", "..", "a//b", " a", "a ", "a\\b", "C:/x", "a/b:", "CON", "com1.txt",
+                            "a/NUL", "a/b.", "a/b "}) {
+        INFO(bad);
+        CHECK_FALSE(normalizeConfigPath(bad).has_value());
+    }
+
+    std::string out;
+    REQUIRE(resolveRelative("tasks/官网改版", "../../files/截图.png", out));
+    CHECK(out == "files/截图.png");
+    REQUIRE(resolveRelative("tasks", "T-0002.md", out));
+    CHECK(out == "tasks/T-0002.md");
+    REQUIRE(resolveRelative("tasks/a/b", "/files/x.png", out));
+    CHECK(out == "files/x.png");
+    CHECK_FALSE(resolveRelative("tasks", "../../outside.md", out));
+    CHECK_FALSE(resolveRelative("", "", out));
+
+    CHECK(isUnderDirectory("files", "files"));
+    CHECK(isUnderDirectory("files/a/b.png", "files"));
+    CHECK_FALSE(isUnderDirectory("files2/a.png", "files"));
+    CHECK(isUnderDirectory("anything", ""));
+}
+
+TEST_CASE("attachments are served inline only for the whitelisted types") {
+    CHECK(inlineAttachmentType("png") == std::optional<std::string_view>("image/png"));
+    CHECK(inlineAttachmentType("pdf") == std::optional<std::string_view>("application/pdf"));
+    // 浏览器会把它们当文档执行，只能下载。
+    CHECK_FALSE(inlineAttachmentType("svg").has_value());
+    CHECK_FALSE(inlineAttachmentType("html").has_value());
+    CHECK_FALSE(inlineAttachmentType("xml").has_value());
+    CHECK_FALSE(inlineAttachmentType("").has_value());
+
+    // 上传白名单和提供白名单是同一份名单。
+    CHECK(isUploadableExtension("PNG"));
+    CHECK(isUploadableExtension("webm"));
+    CHECK_FALSE(isUploadableExtension("svg"));
+    CHECK_FALSE(isUploadableExtension("zip"));
+}
+
+TEST_CASE("utf-8 validation is strict") {
+    CHECK(isValidUtf8(""));
+    CHECK(isValidUtf8("plain ascii"));
+    CHECK(isValidUtf8("中文"));
+    CHECK(isValidUtf8("\xF0\x9F\x98\x80"));  // emoji
+    CHECK_FALSE(isValidUtf8("\xFF"));
+    CHECK_FALSE(isValidUtf8("\xC3"));              // 截断
+    CHECK_FALSE(isValidUtf8("\xC0\x80"));          // 过长编码
+    CHECK_FALSE(isValidUtf8("\xED\xA0\x80"));      // 代理区
+    CHECK_FALSE(isValidUtf8("\xF4\x90\x80\x80"));  // 超出 U+10FFFF
+
+    CHECK(asciiContainsIgnoreCase("Hello", "ell"));
+    CHECK(asciiContainsIgnoreCase("Hello", "HELLO"));
+    CHECK_FALSE(asciiContainsIgnoreCase("Hello", "world"));
+    CHECK(asciiContainsIgnoreCase("任务 T-0001", "t-000"));
+    CHECK(asciiEqualIgnoreCase("LocalHost", "localhost"));
+}
+
+TEST_CASE("the revision hash is stable and prints as sixteen hex digits") {
+    const std::uint64_t a = hashContent("---\ntype: task\n---\n");
+    CHECK(a == hashContent("---\ntype: task\n---\n"));
+    CHECK(a != hashContent("---\ntype: task\n---\n\n"));
+    CHECK(revToString(0) == "0000000000000000");
+    CHECK(revToString(0x0123456789ABCDEFULL) == "0123456789abcdef");
+    CHECK(revToString(a).size() == 16);
+}

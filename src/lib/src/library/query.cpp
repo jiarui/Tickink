@@ -1,0 +1,344 @@
+#include <algorithm>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "tickink/library/validate.hpp"
+#include "tickink/model/error.hpp"
+#include "tickink/model/issue.hpp"
+#include "tickink/model/scalar.hpp"
+#include "tickink/model/utf8.hpp"
+
+namespace tickink {
+
+namespace {
+
+constexpr int kMaxPageSize = 500;
+
+struct Column {
+    enum class Kind : std::uint8_t { Id, Folder, Tags, Field };
+    Kind kind = Kind::Field;
+    const FieldDef* field = nullptr;
+};
+
+// 一个列名：系统列 id、folder、tags 之外，必须是类型里声明的字段。
+Column columnOf(std::string_view name, const TypeDef& type) {
+    if (name == "id") return {Column::Kind::Id, nullptr};
+    if (name == "folder") return {Column::Kind::Folder, nullptr};
+    if (name == "tags") return {Column::Kind::Tags, nullptr};
+    if (const FieldDef* field = type.field(name)) return {Column::Kind::Field, field};
+    throwError(errors::kBadRequest, "unknown field '" + std::string(name) + "'", {{"field", std::string(name)}});
+}
+
+bool isList(const Column& column) {
+    return column.kind == Column::Kind::Tags ||
+           (column.kind == Column::Kind::Field && column.field->type == FieldType::Refs);
+}
+
+bool isSortable(const Column& column) {
+    if (isList(column)) return false;
+    return column.kind != Column::Kind::Field || column.field->type != FieldType::Refs;
+}
+
+void validateQuery(const Query& query, const TypeDef& type) {
+    if (query.page < 1) throwError(errors::kBadRequest, "page must start at 1");
+    if (query.pageSize < 1 || query.pageSize > kMaxPageSize) {
+        throwError(errors::kBadRequest, "pageSize must be between 1 and " + std::to_string(kMaxPageSize));
+    }
+    for (const Condition& condition : query.conditions) {
+        const Column column = columnOf(condition.field, type);
+        bool ok = true;
+        switch (condition.op) {
+            case Condition::Op::Unset: ok = true; break;
+            case Condition::Op::In: ok = !isList(column) && !condition.values.empty(); break;
+            case Condition::Op::Contains: ok = isList(column) && !condition.values.empty(); break;
+            case Condition::Op::Range: {
+                const FieldType field = column.kind == Column::Kind::Field ? column.field->type : FieldType::String;
+                ok = !isList(column) && (condition.from.empty() || condition.to.empty() || condition.from <= condition.to);
+                if (column.kind == Column::Kind::Field) {
+                    ok = ok && (field == FieldType::Date || field == FieldType::Datetime || field == FieldType::Number);
+                }
+                break;
+            }
+        }
+        if (!ok) {
+            throwError(errors::kBadRequest, "condition does not fit field '" + condition.field + "'");
+        }
+    }
+    for (const SortKey& key : query.sort) {
+        const Column column = columnOf(key.field, type);
+        if (!isSortable(column)) {
+            throwError(errors::kBadRequest, "cannot sort by '" + key.field + "'", {{"field", key.field}});
+        }
+    }
+}
+
+bool containsValue(const std::vector<std::string>& list, std::string_view value) {
+    return std::find(list.begin(), list.end(), value) != list.end();
+}
+
+bool containsAll(const std::vector<std::string>& list, const std::vector<std::string>& wanted) {
+    for (const std::string& item : wanted) {
+        if (!containsValue(list, item)) return false;
+    }
+    return true;
+}
+
+bool conditionHolds(const DocumentData& doc, const Column& column, const Condition& condition) {
+    if (column.kind == Column::Kind::Tags) {
+        switch (condition.op) {
+            case Condition::Op::Unset: return doc.tags.empty();
+            case Condition::Op::Contains: return containsAll(doc.tags, condition.values);
+            case Condition::Op::In:
+                for (const std::string& value : condition.values) {
+                    if (containsValue(doc.tags, value)) return true;
+                }
+                return false;
+            case Condition::Op::Range: return false;
+        }
+    }
+
+    if (column.kind == Column::Kind::Id || column.kind == Column::Kind::Folder) {
+        const std::string_view text = column.kind == Column::Kind::Id ? std::string_view(doc.id)
+                                                                       : std::string_view(doc.folder);
+        switch (condition.op) {
+            case Condition::Op::In: return containsValue(condition.values, text);
+            case Condition::Op::Range:
+                return (condition.from.empty() || text >= condition.from) &&
+                       (condition.to.empty() || text <= condition.to);
+            case Condition::Op::Unset:
+            case Condition::Op::Contains: return false;
+        }
+    }
+
+    const frontmatter::KeyBlock* block = doc.find(column.field->name);
+    if (condition.op == Condition::Op::Unset) return block == nullptr || block->value.isNullish();
+    if (block == nullptr || block->value.isNullish()) return false;
+
+    if (column.field->type == FieldType::Refs) {
+        const std::optional<std::vector<std::string>> list = block->value.stringList();
+        return list && condition.op == Condition::Op::Contains && containsAll(*list, condition.values);
+    }
+    if (!block->value.isScalar()) return false;
+    const std::string& text = block->value.text;
+
+    switch (condition.op) {
+        case Condition::Op::In: return containsValue(condition.values, text);
+        case Condition::Op::Range:
+            if (column.field->type == FieldType::Number) {
+                const std::optional<Number> value = parseNumber(text);
+                if (!value) return false;
+                if (!condition.from.empty()) {
+                    const std::optional<Number> from = parseNumber(condition.from);
+                    if (!from || value->asReal < from->asReal) return false;
+                }
+                if (!condition.to.empty()) {
+                    const std::optional<Number> to = parseNumber(condition.to);
+                    if (!to || value->asReal > to->asReal) return false;
+                }
+                return true;
+            }
+            // 日期和时间是定长的 ISO 写法，按字典序比较就是按时间比较。
+            return (condition.from.empty() || text >= condition.from) && (condition.to.empty() || text <= condition.to);
+        case Condition::Op::Contains:
+        case Condition::Op::Unset: return false;
+    }
+    return false;
+}
+
+// skip 是一个字段名：不算它上面的条件。聚合时用它把“自己这个维度”摘出去。
+bool matches(const DocumentData& doc, const TypeDef& type, const Query& query, std::string_view skip) {
+    if (!query.keyword.empty() && !asciiContainsIgnoreCase(doc.title, query.keyword) &&
+        !asciiContainsIgnoreCase(doc.id, query.keyword)) {
+        return false;
+    }
+    if (!query.folder.empty() && doc.folder != query.folder) return false;
+    if (skip != "tags" && !containsAll(doc.tags, query.tags)) return false;
+    for (const Condition& condition : query.conditions) {
+        if (condition.field == skip) continue;
+        if (!conditionHolds(doc, columnOf(condition.field, type), condition)) return false;
+    }
+    return true;
+}
+
+struct SortValue {
+    bool missing = true;
+    double number = 0.0;
+    std::string_view text;
+};
+
+SortValue sortValue(const DocumentData& doc, const Column& column) {
+    // id 列用加载时算好的比较键，它的字节顺序就是 id 的顺序。
+    if (column.kind == Column::Kind::Id) return {false, 0.0, doc.sortKey};
+    if (column.kind == Column::Kind::Folder) return {false, 0.0, doc.folder};
+    if (column.kind != Column::Kind::Field) return {};
+
+    const frontmatter::KeyBlock* block = doc.find(column.field->name);
+    if (block == nullptr || !block->value.isScalar() || block->value.isNullish()) return {};
+    if (column.field->type == FieldType::Number) {
+        const std::optional<Number> value = parseNumber(block->value.text);
+        if (!value) return {};
+        return {false, value->asReal, std::string_view()};
+    }
+    return {false, 0.0, block->value.text};
+}
+
+int compareText(std::string_view a, std::string_view b) {
+    // 合法的 UTF-8 按字节比较就是按码位比较。
+    return a == b ? 0 : (a < b ? -1 : 1);
+}
+
+// 两个都有值的行按这个列比。调用处已经把缺值的行挑出去了。
+int compareValues(const SortValue& x, const SortValue& y, const Column& column) {
+    switch (column.kind) {
+        case Column::Kind::Id: return compareText(x.text, y.text);
+        case Column::Kind::Folder: return compareText(x.text, y.text);
+        case Column::Kind::Tags: return 0;
+        case Column::Kind::Field: break;
+    }
+
+    switch (column.field->type) {
+        case FieldType::Number: return x.number < y.number ? -1 : (x.number > y.number ? 1 : 0);
+        case FieldType::Boolean:
+            // false 排在 true 前面。
+            return (x.text == "true" ? 1 : 0) - (y.text == "true" ? 1 : 0);
+        case FieldType::Enum: {
+            // 按取值表里的顺序。
+            const int ix = column.field->valueIndex(x.text);
+            const int iy = column.field->valueIndex(y.text);
+            return ix < iy ? -1 : (ix > iy ? 1 : 0);
+        }
+        case FieldType::Ref: return compareDocIds(x.text, y.text);
+        default: return compareText(x.text, y.text);
+    }
+}
+
+const CollectionDef& requireCollection(const LibraryState& state, const std::string& name) {
+    const CollectionDef* collection = state.collection(name);
+    if (collection == nullptr) {
+        throwError(errors::kCollectionNotFound, "collection does not exist: " + name, {{"collection", name}});
+    }
+    return *collection;
+}
+
+// 集合的文档在快照里是连续的一段。
+std::pair<std::size_t, std::size_t> collectionRange(const LibraryState& state, const std::string& name) {
+    const auto begin = std::lower_bound(
+        state.docs.begin(), state.docs.end(), name,
+        [](const std::shared_ptr<const DocumentData>& doc, const std::string& key) { return doc->collection < key; });
+    const auto end = std::upper_bound(
+        begin, state.docs.end(), name,
+        [](const std::string& key, const std::shared_ptr<const DocumentData>& doc) { return key < doc->collection; });
+    return {static_cast<std::size_t>(begin - state.docs.begin()), static_cast<std::size_t>(end - state.docs.begin())};
+}
+
+}  // namespace
+
+Page<std::shared_ptr<const DocumentData>> Library::query(const Query& query, bool refresh) {
+    const std::shared_ptr<const LibraryState> state = fresh(refresh);
+    const CollectionDef& collection = requireCollection(*state, query.collection);
+
+    // 集合的配置有错误时照样能列出文档，只是没有字段可以筛和排。
+    static const TypeDef kNoType;
+    const TypeDef* type = state->type(collection.typeName);
+    const TypeDef& fields = type != nullptr ? *type : kNoType;
+    validateQuery(query, fields);
+
+    const auto [begin, end] = collectionRange(*state, query.collection);
+
+    std::vector<std::shared_ptr<const DocumentData>> found;
+    for (std::size_t i = begin; i < end; ++i) {
+        if (matches(*state->docs[i], fields, query, std::string_view())) found.push_back(state->docs[i]);
+    }
+
+    // 次级键固定是 id 升序，翻页才不会重复或漏行。
+    std::vector<Column> columns;
+    for (const SortKey& key : query.sort) columns.push_back(columnOf(key.field, fields));
+    std::stable_sort(found.begin(), found.end(), [&](const auto& a, const auto& b) {
+        for (std::size_t i = 0; i < columns.size(); ++i) {
+            // 缺值的行排在最后，和升降无关：先比“缺不缺”，再按方向比值。
+            const SortValue x = sortValue(*a, columns[i]);
+            const SortValue y = sortValue(*b, columns[i]);
+            if (x.missing || y.missing) {
+                if (x.missing != y.missing) return y.missing;
+            } else {
+                int c = compareValues(x, y, columns[i]);
+                if (query.sort[i].descending) c = -c;
+                if (c != 0) return c < 0;
+            }
+        }
+        return a->sortKey < b->sortKey;
+    });
+
+    Page<std::shared_ptr<const DocumentData>> page;
+    page.total = found.size();
+    page.page = query.page;
+    page.pageSize = query.pageSize;
+    const std::size_t first = static_cast<std::size_t>(query.page - 1) * static_cast<std::size_t>(query.pageSize);
+    if (first < found.size()) {
+        const std::size_t last = (std::min)(first + static_cast<std::size_t>(query.pageSize), found.size());
+        page.items.assign(found.begin() + static_cast<std::ptrdiff_t>(first), found.begin() + static_cast<std::ptrdiff_t>(last));
+    }
+    return page;
+}
+
+Facets Library::facets(const Query& query, bool refresh) {
+    const std::shared_ptr<const LibraryState> state = fresh(refresh);
+    const CollectionDef& collection = requireCollection(*state, query.collection);
+
+    static const TypeDef kNoType;
+    const TypeDef* type = state->type(collection.typeName);
+    const TypeDef& fields = type != nullptr ? *type : kNoType;
+    validateQuery(query, fields);
+
+    const auto [begin, end] = collectionRange(*state, query.collection);
+
+    // 除某个维度之外的其余条件。
+    const auto count = [&](std::string_view skip, const auto& onDoc) {
+        for (std::size_t i = begin; i < end; ++i) {
+            const DocumentData& doc = *state->docs[i];
+            if (matches(doc, fields, query, skip)) onDoc(doc);
+        }
+    };
+
+    Facets out;
+    count(std::string_view(), [&](const DocumentData&) { ++out.total; });
+
+    // 标签：按码位排序。
+    std::map<std::string, std::size_t> tagCounts;
+    count("tags", [&](const DocumentData& doc) {
+        for (const std::string& tag : doc.tags) ++tagCounts[tag];
+    });
+    for (const auto& entry : tagCounts) out.tags.push_back(FacetValue{entry.first, entry.second});
+
+    // 每个 enum 字段一项。取值按声明顺序排列，没出现的也在，计数是 0。
+    for (const FieldDef& field : fields.fields) {
+        if (field.type != FieldType::Enum) continue;
+        FieldFacet facet;
+        facet.field = field.name;
+        facet.values.reserve(field.values.size());
+        std::map<std::string, std::size_t> valueCounts;
+        count(field.name, [&](const DocumentData& doc) {
+            const frontmatter::KeyBlock* block = doc.find(field.name);
+            if (block == nullptr || block->value.isNullish()) {
+                ++facet.unset;
+            } else if (block->value.isScalar()) {
+                ++valueCounts[block->value.text];
+            }
+        });
+        // 每个 enum 字段的取值计数。
+        for (const std::string& value : field.values) {
+            const auto found = valueCounts.find(value);
+            facet.values.push_back(FacetValue{value, found != valueCounts.end() ? found->second : 0});
+        }
+        // 取值表之外也记下来（手写进去的非法取值），排在最后，筛出来才好修。
+        for (const auto& entry : valueCounts) {
+            if (field.valueIndex(entry.first) < 0) facet.values.push_back(FacetValue{entry.first, entry.second});
+        }
+        out.fields.push_back(std::move(facet));
+    }
+    return out;
+}
+
+}  // namespace tickink

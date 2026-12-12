@@ -1,0 +1,194 @@
+#include "tickink/host/serialize.hpp"
+
+#include <functional>
+#include <utility>
+
+#include "tickink/model/issue.hpp"
+#include "tickink/model/scalar.hpp"
+#include "tickink/model/types.hpp"
+
+namespace tickink::host {
+
+namespace {
+
+nlohmann::json paramsToJson(const std::vector<Issue::Param>& params) {
+    nlohmann::json out = nlohmann::json::object();
+    for (const Issue::Param& param : params) out[param.first] = param.second;
+    return out;
+}
+
+nlohmann::json issuesToJson(const std::vector<Issue>& issues) {
+    nlohmann::json out = nlohmann::json::array();
+    for (const Issue& issue : issues) out.push_back(toJson(issue));
+    return out;
+}
+
+}  // namespace
+
+nlohmann::json toJson(const Issue& issue) {
+    return {
+        {"severity", issue.isError() ? "error" : "warning"},
+        {"file", issue.file},
+        {"line", issue.line},
+        {"code", issue.code},
+        {"params", paramsToJson(issue.params)},
+        {"detail", issue.detail},
+    };
+}
+
+nlohmann::json toJson(const ConfigValue& value) {
+    switch (value.kind) {
+        case ConfigValue::Kind::Null: return nullptr;
+        case ConfigValue::Kind::Sequence: {
+            nlohmann::json out = nlohmann::json::array();
+            for (const ConfigValue& item : value.sequence) out.push_back(toJson(item));
+            return out;
+        }
+        case ConfigValue::Kind::Mapping: {
+            nlohmann::json out = nlohmann::json::object();
+            for (const auto& entry : value.mapping) out[entry.first] = toJson(entry.second);
+            return out;
+        }
+        case ConfigValue::Kind::Scalar: break;
+    }
+
+    // 块标量（| 和 >）写出来就是一段文字，不看它像不像数字。
+    if (value.style != ScalarStyle::Plain) return value.text;
+    switch (classifyScalar(value.text)) {
+        case ScalarType::Null: return nullptr;
+        case ScalarType::Boolean: return *parseBoolean(value.text);
+        case ScalarType::Integer: return parseNumber(value.text)->asInteger;
+        case ScalarType::Float: return parseNumber(value.text)->asReal;
+        case ScalarType::String: break;
+    }
+    return value.text;
+}
+
+nlohmann::json fieldToJson(const ConfigValue& value, const FieldDef& field) {
+    if (field.type == FieldType::Refs) {
+        if (auto list = value.stringList()) {
+            nlohmann::json out = nlohmann::json::array();
+            for (const std::string& item : *list) out.push_back(item);
+            return out;
+        }
+        return toJson(value);
+    }
+    // 数字和布尔按数值给，其余都是字符串：日期、时间、枚举取值、编号在文件里本来就是文本。
+    if (value.isScalar() && !value.isNullish()) {
+        if (field.type == FieldType::Number) {
+            if (auto number = parseNumber(value.text)) {
+                return number->integer ? nlohmann::json(number->asInteger) : nlohmann::json(number->asReal);
+            }
+        }
+        if (field.type == FieldType::Boolean) {
+            if (auto flag = parseBoolean(value.text)) return *flag;
+        }
+        return value.text;
+    }
+    return toJson(value);
+}
+
+nlohmann::json toJson(const TypeDef& type, std::string_view lang) {
+    nlohmann::json fields = nlohmann::json::array();
+    for (const FieldDef& field : type.fields) {
+        nlohmann::json labels = nlohmann::json::object();
+        for (const std::string& value : field.values) labels[value] = field.valueLabel(value, lang);
+
+        nlohmann::json entry = {
+            {"name", field.name},
+            {"type", fieldName(field.type)},
+            {"required", field.required},
+            {"label", field.labelFor(lang)},
+        };
+        if (field.default_) entry["default"] = fieldToJson(*field.default_, field);
+        if (!field.values.empty()) entry["values"] = field.values;
+        if (!labels.empty()) entry["labels"] = std::move(labels);
+        switch (field.managed) {
+            case Managed::Created: entry["managed"] = "created"; break;
+            case Managed::Updated: entry["managed"] = "updated"; break;
+            case Managed::None: break;
+        }
+        fields.push_back(std::move(entry));
+    }
+
+    nlohmann::json out = {
+        {"name", type.name},
+        {"label", type.labelFor(lang)},
+        {"valid", type.valid()},
+        {"fields", std::move(fields)},
+        {"issues", issuesToJson(type.issues)},
+    };
+    if (type.attachments) out["attachments"] = *type.attachments;
+    if (type.bodyTemplate) out["bodyTemplate"] = *type.bodyTemplate;
+    return out;
+}
+
+nlohmann::json toJson(const CollectionDef& collection, std::string_view /*lang*/) {
+    std::function<nlohmann::json(const std::vector<FolderInfo>&)> folders = [&](const auto& items) {
+        nlohmann::json out = nlohmann::json::array();
+        for (const FolderInfo& item : items) {
+            out.push_back({{"path", item.path}, {"docCount", item.docCount}, {"children", folders(item.children)}});
+        }
+        return out;
+    };
+
+    return {
+        {"name", collection.name},
+        {"type", collection.typeName},
+        {"idPrefix", collection.idPrefix},
+        {"storage", collection.storage},
+        {"defaultView", collection.defaultView},
+        {"views", toJson(collection.views)},
+        {"render", {{"rawHtml", collection.rawHtml}}},
+        {"configError", collection.configError},
+        {"docCount", collection.docCount},
+        {"folders", folders(collection.folders)},
+        {"issues", issuesToJson(collection.issues)},
+    };
+}
+
+nlohmann::json toJson(const DocumentData& doc, const TypeDef* type, std::string_view lang) {
+    (void)lang;
+    nlohmann::json fields = nlohmann::json::object();
+    if (doc.frontmatter != nullptr) {
+        for (const frontmatter::KeyBlock& block : doc.frontmatter->blocks) {
+            if (block.key == "tags" || block.key == "type") continue;
+            const FieldDef* field = type != nullptr ? type->field(block.key) : nullptr;
+            // 重复的键只给第一个。
+            if (fields.contains(block.key)) continue;
+            fields[block.key] = field != nullptr ? fieldToJson(block.value, *field) : toJson(block.value);
+        }
+    }
+
+    nlohmann::json tags = nlohmann::json::array();
+    for (const std::string& tag : doc.tags) tags.push_back(tag);
+
+    return {
+        {"id", doc.id},
+        {"rev", doc.rev},
+        {"collection", doc.collection},
+        {"folder", doc.folder},
+        {"path", doc.path},
+        {"type", doc.typeName},
+        {"title", doc.title},
+        {"tags", std::move(tags)},
+        {"fields", std::move(fields)},
+        {"editable", doc.editable},
+        {"configError", doc.configError},
+        {"hasErrors", doc.hasErrors()},
+        {"issues", issuesToJson(doc.issues)},
+    };
+}
+
+nlohmann::json toJson(const LibraryInfo& library, std::string_view lang) {
+    nlohmann::json collections = nlohmann::json::array();
+    for (const CollectionDef& collection : library.collections) collections.push_back(toJson(collection, lang));
+    return {
+        {"path", library.path},
+        {"name", library.name},
+        {"collections", std::move(collections)},
+        {"issues", issuesToJson(library.issues)},
+    };
+}
+
+}  // namespace tickink::host

@@ -1,0 +1,26 @@
+#pragma once
+
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace tickink {
+
+// 知识库内的相对路径一律是 UTF-8 字符串、用斜杠分隔、不带开头的斜杠。下面几个函数只做文本层面的
+// 规范化，不碰文件系统；真实路径的检查在宿主的附件接口里做。
+
+// 用户写在配置里的相对路径：不允许反斜杠、冒号、控制字符、空段和 ..，单独的 . 段被去掉，
+// 结尾的斜杠被去掉。不合法时返回空。
+std::optional<std::string> normalizeConfigPath(std::string_view text);
+
+// 能不能当文件名的一段用：在 Windows 上也合法，而且在 Windows 和 Linux 上指的是同一个名字。
+bool isPortableName(std::string_view name);
+
+// 解析一个相对于 baseDir 的链接目标，baseDir 是知识库内的相对路径（知识库根是空串）。
+// target 里允许 . 和 ..，但走到知识库根之外就失败。成功时 out 是规范化之后的相对路径。
+bool resolveRelative(std::string_view baseDir, std::string_view target, std::string& out);
+
+// path 是否落在目录 dir 之下，或者是 dir 本身。
+bool isUnderDirectory(std::string_view path, std::string_view dir);
+
+}  // namespace tickink

@@ -1,0 +1,189 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <optional>
+#include <string>
+
+#include "support/temp_dir.hpp"
+#include "tickink/library/library.hpp"
+#include "tickink/model/error.hpp"
+#include "tickink/model/issue.hpp"
+#include "tickink/render/render.hpp"
+
+using namespace tickink;
+
+namespace {
+
+std::string md(std::string_view markdown, bool rawHtml = false) {
+    return render::renderMarkdown(markdown, rawHtml, render::LinkResolver{});
+}
+
+bool contains(std::string_view text, std::string_view part) {
+    return text.find(part) != std::string_view::npos;
+}
+
+}  // namespace
+
+TEST_CASE("CommonMark plus the chosen extensions renders to html") {
+    CHECK(md("# 标题\n\n一段 **粗体**、*斜体* 和 `代码`。\n") ==
+          "<h1>标题</h1>\n<p>一段 <strong>粗体</strong>、<em>斜体</em> 和 <code>代码</code>。</p>\n");
+
+    // 紧凑列表的条目不套 <p>。
+    const std::string tight = md("- a\n- b\n\n1. x\n1. y\n");
+    CHECK(contains(tight, "<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n"));
+    CHECK(contains(tight, "<ol>\n<li>x</li>\n<li>y</li>\n</ol>\n"));
+    CHECK(md("5. a\n") == "<ol start=\"5\">\n<li>a</li>\n</ol>\n");
+    const std::string loose = md("- a\n\n  b\n");
+    CHECK(contains(loose, "<ul>\n<li>\n<p>a</p>\n<p>b</p>\n</li>\n</ul>\n"));
+
+    CHECK(md("```cpp\nint x = 1;\n```\n") == "<pre><code class=\"language-cpp\">int x = 1;\n</code></pre>\n");
+
+    const std::string table = md("| a | b |\n|:--|--:|\n| 1 | 2 |\n");
+    CHECK(contains(table, "<table>\n<thead>\n<tr>\n<th align=\"left\">a</th>\n<th align=\"right\">b</th>\n</tr>\n</thead>\n"
+                          "<tbody>\n<tr>\n<td align=\"left\">1</td>\n<td align=\"right\">2</td>\n</tr>\n</tbody>\n</table>\n"));
+
+    CHECK(md("~~gone~~\n") == "<p><del>gone</del></p>\n");
+    CHECK(md("visit https://example.com now\n") ==
+          "<p>visit <a href=\"https://example.com\">https://example.com</a> now</p>\n");
+    CHECK(md("> q\n") == "<blockquote>\n<p>q</p>\n</blockquote>\n");
+    CHECK(md("---\n") == "<hr />\n");
+    CHECK(md("a  \nb\n") == "<p>a<br />\nb</p>\n");
+
+    // 文字要转义；实体原样递过去。
+    CHECK(md("a < b & c\n") == "<p>a &lt; b &amp; c</p>\n");
+    CHECK(md("&copy;\n") == "<p>&copy;</p>\n");
+    // 链接里的实体先还原再转义，地址才是对的。
+    CHECK(md("[x](https://e.test/?a=1&amp;b=2)\n") == "<p><a href=\"https://e.test/?a=1&amp;b=2\">x</a></p>\n");
+    // 目标里的引号也是地址的一部分。
+    CHECK(md("[x](https://e.test/\"q\")\n") == "<p><a href=\"https://e.test/&quot;q&quot;\">x</a></p>\n");
+    CHECK(md("![alt \"x\" <y>](https://e.test/a.png)\n") == "<p><img src=\"https://e.test/a.png\" alt=\"alt &quot;x&quot; &lt;y&gt;\" /></p>\n");
+    CHECK(md("[](https://e.test/a.png \"the title\")\n") == "<p><a href=\"https://e.test/a.png\" title=\"the title\"></a></p>\n");
+
+    const std::string notes = md("text[^1]\n\n[^1]: the note\n");
+    CHECK(contains(notes, "<sup class=\"footnote-ref\"><a href=\"#fn-1\" id=\"fnref-1\">[1]</a></sup>"));
+    CHECK(contains(notes, "<div class=\"footnotes\">\n<hr />\n<ol>\n"));
+    // 只有一段的时候，解析器直接给出文字，不套段落。
+    CHECK(contains(notes, "<li id=\"fn-1\" class=\"footnote-item\">the note&nbsp;<a href=\"#fnref-1\" class=\"footnote-backref\">"));
+    CHECK(contains(notes, "</a></li>\n</ol>\n</div>\n"));
+
+    CHECK(md("").empty());
+}
+
+TEST_CASE("raw html is a switch per collection") {
+    // 默认把 HTML 当文字显示。
+    CHECK(md("<mark>x</mark>\n") == "<p>&lt;mark&gt;x&lt;/mark&gt;</p>\n");
+    CHECK(md("x <b>y</b> z\n") == "<p>x &lt;b&gt;y&lt;/b&gt; z</p>\n");
+    CHECK(md("<div>block</div>\n") == "<p>&lt;div&gt;block&lt;/div&gt;</p>\n");
+    // 打开之后原样递给前端，消毒是前端的事。
+    CHECK(md("x <b>y</b> z\n", true) == "<p>x <b>y</b> z</p>\n");
+    CHECK(md("<div>block</div>\n", true) == "<div>block</div>\n");
+}
+
+TEST_CASE("task lists are not enabled") {
+    // 开了会把正文里的 - [ ] 渲染成能点却没有行为的复选框。
+    const std::string out = md("- [ ] todo\n- [x] done\n");
+    CHECK_FALSE(contains(out, "checkbox"));
+    CHECK(contains(out, "<li>[ ] todo</li>"));
+    CHECK(contains(out, "<li>[x] done</li>"));
+}
+
+TEST_CASE("link targets are resolved by the engine when rendering") {
+    test::TempDir dir;
+    dir.write("types/task.yaml", std::string("attachments: tasks/assets\n") + test::kTaskType);
+    dir.write("tasks/collection.yaml", test::kTasksCollection);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    dir.write("tasks/T-0002.md", test::task("T-0002"));
+    dir.write("tasks/sub/T-0005.md", test::task("T-0005"));
+    Library library(dir.path);
+
+    const auto renderDoc = [&](std::string_view id, std::string_view markdown) {
+        return library.render(std::string(id), std::string(markdown));
+    };
+
+    SECTION("a number that exists is an internal document") {
+        // 地址保持原样，带 id 作标记：跳到哪由呈现决定。
+        const Rendered out = renderDoc("T-0001", "[a](T-0002.md)");
+        CHECK(out.html == "<p><a href=\"T-0002.md\" data-tickink-doc=\"T-0002\">a</a></p>\n");
+        CHECK(out.warnings.empty());
+
+        const Rendered anchored = renderDoc("T-0001", "[a](T-0002.md#section)");
+        CHECK(anchored.html == "<p><a href=\"T-0002.md#section\" data-tickink-doc=\"T-0002\" data-tickink-anchor=\"section\">a</a></p>\n");
+
+        // 按编号找是全库范围的，不受子文件夹影响。
+        CHECK(contains(renderDoc("T-0005", "[a](T-0001.md)").html, "data-tickink-doc=\"T-0001\""));
+    }
+
+    SECTION("attachments under an attachment directory become /raw/ links") {
+        // 知识库根的 files/，根相对路径。
+        const Rendered root = renderDoc("T-0001", "![](/files/\xE6\x88\xAA\xE5\x9B\xBE.png)");
+        CHECK(contains(root.html, "src=\"/raw/files/%E6%88%AA%E5%9B%BE.png\""));
+        CHECK(root.warnings.empty());
+
+        // 类型声明的附件目录，相对当前文件。
+        CHECK(contains(renderDoc("T-0001", "![x](assets/a.png)").html, "src=\"/raw/tasks/assets/a.png\""));
+        // 锚点和查询加回去。
+        CHECK(contains(renderDoc("T-0001", "[x](/files/a.pdf#page=2)").html, "href=\"/raw/files/a.pdf#page=2\""));
+
+        // 不在附件目录里的图片：附件不可用，带着警告。
+        const Rendered outside = renderDoc("T-0001", "![x](files/x.png)");
+        CHECK(contains(outside.html, "src=\"files/x.png\" alt=\"x\" data-tickink-unavailable=\"1\""));
+        REQUIRE(outside.warnings.size() == 1);
+        CHECK(outside.warnings[0].code == issue_code::kLinkUnavailable);
+        CHECK(outside.warnings[0].target == "files/x.png");
+    }
+
+    SECTION("paths are resolved against the root or the current file") {
+        // 子文件夹里的文档用 ../ 走回 files/。
+        CHECK(contains(renderDoc("T-0005", "[x](../../files/x.png)").html, "href=\"/raw/files/x.png\""));
+        // 走出知识库的直接算不可用。
+        const Rendered escape = renderDoc("T-0001", "[x](../../../etc/passwd)");
+        CHECK(contains(escape.html, "data-tickink-unavailable=\"1\""));
+        REQUIRE(escape.warnings.size() == 1);
+
+        // 相对路径最后落在一篇文档上，也是内部文档。
+        CHECK(contains(renderDoc("T-0001", "[x](/tasks/T-0002.md)").html, "data-tickink-doc=\"T-0002\""));
+        CHECK(contains(renderDoc("T-0001", "[x](./T-0002.md)").html, "data-tickink-doc=\"T-0002\""));
+        CHECK(contains(renderDoc("T-0005", "[x](../T-0001.md)").html, "data-tickink-doc=\"T-0001\""));
+        // 落在不是文档的 md 上：不可用。
+        const Rendered readme = renderDoc("T-0001", "[x](/README.md)");
+        CHECK(contains(readme.html, "data-tickink-unavailable=\"1\""));
+        REQUIRE(readme.warnings.size() == 1);
+    }
+
+    SECTION("targets with a scheme are left alone") {
+        for (const char* target : {"https://example.com/a?b=1#c", "//example.com/x", "mailto:a@b.test", "ftp://h/x"}) {
+            INFO(target);
+            const Rendered out = renderDoc("T-0001", std::string("[x](") + target + ")");
+            CHECK(contains(out.html, std::string("href=\"") + target + "\""));
+            CHECK_FALSE(contains(out.html, "data-tickink"));
+            CHECK(out.warnings.empty());
+        }
+    }
+
+    SECTION("a number that does not exist is unavailable") {
+        // 形如“编号.md”但编号不存在：接着按相对路径解析，也不是附件。
+        const Rendered out = renderDoc("T-0001", "[a](T-0042.md)");
+        CHECK(contains(out.html, "data-tickink-unavailable=\"1\""));
+        REQUIRE(out.warnings.size() == 1);
+        CHECK(out.warnings[0].target == "T-0042.md");
+    }
+
+    SECTION("the collection decides whether raw html is allowed") {
+        CHECK(contains(renderDoc("T-0001", "<mark>x</mark>").html, "&lt;mark&gt;"));
+
+        dir.write("tasks/collection.yaml", std::string("render: { rawHtml: true }\n") + test::kTasksCollection);
+        REQUIRE(library.document("T-0001", true) != nullptr);  // 让重扫看到新的配置
+        CHECK(contains(renderDoc("T-0001", "<mark>x</mark>").html, "<mark>x</mark>"));
+    }
+
+    SECTION("without markdown the body on disk is rendered") {
+        const Rendered out = library.render("T-0001", std::nullopt);
+        CHECK(out.html == "<h2>\xE6\x8F\x8F\xE8\xBF\xB0</h2>\n<p>\xE6\xAD\xA3\xE6\x96\x87</p>\n");  // 描述 / 正文
+
+        try {
+            library.render("T-9999", std::nullopt);
+            FAIL("a missing document must not render");
+        } catch (const tickink::Error& e) {
+            CHECK(e.code == errors::kDocNotFound);
+        }
+    }
+}

@@ -1,0 +1,168 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "tickink/frontmatter/document.hpp"
+#include "tickink/frontmatter/rewrite.hpp"
+#include "tickink/model/value.hpp"
+
+using namespace tickink;
+using namespace tickink::frontmatter;
+
+namespace {
+
+ConfigValue scalar(std::string text) { return ConfigValue::makeScalar(std::move(text), ScalarStyle::Plain, -1); }
+
+ConfigValue list(std::vector<std::string> items) {
+    ConfigValue value;
+    value.kind = ConfigValue::Kind::Sequence;
+    for (std::string& item : items) value.sequence.push_back(scalar(std::move(item)));
+    return value;
+}
+
+Edited apply(const std::string& text, const std::vector<Change>& changes) {
+    const Parsed parsed = parseFrontmatter(text, "a.md");
+    REQUIRE(parsed.split.ok);
+    REQUIRE_FALSE(parsed.broken());
+    return rewrite(text, parsed, changes);
+}
+
+std::string valueOf(const std::string& text, const std::string& key) {
+    const Parsed parsed = parseFrontmatter(text, "a.md");
+    const KeyBlock* block = parsed.find(key);
+    REQUIRE(block != nullptr);
+    return block->value.text;
+}
+
+}  // namespace
+
+TEST_CASE("rewrite touches only the block it was asked for") {
+    const std::string text =
+        "---\ntype: task\ntitle: 实现登录页\nstate: doing\npriority: high\n---\n\n## 描述\n\n正文。\n";
+    const Edited edited = apply(text, {{"state", scalar("done")}});
+    CHECK(edited.changed);
+    CHECK(edited.text ==
+          "---\ntype: task\ntitle: 实现登录页\nstate: done\npriority: high\n---\n\n## 描述\n\n正文。\n");
+}
+
+TEST_CASE("rewrite keeps CRLF, BOM and the closing delimiter") {
+    const std::string crlf = "---\r\ntype: task\r\nstate: doing\r\n---\r\nbody\r\n";
+    const Edited edited = apply(crlf, {{"state", scalar("done")}});
+    CHECK(edited.text == "---\r\ntype: task\r\nstate: done\r\n---\r\nbody\r\n");
+
+    const std::string bom = "\xEF\xBB\xBF---\ntype: task\nstate: doing\n---\nb\n";
+    CHECK(apply(bom, {{"state", scalar("done")}}).text ==
+          "\xEF\xBB\xBF---\ntype: task\nstate: done\n---\nb\n");
+
+    const std::string dots = "---\ntype: task\nstate: doing\n...\nb\n";
+    CHECK(apply(dots, {{"state", scalar("done")}}).text == "---\ntype: task\nstate: done\n...\nb\n");
+}
+
+TEST_CASE("rewrite replaces block sequences and multi-line flow lists with one line") {
+    const std::string block = "---\ntype: task\ntags:\n  - a\n  - b\nstate: todo\n---\n";
+    const Edited edited = apply(block, {{"tags", list({"a", "c"})}});
+    CHECK(edited.text == "---\ntype: task\ntags: [a, c]\nstate: todo\n---\n");
+
+    const std::string flow = "---\ntype: task\ntags: [\n  a,\n  b\n]\nstate: todo\n---\n";
+    CHECK(apply(flow, {{"tags", list({"a"})}}).text == "---\ntype: task\ntags: [a]\nstate: todo\n---\n");
+}
+
+TEST_CASE("rewrite replaces a folded scalar as one block") {
+    const std::string text = "---\ndescription: >\n  一行\n  两行\nstate: todo\n---\n";
+    const Edited edited = apply(text, {{"description", scalar("一行 两行")}});
+    CHECK(edited.text == "---\ndescription: 一行 两行\nstate: todo\n---\n");
+}
+
+TEST_CASE("rewrite drops the inline comment together with the old value") {
+    const std::string text = "---\nstate: doing  # 当前状态\n---\n";
+    CHECK(apply(text, {{"state", scalar("done")}}).text == "---\nstate: done\n---\n");
+}
+
+TEST_CASE("rewrite keeps the quote style of the old value") {
+    CHECK(apply("---\nstate: 'doing'\n---\n", {{"state", scalar("done")}}).text == "---\nstate: 'done'\n---\n");
+    CHECK(apply("---\nstate: \"doing\"\n---\n", {{"state", scalar("done")}}).text == "---\nstate: \"done\"\n---\n");
+    CHECK(apply("---\nstate: doing\n---\n", {{"state", scalar("done")}}).text == "---\nstate: done\n---\n");
+    // 单引号里出现单引号，按 YAML 的写法翻倍。
+    CHECK(encodeScalar("it's", ScalarStyle::SingleQuoted) == "'it''s'");
+}
+
+TEST_CASE("scalars that would be read as something else get quotes") {
+    CHECK(encodeScalar("") == "\"\"");
+    CHECK(encodeScalar("hello") == "hello");
+    CHECK(encodeScalar("0012") == "\"0012\"");
+    CHECK(encodeScalar("3.5") == "\"3.5\"");
+    CHECK(encodeScalar("true") == "\"true\"");
+    CHECK(encodeScalar("no") == "\"no\"");
+    CHECK(encodeScalar("~") == "\"~\"");
+    CHECK(encodeScalar("a: b") == "\"a: b\"");
+    CHECK(encodeScalar("a #b") == "\"a #b\"");
+    CHECK(encodeScalar(" x") == "\" x\"");
+    CHECK(encodeScalar("x ") == "\"x \"");
+    CHECK(encodeScalar("C# 教程") == "C# 教程");
+    CHECK(encodeScalar("-foo") == "-foo");
+    CHECK(encodeScalar("- foo") == "\"- foo\"");
+    CHECK(encodeScalar("it's") == "it's");
+    CHECK(encodeScalar("#tag") == "\"#tag\"");
+    CHECK(encodeScalar("a\tb") == "\"a\\tb\"");
+}
+
+TEST_CASE("writing the same value twice changes nothing") {
+    const std::string text = "---\nstate: doing\n---\n";
+    const Edited first = apply(text, {{"state", scalar("done")}});
+    const Edited second = apply(first.text, {{"state", scalar("done")}});
+    CHECK_FALSE(second.changed);
+    CHECK(second.text == first.text);
+
+    // 值没变时连引号风格都不碰。
+    const Edited same = apply("---\nstate: \"doing\"\n---\n", {{"state", scalar("doing")}});
+    CHECK_FALSE(same.changed);
+    CHECK(same.text == "---\nstate: \"doing\"\n---\n");
+}
+
+TEST_CASE("rewrite deletes a key without leaving a double blank line") {
+    CHECK(apply("---\ntype: task\nstate: doing\npriority: low\n---\n", {{"state", std::nullopt}}).text ==
+          "---\ntype: task\npriority: low\n---\n");
+
+    // 空行归它下面的键：删掉上一个键时，空行留给下一个键。
+    CHECK(apply("---\na: 1\n\nb: 2\n---\n", {{"a", std::nullopt}}).text == "---\n\nb: 2\n---\n");
+    // 反过来，空行是上面那个键的块的起点，跟着它一起删掉。
+    CHECK(apply("---\na: 1\n\nb: 2\n---\n", {{"b", std::nullopt}}).text == "---\na: 1\n---\n");
+
+    // 删一个不存在的键什么也不做。
+    const Edited missing = apply("---\na: 1\n---\n", {{"b", std::nullopt}});
+    CHECK_FALSE(missing.changed);
+}
+
+TEST_CASE("new keys are appended at the end of the frontmatter") {
+    const Edited edited = apply("---\ntype: task\n---\n", {{"updated", scalar("2026-12-12T08:03:44Z")}});
+    CHECK(edited.text == "---\ntype: task\nupdated: 2026-12-12T08:03:44Z\n---\n");
+
+    // 按 changes 的顺序追加，不按字段顺序插进中间。
+    const Edited two = apply("---\ntype: task\n---\n", {{"b", scalar("second")}, {"a", scalar("first")}});
+    CHECK(two.text == "---\ntype: task\nb: second\na: first\n---\n");
+
+    // CRLF 的文件里，新增的行也用 CRLF。
+    CHECK(apply("---\r\ntype: task\r\n---\r\n", {{"state", scalar("todo")}}).text ==
+          "---\r\ntype: task\r\nstate: todo\r\n---\r\n");
+}
+
+TEST_CASE("a multi-line value becomes a literal block") {
+    const Edited edited = apply("---\ndescription: x\n---\n", {{"description", scalar("第一行\n第二行")}});
+    CHECK(edited.text == "---\ndescription: |-\n  第一行\n  第二行\n---\n");
+
+    // 写出来的东西必须能原样读回来。
+    CHECK(valueOf(edited.text, "description") == "第一行\n第二行");
+
+    // 值里的空行不缩进。
+    const Edited blank = apply("---\ndescription: x\n---\n", {{"description", scalar("a\n\nb")}});
+    CHECK(blank.text == "---\ndescription: |-\n  a\n\n  b\n---\n");
+    CHECK(valueOf(blank.text, "description") == "a\n\nb");
+}
+
+TEST_CASE("unknown keys are preserved byte for byte") {
+    const std::string text = "---\ntype: task\nx-custom: keep me\nstate: doing\ntags:\n  - a\n---\n";
+    const Edited edited = apply(text, {{"state", scalar("done")}});
+    CHECK(edited.text == "---\ntype: task\nx-custom: keep me\nstate: done\ntags:\n  - a\n---\n");
+}

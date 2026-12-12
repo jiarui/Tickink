@@ -1,0 +1,88 @@
+#include "tickink/model/types.hpp"
+
+namespace tickink {
+
+std::string_view fieldName(FieldType type) {
+    switch (type) {
+        case FieldType::String: return "string";
+        case FieldType::Number: return "number";
+        case FieldType::Boolean: return "boolean";
+        case FieldType::Date: return "date";
+        case FieldType::Datetime: return "datetime";
+        case FieldType::Enum: return "enum";
+        case FieldType::Ref: return "ref";
+        case FieldType::Refs: return "refs";
+    }
+    return "string";
+}
+
+std::optional<FieldType> parseFieldType(std::string_view name) {
+    static const FieldType types[] = {FieldType::String, FieldType::Number, FieldType::Boolean,
+                                      FieldType::Date,   FieldType::Datetime, FieldType::Enum,
+                                      FieldType::Ref,    FieldType::Refs};
+    for (const FieldType type : types) {
+        if (fieldName(type) == name) return type;
+    }
+    return std::nullopt;
+}
+
+bool isTextField(FieldType type) {
+    switch (type) {
+        case FieldType::String:
+        case FieldType::Date:
+        case FieldType::Datetime:
+        case FieldType::Enum:
+        case FieldType::Ref: return true;
+        case FieldType::Number:
+        case FieldType::Boolean:
+        case FieldType::Refs: return false;
+    }
+    return false;
+}
+
+std::string FieldDef::labelFor(std::string_view lang) const {
+    if (label) {
+        if (auto text = label->resolve(lang)) return *text;
+    }
+    return name;
+}
+
+int FieldDef::valueIndex(std::string_view value) const {
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        if (values[i] == value) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+std::string FieldDef::valueLabel(std::string_view value, std::string_view lang) const {
+    for (const auto& entry : labels) {
+        if (entry.first == value) {
+            if (auto text = entry.second.resolve(lang)) return *text;
+            break;
+        }
+    }
+    return std::string(value);
+}
+
+bool TypeDef::valid() const {
+    for (const Issue& issue : issues) {
+        if (issue.isError()) return false;
+    }
+    return true;
+}
+
+const FieldDef* TypeDef::field(std::string_view fieldName) const {
+    for (const FieldDef& def : fields) {
+        if (def.name == fieldName) return &def;
+    }
+    return nullptr;
+}
+
+std::string TypeDef::labelFor(std::string_view lang) const {
+    if (label) {
+        if (auto text = label->resolve(lang)) return *text;
+    }
+    return name;
+}
+
+}  // namespace tickink

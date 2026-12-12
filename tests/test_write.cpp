@@ -1,0 +1,434 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "support/temp_dir.hpp"
+#include "tickink/library/library.hpp"
+#include "tickink/model/document.hpp"
+#include "tickink/model/error.hpp"
+#include "tickink/model/scalar.hpp"
+#include "tickink/platform/path.hpp"
+
+using namespace tickink;
+
+namespace {
+
+ConfigValue text(std::string value) { return ConfigValue::makeScalar(std::move(value), ScalarStyle::Plain, -1); }
+
+ConfigValue strings(std::vector<std::string> items) {
+    ConfigValue value;
+    value.kind = ConfigValue::Kind::Sequence;
+    for (std::string& item : items) value.sequence.push_back(text(std::move(item)));
+    return value;
+}
+
+Library::DocEdit fields(std::vector<std::pair<std::string, std::optional<ConfigValue>>> entries) {
+    Library::DocEdit edit;
+    edit.fields = std::move(entries);
+    edit.hasFields = true;
+    return edit;
+}
+
+std::optional<Error> catchError(const std::function<void()>& body) {
+    try {
+        body();
+    } catch (const Error& error) {
+        return error;
+    }
+    return std::nullopt;
+}
+
+std::string paramOf(const Error& error, std::string_view key) {
+    for (const Issue::Param& param : error.params) {
+        if (param.first == key) return param.second;
+    }
+    return std::string("<missing>");
+}
+
+std::size_t countFiles(const std::filesystem::path& dir) {
+    std::error_code ec;
+    std::filesystem::directory_iterator it(dir, ec);
+    if (ec) return 0;
+    std::size_t count = 0;
+    for (const std::filesystem::directory_entry& entry : it) {
+        if (entry.is_regular_file(ec) && !ec) ++count;
+    }
+    return count;
+}
+
+const char* const kDoc =
+    "---\ntype: task\ntitle: 登录\nstate: doing\ncreated: 2026-12-01T00:00:00Z\n"
+    "updated: 2026-12-01T00:00:00Z\n---\n\n正文\n";
+
+}  // namespace
+
+TEST_CASE("create writes the first document with defaults and the body template") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    Library library(dir.path);
+
+    const Library::DocumentContent created = library.create("tasks", "", {{"title", text("实现登录页")}});
+    CHECK(created.data->id == "T-0001");
+    CHECK(created.data->title == "实现登录页");
+    CHECK(created.data->issues.empty());
+
+    const std::string raw = dir.read("tasks/T-0001.md");
+    const std::size_t createdAt = raw.find("created: ");
+    REQUIRE(createdAt != std::string::npos);
+    CHECK(raw.substr(0, createdAt) == "---\ntype: task\ntitle: 实现登录页\nstate: todo\npriority: medium\n");
+    const std::size_t createdEnd = raw.find('\n', createdAt);
+    REQUIRE(createdEnd != std::string::npos);
+    CHECK(isDatetime(raw.substr(createdAt + 9, createdEnd - createdAt - 9)));
+
+    const std::size_t updated = raw.find("updated: ", createdEnd);
+    REQUIRE(updated != std::string::npos);
+    const std::size_t updatedEnd = raw.find('\n', updated);
+    CHECK(isDatetime(raw.substr(updated + 9, updatedEnd - updated - 9)));
+    CHECK(raw.substr(updatedEnd) == "\n---\n## 描述\n");
+}
+
+TEST_CASE("the next number is the largest existing one plus one") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0007.md", test::task("T-0007"));
+    dir.write("tasks/官网改版/T-0009.md", test::task("T-0009"));
+    Library library(dir.path);
+
+    CHECK(library.create("tasks", "", {{"title", text("下一个")}}).data->id == "T-0010");
+    // 序号按数值比较，不按字符串：T-9999 之后是 T-10000。
+    dir.write("tasks/T-9999.md", test::task("T-9999"));
+    CHECK(library.create("tasks", "", {{"title", text("再一个")}}).data->id == "T-10000");
+    // 删掉序号最大的那篇，编号会被复用，这是已接受的行为。
+    const std::string rev = library.document("T-10000", true)->rev;
+    library.remove("T-10000", rev);
+    CHECK(library.create("tasks", "", {{"title", text("又一篇")}}).data->id == "T-10000");
+}
+
+TEST_CASE("create refuses to write an invalid document") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    Library library(dir.path);
+
+    // title 必填且没有默认值。
+    const auto missing = catchError([&] { library.create("tasks", "", {}); });
+    REQUIRE(missing);
+    CHECK(missing->code == errors::kDocInvalid);
+    REQUIRE_FALSE(missing->details.empty());
+    CHECK(missing->details[0].code == issue_code::kDocFieldRequired);
+    // 字段名在 details 里，前端按字段名定位到属性面板。
+    REQUIRE_FALSE(missing->details[0].params.empty());
+    CHECK(missing->details[0].params.front().second == "title");
+    CHECK_FALSE(std::filesystem::exists(dir.file("tasks/T-0001.md")));
+
+    CHECK(catchError([&] { library.create("tasks", "", {{"nope", text("x")}}); })->code == errors::kBadRequest);
+    CHECK(catchError([&] { library.create("tasks", "", {{"state", text("pending")}}); })->code == errors::kDocInvalid);
+    CHECK(catchError([&] { library.create("nope", "", {}); })->code == errors::kCollectionNotFound);
+}
+
+TEST_CASE("create puts the document in the folder it was given") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/官网改版/.keep", "");
+    Library library(dir.path);
+
+    const Library::DocumentContent created =
+        library.create("tasks", "官网改版", {{"title", text("子文件夹里的")}});
+    CHECK(created.data->path == "tasks/官网改版/T-0001.md");
+    CHECK(created.data->folder == "官网改版");
+
+    CHECK(catchError([&] { library.create("tasks", "没有这个文件夹", {}); })->code == errors::kPathInvalid);
+    CHECK(catchError([&] { library.create("tasks", "../escape", {}); })->code == errors::kPathInvalid);
+}
+
+TEST_CASE("patch rewrites only the changed block and the updated stamp") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", kDoc);
+    Library library(dir.path);
+
+    const auto before = library.document("T-0001", true);
+    const Library::DocumentContent after = library.patch("T-0001", fields({{"state", text("done")}}), before->rev);
+    CHECK(after.data->rev != before->rev);
+
+    const std::string raw = dir.read("tasks/T-0001.md");
+    CHECK(raw.substr(0, raw.find("updated: ")) ==
+          "---\ntype: task\ntitle: 登录\nstate: done\ncreated: 2026-12-01T00:00:00Z\n");
+    const std::size_t at = raw.find("updated: ") + 9;
+    const std::size_t lineEnd = raw.find('\n', at);
+    CHECK(isDatetime(raw.substr(at, lineEnd - at)));
+    CHECK(raw.substr(lineEnd) == "\n---\n\n正文\n");
+}
+
+TEST_CASE("patch writes the body and the fields in one go") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", kDoc);
+    Library library(dir.path);
+
+    const std::string rev = library.document("T-0001", true)->rev;
+    Library::DocEdit edit = fields({{"priority", text("high")}});
+    edit.body = "## 新正文\n";
+    const Library::DocumentContent after = library.patch("T-0001", edit, rev);
+    CHECK(after.body == "## 新正文\n");
+
+    const std::string raw = dir.read("tasks/T-0001.md");
+    CHECK(raw.find("priority: high\n") != std::string::npos);
+    CHECK(raw.substr(raw.find("\n---\n") + 5) == "## 新正文\n");
+}
+
+TEST_CASE("a stale rev is a conflict and leaves the file alone") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", kDoc);
+    Library library(dir.path);
+
+    const auto rev = library.document("T-0001", true)->rev;
+    const std::string before = dir.read("tasks/T-0001.md");
+
+    const auto conflict = catchError([&] { library.patch("T-0001", fields({{"state", text("done")}}), "0000000000000000"); });
+    REQUIRE(conflict);
+    CHECK(conflict->code == errors::kRevConflict);
+    CHECK(paramOf(*conflict, "rev") == rev);
+    CHECK(dir.read("tasks/T-0001.md") == before);
+
+    // 外部改了文件，用旧 rev 保存照样撞上。
+    dir.write("tasks/T-0001.md", std::string(kDoc) + "\n外部追加\n");
+    CHECK(catchError([&] { library.patch("T-0001", fields({{"state", text("done")}}), rev); })->code ==
+          errors::kRevConflict);
+}
+
+TEST_CASE("patch rejects unknown fields and values the type does not accept") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", kDoc);
+    Library library(dir.path);
+    const std::string before = dir.read("tasks/T-0001.md");
+
+    auto rev = [&] { return library.document("T-0001", true)->rev; };
+    CHECK(catchError([&] { library.patch("T-0001", fields({{"nope", text("x")}}), rev()); })->code ==
+          errors::kBadRequest);
+    CHECK(catchError([&] { library.patch("T-0001", fields({{"type", text("note")}}), rev()); })->code ==
+          errors::kBadRequest);
+
+    const auto invalid = catchError([&] { library.patch("T-0001", fields({{"state", text("pending")}}), rev()); });
+    REQUIRE(invalid);
+    CHECK(invalid->code == errors::kDocInvalid);
+    CHECK_FALSE(invalid->details.empty());
+    CHECK(invalid->details[0].code == issue_code::kDocFieldInvalid);
+    CHECK(dir.read("tasks/T-0001.md") == before);
+
+    // 日期不是真实日期也一样被挡下。
+    CHECK(catchError([&] { library.patch("T-0001", fields({{"due", text("2026-02-30")}}), rev()); })->code ==
+          errors::kDocInvalid);
+    CHECK(dir.read("tasks/T-0001.md") == before);
+}
+
+TEST_CASE("saving the same values again does not write") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", kDoc);
+    Library library(dir.path);
+
+    const auto first = library.patch("T-0001", fields({{"state", text("done")}}), library.document("T-0001", true)->rev);
+    const auto second = library.patch("T-0001", fields({{"state", text("done")}}), first.data->rev);
+    CHECK(second.data->rev == first.data->rev);
+}
+
+TEST_CASE("managed fields are filled in and cannot be changed by the client") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    // 一篇没有 created 的文档。
+    dir.write("tasks/T-0001.md", "---\ntype: task\ntitle: 登录\nstate: doing\n---\n\n正文\n");
+    Library library(dir.path);
+
+    const auto after = library.patch("T-0001", fields({{"state", text("done")}, {"updated", text("1999-01-01T00:00:00Z")}}),
+                                     library.document("T-0001", true)->rev);
+    const std::string raw = dir.read("tasks/T-0001.md");
+    CHECK(raw.find("created: ") != std::string::npos);
+    CHECK(raw.find("1999-01-01") == std::string::npos);
+    CHECK(after.data->issues.empty());
+}
+
+TEST_CASE("a document that cannot be rewritten is read-only") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    // 重复的键：引擎没法按键块改写。
+    dir.write("tasks/T-0001.md", "---\ntype: task\ntitle: 一\ntitle: 二\n---\n");
+    Library library(dir.path);
+
+    const auto rev = library.document("T-0001", true)->rev;
+    CHECK(catchError([&] { library.patch("T-0001", fields({{"title", text("三")}}), rev); })->code ==
+          errors::kDocNotEditable);
+
+    // 但可以删掉：删除不需要按键块改写。
+    library.remove("T-0001", rev);
+    CHECK_FALSE(std::filesystem::exists(dir.file("tasks/T-0001.md")));
+}
+
+TEST_CASE("documents with a bad file name can still be edited through their path id") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/会议记录.md", "---\ntype: task\ntitle: 会议\nstate: doing\n---\n");
+    Library library(dir.path);
+
+    const auto doc = library.document("~tasks/会议记录.md", true);
+    const auto after = library.patch(doc->id, fields({{"state", text("done")}}), doc->rev);
+    CHECK(after.data->id == "~tasks/会议记录.md");
+    CHECK(dir.read("tasks/会议记录.md").find("state: done") != std::string::npos);
+}
+
+TEST_CASE("remove deletes the file and leaves a backup behind") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", kDoc);
+    Library library(dir.path);
+
+    const auto doc = library.document("T-0001", true);
+    library.remove("T-0001", doc->rev);
+    CHECK_FALSE(std::filesystem::exists(dir.file("tasks/T-0001.md")));
+    CHECK(countFiles(dir.file(".tickink/backup/tasks")) == 1);
+    CHECK(catchError([&] { library.document("T-0001", true); })->code == errors::kDocNotFound);
+    // 删除之后索引里也不能还留着它：作废缓存之后，重扫必须真的重建。
+    Query query;
+    query.collection = "tasks";
+    CHECK(library.query(query, true).items.empty());
+
+    // 再删一次：文档已经在索引里没有了，按不存在处理。
+    CHECK(catchError([&] { library.remove("T-0001", doc->rev); })->code == errors::kDocNotFound);
+}
+
+TEST_CASE("backups keep one copy per ten minutes and prune to twenty") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", kDoc);
+    Library library(dir.path);
+
+    // 十分钟内连续覆盖两次，只留第一份副本。
+    auto rev = library.document("T-0001", true)->rev;
+    rev = library.patch("T-0001", fields({{"state", text("done")}}), rev).data->rev;
+    rev = library.patch("T-0001", fields({{"priority", text("high")}}), rev).data->rev;
+    CHECK(countFiles(dir.file(".tickink/backup/tasks")) == 1);
+
+    // 删除前的副本不受这个限制。
+    library.remove("T-0001", rev);
+    CHECK(countFiles(dir.file(".tickink/backup/tasks")) == 2);
+
+    // 上限：预先放 25 份副本，再触发一次清理。
+    dir.write("tasks/T-0002.md", kDoc);
+    for (int i = 0; i < 25; ++i) {
+        char name[64] = {};
+        std::snprintf(name, sizeof name, "tasks/T-0002.%012x.md", i);
+        dir.write(std::string(".tickink/backup/") + name, "old");
+    }
+    Library again(dir.path);
+    again.remove("T-0002", again.document("T-0002", true)->rev);
+    CHECK(countFiles(dir.file(".tickink/backup/tasks")) <= 20 + 2);
+}
+
+TEST_CASE("a collection with configuration errors refuses writes") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/collection.yaml", "type: task\nidPrefix: T\nidPrefix2: x\n");
+    dir.write("types/other.yaml", "fields: {}\n");
+    dir.write("tasks/T-0001.md", kDoc);
+    Library library(dir.path);
+
+    // 前缀重复：两个集合抢同一个前缀。
+    dir.write("extra/collection.yaml", "type: task\nidPrefix: T\n");
+    dir.write("extra/T-0002.md", kDoc);
+    Library broken(dir.path);
+    CHECK(broken.collection("tasks", true).configError);
+    CHECK(catchError([&] { broken.create("tasks", "", {{"title", text("x")}}); })->code == errors::kConfigInvalid);
+    CHECK(catchError([&] {
+        broken.patch("T-0001", fields({{"state", text("done")}}), broken.document("T-0001", true)->rev);
+    })->code == errors::kConfigInvalid);
+}
+
+TEST_CASE("concurrent creates get distinct numbers") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    Library library(dir.path);
+
+    constexpr int kThreads = 8;
+    std::vector<std::thread> threads;
+    std::atomic<int> created{0};
+    threads.reserve(kThreads);
+    for (int i = 0; i < kThreads; ++i) {
+        threads.emplace_back([&library, &created, i] {
+            try {
+                library.create("tasks", "", {{"title", text("并发 " + std::to_string(i))}});
+                ++created;
+            } catch (const Error&) {
+            }
+        });
+    }
+    for (std::thread& thread : threads) thread.join();
+    CHECK(created.load() == kThreads);
+
+    std::vector<std::string> files;
+    std::error_code ec;
+    std::filesystem::directory_iterator it(dir.file("tasks"), ec);
+    for (const std::filesystem::directory_entry& entry : it) {
+        const std::string name = platform::pathToUtf8(entry.path().filename());
+        if (name.size() > 3 && name.substr(name.size() - 3) == ".md") files.push_back(name);
+    }
+    CHECK(files.size() == kThreads);
+    std::sort(files.begin(), files.end());
+    CHECK(std::unique(files.begin(), files.end()) == files.end());
+}
+
+TEST_CASE("two saves with the same rev: one wins, one is a conflict") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", kDoc);
+    Library library(dir.path);
+
+    const std::string rev = library.document("T-0001", true)->rev;
+    std::atomic<int> ok{0};
+    std::atomic<int> conflict{0};
+    const auto save = [&](const char* value) {
+        try {
+            library.patch("T-0001", fields({{"state", text(value)}}), rev);
+            ++ok;
+        } catch (const Error& error) {
+            if (error.code == errors::kRevConflict) ++conflict;
+        }
+    };
+    std::thread first([&] { save("done"); });
+    std::thread second([&] { save("todo"); });
+    first.join();
+    second.join();
+    CHECK(ok.load() == 1);
+    CHECK(conflict.load() == 1);
+}
+
+TEST_CASE("patch latency on a large library", "[.][bench]") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    for (int i = 1; i <= 5000; ++i) {
+        char name[64] = {};
+        std::snprintf(name, sizeof name, "tasks/T-%04d.md", i);
+        dir.write(name, test::task(name, "state: todo\n"));
+    }
+    Library library(dir.path);
+    // 刚写出来的文件在 2 秒的“修改时间窗口”里，重扫会逐个读内容比对哈希。
+    // 这里等过这个窗口，量到的才是真实库的日常开销。
+    std::this_thread::sleep_for(std::chrono::milliseconds(2200));
+    library.info(true);
+    const auto doc = library.document("T-2500", true);
+    const auto start = std::chrono::steady_clock::now();
+    library.patch("T-2500", fields({{"state", text("done")}}), doc->rev);
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+    WARN("patch on 5000 documents took " << elapsed.count() << " ms");
+    CHECK(elapsed.count() < 1000);
+}

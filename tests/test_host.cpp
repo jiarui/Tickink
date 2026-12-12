@@ -1,0 +1,735 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <chrono>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "support/temp_dir.hpp"
+#include "tickink/host/http.hpp"
+#include "tickink/host/instance.hpp"
+#include "tickink/host/plugin.hpp"
+#include "tickink/host/serialize.hpp"
+#include "tickink/model/error.hpp"
+#include "tickink/platform/process.hpp"
+
+#include <httplib.h>
+#include <nlohmann/json.hpp>
+
+using namespace tickink;
+using namespace tickink::host;
+
+namespace {
+
+const char* const kTasksManifest =
+    R"({"name":"tasks","version":"0.1.0","requiresApi":1,"label":{"zh-CN":"任务追踪","en":"Tasks"},"prefix":"/tasks","views":["table","kanban"],"default":true,"seed":"seed"})";
+// 非默认呈现要写带前缀的视图类型名，就是它出现在集合配置里的那个名字。
+const char* const kNotesManifest =
+    R"({"name":"notes","version":"0.2.0","requiresApi":1,"label":"Notes","prefix":"/notes","views":["notes.graph"]})";
+
+void makePlugin(const test::TempDir& dir, const char* name, const std::string& manifest, bool withWeb = true) {
+    // 清单是空的就当这个插件没有清单。
+    if (!manifest.empty()) dir.write(std::string("plugins/") + name + "/manifest.json", manifest);
+    if (withWeb) dir.write(std::string("plugins/") + name + "/web/index.html", "<!doctype html><title>app</title>");
+}
+
+std::string replaceAll(std::string text, const std::string& from, const std::string& to) {
+    for (std::size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size())) {
+        text.replace(at, from.size(), to);
+    }
+    return text;
+}
+
+bool contains(std::string_view text, std::string_view part) {
+    return text.find(part) != std::string_view::npos;
+}
+
+}  // namespace
+
+TEST_CASE("presentations are loaded from the plugins directory") {
+    test::TempDir dir;
+    makePlugin(dir, "tasks", kTasksManifest);
+    makePlugin(dir, "notes", kNotesManifest);
+    dir.write("plugins/tasks/README.md", "not read by the host");
+
+    std::vector<std::string> errors;
+    const PluginSet plugins = loadPlugins(dir.path / "plugins", errors);
+    REQUIRE(errors.empty());
+    CHECK(plugins.warnings.empty());
+    REQUIRE(plugins.plugins.size() == 2);
+
+    const Plugin* tasks = plugins.byName("tasks");
+    REQUIRE(tasks != nullptr);
+    CHECK(tasks->version == "0.1.0");
+    CHECK(tasks->prefix == "/tasks");
+    CHECK((tasks->views == std::vector<std::string>{"table", "kanban"}));
+    CHECK(tasks->isDefault);
+    CHECK(tasks->label.resolve("zh-CN") == std::optional<std::string>("任务追踪"));
+    CHECK(tasks->label.resolve("en") == std::optional<std::string>("Tasks"));
+    CHECK(std::filesystem::is_directory(tasks->web));
+    CHECK(tasks->seed == dir.file("plugins/tasks/seed"));
+
+    // 视图类型认领：不带前缀的归默认呈现，带前缀的归指定呈现。
+    CHECK(plugins.defaultPlugin() == tasks);
+    CHECK(plugins.byPrefix("/notes") == plugins.byName("notes"));
+    CHECK(plugins.viewOwner.at("tasks.table") == "tasks");
+    CHECK(plugins.viewOwner.at("tasks.kanban") == "tasks");
+    CHECK(plugins.viewOwner.at("table") == "tasks");
+    CHECK(plugins.viewOwner.at("notes.graph") == "notes");
+    CHECK(plugins.byName("nope") == nullptr);
+}
+
+TEST_CASE("a plugins directory that does not exist is not an error") {
+    test::TempDir dir;
+    std::vector<std::string> errors;
+    const PluginSet plugins = loadPlugins(dir.path / "plugins", errors);
+    CHECK(plugins.plugins.empty());
+    CHECK(plugins.warnings.empty());
+    CHECK(errors.empty());
+}
+
+TEST_CASE("a presentation with a broken manifest is skipped with a warning") {
+    struct Case {
+        const char* name;
+        std::string manifest;
+        const char* reason;
+        bool withWeb = true;
+    };
+    const std::string good = kTasksManifest;
+    const Case cases[] = {
+        {"missing manifest", "", "no manifest.json"},
+        {"invalid json", "{ not json", "not valid JSON"},
+        {"not an object", "[1, 2]", "must be a JSON object"},
+        {"api mismatch", replaceAll(good, "\"requiresApi\":1", "\"requiresApi\":2"), "requiresApi is 2"},
+        {"name differs from the directory", replaceAll(good, "\"name\":\"tasks\"", "\"name\":\"other\""),
+         "must match the directory name"},
+        {"prefix without slash", replaceAll(good, "\"prefix\":\"/tasks\"", "\"prefix\":\"tasks\""), "'prefix' must be"},
+        {"prefix is /api", replaceAll(good, "\"prefix\":\"/tasks\"", "\"prefix\":\"/api\""), "'prefix' must be"},
+        {"prefix is /raw", replaceAll(good, "\"prefix\":\"/tasks\"", "\"prefix\":\"/raw/x\""), "'prefix' must be"},
+        {"prefix is the root", replaceAll(good, "\"prefix\":\"/tasks\"", "\"prefix\":\"/\""), "'prefix' must be"},
+        {"label is not text", replaceAll(good, "\"label\":{\"zh-CN\":\"任务追踪\",\"en\":\"Tasks\"}", "\"label\":[1]"),
+         "'label' must be"},
+        {"views is not an array", replaceAll(good, "\"views\":[\"table\",\"kanban\"]", "\"views\":\"table\""),
+         "'views' must be an array"},
+        {"web is missing", good, "web/ directory is missing", false},
+    };
+    for (const Case& item : cases) {
+        INFO(item.name);
+        test::TempDir dir;
+        makePlugin(dir, "tasks", item.manifest, item.withWeb);
+        std::vector<std::string> errors;
+        const PluginSet plugins = loadPlugins(dir.path / "plugins", errors);
+        CHECK(plugins.plugins.empty());
+        CHECK(errors.empty());
+        REQUIRE(plugins.warnings.size() == 1);
+        CHECK(contains(plugins.warnings[0], "'tasks'"));
+        CHECK(contains(plugins.warnings[0], item.reason));
+    }
+
+    // 一个插件有问题，不影响其他插件。
+    test::TempDir dir;
+    makePlugin(dir, "tasks", kTasksManifest);
+    makePlugin(dir, "broken", "{");
+    std::vector<std::string> errors;
+    const PluginSet plugins = loadPlugins(dir.path / "plugins", errors);
+    CHECK(plugins.plugins.size() == 1);
+    CHECK(plugins.warnings.size() == 1);
+    CHECK(errors.empty());
+}
+
+TEST_CASE("conflicts between presentations are load-time errors") {
+    const auto load = [&](const std::string& tasks, const std::string& notes) {
+        test::TempDir dir;
+        makePlugin(dir, "tasks", tasks);
+        makePlugin(dir, "notes", notes);
+        std::vector<std::string> errors;
+        loadPlugins(dir.path / "plugins", errors);
+        return errors;
+    };
+
+    // 失败时把每条错误都打出来。
+    const auto show = [](const std::vector<std::string>& errors) {
+        for (std::size_t i = 0; i < errors.size(); ++i) INFO("error " << i << ": " << errors[i]);
+    };
+
+    std::vector<std::string> errors = load(kTasksManifest, replaceAll(kNotesManifest, "\"prefix\":\"/notes\"", "\"prefix\":\"/tasks\""));
+    show(errors);
+    REQUIRE(errors.size() == 1);
+    CHECK(contains(errors[0], "same prefix '/tasks'"));
+
+    // 两个呈现声明同一个带前缀的视图类型。
+    errors = load(kTasksManifest, replaceAll(kNotesManifest, "\"views\":[\"notes.graph\"]", "\"views\":[\"tasks.graph\"]"));
+    show(errors);
+    REQUIRE(errors.size() == 1);
+    CHECK(contains(errors[0], "belongs to presentation 'tasks'"));
+
+    // 不带前缀的类型名归默认呈现。
+    errors = load(kTasksManifest, replaceAll(kNotesManifest, "\"views\":[\"notes.graph\"]", "\"views\":[\"table\"]"));
+    show(errors);
+    REQUIRE(errors.size() == 1);
+    CHECK(contains(errors[0], "unprefixed view type 'table'"));
+
+    // default: true 的呈现不是一个。
+    errors = load(kTasksManifest, replaceAll(kNotesManifest, R"(,"prefix":"/notes")", R"(,"default":true,"prefix":"/notes")"));
+    REQUIRE_FALSE(errors.empty());
+    CHECK(contains(errors.back(), "exactly one presentation"));
+    errors = load(replaceAll(kTasksManifest, "\"default\":true,", ""), kNotesManifest);
+    REQUIRE_FALSE(errors.empty());
+    CHECK(contains(errors.back(), "exactly one presentation"));
+}
+
+TEST_CASE("the record of another instance is judged by pid, image path and start time") {
+    InstanceRecord record;
+    record.pid = 4242;
+    record.port = 7465;
+    record.startedAt = "111";
+    record.exe = "D:\\lib\\tickink.exe";
+    record.state = "ready";
+
+    const std::string self = "D:\\lib\\tickink.exe";
+    platform::ProcessIdentity live;
+    live.pid = 4242;
+    live.exe = "D:\\lib\\tickink.exe";
+    live.startedAt = "111";
+
+    InstanceProbes probes;
+    probes.identity = [&](std::uint64_t pid) -> std::optional<platform::ProcessIdentity> {
+        if (pid != 4242) return std::nullopt;
+        return live;
+    };
+    probes.ping = [&](int, std::uint64_t) { return true; };
+    probes.sleep = [](int) {};
+
+    CHECK(judgeRecord(std::nullopt, self, probes) == RecordKind::Unreadable);
+    CHECK(judgeRecord(record, self, probes) == RecordKind::Live);
+
+    // pid 不存在。
+    probes.identity = [](std::uint64_t) -> std::optional<platform::ProcessIdentity> { return std::nullopt; };
+    CHECK(judgeRecord(record, self, probes) == RecordKind::Dead);
+
+    // pid 还在，但对不上号：可执行文件路径不同，或者启动时间不同。
+    probes.identity = [&](std::uint64_t pid) -> std::optional<platform::ProcessIdentity> {
+        if (pid != 4242) return std::nullopt;
+        return live;
+    };
+    platform::ProcessIdentity reused = live;
+    reused.exe = "C:\\Windows\\notepad.exe";
+    probes.identity = [&](std::uint64_t) -> std::optional<platform::ProcessIdentity> { return reused; };
+    CHECK(judgeRecord(record, self, probes) == RecordKind::Reused);
+    reused = live;
+    reused.startedAt = "222";
+    CHECK(judgeRecord(record, self, probes) == RecordKind::Reused);
+
+    // 对得上号：探测结果换回那个活的进程。
+    probes.identity = [&](std::uint64_t) -> std::optional<platform::ProcessIdentity> { return live; };
+
+    // 对得上号，但它是另一个位置的 TickInk。
+    CHECK(judgeRecord(record, "E:\\elsewhere\\tickink.exe", probes) == RecordKind::Foreign);
+
+    // 对得上号，也是同一个 exe。
+    int pingedPort = 0;
+    std::uint64_t pingedPid = 0;
+    probes.ping = [&](int port, std::uint64_t pid) {
+        pingedPort = port;
+        pingedPid = pid;
+        return true;
+    };
+    InstanceRecord starting = record;
+    starting.state = "starting";
+    starting.port = 0;
+    CHECK(judgeRecord(starting, self, probes) == RecordKind::Starting);
+    CHECK(pingedPort == 0);  // 还没开始服务，不去 ping
+    CHECK(judgeRecord(record, self, probes) == RecordKind::Live);
+    CHECK(pingedPort == 7465);
+    CHECK(pingedPid == 4242);
+    probes.ping = [](int, std::uint64_t) { return false; };
+    CHECK(judgeRecord(record, self, probes) == RecordKind::Unresponsive);
+}
+
+TEST_CASE("instance records round-trip and reject junk") {
+    InstanceRecord record;
+    record.pid = 123;
+    record.port = 7465;
+    record.startedAt = "555";
+    record.exe = "D:\\tickink.exe";
+    record.state = "ready";
+
+    const std::optional<InstanceRecord> decoded = decodeRecord(encodeRecord(record));
+    REQUIRE(decoded.has_value());
+    CHECK(decoded->pid == 123);
+    CHECK(decoded->port == 7465);
+    CHECK(decoded->startedAt == "555");
+    CHECK(decoded->exe == "D:\\tickink.exe");
+    CHECK(decoded->state == "ready");
+
+    CHECK_FALSE(decodeRecord("").has_value());
+    CHECK_FALSE(decodeRecord("{").has_value());
+    CHECK_FALSE(decodeRecord("[]").has_value());
+    CHECK_FALSE(decodeRecord(R"({"port":1})").has_value());
+    // 少了几个键也还能读出来，缺的部分按没有处理。
+    CHECK(decodeRecord(R"({"pid":7})")->port == 0);
+}
+
+TEST_CASE("acquiring the instance record follows the four cases") {
+    const platform::ProcessIdentity self = platform::currentProcess();
+    test::TempDir dir;
+    const std::filesystem::path record = dir.path / ".tickink" / "instance.json";
+
+    InstanceProbes probes;
+    probes.sleep = [](int) {};
+
+    SECTION("a library without a record is acquired") {
+        AcquireResult out = acquireInstance(record, self, probes);
+        REQUIRE(out.status == AcquireResult::Status::Acquired);
+
+        // 抢到就先写下自己的身份，端口等绑定之后再填。
+        const std::optional<InstanceRecord> written = decodeRecord(dir.read(".tickink/instance.json"));
+        REQUIRE(written.has_value());
+        CHECK(written->pid == self.pid);
+        CHECK(written->state == "starting");
+        CHECK(written->port == 0);
+
+        REQUIRE(out.guard.setPort(7465) == std::error_code{});
+        const std::optional<InstanceRecord> ready = decodeRecord(dir.read(".tickink/instance.json"));
+        REQUIRE(ready.has_value());
+        CHECK(ready->port == 7465);
+        CHECK(ready->state == "ready");
+        CHECK(ready->startedAt == self.startedAt);
+
+        // 进程退出时删掉记录。
+        out.guard.dispose();
+        CHECK_FALSE(std::filesystem::exists(record));
+    }
+
+    SECTION("a stale record is taken over") {
+        // pid 已经不存在。
+        InstanceRecord stale;
+        stale.pid = self.pid;
+        stale.startedAt = self.startedAt;
+        stale.exe = self.exe;
+        stale.state = "ready";
+        stale.port = 7465;
+        dir.write(".tickink/instance.json", encodeRecord(stale));
+        probes.identity = [](std::uint64_t) -> std::optional<platform::ProcessIdentity> { return std::nullopt; };
+        AcquireResult taken = acquireInstance(record, self, probes);
+        REQUIRE(taken.status == AcquireResult::Status::Acquired);
+
+        // 接管之后握着的句柄不许别人写，但别人读得到、认得出这个活着的实例。
+        // 崩溃过一次之后，“重复执行命令就打开已有实例”靠的正是这个。
+        REQUIRE(taken.guard.setPort(7465) == std::error_code{});
+        CHECK(decodeRecord(dir.read(".tickink/instance.json"))->pid == self.pid);
+        probes.identity = [&](std::uint64_t) { return std::optional<platform::ProcessIdentity>(self); };
+        probes.ping = [](int, std::uint64_t) { return true; };
+        const AcquireResult next = acquireInstance(record, self, probes);
+        CHECK(next.status == AcquireResult::Status::UseExisting);
+        CHECK(next.port == 7465);
+        taken.guard.dispose();
+
+        // pid 被别的进程复用了：启动时间对不上。
+        dir.write(".tickink/instance.json", encodeRecord(stale));
+        platform::ProcessIdentity reused;
+        reused.pid = self.pid;
+        reused.exe = self.exe;
+        reused.startedAt = "another-start-time";
+        probes.identity = [&](std::uint64_t) -> std::optional<platform::ProcessIdentity> { return reused; };
+        REQUIRE(acquireInstance(record, self, probes).status == AcquireResult::Status::Acquired);
+
+        // 读不出来的记录也算陈旧。
+        dir.write(".tickink/instance.json", "garbage");
+        REQUIRE(acquireInstance(record, self, probes).status == AcquireResult::Status::Acquired);
+    }
+
+    SECTION("a live instance is reused, an unresponsive one is an error") {
+        InstanceRecord live;
+        live.pid = self.pid;
+        live.startedAt = self.startedAt;
+        live.exe = self.exe;
+        live.state = "ready";
+        live.port = 7465;
+        dir.write(".tickink/instance.json", encodeRecord(live));
+        probes.identity = [&](std::uint64_t) { return std::optional<platform::ProcessIdentity>(self); };
+
+        probes.ping = [](int, std::uint64_t) { return true; };
+        const AcquireResult reused = acquireInstance(record, self, probes);
+        CHECK(reused.status == AcquireResult::Status::UseExisting);
+        CHECK(reused.port == 7465);
+
+        probes.ping = [](int, std::uint64_t) { return false; };
+        const AcquireResult stuck = acquireInstance(record, self, probes);
+        REQUIRE(stuck.status == AcquireResult::Status::Failed);
+        CHECK(contains(stuck.message, "not responding"));
+        // 不覆盖记录：覆盖的话会出现两个进程同时服务一个库。
+        CHECK(dir.read(".tickink/instance.json") == encodeRecord(live));
+    }
+
+    SECTION("while the record is held, a second acquisition sees the first instance") {
+        probes.identity = [&](std::uint64_t) { return std::optional<platform::ProcessIdentity>(self); };
+        probes.ping = [](int, std::uint64_t) { return true; };
+        AcquireResult first = acquireInstance(record, self, probes);
+        REQUIRE(first.status == AcquireResult::Status::Acquired);
+        REQUIRE(first.guard.setPort(7465) == std::error_code{});
+
+        const AcquireResult second = acquireInstance(record, self, probes);
+        CHECK(second.status == AcquireResult::Status::UseExisting);
+        CHECK(second.port == 7465);
+        CHECK(decodeRecord(dir.read(".tickink/instance.json"))->pid == self.pid);
+    }
+}
+
+TEST_CASE("documents and configuration are serialized to the shape the front-end expects") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001", "state: doing\nestimate: 3.5\nflagged: true\ndepends: [T-0002]\n"
+                                                       "mood: 0012\nassignee: \"no\"\ntitle2: 5\n"));
+    Library library(dir.path);
+    const auto doc = library.document("T-0001", false);
+    const std::optional<TypeDef> type = library.type("task", false);
+    REQUIRE(type.has_value());
+
+    const nlohmann::json json = toJson(*doc, &*type, "zh-CN");
+    CHECK(json["id"] == "T-0001");
+    CHECK(json["collection"] == "tasks");
+    CHECK(json["type"] == "task");
+    CHECK(json["title"] == "任务 T-0001");
+    CHECK(json["editable"] == true);
+    CHECK(json["rev"].get<std::string>().size() == 16);
+    CHECK_FALSE(json.contains("body"));  // 摘要不含正文
+    // 按字段类型：数字是数字，布尔是布尔，引用是字符串，列表是列表。
+    CHECK(json["fields"]["state"] == "doing");
+    CHECK(json["fields"]["estimate"] == 3.5);
+    CHECK(json["fields"]["flagged"] == true);
+    CHECK(json["fields"]["depends"] == std::vector<std::string>{"T-0002"});
+    // 类型没声明的键原样递过去，不加引号的标量按核心 schema 定类型。
+    // 不加引号的 0012 在核心 schema 里就是数字 12：要它当字符串，得加引号。
+    CHECK(json["fields"]["mood"] == 12);
+    CHECK(json["fields"]["assignee"] == "no");
+    CHECK(json["fields"]["title2"] == 5);
+    CHECK(json["fields"].count("type") == 0);
+    CHECK(json["fields"].count("tags") == 0);
+
+    const nlohmann::json typeJson = toJson(*type, "en");
+    CHECK(typeJson["name"] == "task");
+    CHECK(typeJson["label"] == "Task");
+    CHECK(typeJson["valid"] == true);
+    REQUIRE(typeJson["fields"].size() == 11);
+    CHECK(typeJson["fields"][1]["name"] == "state");
+    CHECK(typeJson["fields"][1]["type"] == "enum");
+    CHECK(typeJson["fields"][1]["default"] == "todo");
+    CHECK(typeJson["fields"][1]["labels"]["doing"] == "In progress");
+    CHECK(typeJson["fields"][9]["managed"] == "created");
+    CHECK(typeJson["fields"][10]["managed"] == "updated");
+    CHECK(typeJson["fields"][2]["label"] == "priority");  // 没有显示名就回到字段名
+    CHECK(typeJson["bodyTemplate"] == "## 描述\n");
+
+    const nlohmann::json collectionJson = toJson(library.collection("tasks", false), "zh-CN");
+    CHECK(collectionJson["name"] == "tasks");
+    CHECK(collectionJson["idPrefix"] == "T");
+    CHECK(collectionJson["configError"] == false);
+    CHECK(collectionJson["docCount"] == 1);
+    CHECK(collectionJson["views"][1]["groupBy"] == "state");
+    CHECK(collectionJson["views"][1]["order"][3].is_null());
+    CHECK(collectionJson["render"]["rawHtml"] == false);
+}
+
+TEST_CASE("a port that is already taken cannot be bound again, and the next port still can") {
+    test::TempDir first;
+    test::makeTaskLibrary(first);
+    test::TempDir second;
+    test::makeTaskLibrary(second);
+    Library firstLibrary(first.path);
+    Library secondLibrary(second.path);
+    HttpServer a(firstLibrary, PluginSet{});
+    HttpServer b(secondLibrary, PluginSet{});
+
+    const int port = a.raw().bind_to_any_port("127.0.0.1");
+    REQUIRE(port > 0);
+    // HTTP 库默认让地址可重用，在 Windows 上第二个进程照样绑得上，“端口被占用”就探测不出来。
+    CHECK_FALSE(b.bindPort(port));
+
+    // 默认端口被占用时要能接着试下一个。HTTP 库的服务对象绑定失败一次就不再接受绑定，所以要能重建。
+    const int next = port + 1;
+    REQUIRE(b.bindPort(next));
+    b.setPort(next);
+    std::thread serving([&b] { b.raw().listen_after_bind(); });
+
+    // 重建之后路由都还在：照常应答。
+    httplib::Client client("127.0.0.1", next);
+    client.set_connection_timeout(std::chrono::milliseconds(2000));
+    httplib::Result ping;
+    for (int i = 0; i < 100 && !(ping && ping->status == 200); ++i) {
+        ping = client.Get("/api/ping");
+        if (!(ping && ping->status == 200)) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    REQUIRE(ping);
+    CHECK(ping->status == 200);
+    CHECK(nlohmann::json::parse(ping->body)["api"] == kApiVersion);
+
+    b.raw().stop();
+    serving.join();
+}
+
+TEST_CASE("the http layer serves the library, the attachments and the presentations") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001", "state: todo\n"));
+    dir.write("tasks/T-0002.md", test::task("T-0002", "state: doing\n"));
+    dir.write("files/a.png", "png");
+    dir.write("files/doc.svg", "<svg onload=\"alert(1)\"></svg>");
+    dir.write("secret.txt", "secret");
+    makePlugin(dir, "tasks", kTasksManifest);
+    dir.write("plugins/tasks/web/app.js", "console.log(1)");
+    dir.write("plugins/tasks/web/logo.svg", "<svg/>");
+    dir.write("plugins/tasks/secret.txt", "only the web directory is served");
+
+    Library library(dir.path);
+    std::vector<std::string> errors;
+    HttpServer server(library, loadPlugins(dir.path / "plugins", errors));
+    REQUIRE(errors.empty());
+    const int port = server.raw().bind_to_any_port("127.0.0.1");
+    REQUIRE(port > 0);
+    server.setPort(port);
+    std::thread serving([&server] { server.raw().listen_after_bind(); });
+
+    // 等服务起来。
+    httplib::Client client("127.0.0.1", port);
+    client.set_connection_timeout(std::chrono::milliseconds(2000));
+    for (int i = 0; i < 100 && !client.Get("/api/ping"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+
+    const auto get = [&](const char* path) { return client.Get(path); };
+    const auto json = [](const httplib::Result& res) { return nlohmann::json::parse(res->body); };
+    const auto code = [&](const httplib::Result& res) { return json(res)["code"].get<std::string>(); };
+
+    SECTION("the library api") {
+        const httplib::Result ping = get("/api/ping");
+        REQUIRE(ping);
+        CHECK(ping->status == 200);
+        CHECK(json(ping)["api"] == kApiVersion);
+        CHECK(json(ping)["version"] == kTickinkVersion);
+
+        // 每个响应都带安全头。
+        CHECK(ping->get_header_value("X-Content-Type-Options") == "nosniff");
+        CHECK(ping->get_header_value("Cross-Origin-Resource-Policy") == "same-origin");
+        CHECK(contains(ping->get_header_value("Content-Security-Policy"), "frame-ancestors 'none'"));
+        CHECK(ping->get_header_value("Cache-Control") == "no-store");
+
+        const httplib::Result info = get("/api/library");
+        REQUIRE(info);
+        CHECK(json(info)["collections"][0]["name"] == "tasks");
+        CHECK(json(info)["collections"][0]["docCount"] == 2);
+
+        const httplib::Result docs = get("/api/collection/docs?name=tasks&in.state=doing&lang=zh-CN");
+        REQUIRE(docs);
+        REQUIRE(json(docs)["items"].size() == 1);
+        CHECK(json(docs)["items"][0]["id"] == "T-0002");
+        CHECK(json(docs)["total"] == 1);
+
+        const httplib::Result facets = get("/api/collection/facets?name=tasks");
+        REQUIRE(facets);
+        CHECK(json(facets)["fields"][0]["field"] == "state");
+        CHECK(json(facets)["fields"][0]["values"][0]["count"] == 1);
+
+        const httplib::Result doc = get("/api/doc?id=T-0001");
+        REQUIRE(doc);
+        CHECK(json(doc)["body"] == "## 描述\n\n正文");
+        CHECK(json(doc)["raw"] == test::task("T-0001", "state: todo\n"));
+        CHECK(json(doc)["fields"]["state"] == "todo");
+
+        const httplib::Result types = get("/api/types?lang=en");
+        REQUIRE(types);
+        CHECK(json(types)[0]["label"] == "Task");
+
+        // 渲染：链接目标在引擎里解析好。
+        const httplib::Result rendered =
+            client.Post("/api/render", R"json({"id":"T-0001","markdown":"[x](T-0002.md) [y](T-9999.md)"})json",
+                        "application/json");
+        REQUIRE(rendered);
+        CHECK(rendered->status == 200);
+        CHECK(contains(json(rendered)["html"].get<std::string>(), "data-tickink-doc=\"T-0002\""));
+        REQUIRE(json(rendered)["warnings"].size() == 1);
+        CHECK(json(rendered)["warnings"][0]["target"] == "T-9999.md");
+    }
+
+    SECTION("the write api") {
+        const nlohmann::json body = {{"fields", {{"title", "新任务"}}}};
+        const httplib::Result created = client.Post("/api/collection/docs?name=tasks", body.dump(), "application/json");
+        REQUIRE(created);
+        CHECK(created->status == 201);
+        CHECK(json(created)["id"] == "T-0003");
+        CHECK(json(created)["rev"].get<std::string>().size() == 16);
+        CHECK(json(created)["fields"]["state"] == "todo");
+        CHECK(json(created)["fields"]["title"] == "新任务");
+        CHECK(json(created)["body"] == "## 描述\n");
+
+        const std::string rev = json(created)["rev"];
+        const auto patch = [&](const nlohmann::json& payload) {
+            return client.Patch("/api/doc?id=T-0003", payload.dump(), "application/json");
+        };
+
+        // 改一个字段：响应就是刷新整页需要的全部内容。
+        const httplib::Result saved = patch({{"rev", rev}, {"fields", {{"state", "done"}}}});
+        REQUIRE(saved);
+        CHECK(saved->status == 200);
+        CHECK(json(saved)["fields"]["state"] == "done");
+        CHECK(json(saved)["rev"] != rev);
+        CHECK(contains(dir.read("tasks/T-0003.md"), "state: done\n"));
+
+        // 旧 rev 是冲突，响应里带当前的 rev。
+        const httplib::Result conflict = patch({{"rev", rev}, {"fields", {{"state", "todo"}}}});
+        REQUIRE(conflict);
+        CHECK(conflict->status == 409);
+        CHECK(code(conflict) == errors::kRevConflict);
+        const std::string current = json(conflict)["params"]["rev"];
+        CHECK(current != rev);
+        const httplib::Result retried = patch({{"rev", current}, {"fields", {{"state", "todo"}}}});
+        REQUIRE(retried->status == 200);
+        const std::string latest = json(retried)["rev"];
+
+        // 请求体不对：缺 rev、未知字段、枚举取值不存在。
+        CHECK(patch({{"fields", {{"state", "done"}}}})->status == 400);
+        CHECK(patch({{"rev", latest}, {"fields", {{"nope", "x"}}}})->status == 400);
+        const httplib::Result rejected = patch({{"rev", latest}, {"fields", {{"state", "pending"}}}});
+        REQUIRE(rejected);
+        CHECK(rejected->status == 422);
+        CHECK(code(rejected) == errors::kDocInvalid);
+        REQUIRE_FALSE(json(rejected)["details"].empty());
+        CHECK(json(rejected)["details"][0]["code"] == "DOC_FIELD_INVALID");
+        CHECK(json(rejected)["details"][0]["params"]["field"] == "state");
+
+        // 删除不带 Content-Type 也能过这一关，响应没有内容。
+        const httplib::Result removed = client.Delete("/api/doc?id=T-0003&rev=" + latest);
+        REQUIRE(removed);
+        CHECK(removed->status == 204);
+        CHECK(removed->body.empty());
+        CHECK(get("/api/doc?id=T-0003")->status == 404);
+        CHECK_FALSE(std::filesystem::exists(dir.file("tasks/T-0003.md")));
+
+        // 带请求体的写请求仍然要求 JSON：text/plain 会被挡下。
+        const httplib::Result plainEdit =
+            client.Patch("/api/doc?id=T-0001", R"json({"rev":"x","fields":{}})json", "text/plain");
+        REQUIRE(plainEdit);
+        CHECK(plainEdit->status == 403);
+    }
+
+    SECTION("requests that are not allowed are rejected") {
+        // DNS 重绑定：Host 不是本机的名字。
+        httplib::Client evil("127.0.0.1", port);
+        evil.set_default_headers({{"Host", "evil.test:" + std::to_string(port)}});
+        const httplib::Result rebinding = evil.Get("/api/library");
+        REQUIRE(rebinding);
+        CHECK(rebinding->status == 403);
+        CHECK(code(rebinding) == errors::kRequestRejected);
+
+        // localhost 也可以。
+        httplib::Client local("127.0.0.1", port);
+        local.set_default_headers({{"Host", "localhost:" + std::to_string(port)}});
+        CHECK(local.Get("/api/ping")->status == 200);
+
+        // 别的网页发的写请求。
+        httplib::Result cross = client.Post("/api/render", {{"Origin", "http://evil.test"}}, "{}", "application/json");
+        REQUIRE(cross);
+        CHECK(cross->status == 403);
+        CHECK(code(cross) == errors::kRequestRejected);
+
+        // 写请求的类型不对：application/json 会触发跨域预检。
+        httplib::Result plain = client.Post("/api/render", "{}", "text/plain");
+        REQUIRE(plain);
+        INFO(plain->body);
+        CHECK(plain->status == 403);
+
+        // 同源的写请求可以。
+        httplib::Result same = client.Post("/api/render", {{"Origin", "http://127.0.0.1:" + std::to_string(port)}},
+                                           R"({"id":"T-0001"})", "application/json");
+        REQUIRE(same);
+        CHECK(same->status == 200);
+
+        // 不存在的端点和参数。
+        const httplib::Result missing = get("/api/nothing");
+        REQUIRE(missing);
+        CHECK(missing->status == 404);
+        CHECK(code(missing) == errors::kNotFound);
+        const httplib::Result noCollection = get("/api/collection?name=nope");
+        REQUIRE(noCollection);
+        CHECK(noCollection->status == 404);
+        CHECK(code(noCollection) == errors::kCollectionNotFound);
+        CHECK(json(noCollection)["params"]["collection"] == "nope");
+        const httplib::Result badPage = get("/api/collection/docs?name=tasks&page=0");
+        REQUIRE(badPage);
+        CHECK(badPage->status == 400);
+        CHECK(code(badPage) == errors::kBadRequest);
+        const httplib::Result badBody = client.Post("/api/render", "{", "application/json");
+        REQUIRE(badBody);
+        CHECK(badBody->status == 400);
+    }
+
+    SECTION("attachments are served only from the attachment directories") {
+        const httplib::Result image = get("/raw/files/a.png");
+        REQUIRE(image);
+        CHECK(image->status == 200);
+        CHECK(image->get_header_value("Content-Type") == "image/png");
+        CHECK(image->body == "png");
+
+        // svg 不在提供白名单里：取得到，但只能下载。
+        const httplib::Result svg = get("/raw/files/doc.svg");
+        REQUIRE(svg);
+        CHECK(svg->status == 200);
+        CHECK(svg->get_header_value("Content-Type") == "application/octet-stream");
+        CHECK(contains(svg->get_header_value("Content-Disposition"), "attachment"));
+        CHECK(svg->body == "<svg onload=\"alert(1)\"></svg>");
+
+        for (const char* bad : {"/raw/secret.txt", "/raw/tasks/T-0001.md", "/raw/files/../secret.txt", "/raw/..%2Fsecret.txt",
+                                "/raw/files/%2e%2e/secret.txt", "/raw/types/task.yaml", "/raw/C:/Windows/win.ini",
+                                "/raw/files/a.png:$DATA", "/raw//etc/passwd"}) {
+            INFO(bad);
+            const httplib::Result res = get(bad);
+            REQUIRE(res);
+            CHECK(res->status == 400);
+            CHECK(code(res) == errors::kPathInvalid);
+        }
+        const httplib::Result missing = get("/raw/files/none.png");
+        REQUIRE(missing);
+        CHECK(missing->status == 404);
+    }
+
+    SECTION("a presentation's web directory is served under its prefix") {
+        const httplib::Result index = get("/tasks/");
+        REQUIRE(index);
+        CHECK(index->status == 200);
+        CHECK(index->get_header_value("Content-Type") == "text/html; charset=utf-8");
+        CHECK(index->body == "<!doctype html><title>app</title>");
+        CHECK(index->get_header_value("Cache-Control") == "no-cache");
+
+        // 插件的 web/ 是可信内容，html 和 svg 都内联提供。
+        const httplib::Result logo = get("/tasks/logo.svg");
+        REQUIRE(logo);
+        CHECK(logo->status == 200);
+        CHECK(logo->get_header_value("Content-Type") == "image/svg+xml");
+        CHECK(get("/tasks/app.js")->get_header_value("Content-Type") == "text/javascript; charset=utf-8");
+
+        // 单页应用的回退：没有扩展名的路径交给 index.html。
+        const httplib::Result route = get("/tasks/d?id=T-0001");
+        REQUIRE(route);
+        CHECK(route->status == 200);
+        CHECK(route->body == "<!doctype html><title>app</title>");
+        // 带扩展名的找不到就是真没有。
+        CHECK(get("/tasks/missing.js")->status == 404);
+        CHECK(get("/tasks/missing.css")->status == 404);
+
+        // 只提供 web/，插件目录里的其他文件拿不到；也不能穿出去。
+        CHECK(get("/tasks/../secret.txt")->status == 404);
+        CHECK(get("/tasks/..%2Fsecret.txt")->status == 404);
+        CHECK(get("/tasks/%2e%2e/manifest.json")->status == 404);
+
+        // 根路径重定向到默认呈现的入口，没有扩展名也没有斜杠的入口补上斜杠。
+        const httplib::Result root = get("/");
+        REQUIRE(root);
+        CHECK(root->status == 302);
+        CHECK(root->get_header_value("Location") == "/tasks/");
+        CHECK(get("/tasks")->status == 302);
+        CHECK(server.entryUrl() == "/tasks/");
+    }
+
+    server.raw().stop();
+    serving.join();
+}

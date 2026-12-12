@@ -1,0 +1,288 @@
+#include "tickink/library/loader.hpp"
+
+#include "tickink/frontmatter/yaml.hpp"
+#include "tickink/library/paths.hpp"
+#include "tickink/model/issue.hpp"
+#include "tickink/model/scalar.hpp"
+#include "tickink/model/utf8.hpp"
+
+#include <algorithm>
+#include <iterator>
+
+namespace tickink {
+
+namespace {
+
+bool isSystemKey(std::string_view name) {
+    return name == "type" || name == "tags" || name == "id" || name == "folder";
+}
+
+// 这几个写法在 YAML 1.1 里是布尔或空值，在 1.2 里是普通字符串，跨工具读会变义。
+bool isYaml11Literal(std::string_view text) {
+    static const std::string_view words[] = {"on", "off", "yes", "no", "y", "n", "null", "~"};
+    return std::any_of(std::begin(words), std::end(words),
+                       [&](std::string_view word) { return asciiEqualIgnoreCase(text, word); });
+}
+
+// 本地化文本：要么是一个字符串，要么是“语言 → 文本”的表。
+std::optional<LocalizedText> readLocalized(const ConfigValue& value, std::string_view file,
+                                           std::string_view code, std::vector<Issue>& issues) {
+    if (value.kind == ConfigValue::Kind::Scalar) {
+        LocalizedText text;
+        text.plain = value.text;
+        return text;
+    }
+    if (value.kind == ConfigValue::Kind::Mapping) {
+        LocalizedText text;
+        bool usable = true;
+        for (const auto& entry : value.mapping) {
+            if (entry.second.kind != ConfigValue::Kind::Scalar) {
+                usable = false;
+                continue;
+            }
+            text.entries.emplace_back(entry.first, entry.second.text);
+        }
+        if (usable) return text;
+    }
+    issues.push_back(Issue::error(code, std::string(file), Issue::toLine(value.line),
+                                  "expected a string or a {language: text} mapping"));
+    return std::nullopt;
+}
+
+void parseField(TypeDef& type, const std::string& name, const ConfigValue& def,
+                std::vector<Issue>& issues) {
+    const std::string& file = type.file;
+
+    // 先放进列表，字段顺序和报错与否无关。
+    type.fields.push_back(FieldDef{});
+    FieldDef& out = type.fields.back();
+    out.name = name;
+
+    if (!isIdentifier(name) || isSystemKey(name)) {
+        issues.push_back(Issue::error(issue_code::kTypeFieldNameInvalid, file, Issue::toLine(def.line),
+                                      "'" + name + "' is not a valid field name")
+                             .with("name", name));
+    }
+    if (!def.isMapping()) {
+        issues.push_back(
+            Issue::error(issue_code::kTypeFieldInvalid, file, Issue::toLine(def.line), "field definition must be a mapping")
+                .with("field", name));
+        return;
+    }
+
+    if (const ConfigValue* value = def.find("type")) {
+        const std::optional<FieldType> parsed =
+            value->isScalar() ? parseFieldType(value->text) : std::nullopt;
+        if (parsed) {
+            out.type = *parsed;
+        } else {
+            issues.push_back(Issue::error(issue_code::kTypeFieldTypeUnknown, file, Issue::toLine(value->line),
+                                          "unknown field type")
+                                 .with("field", name)
+                                 .with("type", value->isScalar() ? value->text : std::string()));
+        }
+    } else {
+        issues.push_back(Issue::error(issue_code::kTypeFieldInvalid, file, Issue::toLine(def.line),
+                                      "field definition has no 'type'")
+                             .with("field", name));
+    }
+
+    if (const ConfigValue* value = def.find("required")) {
+        const std::optional<bool> parsed = value->isScalar() ? parseBoolean(value->text) : std::nullopt;
+        if (parsed) {
+            out.required = *parsed;
+        } else {
+            issues.push_back(Issue::error(issue_code::kTypeFieldInvalid, file, Issue::toLine(value->line),
+                                          "'required' must be true or false")
+                                 .with("field", name));
+        }
+    }
+
+    if (const ConfigValue* value = def.find("managed")) {
+        if (value->isScalar() && value->text == "created") {
+            out.managed = Managed::Created;
+        } else if (value->isScalar() && value->text == "updated") {
+            out.managed = Managed::Updated;
+        } else {
+            issues.push_back(Issue::error(issue_code::kTypeManagedInvalid, file, Issue::toLine(value->line),
+                                          "'managed' must be 'created' or 'updated'")
+                                 .with("field", name));
+        }
+        if (out.type != FieldType::Datetime) {
+            issues.push_back(Issue::error(issue_code::kTypeManagedNotDatetime, file, Issue::toLine(value->line),
+                                          "managed fields must have type datetime")
+                                 .with("field", name));
+        }
+    }
+    // created 和 updated 只能由引擎托管，而且各管各的。
+    const bool isManagedName = name == "created" || name == "updated";
+    const bool properlyManaged = out.type == FieldType::Datetime &&
+                                 (name == "created" ? out.managed == Managed::Created : out.managed == Managed::Updated);
+    if (isManagedName && !properlyManaged) {
+        issues.push_back(Issue::error(issue_code::kTypeManagedRequired, file, Issue::toLine(def.line),
+                                      std::string("'") + name + "' must be a datetime field managed as '" + name + "'")
+                             .with("field", name));
+    }
+
+    if (out.type == FieldType::Enum) {
+        const ConfigValue* declared = def.find("values");
+        const bool usable = declared != nullptr && declared->isSequence() && !declared->sequence.empty();
+        if (!usable) {
+            issues.push_back(Issue::error(issue_code::kTypeEnumNoValues, file,
+                                          Issue::toLine(declared ? declared->line : def.line),
+                                          "enum field needs a non-empty list of values")
+                                 .with("field", name));
+        } else {
+            for (const ConfigValue& entry : declared->sequence) {
+                const std::string item = entry.isScalar() ? entry.text : std::string();
+                const int line = entry.line;
+                std::string_view code;
+                std::string detail;
+                if (entry.isNull()) {
+                    // 解析器把 ~ 和 null 读成空节点：它们正是要拦下来的写法。
+                    code = issue_code::kTypeEnumValueAmbiguous;
+                    detail = "a null literal (~ or null) cannot be an enum value";
+                } else if (!entry.isScalar() || !isIdentifier(item)) {
+                    code = issue_code::kTypeEnumValueInvalid;
+                    detail = "'" + item + "' is not a lowercase identifier";
+                } else if (isYaml11Literal(item)) {
+                    code = issue_code::kTypeEnumValueAmbiguous;
+                    detail = "'" + item + "' is a YAML 1.1 boolean or null literal";
+                } else if (std::find(out.values.begin(), out.values.end(), item) != out.values.end()) {
+                    code = issue_code::kTypeEnumDuplicateValue;
+                    detail = "duplicate enum value '" + item + "'";
+                }
+                if (code.empty()) {
+                    out.values.push_back(item);
+                } else {
+                    issues.push_back(Issue::error(code, file, Issue::toLine(line), std::move(detail))
+                                         .with("field", name)
+                                         .with("value", item));
+                }
+            }
+
+            if (const ConfigValue* labels = def.find("labels"); labels && !labels->isNullish()) {
+                if (labels->isMapping()) {
+                    for (const auto& entry : labels->mapping) {
+                        if (auto text = readLocalized(entry.second, file, issue_code::kTypeLabelsInvalid, issues)) {
+                            out.labels.emplace_back(entry.first, std::move(*text));
+                        }
+                    }
+                } else {
+                    issues.push_back(Issue::error(issue_code::kTypeLabelsInvalid, file, Issue::toLine(labels->line),
+                                                  "'labels' must be a mapping of value to label")
+                                         .with("field", name));
+                }
+            }
+        }
+    }
+
+    // 枚举的取值表本身有问题时不查默认值，免得同一个毛病报两遍。
+    const bool enumBroken = out.type == FieldType::Enum && out.values.empty();
+    if (const ConfigValue* value = def.find("default"); value && !value->isNullish() && !enumBroken) {
+        const bool valid = conformsToType(*value, out.type, out);
+        if (!valid) {
+            const bool enumMiss = out.type == FieldType::Enum && value->isScalar();
+            issues.push_back(Issue::error(enumMiss ? issue_code::kTypeEnumDefaultNotInValues
+                                                   : issue_code::kTypeFieldDefaultInvalid,
+                                          file, Issue::toLine(value->line), "default value does not fit the field type")
+                                 .with("field", name));
+        } else {
+            out.default_ = *value;
+        }
+    }
+
+    if (const ConfigValue* value = def.find("label"); value && !value->isNullish()) {
+        out.label = readLocalized(*value, file, issue_code::kTypeLabelInvalid, issues);
+    }
+}
+
+}  // namespace
+
+bool conformsToType(const ConfigValue& value, FieldType type, const FieldDef& field) {
+    if (value.isNullish()) return false;
+    switch (type) {
+        case FieldType::String:
+            return value.isScalar() && value.text.find_first_of("\r\n") == std::string::npos;
+        case FieldType::Number: return value.isScalar() && parseNumber(value.text).has_value();
+        case FieldType::Boolean: return value.isScalar() && parseBoolean(value.text).has_value();
+        case FieldType::Date: return value.isScalar() && isDate(value.text);
+        case FieldType::Datetime: return value.isScalar() && isDatetime(value.text);
+        case FieldType::Enum:
+            return value.isScalar() && field.valueIndex(value.text) >= 0;
+        case FieldType::Ref: return value.isScalar();
+        case FieldType::Refs: return value.stringList().has_value();
+    }
+    return false;
+}
+
+TypeDef loadType(std::string_view name, std::string_view text, std::string_view file) {
+    TypeDef type;
+    type.name = std::string(name);
+    type.file = std::string(file);
+
+    std::vector<Issue> issues;
+    if (!isIdentifier(name)) {
+        issues.push_back(Issue::error(issue_code::kTypeNameInvalid, type.file, 0,
+                                      "type name must be a lowercase identifier; it comes from the file name")
+                             .with("name", type.name));
+    }
+    const ConfigValue root = frontmatter::parseConfig(text, type.file, issue_code::kTypeYamlSyntax, issues);
+    if (!root.isMapping()) {
+        // 语法错误已经由 parseConfig 记下，这里只补“不是映射”这一种。
+        if (issues.empty()) {
+            issues.push_back(Issue::error(issue_code::kTypeNotMapping, type.file, 1, "type file must be a mapping"));
+        }
+        type.issues = std::move(issues);
+        return type;
+    }
+
+    if (const ConfigValue* value = root.find("label"); value && !value->isNullish()) {
+        type.label = readLocalized(*value, file, issue_code::kTypeLabelInvalid, issues);
+    }
+    if (const ConfigValue* value = root.find("bodyTemplate"); value && !value->isNullish()) {
+        if (value->isScalar()) {
+            type.bodyTemplate = value->text;
+        } else {
+            issues.push_back(Issue::error(issue_code::kTypeBodyTemplateInvalid, type.file, Issue::toLine(value->line),
+                                          "'bodyTemplate' must be a string"));
+        }
+    }
+    if (const ConfigValue* value = root.find("attachments"); value && !value->isNullish()) {
+        std::optional<std::string> dir;
+        if (value->isScalar()) dir = normalizeConfigPath(value->text);
+        // 不指向点开头的目录，也不指向 types/。
+        bool hidden = false;
+        if (dir) {
+            std::size_t start = 0;
+            while (start <= dir->size()) {
+                if ((*dir)[start] == '.') hidden = true;
+                const std::size_t slash = dir->find('/', start);
+                if (slash == std::string::npos) break;
+                start = slash + 1;
+            }
+        }
+        if (dir && !hidden && *dir != "types" && dir->rfind("types/", 0) != 0) {
+            type.attachments = std::move(dir);
+        } else {
+            issues.push_back(Issue::error(issue_code::kTypeAttachmentsInvalid, type.file, Issue::toLine(value->line),
+                                          "'attachments' must be a relative path inside the library, not under types/")
+                                 .with("path", value->isScalar() ? value->text : std::string()));
+        }
+    }
+
+    if (const ConfigValue* value = root.find("fields"); value && !value->isNullish()) {
+        if (value->isMapping()) {
+            for (const auto& entry : value->mapping) parseField(type, entry.first, entry.second, issues);
+        } else {
+            issues.push_back(Issue::error(issue_code::kTypeFieldsInvalid, type.file, Issue::toLine(value->line),
+                                          "'fields' must be a mapping")
+                                 );
+        }
+    }
+
+    type.issues = std::move(issues);
+    return type;
+}
+
+}  // namespace tickink

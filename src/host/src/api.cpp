@@ -1,0 +1,395 @@
+#include "tickink/host/http.hpp"
+
+#include <charconv>
+#include <optional>
+#include <string>
+#include <system_error>
+#include <utility>
+
+#include <nlohmann/json.hpp>
+
+#include "tickink/host/serialize.hpp"
+#include "tickink/model/error.hpp"
+#include "tickink/model/lang.hpp"
+#include "tickink/model/query.hpp"
+#include "tickink/model/types.hpp"
+#include "tickink/model/utf8.hpp"
+#include "tickink/platform/process.hpp"
+
+namespace tickink::host {
+
+namespace {
+
+constexpr int kDefaultPageSize = 50;
+constexpr int kMaxPageSize = 500;
+constexpr int kMaxPage = 1000000;
+
+// 整数参数：不是十进制整数，或者超出范围，都是请求不对。
+int integerParam(const httplib::Request& req, const char* name, int fallback, int highest) {
+    if (!req.has_param(name)) return fallback;
+    const std::string text = req.get_param_value(name);
+    int value = 0;
+    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (ec != std::errc{} || end != text.data() + text.size() || value < 1 || value > highest) {
+        throwError(errors::kBadRequest, std::string("'") + name + "' must be an integer from 1 to " + std::to_string(highest),
+                   {{"param", name}});
+    }
+    return value;
+}
+
+void requireUtf8(const std::string& text, const std::string& name) {
+    if (!isValidUtf8(text)) {
+        throwError(errors::kBadRequest, "'" + name + "' is not valid UTF-8", {{"param", name}});
+    }
+}
+
+// 参数名是 in.<字段>、has.<字段>、unset.<字段>、from.<字段>、to.<字段>。
+std::string_view fieldAfter(const std::string& key, const char* prefix) {
+    const std::string_view view(key);
+    const std::size_t length = std::char_traits<char>::length(prefix);
+    if (view.size() <= length || view.compare(0, length, prefix) != 0) return std::string_view();
+    return view.substr(length);
+}
+
+Condition& rangeFor(std::vector<Condition>& conditions, std::string_view field) {
+    for (Condition& condition : conditions) {
+        if (condition.op == Condition::Op::Range && condition.field == field) return condition;
+    }
+    Condition condition;
+    condition.op = Condition::Op::Range;
+    condition.field = std::string(field);
+    return conditions.emplace_back(std::move(condition));
+}
+
+Query parseQuery(const httplib::Request& req) {
+    Query query;
+    query.collection = req.get_param_value("name");
+    query.keyword = req.get_param_value("q");
+    query.folder = req.get_param_value("folder");
+
+    // 同一个参数可以出现多次。
+    for (const auto& [key, value] : req.params) {
+        requireUtf8(value, key);
+        const auto add = [&](Condition::Op op, std::string_view field) {
+            // 同一个字段的同一种条件出现多次时，值累加：in.state=todo&in.state=doing 是“二选一”。
+            for (Condition& existing : query.conditions) {
+                if (existing.op == op && existing.field == field) {
+                    existing.values.push_back(value);
+                    return;
+                }
+            }
+            Condition condition;
+            condition.op = op;
+            condition.field = std::string(field);
+            condition.values.push_back(value);
+            query.conditions.push_back(std::move(condition));
+        };
+
+        if (key == "tag") {
+            query.tags.push_back(value);
+        } else if (key == "sort") {
+            // -updated 表示降序。
+            SortKey sort;
+            sort.descending = !value.empty() && value.front() == '-';
+            sort.field = sort.descending ? value.substr(1) : value;
+            if (sort.field.empty()) throwError(errors::kBadRequest, "'sort' needs a field name", {{"param", "sort"}});
+            query.sort.push_back(std::move(sort));
+        } else if (auto inField = fieldAfter(key, "in."); !inField.empty()) {
+            add(Condition::Op::In, inField);
+        } else if (auto hasField = fieldAfter(key, "has."); !hasField.empty()) {
+            add(Condition::Op::Contains, hasField);
+        } else if (auto unsetField = fieldAfter(key, "unset."); !unsetField.empty()) {
+            add(Condition::Op::Unset, unsetField);
+        } else if (auto fromField = fieldAfter(key, "from."); !fromField.empty()) {
+            rangeFor(query.conditions, fromField).from = value;
+        } else if (auto toField = fieldAfter(key, "to."); !toField.empty()) {
+            rangeFor(query.conditions, toField).to = value;
+        }
+    }
+
+    query.page = integerParam(req, "page", 1, kMaxPage);
+    query.pageSize = integerParam(req, "pageSize", kDefaultPageSize, kMaxPageSize);
+    return query;
+}
+
+std::string requireParam(const httplib::Request& req, const char* name) {
+    const std::string value = req.get_param_value(name);
+    if (value.empty()) throwError(errors::kBadRequest, std::string("'") + name + "' is required", {{"param", name}});
+    requireUtf8(value, name);
+    return value;
+}
+
+nlohmann::json pageToJson(const Page<std::shared_ptr<const DocumentData>>& page, const TypeDef* type,
+                          std::string_view lang) {
+    nlohmann::json items = nlohmann::json::array();
+    for (const auto& doc : page.items) items.push_back(toJson(*doc, type, lang));
+    return {
+        {"items", std::move(items)},
+        {"total", page.total},
+        {"page", page.page},
+        {"pageSize", page.pageSize},
+    };
+}
+
+nlohmann::json facetsToJson(const Facets& facets) {
+    const auto values = [](const std::vector<FacetValue>& input) {
+        nlohmann::json out = nlohmann::json::array();
+        for (const FacetValue& value : input) out.push_back({{"value", value.value}, {"count", value.count}});
+        return out;
+    };
+    nlohmann::json fields = nlohmann::json::array();
+    for (const FieldFacet& facet : facets.fields) {
+        fields.push_back({{"field", facet.field}, {"values", values(facet.values)}, {"unset", facet.unset}});
+    }
+    return {{"total", facets.total}, {"tags", values(facets.tags)}, {"fields", std::move(fields)}};
+}
+
+nlohmann::json parseJsonBody(const httplib::Request& req) {
+    if (req.body.empty()) return nlohmann::json::object();
+    try {
+        return nlohmann::json::parse(req.body);
+    } catch (const nlohmann::json::exception& e) {
+        throwError(errors::kBadRequest, std::string("the request body is not valid JSON: ") + e.what());
+    }
+}
+
+// JSON 的值 → 写进文件的文本形态。和字段类型无关：数字和布尔写出来就是它们的字面量。
+ConfigValue jsonToValue(const nlohmann::json& value, const std::string& field) {
+    switch (value.type()) {
+        case nlohmann::json::value_t::string:
+            return ConfigValue::makeScalar(value.get<std::string>(), ScalarStyle::Plain, -1);
+        case nlohmann::json::value_t::boolean:
+            return ConfigValue::makeScalar(value.get<bool>() ? "true" : "false", ScalarStyle::Plain, -1);
+        case nlohmann::json::value_t::number_integer:
+        case nlohmann::json::value_t::number_unsigned:
+        case nlohmann::json::value_t::number_float:
+            // 最短往返表示：1.0 会写成 1。
+            return ConfigValue::makeScalar(value.dump(), ScalarStyle::Plain, -1);
+        case nlohmann::json::value_t::array: {
+            ConfigValue list;
+            list.kind = ConfigValue::Kind::Sequence;
+            for (const nlohmann::json& item : value) {
+                if (!item.is_string()) {
+                    throwError(errors::kBadRequest, "'" + field + "' must be a list of strings", {{"field", field}});
+                }
+                list.sequence.push_back(ConfigValue::makeScalar(item.get<std::string>(), ScalarStyle::Plain, -1));
+            }
+            return list;
+        }
+        default:
+            throwError(errors::kBadRequest, "'" + field + "' must be a string, a number, a boolean or a list",
+                       {{"field", field}});
+    }
+}
+
+// fields 里的 null 表示删除这个键。allowNull 为假时（新建）拒绝。
+std::vector<std::pair<std::string, std::optional<ConfigValue>>> parseFields(const nlohmann::json& fields,
+                                                                           bool allowNull) {
+    std::vector<std::pair<std::string, std::optional<ConfigValue>>> out;
+    for (auto entry = fields.begin(); entry != fields.end(); ++entry) {
+        if (entry.key().empty()) throwError(errors::kBadRequest, "a field name must not be empty", {{"param", "fields"}});
+        if (entry.value().is_null()) {
+            if (!allowNull) {
+                throwError(errors::kBadRequest, "'" + entry.key() + "' cannot be null", {{"field", entry.key()}});
+            }
+            out.emplace_back(entry.key(), std::nullopt);
+            continue;
+        }
+        out.emplace_back(entry.key(), jsonToValue(entry.value(), entry.key()));
+    }
+    return out;
+}
+
+// 一篇文档的完整形状，GET /api/doc 和三个写端点的响应共用。
+nlohmann::json documentToJson(const Library::DocumentContent& content, Library& library, std::string_view lang) {
+    const std::optional<TypeDef> type = library.type(content.data->typeName, false);
+    nlohmann::json out = toJson(*content.data, type ? &*type : nullptr, lang);
+    // 文件不是合法的 UTF-8 时放不进 JSON，这两项就给空值；问题已经在 issues 里报了。
+    const bool encodable = isValidUtf8(content.raw);
+    out["body"] = encodable ? nlohmann::json(content.body) : nlohmann::json(nullptr);
+    out["raw"] = encodable ? nlohmann::json(content.raw) : nlohmann::json(nullptr);
+    return out;
+}
+
+void handleCreate(const httplib::Request& req, httplib::Response& res, Library& library) {
+    const nlohmann::json body = parseJsonBody(req);
+    if (!body.is_object()) throwError(errors::kBadRequest, "the request body must be a JSON object");
+    const auto fields = parseFields(body.value("fields", nlohmann::json::object()), false);
+
+    const Library::DocumentContent created =
+        library.create(requireParam(req, "name"), req.get_param_value("folder"), fields);
+    sendJson(res, 201, documentToJson(created, library, normalizeLanguage(req.get_param_value("lang"))).dump());
+}
+
+void handlePatch(const httplib::Request& req, httplib::Response& res, Library& library) {
+    const std::string id = requireParam(req, "id");
+    const nlohmann::json body = parseJsonBody(req);
+    if (!body.is_object()) throwError(errors::kBadRequest, "the request body must be a JSON object");
+
+    const auto rev = body.find("rev");
+    if (rev == body.end() || !rev->is_string() || rev->get<std::string>().empty()) {
+        throwError(errors::kBadRequest, "'rev' is required", {{"param", "rev"}});
+    }
+
+    Library::DocEdit edit;
+    const auto fields = body.find("fields");
+    edit.hasFields = fields != body.end() && !fields->is_null();
+    if (edit.hasFields) {
+        if (!fields->is_object()) throwError(errors::kBadRequest, "'fields' must be an object", {{"param", "fields"}});
+        edit.fields = parseFields(*fields, true);
+    }
+    const auto text = body.find("body");
+    if (text != body.end() && !text->is_null()) {
+        if (!text->is_string()) throwError(errors::kBadRequest, "'body' must be a string", {{"param", "body"}});
+        edit.body = text->get<std::string>();
+    }
+
+    const Library::DocumentContent saved = library.patch(id, edit, rev->get<std::string>());
+    sendJson(res, 200, documentToJson(saved, library, normalizeLanguage(req.get_param_value("lang"))).dump());
+}
+
+void handleDelete(const httplib::Request& req, httplib::Response& res, Library& library) {
+    library.remove(requireParam(req, "id"), requireParam(req, "rev"));
+    res.status = 204;
+}
+
+void handleRender(const httplib::Request& req, httplib::Response& res, Library& library) {
+    nlohmann::json body;
+    try {
+        body = nlohmann::json::parse(req.body);
+    } catch (const nlohmann::json::exception& e) {
+        throwError(errors::kBadRequest, std::string("the request body is not valid JSON: ") + e.what());
+    }
+    if (!body.is_object() || !body.contains("id") || !body["id"].is_string()) {
+        throwError(errors::kBadRequest, "the request body needs a document 'id'", {{"param", "id"}});
+    }
+    std::optional<std::string> markdown;
+    if (const auto text = body.find("markdown"); text != body.end() && text->is_string()) markdown = text->get<std::string>();
+
+    const Rendered rendered = library.render(body["id"].get<std::string>(), markdown);
+
+    nlohmann::json warnings = nlohmann::json::array();
+    for (const RenderWarning& warning : rendered.warnings) {
+        warnings.push_back({{"code", warning.code}, {"target", warning.target}});
+    }
+    sendJson(res, 200, nlohmann::json({{"html", rendered.html}, {"warnings", std::move(warnings)}}).dump());
+}
+
+}  // namespace
+
+int httpStatusFor(std::string_view errorCode) {
+    using namespace errors;
+    if (errorCode == kRequestRejected) return 403;
+    if (errorCode == kNotFound || errorCode == kTypeNotFound || errorCode == kCollectionNotFound ||
+        errorCode == kDocNotFound) {
+        return 404;
+    }
+    if (errorCode == kPayloadTooLarge) return 413;
+    if (errorCode == kFileTypeNotAllowed) return 415;
+    if (errorCode == kDocInvalid || errorCode == kEncodingError || errorCode == kRenderError) return 422;
+    // 配置有错误、文档只读、编号重复、rev 不一致：请求本身没问题，是现在的状态不让写。
+    if (errorCode == kConfigInvalid || errorCode == kDocNotEditable || errorCode == kDuplicateId ||
+        errorCode == kRevConflict) {
+        return 409;
+    }
+    if (errorCode == kInternal || errorCode == kWriteFailed) return 500;
+    // kBadRequest 和 kPathInvalid。
+    return 400;
+}
+
+void sendJson(httplib::Response& res, int status, std::string body) {
+    res.status = status;
+    res.set_header("Cache-Control", "no-store");
+    res.set_content(std::move(body), "application/json; charset=utf-8");
+}
+
+void sendError(httplib::Response& res, int status, std::string_view code, std::string message) {
+    sendJson(res, status,
+             nlohmann::json({{"code", code}, {"message", std::move(message)}, {"params", nlohmann::json::object()},
+                             {"details", nlohmann::json::array()}})
+                 .dump());
+}
+
+void sendError(httplib::Response& res, const tickink::Error& error) {
+    nlohmann::json params = nlohmann::json::object();
+    for (const Issue::Param& param : error.params) params[param.first] = param.second;
+    nlohmann::json details = nlohmann::json::array();
+    for (const Issue& issue : error.details) details.push_back(toJson(issue));
+
+    sendJson(res, httpStatusFor(error.code),
+             nlohmann::json(
+                 {
+                     {"code", error.code},
+                     {"message", error.message},
+                     {"params", std::move(params)},
+                     {"details", std::move(details)},
+                 })
+                 .dump());
+}
+
+void handleApi(const httplib::Request& req, httplib::Response& res, Library& library) {
+    try {
+        if (req.method == "POST" && req.path == "/api/render") {
+            handleRender(req, res, library);
+            return;
+        }
+        if (req.method == "POST" && req.path == "/api/collection/docs") {
+            handleCreate(req, res, library);
+            return;
+        }
+        if (req.method == "PATCH" && req.path == "/api/doc") {
+            handlePatch(req, res, library);
+            return;
+        }
+        if (req.method == "DELETE" && req.path == "/api/doc") {
+            handleDelete(req, res, library);
+            return;
+        }
+
+        const std::string lang = normalizeLanguage(req.get_param_value("lang"));
+        const bool refresh = req.get_param_value("refresh") == "1";
+        const std::string& path = req.path;
+
+        if (path == "/api/ping") {
+            sendJson(res, 200, nlohmann::json({
+                                   {"api", kApiVersion},
+                                   {"version", kTickinkVersion},
+                                   {"pid", platform::currentProcess().pid},
+                               }).dump());
+        } else if (path == "/api/library") {
+            sendJson(res, 200, toJson(library.info(refresh), lang).dump());
+        } else if (path == "/api/types") {
+            nlohmann::json out = nlohmann::json::array();
+            for (const TypeDef& type : library.types(refresh)) out.push_back(toJson(type, lang));
+            sendJson(res, 200, out.dump());
+        } else if (path == "/api/collection") {
+            sendJson(res, 200, toJson(library.collection(requireParam(req, "name"), refresh), lang).dump());
+        } else if (path == "/api/collection/docs" || path == "/api/collection/facets") {
+            const Query query = parseQuery(req);
+            const std::optional<TypeDef> type = library.type(library.collection(query.collection, refresh).typeName, false);
+            if (path == "/api/collection/docs") {
+                sendJson(res, 200, pageToJson(library.query(query, refresh), type ? &*type : nullptr, lang).dump());
+            } else {
+                sendJson(res, 200, facetsToJson(library.facets(query, refresh)).dump());
+            }
+        } else if (path == "/api/doc") {
+            const Library::DocumentContent content = library.readDocument(requireParam(req, "id"), refresh);
+            sendJson(res, 200, documentToJson(content, library, lang).dump());
+        } else if (path == "/api/doc/backlinks") {
+            nlohmann::json out = nlohmann::json::array();
+            for (const auto& doc : library.backlinks(requireParam(req, "id"))) out.push_back(toJson(*doc, nullptr, lang));
+            sendJson(res, 200, out.dump());
+        } else {
+            throwError(errors::kNotFound, "there is no such endpoint: " + path);
+        }
+    } catch (const tickink::Error& e) {
+        sendError(res, e);
+    } catch (const nlohmann::json::exception& e) {
+        sendError(res, 400, errors::kBadRequest, std::string("invalid JSON: ") + e.what());
+    } catch (const std::exception& e) {
+        // 库不该抛别的异常；真抛了就按内部错误报，别让进程倒在一次请求上。
+        sendError(res, 500, errors::kInternal, e.what());
+    }
+}
+
+}  // namespace tickink::host

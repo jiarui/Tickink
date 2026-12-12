@@ -1,0 +1,31 @@
+add_library(tickink_lib STATIC
+  src/frontmatter/parse.cpp
+  src/frontmatter/rewrite.cpp
+  src/frontmatter/yaml.cpp
+  src/library/attachments.cpp
+  src/library/collection.cpp
+  src/library/library.cpp
+  src/library/paths.cpp
+  src/library/query.cpp
+  src/library/scan.cpp
+  src/library/type_loader.cpp
+  src/library/validate.cpp
+  src/library/write.cpp
+  src/model/document.cpp
+  src/model/error.cpp
+  src/model/lang.cpp
+  src/model/scalar.cpp
+  src/model/types.cpp
+  src/model/utf8.cpp
+  src/model/value.cpp
+  src/render/render.cpp
+)
+add_library(tickink::lib ALIAS tickink_lib)
+
+target_include_directories(tickink_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+
+# 库不含 HTTP：yaml-cpp 和 md4c 只在库内部用，不出现在公开头文件里。
+target_link_libraries(tickink_lib
+  PUBLIC tickink::platform
+  PRIVATE md4c::md4c yaml-cpp::yaml-cpp
+)

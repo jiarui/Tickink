@@ -1,0 +1,68 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace tickink {
+
+// 字段条件。多个条件之间是“同时满足”。
+struct Condition {
+    enum class Op : std::uint8_t {
+        In,        // 值在 values 之内
+        Unset,     // 没有这个键
+        Range,     // 闭区间，from 或 to 为空表示这一头不限
+        Contains,  // 列表字段里含有 values 里的每一个
+    };
+    Op op = Op::In;
+    std::string field;
+    std::vector<std::string> values;
+    std::string from;
+    std::string to;
+};
+
+struct SortKey {
+    std::string field;
+    bool descending = false;
+};
+
+// 查询的范围是单个集合。排序在后端执行，次级键固定是 id 升序，调用处不用带。
+struct Query {
+    std::string collection;
+    std::string keyword;  // 标题和编号的子串
+    std::vector<std::string> tags;  // 同时满足
+    std::vector<Condition> conditions;
+    std::string folder;  // 子文件夹，相对集合根；空表示不限
+    std::vector<SortKey> sort;
+    int page = 1;
+    int pageSize = 50;
+};
+
+template <typename T>
+struct Page {
+    std::vector<T> items;
+    std::size_t total = 0;
+    int page = 1;
+    int pageSize = 50;
+};
+
+struct FacetValue {
+    std::string value;
+    std::size_t count = 0;
+};
+
+// 每个 enum 字段一项：各个取值的计数，加上没设置这个键的篇数。取值按声明顺序，没出现的也在，计数是 0。
+struct FieldFacet {
+    std::string field;
+    std::vector<FacetValue> values;
+    std::size_t unset = 0;
+};
+
+struct Facets {
+    std::size_t total = 0;  // 满足全部条件的篇数
+    std::vector<FacetValue> tags;
+    std::vector<FieldFacet> fields;
+};
+
+}  // namespace tickink
