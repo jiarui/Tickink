@@ -67,6 +67,20 @@ std::size_t countFiles(const std::filesystem::path& dir) {
     return count;
 }
 
+// 托管字段的值是当前时间，测试里只看它们是否存在，比较文件时先抹掉这两行。
+std::string withoutManagedTimes(std::string text) {
+    for (const char* key : {"created: ", "updated: "}) {
+        std::size_t at = text.find(key);
+        while (at != std::string::npos) {
+            const std::size_t end = text.find('\n', at);
+            if (end == std::string::npos) break;
+            text.erase(at, end - at + 1);
+            at = text.find(key);
+        }
+    }
+    return text;
+}
+
 const char* const kDoc =
     "---\ntype: task\ntitle: 登录\nstate: doing\ncreated: 2026-12-01T00:00:00Z\n"
     "updated: 2026-12-01T00:00:00Z\n---\n\n正文\n";
@@ -516,4 +530,139 @@ TEST_CASE("renameNoReplace refuses to overwrite an existing file") {
     CHECK_FALSE(platform::renameNoReplace(dir.file("b.txt"), dir.file("c.txt")));
     CHECK(dir.read("c.txt") == "new");
     CHECK_FALSE(std::filesystem::exists(dir.file("b.txt")));
+}
+
+TEST_CASE("a body is written with the file's dominant line endings") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    // 手写一个 CRLF 文件：frontmatter 和正文都是 CRLF。
+    dir.write("tasks/T-0001.md",
+              "---\r\ntype: task\r\ntitle: 任务 T-0001\r\nstate: todo\r\n---\r\n\r\n第一行\r\n第二行\r\n");
+    Library library(dir.path);
+
+    // 浏览器把 textarea 的行尾统一成 LF，保存时按文件的主导行尾写回去。
+    const std::string rev = library.document("T-0001", true)->rev;
+    const Library::DocumentContent saved = library.patch("T-0001", Library::DocEdit{std::string("\n第一行改\n第二行\n"), {}, false}, rev);
+    CHECK(withoutManagedTimes(dir.read("tasks/T-0001.md")) ==
+          "---\r\ntype: task\r\ntitle: 任务 T-0001\r\nstate: todo\r\n---\r\n\r\n第一行改\r\n第二行\r\n");
+    CHECK(saved.body == "\r\n第一行改\r\n第二行\r\n");
+
+    // LF 文件保持 LF。
+    dir.write("tasks/T-0002.md", "---\ntype: task\ntitle: 任务 T-0002\n---\n\n第一行\n第二行\n");
+    const std::string rev2 = library.document("T-0002", true)->rev;
+    library.patch("T-0002", Library::DocEdit{std::string("\n第一行改\n第二行\n"), {}, false}, rev2);
+    CHECK(withoutManagedTimes(dir.read("tasks/T-0002.md")) ==
+          "---\ntype: task\ntitle: 任务 T-0002\n---\n\n第一行改\n第二行\n");
+}
+
+TEST_CASE("a body with a single newline follows the file's line endings") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    // 正文里没有换行，判不出主导行尾：看文件。frontmatter 是 CRLF。
+    dir.write("tasks/T-0001.md", "---\r\ntype: task\r\ntitle: 任务\r\n---\r\n正文");
+    Library library(dir.path);
+
+    const std::string rev = library.document("T-0001", true)->rev;
+    library.patch("T-0001", Library::DocEdit{std::string("正文\n新行"), {}, false}, rev);
+    CHECK(withoutManagedTimes(dir.read("tasks/T-0001.md")) ==
+          "---\r\ntype: task\r\ntitle: 任务\r\n---\r\n正文\r\n新行");
+}
+
+TEST_CASE("attachments are uploaded to files/ with a unique name") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    Library library(dir.path);
+
+    CHECK(library.uploadAttachment("T-0001", "截图.png", "one") == "/files/截图.png");
+    CHECK(library.uploadAttachment("T-0001", "截图.png", "two") == "/files/截图-1.png");
+    CHECK(library.uploadAttachment("T-0001", "截图.png", "three") == "/files/截图-2.png");
+    CHECK(dir.read("files/截图.png") == "one");
+    CHECK(dir.read("files/截图-2.png") == "three");
+
+    // 临时文件不留下来。
+    for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(dir.file("files"))) {
+        CHECK(platform::pathToUtf8(entry.path().filename()).rfind(".upload-", 0) != 0);
+    }
+}
+
+TEST_CASE("attachments go to the directory the type declares") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("types/task.yaml", std::string(test::kTaskType) + "attachments: tasks/assets\n");
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    Library library(dir.path);
+
+    CHECK(library.uploadAttachment("T-0001", "a.png", "png") == "/tasks/assets/a.png");
+    CHECK(dir.read("tasks/assets/a.png") == "png");
+}
+
+TEST_CASE("attachment names are cleaned so they can go into a markdown link") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    Library library(dir.path);
+
+    // 路径分隔符、括号、# 都会破坏链接或找错文件，统一换成 -。
+    CHECK(library.uploadAttachment("T-0001", "a/b.png", "x") == "/files/ab.png");
+    CHECK(library.uploadAttachment("T-0001", "a(b)#c.png", "y") == "/files/a-b-c.png");
+    CHECK(library.uploadAttachment("T-0001", " ../../etc.png", "z") == "/files/etc.png");
+    CHECK(library.uploadAttachment("T-0001", "截图 (1).png", "v") == "/files/截图-1.png");
+    CHECK(library.uploadAttachment("T-0001", "con.png", "w") == "/files/_con.png");
+}
+
+TEST_CASE("uploads reject what they cannot serve") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    Library library(dir.path);
+
+    const auto error = catchError([&] { library.uploadAttachment("T-0001", "run.exe", "x"); });
+    REQUIRE(error);
+    CHECK(error->code == errors::kFileTypeNotAllowed);
+
+    const auto oversized = catchError([&] {
+        library.uploadAttachment("T-0001", "big.png", std::string(20u * 1024u * 1024u + 1, 'x'));
+    });
+    REQUIRE(oversized);
+    CHECK(oversized->code == errors::kPayloadTooLarge);
+
+    // 清洗之后没有名字。
+    const auto unnamed = catchError([&] { library.uploadAttachment("T-0001", "///", "x"); });
+    REQUIRE(unnamed);
+    CHECK(unnamed->code == errors::kBadRequest);
+
+    const auto missing = catchError([&] { library.uploadAttachment("T-9999", "a.png", "x"); });
+    REQUIRE(missing);
+    CHECK(missing->code == errors::kDocNotFound);
+
+    // 失败不建目录、不留文件。
+    CHECK_FALSE(std::filesystem::exists(dir.file("files")));
+}
+
+TEST_CASE("concurrent uploads of the same name all get their own file") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    Library library(dir.path);
+
+    constexpr int kThreads = 8;
+    std::vector<std::string> paths(kThreads);
+    std::vector<std::string> payloads;
+    payloads.reserve(kThreads);
+    for (int i = 0; i < kThreads; ++i) payloads.push_back("payload-" + std::to_string(i));
+
+    std::vector<std::thread> threads;
+    threads.reserve(kThreads);
+    for (int i = 0; i < kThreads; ++i) {
+        threads.emplace_back([&, i] { paths[static_cast<std::size_t>(i)] = library.uploadAttachment("T-0001", "same.png", payloads[static_cast<std::size_t>(i)]); });
+    }
+    for (std::thread& thread : threads) thread.join();
+
+    std::sort(paths.begin(), paths.end());
+    CHECK(std::adjacent_find(paths.begin(), paths.end()) == paths.end());
+    for (const std::string& path : paths) {
+        CHECK(path.compare(0, 7, "/files/") == 0);
+        CHECK(std::filesystem::exists(dir.file(path.substr(1))));
+    }
 }

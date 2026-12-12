@@ -255,6 +255,16 @@ void handleDelete(const httplib::Request& req, httplib::Response& res, Library& 
     res.status = 204;
 }
 
+// 上传附件：请求体是文件内容，doc 决定存到哪个目录，name 是原文件名。
+// 成功返回可以直接写进正文的根相对路径。
+void handleUpload(const httplib::Request& req, httplib::Response& res, Library& library) {
+    const std::string doc = requireParam(req, "doc");
+    const std::string name = requireParam(req, "name");
+    if (req.body.empty()) throwError(errors::kBadRequest, "the request body is empty", {{"param", "body"}});
+    const std::string path = library.uploadAttachment(doc, name, req.body);
+    sendJson(res, 201, nlohmann::json({{"path", path}}).dump());
+}
+
 void handleRender(const httplib::Request& req, httplib::Response& res, Library& library) {
     nlohmann::json body;
     try {
@@ -336,6 +346,10 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
         }
         if (req.method == "POST" && req.path == "/api/collection/docs") {
             handleCreate(req, res, library);
+            return;
+        }
+        if (req.method == "POST" && req.path == "/api/files") {
+            handleUpload(req, res, library);
             return;
         }
         if (req.method == "PATCH" && req.path == "/api/doc") {

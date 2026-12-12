@@ -9,6 +9,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -151,6 +152,11 @@ public:
     DocumentContent patch(const DocId& id, const DocEdit& edit, const std::string& rev);
     // 删除：带 rev，删除前留一份副本。文件已经被别人删掉时也算成功。
     void remove(const DocId& id, const std::string& rev);
+
+    // 上传附件：目录由文档所属类型决定（attachments 或知识库根的 files/），文件名清洗、
+    // 重名加序号、不覆盖落盘。扩展名不在白名单抛 FILE_TYPE_NOT_ALLOWED，超过 20 MB
+    // 抛 PAYLOAD_TOO_LARGE。返回可以写进正文的根相对路径，如 /files/截图.png。
+    std::string uploadAttachment(const DocId& id, std::string_view name, std::string_view data);
 
     // 附件接口用的：校验一个相对知识库根的路径，返回它在磁盘上的真实路径。
     // 只放行附件目录下的普通文件，解析之后的真实路径必须还在知识库里。

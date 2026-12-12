@@ -60,6 +60,39 @@ std::string utcNow() {
     return buffer;
 }
 
+// 数一段文本里的 CRLF 和裸 LF，用来判断主导行尾。
+void countEol(std::string_view text, std::size_t& crlf, std::size_t& lf) {
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] != '\n') continue;
+        if (i > 0 && text[i - 1] == '\r') {
+            ++crlf;
+        } else {
+            ++lf;
+        }
+    }
+}
+
+// 正文里没有换行时判不出来，看整篇文件：文件是 CRLF 的，正文里新增的换行也用 CRLF。
+bool dominantCrlf(std::string_view body, std::string_view whole) {
+    std::size_t crlf = 0;
+    std::size_t lf = 0;
+    countEol(body, crlf, lf);
+    if (crlf + lf == 0) countEol(whole, crlf, lf);
+    return crlf > lf;
+}
+
+// 把行尾统一成 crlf 或 lf。已经是目标形式的换行不动，孤立的 \r 原样保留。
+std::string normalizeEol(std::string_view text, bool crlf) {
+    std::string out;
+    out.reserve(text.size() + text.size() / 32);
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n') continue;  // CRLF 里的 CR
+        if (text[i] == '\n' && crlf) out.push_back('\r');
+        out.push_back(text[i]);
+    }
+    return out;
+}
+
 std::string stripLeadingZeros(std::string_view digits) {
     const std::size_t first = digits.find_first_not_of('0');
     return first == std::string_view::npos ? std::string("0") : std::string(digits.substr(first));
@@ -383,12 +416,16 @@ Library::DocumentContent Library::patch(const DocId& id, const DocEdit& edit, co
     }
 
     const std::string_view oldBody(text.data() + parsed.split.bodyStart, text.size() - parsed.split.bodyStart);
-    const bool bodyChanged = edit.body && *edit.body != oldBody;
+    // 正文按这个文件的主导行尾写：浏览器把 textarea 的行尾统一成 LF，CRLF 文件不回写的话，
+    // 界面上改一个字就是整篇 diff。归一要在“正文有没有变”的比较之前做，否则每次都认为变了。
+    std::optional<std::string> body;
+    if (edit.body) body = normalizeEol(*edit.body, dominantCrlf(oldBody, text));
+    const bool bodyChanged = body && *body != oldBody;
 
     std::string base = text;
-    if (edit.body) {
+    if (body) {
         base.assign(text, 0, parsed.split.bodyStart);
-        base.append(*edit.body);
+        base.append(*body);
     }
 
     // 先按请求里的字段试改一次：什么都没变就不写盘，也不动 updated。
@@ -449,7 +486,7 @@ Library::DocumentContent Library::patch(const DocId& id, const DocEdit& edit, co
     DocumentContent out;
     out.data = std::move(candidate);
     out.type = *type;
-    out.body = edit.body ? *edit.body : std::string(oldBody);
+    out.body = body ? *body : std::string(oldBody);
     out.raw = std::move(edited.text);
     {
         std::lock_guard<std::mutex> lock(mutex_);

@@ -9,4 +9,4 @@
 
 # 前端
 node_modules/
-/plugins/*/web/dist/
+/plugins/*/web/

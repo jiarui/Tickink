@@ -13,8 +13,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# 呈现的前端随插件（plugins/<name>/web）一起分发，构建接线等到仓库里有插件目录时再加；
-# 在那之前不保留一个只有名字、没有实现的选项。
+# 呈现的前端随插件（plugins/<name>/web）一起分发。只改引擎时可以关掉：
+# 关掉之后 web/ 不构建，宿主启动时跳过这个呈现并给一条警告。
+option(TICKINK_BUILD_WEB "Build the presentation front-ends with npm" ON)
 
 # 警告等级最高且视为错误。第三方头文件按 <> 引入，不参与告警；自己的头文件一律用 "" 引入。
 if(MSVC)
@@ -35,9 +36,15 @@ find_package(nlohmann_json CONFIG REQUIRED)
 find_package(md4c CONFIG REQUIRED)
 find_package(yaml-cpp CONFIG REQUIRED)
 
+include(cmake/WebPlugin.cmake)
+
 add_subdirectory(src/platform)
 add_subdirectory(src/lib)
 add_subdirectory(src/host)
+
+if(TICKINK_BUILD_WEB)
+  tickink_add_web_plugin(tasks)
+endif()
 
 include(CTest)
 if(BUILD_TESTING)

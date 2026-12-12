@@ -1,0 +1,38 @@
+# 任务追踪呈现的种子文件。tickink init 会把它拷进知识库，已有文件不覆盖。
+label: { zh-CN: 任务, en: Task }
+bodyTemplate: |
+  ## 描述
+
+  ## 验收标准
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+  state:
+    type: enum
+    values: [todo, doing, done]
+    default: todo
+    labels:
+      todo: { zh-CN: 待办, en: To do }
+      doing: { zh-CN: 进行中, en: In progress }
+      done: { zh-CN: 已完成, en: Done }
+    label: { zh-CN: 状态, en: State }
+  priority:
+    type: enum
+    values: [low, medium, high, urgent]
+    default: medium
+    labels:
+      low: { zh-CN: 低, en: Low }
+      medium: { zh-CN: 中, en: Medium }
+      high: { zh-CN: 高, en: High }
+      urgent: { zh-CN: 紧急, en: Urgent }
+    label: { zh-CN: 优先级, en: Priority }
+  due:
+    type: date
+    label: { zh-CN: 截止日期, en: Due date }
+  assignee:
+    type: string
+    label: { zh-CN: 负责人, en: Assignee }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }
+  updated: { type: datetime, managed: updated, label: { zh-CN: 更新时间, en: Updated } }

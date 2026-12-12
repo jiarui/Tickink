@@ -273,6 +273,7 @@ struct HttpServer::Impl {
         }
         server->Post("/api/render", api);
         server->Post("/api/collection/docs", api);
+        server->Post("/api/files", api);
         server->Patch("/api/doc", api);
         server->Delete("/api/doc", api);
         server->Get(R"(/raw/(.*))", [this](const httplib::Request& req, httplib::Response& res) { handleRaw(req, res, library); });

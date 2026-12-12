@@ -1,0 +1,90 @@
+import { buildQuery as queryString, deleteJson, getJson, patchJson, postBinary, postJson } from './client';
+import type {
+  Collection,
+  Doc,
+  Facets,
+  FieldValue,
+  LibraryInfo,
+  PageResult,
+  Rendered,
+  TypeDef,
+} from './types';
+import { buildQuery as listQuery, type ListState } from '../state/listState';
+
+export function fetchLibrary(refresh: boolean, signal?: AbortSignal): Promise<LibraryInfo> {
+  return getJson<LibraryInfo>('/api/library' + (refresh ? '?refresh=1' : ''), { signal });
+}
+
+export function fetchTypes(lang: string, refresh: boolean, signal?: AbortSignal): Promise<TypeDef[]> {
+  return getJson<TypeDef[]>('/api/types' + queryString({ lang, refresh: refresh ? '1' : undefined }), { signal });
+}
+
+export function fetchCollection(name: string, refresh: boolean, signal?: AbortSignal): Promise<Collection> {
+  return getJson<Collection>(
+    '/api/collection' + queryString({ name, refresh: refresh ? '1' : undefined }),
+    { signal },
+  );
+}
+
+export function fetchDocs(
+  state: ListState,
+  lang: string,
+  refresh: boolean,
+  signal?: AbortSignal,
+): Promise<PageResult> {
+  const params = listQuery(state);
+  params.set('lang', lang);
+  if (refresh) params.set('refresh', '1');
+  return getJson<PageResult>('/api/collection/docs?' + params.toString(), { signal });
+}
+
+export function fetchFacets(state: ListState, refresh: boolean, signal?: AbortSignal): Promise<Facets> {
+  const params = listQuery(state);
+  if (refresh) params.set('refresh', '1');
+  return getJson<Facets>('/api/collection/facets?' + params.toString(), { signal });
+}
+
+export function fetchDoc(id: string, lang: string, refresh: boolean, signal?: AbortSignal): Promise<Doc> {
+  return getJson<Doc>('/api/doc' + queryString({ id, lang, refresh: refresh ? '1' : undefined }), { signal });
+}
+
+export function createDoc(
+  collection: string,
+  folder: string,
+  fields: Record<string, FieldValue>,
+  lang: string,
+): Promise<Doc> {
+  return postJson<Doc>('/api/collection/docs' + queryString({ name: collection, folder, lang }), { fields });
+}
+
+export interface SaveRequest {
+  rev: string;
+  body?: string;
+  fields?: Record<string, FieldValue>;
+}
+
+export interface SaveResponse {
+  rev: string;
+  fields: Record<string, FieldValue>;
+}
+
+export function saveDoc(
+  id: string,
+  lang: string,
+  body: SaveRequest,
+  options: { signal?: AbortSignal; keepalive?: boolean } = {},
+): Promise<Doc> {
+  return patchJson<Doc>('/api/doc' + queryString({ id, lang }), body, options);
+}
+
+export function deleteDoc(id: string, rev: string): Promise<void> {
+  return deleteJson('/api/doc' + queryString({ id, rev }));
+}
+
+export function renderDoc(id: string, markdown: string, signal?: AbortSignal): Promise<Rendered> {
+  return postJson<Rendered>('/api/render', { id, markdown }, { signal });
+}
+
+export function uploadAttachment(doc: string, name: string, blob: Blob): Promise<{ path: string }> {
+  return postBinary<{ path: string }>('/api/files' + queryString({ doc, name }), blob);
+}

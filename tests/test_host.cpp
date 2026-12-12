@@ -625,6 +625,46 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK(plainEdit->status == 403);
     }
 
+    SECTION("attachments can be uploaded and served back") {
+        const auto upload = [&](const std::string& query, const std::string& body, const char* type) {
+            return client.Post("/api/files?" + query, body, type);
+        };
+
+        const httplib::Result first =
+            upload("doc=T-0001&name=%E6%88%AA%E5%9B%BE.png", "png-bytes", "application/octet-stream");
+        REQUIRE(first);
+        CHECK(first->status == 201);
+        CHECK(json(first)["path"] == "/files/截图.png");
+
+        // 返回的路径可以直接写进正文：渲染时引擎会把它映射成 /raw/...。
+        const httplib::Result back = get("/raw/files/%E6%88%AA%E5%9B%BE.png");
+        REQUIRE(back);
+        CHECK(back->status == 200);
+        CHECK(back->get_header_value("Content-Type") == "image/png");
+        CHECK(back->body == "png-bytes");
+
+        // 重名加序号，不覆盖。
+        const httplib::Result second =
+            upload("doc=T-0001&name=%E6%88%AA%E5%9B%BE.png", "second", "application/octet-stream");
+        REQUIRE(second);
+        CHECK(second->status == 201);
+        CHECK(json(second)["path"] == "/files/截图-1.png");
+
+        // 不在上传白名单里。
+        const httplib::Result exe = upload("doc=T-0001&name=run.exe", "x", "application/octet-stream");
+        REQUIRE(exe);
+        CHECK(exe->status == 415);
+        CHECK(code(exe) == errors::kFileTypeNotAllowed);
+
+        // 空请求体、缺参数、文档不存在。
+        CHECK(upload("doc=T-0001&name=a.png", "", "application/octet-stream")->status == 400);
+        CHECK(upload("doc=T-0001", "x", "application/octet-stream")->status == 400);
+        CHECK(upload("doc=T-9999&name=a.png", "x", "application/octet-stream")->status == 404);
+
+        // 上传也是写请求：内容类型必须是 octet-stream。
+        CHECK(upload("doc=T-0001&name=a.png", "x", "application/json")->status == 403);
+    }
+
     SECTION("requests that are not allowed are rejected") {
         // DNS 重绑定：Host 不是本机的名字。
         httplib::Client evil("127.0.0.1", port);

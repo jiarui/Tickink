@@ -1,0 +1,11 @@
+# tasks 集合：任务追踪呈现的默认视图。
+# 看板视图在 M4 加进来（manifest 的 views 也要一起加）。
+type: task
+idPrefix: T
+defaultView: list
+views:
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, state, priority, due, tags]
+    sort: { by: updated, dir: desc }

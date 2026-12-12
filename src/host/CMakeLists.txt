@@ -17,3 +17,7 @@ target_link_libraries(tickink_host
 
 add_executable(tickink src/main.cpp)
 target_link_libraries(tickink PRIVATE tickink::host)
+
+if(TICKINK_BUILD_WEB)
+  tickink_stage_plugin(tasks)
+endif()

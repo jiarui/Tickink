@@ -9,6 +9,7 @@ add_library(tickink_lib STATIC
   src/library/query.cpp
   src/library/scan.cpp
   src/library/type_loader.cpp
+  src/library/upload.cpp
   src/library/validate.cpp
   src/library/write.cpp
   src/model/document.cpp
