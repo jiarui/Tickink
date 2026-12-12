@@ -238,15 +238,40 @@ Library::DocumentContent Library::create(
             if (!relative || relative->empty()) {
                 throwError(errors::kPathInvalid, "invalid folder", {{"folder", folder}});
             }
-            const std::filesystem::path target = absolutePath(collection->name + "/" + *relative);
+            const std::string target = collection->name + "/" + *relative;
             std::error_code ec;
-            if (!std::filesystem::is_directory(target, ec) || ec) {
+            if (!std::filesystem::is_directory(absolutePath(target), ec) || ec) {
                 throwError(errors::kPathInvalid, "the folder does not exist", {{"folder", folder}});
             }
-            if (std::filesystem::exists(target / "collection.yaml", ec) && !ec) {
-                throwError(errors::kPathInvalid, "the folder is a collection of its own", {{"folder", folder}});
+
+            // 沿途任何一级子目录本身是集合，都不行：编号按外层集合分配，文件却会落进里层集合的地盘。
+            std::string prefix = collection->name;
+            std::size_t start = 0;
+            while (start < relative->size()) {
+                const std::size_t slash = relative->find('/', start);
+                prefix.push_back('/');
+                prefix.append(*relative, start, slash == std::string::npos ? std::string::npos : slash - start);
+                std::error_code existsEc;
+                if (std::filesystem::exists(absolutePath(prefix) / "collection.yaml", existsEc) && !existsEc) {
+                    throwError(errors::kPathInvalid, "the folder is inside another collection", {{"folder", folder}});
+                }
+                if (slash == std::string::npos) break;
+                start = slash + 1;
             }
-            dir = collection->name + "/" + *relative;
+
+            // 目录联接和符号链接可能把目标指到集合外面：按真实路径再确认一次。
+            const std::filesystem::path realTarget = platform::canonicalPath(absolutePath(target), ec);
+            if (ec) throwError(errors::kPathInvalid, "the folder does not exist", {{"folder", folder}});
+            const std::filesystem::path realCollection = platform::canonicalPath(absolutePath(collection->name), ec);
+            if (ec) {
+                throwError(errors::kPathInvalid, "the collection directory is not accessible",
+                           {{"collection", collection->name}});
+            }
+            const std::filesystem::path inside = realTarget.lexically_relative(realCollection);
+            if (inside.empty() || *inside.begin() == "..") {
+                throwError(errors::kPathInvalid, "the folder resolves outside the collection", {{"folder", folder}});
+            }
+            dir = target;
         }
         for (const std::string& attachments : allAttachmentDirectories(*state)) {
             if (isUnderDirectory(dir, attachments)) {
@@ -423,6 +448,7 @@ Library::DocumentContent Library::patch(const DocId& id, const DocEdit& edit, co
 
     DocumentContent out;
     out.data = std::move(candidate);
+    out.type = *type;
     out.body = edit.body ? *edit.body : std::string(oldBody);
     out.raw = std::move(edited.text);
     {

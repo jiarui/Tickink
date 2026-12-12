@@ -108,6 +108,8 @@ bool conditionHolds(const DocumentData& doc, const Column& column, const Conditi
                 return (condition.from.empty() || text >= condition.from) &&
                        (condition.to.empty() || text <= condition.to);
             case Condition::Op::Unset:
+                // folder 是相对集合根的路径，空即“在集合根”；id 每篇都有，永远不会是未设置。
+                return column.kind == Column::Kind::Folder && text.empty();
             case Condition::Op::Contains: return false;
         }
     }
@@ -176,6 +178,12 @@ SortValue sortValue(const DocumentData& doc, const Column& column) {
 
     const frontmatter::KeyBlock* block = doc.find(column.field->name);
     if (block == nullptr || !block->value.isScalar() || block->value.isNullish()) return {};
+    if (column.field->type == FieldType::Boolean) {
+        // True、TRUE 和 true 是同一种布尔写法，conformsToType 认，排序也要认。
+        const std::optional<bool> flag = parseBoolean(block->value.text);
+        if (!flag) return {};
+        return {false, *flag ? 1.0 : 0.0, std::string_view()};
+    }
     if (column.field->type == FieldType::Number) {
         const std::optional<Number> value = parseNumber(block->value.text);
         if (!value) return {};
@@ -201,8 +209,8 @@ int compareValues(const SortValue& x, const SortValue& y, const Column& column) 
     switch (column.field->type) {
         case FieldType::Number: return x.number < y.number ? -1 : (x.number > y.number ? 1 : 0);
         case FieldType::Boolean:
-            // false 排在 true 前面。
-            return (x.text == "true" ? 1 : 0) - (y.text == "true" ? 1 : 0);
+            // false（0）排在 true（1）前面。
+            return x.number < y.number ? -1 : (x.number > y.number ? 1 : 0);
         case FieldType::Enum: {
             // 按取值表里的顺序。
             const int ix = column.field->valueIndex(x.text);

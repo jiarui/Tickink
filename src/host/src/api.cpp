@@ -201,9 +201,9 @@ std::vector<std::pair<std::string, std::optional<ConfigValue>>> parseFields(cons
 }
 
 // 一篇文档的完整形状，GET /api/doc 和三个写端点的响应共用。
-nlohmann::json documentToJson(const Library::DocumentContent& content, Library& library, std::string_view lang) {
-    const std::optional<TypeDef> type = library.type(content.data->typeName, false);
-    nlohmann::json out = toJson(*content.data, type ? &*type : nullptr, lang);
+nlohmann::json documentToJson(const Library::DocumentContent& content, std::string_view lang) {
+    // 类型随内容一起带回来。再调 library.type(...) 会在 patch 刚清掉扫描时间之后再扫一遍全库。
+    nlohmann::json out = toJson(*content.data, content.type ? &*content.type : nullptr, lang);
     // 文件不是合法的 UTF-8 时放不进 JSON，这两项就给空值；问题已经在 issues 里报了。
     const bool encodable = isValidUtf8(content.raw);
     out["body"] = encodable ? nlohmann::json(content.body) : nlohmann::json(nullptr);
@@ -216,9 +216,11 @@ void handleCreate(const httplib::Request& req, httplib::Response& res, Library& 
     if (!body.is_object()) throwError(errors::kBadRequest, "the request body must be a JSON object");
     const auto fields = parseFields(body.value("fields", nlohmann::json::object()), false);
 
-    const Library::DocumentContent created =
-        library.create(requireParam(req, "name"), req.get_param_value("folder"), fields);
-    sendJson(res, 201, documentToJson(created, library, normalizeLanguage(req.get_param_value("lang"))).dump());
+    const std::string folder = req.get_param_value("folder");
+    if (!folder.empty()) requireUtf8(folder, "folder");
+
+    const Library::DocumentContent created = library.create(requireParam(req, "name"), folder, fields);
+    sendJson(res, 201, documentToJson(created, normalizeLanguage(req.get_param_value("lang"))).dump());
 }
 
 void handlePatch(const httplib::Request& req, httplib::Response& res, Library& library) {
@@ -245,7 +247,7 @@ void handlePatch(const httplib::Request& req, httplib::Response& res, Library& l
     }
 
     const Library::DocumentContent saved = library.patch(id, edit, rev->get<std::string>());
-    sendJson(res, 200, documentToJson(saved, library, normalizeLanguage(req.get_param_value("lang"))).dump());
+    sendJson(res, 200, documentToJson(saved, normalizeLanguage(req.get_param_value("lang"))).dump());
 }
 
 void handleDelete(const httplib::Request& req, httplib::Response& res, Library& library) {
@@ -286,10 +288,9 @@ int httpStatusFor(std::string_view errorCode) {
     }
     if (errorCode == kPayloadTooLarge) return 413;
     if (errorCode == kFileTypeNotAllowed) return 415;
-    if (errorCode == kDocInvalid || errorCode == kEncodingError || errorCode == kRenderError) return 422;
-    // 配置有错误、文档只读、编号重复、rev 不一致：请求本身没问题，是现在的状态不让写。
-    if (errorCode == kConfigInvalid || errorCode == kDocNotEditable || errorCode == kDuplicateId ||
-        errorCode == kRevConflict) {
+    if (errorCode == kDocInvalid || errorCode == kEncodingError) return 422;
+    // 配置有错误、文档只读、rev 不一致：请求本身没问题，是现在的状态不让写。
+    if (errorCode == kConfigInvalid || errorCode == kDocNotEditable || errorCode == kRevConflict) {
         return 409;
     }
     if (errorCode == kInternal || errorCode == kWriteFailed) return 500;
@@ -374,7 +375,7 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
             }
         } else if (path == "/api/doc") {
             const Library::DocumentContent content = library.readDocument(requireParam(req, "id"), refresh);
-            sendJson(res, 200, documentToJson(content, library, lang).dump());
+            sendJson(res, 200, documentToJson(content, lang).dump());
         } else if (path == "/api/doc/backlinks") {
             nlohmann::json out = nlohmann::json::array();
             for (const auto& doc : library.backlinks(requireParam(req, "id"))) out.push_back(toJson(*doc, nullptr, lang));

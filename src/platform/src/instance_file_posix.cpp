@@ -71,6 +71,14 @@ InstanceFile InstanceFile::take(const std::filesystem::path& path) {
         // 1) 独占创建，再用 flock 把它锁住。锁随文件描述符关闭而释放，进程退出时自动放开。
         int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
         if (fd >= 0) {
+            // 只创建不锁是不够的：另一个进程能打开这份记录并抢到锁，进而把它当成陈旧记录接管。
+            if (::flock(fd, LOCK_EX | LOCK_NB) != 0) {
+                const int reason = errno;
+                ::close(fd);
+                // 记录已经被别人锁住：回到下面“已经有记录”的分支，按持有者的状态判断。
+                if (reason == EWOULDBLOCK) continue;
+                break;
+            }
             InstanceFile file;
             file.path_ = path;
             file.handle_ = fd;

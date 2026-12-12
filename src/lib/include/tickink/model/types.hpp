@@ -17,9 +17,6 @@ enum class FieldType : std::uint8_t { String, Number, Boolean, Date, Datetime, E
 std::string_view fieldName(FieldType type);
 std::optional<FieldType> parseFieldType(std::string_view name);
 
-// 这种字段的值在文件里是一段文本：字符串、日期、时间、枚举取值、单个编号。
-bool isTextField(FieldType type);
-
 // 由引擎维护的字段：界面上只读，写入时由引擎接管。
 enum class Managed : std::uint8_t { None, Created, Updated };
 

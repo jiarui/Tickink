@@ -46,14 +46,6 @@ std::optional<std::string> tryPathToUtf8(const std::filesystem::path& path) {
     }
 }
 
-std::optional<std::string> tryGenericUtf8(const std::filesystem::path& path) {
-    try {
-        return fromU8(path.generic_u8string());
-    } catch (const std::exception&) {
-        return std::nullopt;
-    }
-}
-
 #else
 
 std::filesystem::path utf8ToPath(std::string_view utf8) {
@@ -62,10 +54,6 @@ std::filesystem::path utf8ToPath(std::string_view utf8) {
 
 // POSIX 上路径的内部编码就是字节串，约定是 UTF-8。直接reinterpret，不经过随 locale 变化的 codecvt。
 std::optional<std::string> tryPathToUtf8(const std::filesystem::path& path) {
-    return path.native();
-}
-
-std::optional<std::string> tryGenericUtf8(const std::filesystem::path& path) {
     return path.native();
 }
 
@@ -81,11 +69,6 @@ std::filesystem::path withoutVerbatimPrefix(const std::filesystem::path& path) {
 
 std::string pathToUtf8(const std::filesystem::path& path) {
     if (auto text = tryPathToUtf8(path)) return std::move(*text);
-    throw std::invalid_argument("path is not valid UTF-16 and cannot be converted to UTF-8");
-}
-
-std::string genericUtf8(const std::filesystem::path& path) {
-    if (auto text = tryGenericUtf8(path)) return std::move(*text);
     throw std::invalid_argument("path is not valid UTF-16 and cannot be converted to UTF-8");
 }
 

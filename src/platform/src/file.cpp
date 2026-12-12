@@ -121,13 +121,23 @@ std::error_code readFile(const std::filesystem::path& path, std::string& out) {
 namespace {
 
 // 普通的覆盖写，只给临时文件用。临时文件不是文档，残留下来也可以直接盖掉。
+// 写完之后落盘：不然改名成功、内容还在缓存里，掉电就会得到一份空文件。
 std::error_code writePlain(const std::filesystem::path& target, std::string_view data) {
-    std::ofstream out(target, std::ios::binary | std::ios::trunc);
-    if (!out) return std::make_error_code(std::errc::io_error);
-    out.write(data.data(), static_cast<std::streamsize>(data.size()));
-    out.flush();
-    if (!out) return std::make_error_code(std::errc::io_error);
-    return {};
+#ifdef _WIN32
+    const int fd = ::_wopen(target.c_str(), kWriteOnly | O_CREAT | O_TRUNC | kBinary, _S_IREAD | _S_IWRITE);
+#else
+    const int fd = ::open(target.c_str(), kWriteOnly | O_CREAT | O_TRUNC | kBinary | O_CLOEXEC, 0666);
+#endif
+    if (fd < 0) return errnoCode();
+    std::error_code ec = writeChunks(fd, data);
+#ifdef _WIN32
+    if (::_commit(fd) != 0 && !ec) ec = errnoCode();
+    if (::_close(fd) != 0 && !ec) ec = errnoCode();
+#else
+    if (::fsync(fd) != 0 && !ec) ec = errnoCode();
+    if (::close(fd) != 0 && !ec) ec = errnoCode();
+#endif
+    return ec;
 }
 
 }  // namespace
@@ -141,7 +151,17 @@ std::error_code writeFileAtomic(const std::filesystem::path& target, std::string
     for (int attempt = 0;; ++attempt) {
         std::error_code ec;
         std::filesystem::rename(temp, target, ec);
-        if (!ec) return {};
+        if (!ec) {
+#ifndef _WIN32
+            // 目录项也要落盘：只刷了临时文件的内容，掉电后可能还看不到这次改名。
+            const int dir = ::open(target.parent_path().c_str(), O_RDONLY | O_CLOEXEC);
+            if (dir >= 0) {
+                (void)::fsync(dir);
+                (void)::close(dir);
+            }
+#endif
+            return {};
+        }
         if (attempt + 1 >= kAttempts) {
             std::error_code ignored;
             std::filesystem::remove(temp, ignored);
@@ -160,8 +180,10 @@ std::error_code createNewFile(const std::filesystem::path& target, std::string_v
     if (fd < 0) return errnoCode();
     std::error_code ec = writeChunks(fd, data);
 #ifdef _WIN32
+    if (::_commit(fd) != 0 && !ec) ec = errnoCode();
     if (::_close(fd) != 0 && !ec) ec = errnoCode();
 #else
+    if (::fsync(fd) != 0 && !ec) ec = errnoCode();
     if (::close(fd) != 0 && !ec) ec = errnoCode();
 #endif
     if (ec) {
@@ -213,14 +235,6 @@ std::error_code removeFile(const std::filesystem::path& path) {
 
 std::filesystem::path canonicalPath(const std::filesystem::path& path, std::error_code& ec) {
     return std::filesystem::canonical(path, ec);
-}
-
-FileStat statFile(const std::filesystem::path& path, std::error_code& ec) {
-    FileStat stat;
-    stat.modified = std::filesystem::last_write_time(path, ec);
-    if (ec) return stat;
-    stat.size = std::filesystem::file_size(path, ec);
-    return stat;
 }
 
 #ifdef _WIN32

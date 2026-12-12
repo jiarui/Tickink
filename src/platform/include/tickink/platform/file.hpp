@@ -30,12 +30,11 @@ std::error_code removeFile(const std::filesystem::path& path);
 // 真实路径：解析符号链接、8.3 短名和大小写。目标不存在时 ec 非零。
 std::filesystem::path canonicalPath(const std::filesystem::path& path, std::error_code& ec);
 
-// 文件的修改时间和大小，按需重扫靠它们判断文件有没有变。取不到时 ec 非零。
+// 文件的修改时间和大小，按需重扫靠它们判断文件有没有变。
 struct FileStat {
     std::filesystem::file_time_type modified{};
     std::uintmax_t size = 0;
 };
-FileStat statFile(const std::filesystem::path& path, std::error_code& ec);
 
 // path 是不是一个目录联接。Windows 的标准库不把目录联接当成符号链接，要单独认出来，
 // 扫描时才能不跟着它走出知识库。别的平台恒为 false。

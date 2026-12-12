@@ -105,6 +105,8 @@ public:
 
     struct DocumentContent {
         std::shared_ptr<const DocumentData> data;
+        // 文档所属的类型。读的时候顺手带上，宿主序列化时就不必再问库一次（那会触发重扫）。
+        std::optional<TypeDef> type;
         std::string body;
         std::string raw;
     };

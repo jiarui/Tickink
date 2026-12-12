@@ -26,20 +26,6 @@ std::optional<FieldType> parseFieldType(std::string_view name) {
     return std::nullopt;
 }
 
-bool isTextField(FieldType type) {
-    switch (type) {
-        case FieldType::String:
-        case FieldType::Date:
-        case FieldType::Datetime:
-        case FieldType::Enum:
-        case FieldType::Ref: return true;
-        case FieldType::Number:
-        case FieldType::Boolean:
-        case FieldType::Refs: return false;
-    }
-    return false;
-}
-
 std::string FieldDef::labelFor(std::string_view lang) const {
     if (label) {
         if (auto text = label->resolve(lang)) return *text;

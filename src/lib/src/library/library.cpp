@@ -195,6 +195,7 @@ Library::DocumentContent Library::readDocument(const DocId& id, bool refresh) {
         }
         if (revToString(hashContent(out.raw)) != data->rev) continue;  // 读的时候它又被改了：重扫一次再读
 
+        if (const TypeDef* type = state->type(data->typeName)) out.type = *type;
         const frontmatter::Split& split = data->frontmatter->split;
         out.body = split.ok ? out.raw.substr(split.bodyStart) : std::string();
         out.data = std::move(data);

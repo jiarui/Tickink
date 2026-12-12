@@ -375,7 +375,11 @@ public:
                 break;
             case MD_TEXT_ENTITY:
                 if (imageDepth_ > 0) {
-                    escapeHtml(out_, piece);
+                    // alt 是属性：实体先还原成字符，再按属性规则转义一次。
+                    // 直接转义原文会把 &amp; 写成 &amp;amp;。
+                    std::string decoded;
+                    appendEntity(decoded, piece);
+                    escapeHtml(out_, decoded);
                 } else {
                     out_.append(piece);
                 }

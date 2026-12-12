@@ -187,3 +187,9 @@ TEST_CASE("link targets are resolved by the engine when rendering") {
         }
     }
 }
+
+TEST_CASE("entities in image alt text are escaped exactly once") {
+    const std::string html = md("![&amp;](x.png)");
+    CHECK(contains(html, "alt=\"&amp;\""));
+    CHECK_FALSE(contains(html, "&amp;amp;"));
+}

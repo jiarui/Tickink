@@ -132,14 +132,18 @@ int runInit(const std::filesystem::path& exeDir, const std::vector<std::string>&
     }
 
     std::vector<std::string> created;
+    bool anySeed = false;
     for (const Plugin& plugin : plugins.plugins) {
         if (plugin.seed.empty()) continue;
+        anySeed = true;
         copySeed(plugin.seed, root, std::string(), created, errors);
     }
     printErrors(errors);
 
     std::cout << "Initialized " << platform::displayPath(root) << '\n';
-    if (created.empty()) {
+    if (!anySeed) {
+        std::cout << "No presentation with a seed is installed next to tickink; nothing to copy.\n";
+    } else if (created.empty()) {
         std::cout << "Nothing to add: every seed file is already there.\n";
     } else {
         for (const std::string& file : created) std::cout << "  created " << file << '\n';
@@ -270,6 +274,7 @@ int runBrowser(const std::filesystem::path& exeDir, const std::vector<std::strin
         server.setPort(port);
         if (std::error_code ec = acquired.guard.setPort(port); ec) {
             std::cerr << "tickink: error: cannot write the instance record: " << ec.message() << '\n';
+            acquired.guard.dispose();  // 记录是我们建的，这一路失败也不能留在盘上
             return kFailed;
         }
 
@@ -327,7 +332,8 @@ int runCheck(const std::vector<std::string>& args) {
             Query query;
             query.collection = collection.name;
             query.pageSize = kCheckPageSize;
-            // 重扫在上面 info(true) 里强制做过一次了。翻页时不要再扫，否则每翻一页都是一次全量扫描。
+            // 重扫在上面 info(true) 里强制做过一次了。翻页不再强制重扫：2 秒内复用同一份快照，
+            // 大库翻很多页也只扫一次。
             for (;;) {
                 const auto page = library.query(query, false);
                 for (const auto& doc : page.items) {

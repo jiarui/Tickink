@@ -166,3 +166,45 @@ TEST_CASE("unknown keys are preserved byte for byte") {
     const Edited edited = apply(text, {{"state", scalar("done")}});
     CHECK(edited.text == "---\ntype: task\nx-custom: keep me\nstate: done\ntags:\n  - a\n---\n");
 }
+
+TEST_CASE("flow syntax in a value is quoted so it stays one item") {
+    const Edited edited = apply("---\nrefs: [T-0001]\n---\n", {{"refs", list({"T-0002,T-0003"})}});
+    CHECK(edited.text == "---\nrefs: [\"T-0002,T-0003\"]\n---\n");
+
+    const Parsed parsed = parseFrontmatter(edited.text, "a.md");
+    REQUIRE(parsed.find("refs") != nullptr);
+    REQUIRE(parsed.find("refs")->value.sequence.size() == 1);
+    CHECK(parsed.find("refs")->value.sequence[0].text == "T-0002,T-0003");
+}
+
+TEST_CASE("a value that would break a flow collection round-trips") {
+    for (const char* text : {"a]b", "a}b", "[x]", "{k: v}", "a, b", "a,b"}) {
+        const Edited edited = apply("---\nnote: x\n---\n", {{"note", scalar(text)}});
+        CHECK_FALSE(edited.text.empty());
+        const Parsed parsed = parseFrontmatter(edited.text, "a.md");
+        CHECK_FALSE(parsed.broken());
+        REQUIRE(parsed.find("note") != nullptr);
+        CHECK(parsed.find("note")->value.text == text);
+    }
+}
+
+TEST_CASE("trailing newlines in a multi-line value survive the round trip") {
+    for (const char* text : {"a\n", "a\n\n", "a\n\n\n", "a\nb\n\n"}) {
+        const Edited edited = apply("---\ndescription: x\n---\n", {{"description", scalar(text)}});
+        CHECK(edited.changed);
+        CHECK(valueOf(edited.text, "description") == text);
+
+        // 同一个值再写一遍既不产生字节变化，也不判成“变了”。
+        const Edited again = apply(edited.text, {{"description", scalar(text)}});
+        CHECK_FALSE(again.changed);
+        CHECK(again.text == edited.text);
+    }
+}
+
+TEST_CASE("a literal block whose first line starts with a space can be read back") {
+    const std::string text = " 首行缩进\n第二行";
+    const Edited edited = apply("---\nnote: x\n---\n", {{"note", scalar(text)}});
+    // 缩进由指示符明确写出，不再靠首个非空行猜。
+    CHECK(edited.text.find("|-2\n") != std::string::npos);
+    CHECK(valueOf(edited.text, "note") == text);
+}

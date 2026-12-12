@@ -9,6 +9,7 @@
 #include "tickink/library/loader.hpp"
 #include "tickink/library/validate.hpp"
 #include "tickink/model/issue.hpp"
+#include "tickink/model/utf8.hpp"
 #include "tickink/platform/file.hpp"
 #include "tickink/platform/path.hpp"
 
@@ -39,8 +40,9 @@ std::string joinRel(std::string_view dir, std::string_view name) {
     return out;
 }
 
-bool hasExtension(const std::filesystem::path& path, const char* extension) {
-    return path.extension() == std::filesystem::path(extension);
+// 扩展名不分大小写：从别的系统同步来的 .MD、.YAML 也要认。
+bool hasExtension(const std::filesystem::path& path, std::string_view extension) {
+    return asciiEqualIgnoreCase(platform::pathToUtf8(path.extension()), extension);
 }
 
 std::string utf8Name(const std::filesystem::path& path) {

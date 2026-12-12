@@ -55,6 +55,8 @@ std::vector<std::string> readTags(DocumentData& doc, std::vector<Issue>& issues)
     if (block == nullptr) return {};
 
     std::vector<std::string> tags;
+    // tags:（空值）和 tags: "" 都是“没有标签”，不是写错。
+    if (block->value.isNullish() || (block->value.isScalar() && block->value.text.empty())) return {};
     if (block->value.isScalar()) {
         tags.push_back(block->value.text);
     } else if (auto list = block->value.stringList()) {

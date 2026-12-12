@@ -157,15 +157,6 @@ struct HttpServer::Impl {
                asciiEqualIgnoreCase(value, "localhost:" + std::to_string(port));
     }
 
-    // 提供这个路径的呈现；不在任何呈现的前缀下时返回空。
-    const Plugin* ownerOf(const std::string& path) const {
-        for (const Plugin& plugin : plugins.plugins) {
-            const std::string base = plugin.prefix + "/";
-            if (path == plugin.prefix || path.compare(0, base.size(), base) == 0) return &plugin;
-        }
-        return nullptr;
-    }
-
     bool sendFile(const std::filesystem::path& file, httplib::Response& res) {
         std::error_code ec;
         if (!std::filesystem::is_regular_file(file, ec) || ec) return false;

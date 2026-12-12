@@ -335,13 +335,15 @@ TEST_CASE("files that are not documents are left alone") {
     dir.write("files/manual.md", "---\ntype: task\ntitle: 附件目录里的 md\n---\n");
     dir.write("tasks/.隐藏/T-0001.md", test::task("T-0001"));
     dir.write("tasks/T-0002.txt", test::task("T-0002"));
+    // 扩展名不分大小写：从别的系统同步来的 .MD 也是文档。
+    dir.write("tasks/T-0003.MD", test::task("T-0003"));
     dir.write("tasks/draft.md", test::task("draft"));
     dir.write("types/README.yaml", "not a type\n");
 
     Library library(dir.path);
     REQUIRE(library.info(false).collections.size() == 1);
     // 集合文件夹里文件名不符合编号规则的 md 是“有错误的文档”，不是“不是文档”。
-    CHECK((list(library, "tasks") == std::vector<std::string>{"~tasks/draft.md"}));
+    CHECK((list(library, "tasks") == std::vector<std::string>{"T-0003", "~tasks/draft.md"}));
     CHECK(find(library.document("~tasks/draft.md", false)->issues, issue_code::kDocIdInvalid) != nullptr);
 }
 
@@ -366,6 +368,15 @@ TEST_CASE("a directory junction inside a collection is not followed") {
     // 联接指向库外：里面的 md 不是文档，联接自己也不进子文件夹树。
     CHECK((list(library, "tasks") == std::vector<std::string>{"T-0001"}));
     CHECK(library.info(false).collections[0].folders.empty());
+
+    // 往联接里建文档也要被拒：真实路径已经不在集合里了。
+    bool rejected = false;
+    try {
+        library.create("tasks", "link", {{"title", ConfigValue::makeScalar("x", ScalarStyle::Plain, -1)}});
+    } catch (const Error& e) {
+        rejected = e.code == errors::kPathInvalid;
+    }
+    CHECK(rejected);
 
     std::system(("cmd /c rmdir " + quotedLink).c_str());
     CHECK_FALSE(platform::isJunction(link));

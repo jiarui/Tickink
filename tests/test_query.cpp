@@ -273,3 +273,30 @@ TEST_CASE("queries that do not fit the type are rejected") {
         CHECK(e.code == errors::kCollectionNotFound);
     }
 }
+
+TEST_CASE("boolean sorting accepts every spelling the validator accepts") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001", "flagged: true\n"));
+    dir.write("tasks/T-0002.md", test::task("T-0002", "flagged: FALSE\n"));
+    dir.write("tasks/T-0003.md", test::task("T-0003", "flagged: TRUE\n"));
+    dir.write("tasks/T-0004.md", test::task("T-0004", ""));
+    Library library(dir.path);
+
+    CHECK((run(library, withSort("flagged", false)) ==
+           std::vector<std::string>{"T-0002", "T-0001", "T-0003", "T-0004"}));
+    CHECK((run(library, withSort("flagged", true)) ==
+           std::vector<std::string>{"T-0001", "T-0003", "T-0002", "T-0004"}));
+}
+
+TEST_CASE("unset.folder matches the documents at the collection root") {
+    test::TempDir dir;
+    writeDocs(dir);
+    Library library(dir.path);
+
+    // T-0002、T-0003 在子文件夹里。
+    CHECK((run(library, withCondition(Condition::Op::Unset, "folder", "")) ==
+           std::vector<std::string>{"T-0001", "T-0004", "T-0005"}));
+    // id 每篇都有，没有“未设置”的。
+    CHECK(run(library, withCondition(Condition::Op::Unset, "id", "")).empty());
+}

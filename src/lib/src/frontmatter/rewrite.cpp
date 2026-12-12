@@ -54,6 +54,9 @@ bool needsQuote(std::string_view text) {
         (text.size() == 1 || text[1] == ' ' || text[1] == '\t')) {
         return true;
     }
+    // 流式集合（[a, b]、{k: v}）里，逗号和括号在任何位置都是结构：
+    // "T-0002,T-0003" 不加引号会被读成两项，读到 ] 或 } 时还会直接把文件写坏。
+    if (text.find_first_of(",[]{}") != std::string_view::npos) return true;
     if (text.back() == ':') return true;
     if (text.find(": ") != std::string_view::npos) return true;
     if (text.find(" #") != std::string_view::npos) return true;
@@ -144,9 +147,34 @@ std::string encodeInline(const ConfigValue& value) {
     return encodeScalar(value.text, ScalarStyle::Plain);
 }
 
-// 多行字符串写成字面块。值本身不带结尾换行，所以用 |-（| 会额外加一个）。
+// 第一个非空行是不是以空白开头。是的话，YAML 自动判定缩进会把它前面的空格也算进去，
+// 后面缩进更浅的行就成了“缩进不足”，必须显式写出缩进指示符。
+bool firstLineStartsBlank(std::string_view text) {
+    std::size_t start = 0;
+    while (start <= text.size()) {
+        const std::size_t newline = text.find('\n', start);
+        const std::size_t end = newline == std::string_view::npos ? text.size() : newline;
+        const std::string_view line = text.substr(start, end - start);
+        if (line.find_first_not_of(" \t") != std::string_view::npos) {
+            return line.front() == ' ' || line.front() == '\t';
+        }
+        if (newline == std::string_view::npos) break;
+        start = newline + 1;
+    }
+    return false;
+}
+
+// 多行字符串写成字面块。结尾没有换行用 |-，恰好一个换行用 |（clip），更多就用 |+：
+// 三种写法都能精确还原原值，结尾的空行不会被 chomping 吃掉。
+// 每行前面两个空格；首行自己以空白开头时补一个缩进指示符 2。
 std::string literalBlock(std::string_view text) {
-    std::string out = "|-";
+    std::string out = "|";
+    if (text.ends_with("\n\n")) {
+        out.push_back('+');
+    } else if (!text.ends_with('\n')) {
+        out.push_back('-');
+    }
+    if (firstLineStartsBlank(text)) out.push_back('2');
     std::size_t start = 0;
     while (true) {
         out.push_back('\n');
@@ -155,6 +183,9 @@ std::string literalBlock(std::string_view text) {
             if (start < text.size()) {
                 out += "  ";
                 out.append(text.substr(start));
+            } else if (!out.empty() && out.back() == '\n') {
+                // 值本身以换行结尾：最后一行的行尾由调用处补，不在这里重复。
+                out.pop_back();
             }
             return out;
         }
@@ -199,9 +230,8 @@ std::string encodeValue(const ConfigValue& value, ScalarStyle preferred) {
         case ConfigValue::Kind::Scalar: break;
     }
 
-    // 结尾的换行是块标量的书写方式带来的，不是值的一部分：|- 表示不加结尾换行。
-    std::string_view text = value.text;
-    while (!text.empty() && text.back() == '\n') text.remove_suffix(1);
+    // 多行写成字面块；结尾的换行有多少就留多少，写出来再读回来是同一个值。
+    const std::string_view text = value.text;
     if (text.find('\n') == std::string_view::npos) return encodeScalar(text, preferred);
     return literalBlock(text);
 }

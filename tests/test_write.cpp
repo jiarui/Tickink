@@ -17,6 +17,7 @@
 #include "tickink/model/document.hpp"
 #include "tickink/model/error.hpp"
 #include "tickink/model/scalar.hpp"
+#include "tickink/platform/file.hpp"
 #include "tickink/platform/path.hpp"
 
 using namespace tickink;
@@ -431,4 +432,88 @@ TEST_CASE("patch latency on a large library", "[.][bench]") {
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
     WARN("patch on 5000 documents took " << elapsed.count() << " ms");
     CHECK(elapsed.count() < 1000);
+}
+
+TEST_CASE("create refuses a folder inside another collection") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/sub/collection.yaml", "type: task\nidPrefix: S\n");
+    dir.write("tasks/sub/deep/.keep", "");
+    Library library(dir.path);
+
+    // 编号按外层 tasks 分配，文件却会落进 tasks/sub 的地盘。
+    const std::optional<Error> nested =
+        catchError([&] { library.create("tasks", "sub/deep", {{"title", text("嵌套")}}); });
+    REQUIRE(nested.has_value());
+    CHECK(nested->code == errors::kPathInvalid);
+    CHECK(paramOf(*nested, "folder") == "sub/deep");
+
+    // 直接落在子集合的根上也不行。
+    CHECK(catchError([&] { library.create("tasks", "sub", {{"title", text("子集合")}}); })->code ==
+          errors::kPathInvalid);
+    CHECK_FALSE(std::filesystem::exists(dir.file("tasks/sub/T-0001.md")));
+}
+
+TEST_CASE("a field value ending in newlines can be saved twice") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", kDoc);
+    Library library(dir.path);
+
+    const std::string value = "T-0002\n\n\n";
+    const auto first = library.patch("T-0001", fields({{"parent", text(value)}}),
+                                     library.document("T-0001", true)->rev);
+    const std::string raw = dir.read("tasks/T-0001.md");
+    CHECK(raw.find("parent: |+") != std::string::npos);
+    CHECK(first.data->find("parent") != nullptr);
+    CHECK(first.data->find("parent")->value.text == value);
+
+    // 同一个值再存一次：判为没变，不写盘，updated 也不动。
+    const auto second = library.patch("T-0001", fields({{"parent", text(value)}}), first.data->rev);
+    CHECK(second.data->rev == first.data->rev);
+    CHECK(dir.read("tasks/T-0001.md") == raw);
+}
+
+TEST_CASE("an empty tags value means no tags") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", "---\ntype: task\ntitle: 空值\ntags:\n---\n");
+    dir.write("tasks/T-0002.md", "---\ntype: task\ntitle: 空串\ntags: \"\"\n---\n");
+    Library library(dir.path);
+
+    for (const char* id : {"T-0001", "T-0002"}) {
+        const auto doc = library.document(id, true);
+        CHECK(doc->tags.empty());
+        CHECK_FALSE(doc->hasErrors());
+    }
+}
+
+TEST_CASE("a reference list item containing a comma stays one item") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001", "depends: [T-0002]\n"));
+    Library library(dir.path);
+
+    const auto saved = library.patch("T-0001", fields({{"depends", strings({"T-0002,T-0003"})}}),
+                                     library.document("T-0001", true)->rev);
+    const frontmatter::KeyBlock* block = saved.data->find("depends");
+    REQUIRE(block != nullptr);
+    REQUIRE(block->value.sequence.size() == 1);
+    CHECK(block->value.sequence[0].text == "T-0002,T-0003");
+    CHECK(dir.read("tasks/T-0001.md").find("depends: [\"T-0002,T-0003\"]") != std::string::npos);
+}
+
+TEST_CASE("renameNoReplace refuses to overwrite an existing file") {
+    test::TempDir dir;
+    dir.write("a.txt", "old");
+    dir.write("b.txt", "new");
+
+    // 目标已经存在：报错，两个文件都不动。附件上传靠这一步实现“重名换序号”。
+    CHECK(platform::renameNoReplace(dir.file("b.txt"), dir.file("a.txt")));
+    CHECK(dir.read("a.txt") == "old");
+    CHECK(dir.read("b.txt") == "new");
+
+    CHECK_FALSE(platform::renameNoReplace(dir.file("b.txt"), dir.file("c.txt")));
+    CHECK(dir.read("c.txt") == "new");
+    CHECK_FALSE(std::filesystem::exists(dir.file("b.txt")));
 }

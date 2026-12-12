@@ -159,6 +159,12 @@ TEST_CASE("conflicts between presentations are load-time errors") {
     REQUIRE(errors.size() == 1);
     CHECK(contains(errors[0], "same prefix '/tasks'"));
 
+    // 前缀嵌套：/tasks 会把 /tasks/extra 的请求也接走。
+    errors = load(kTasksManifest, replaceAll(kNotesManifest, "\"prefix\":\"/notes\"", "\"prefix\":\"/tasks/extra\""));
+    show(errors);
+    REQUIRE(errors.size() == 1);
+    CHECK(contains(errors[0], "overlaps"));
+
     // 两个呈现声明同一个带前缀的视图类型。
     errors = load(kTasksManifest, replaceAll(kNotesManifest, "\"views\":[\"notes.graph\"]", "\"views\":[\"tasks.graph\"]"));
     show(errors);
@@ -561,6 +567,13 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK(json(created)["fields"]["state"] == "todo");
         CHECK(json(created)["fields"]["title"] == "新任务");
         CHECK(json(created)["body"] == "## 描述\n");
+
+        // folder 也要是合法的 UTF-8。
+        const httplib::Result badFolder =
+            client.Post("/api/collection/docs?name=tasks&folder=%FF", body.dump(), "application/json");
+        REQUIRE(badFolder);
+        CHECK(badFolder->status == 400);
+        CHECK(code(badFolder) == errors::kBadRequest);
 
         const std::string rev = json(created)["rev"];
         const auto patch = [&](const nlohmann::json& payload) {

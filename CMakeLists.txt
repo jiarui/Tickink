@@ -13,8 +13,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# 呈现的前端要用 Node 构建；只改引擎时可以关掉。
-option(TICKINK_BUILD_WEB "Build the presentation front-ends with npm" ON)
+# 呈现的前端随插件（plugins/<name>/web）一起分发，构建接线等到仓库里有插件目录时再加；
+# 在那之前不保留一个只有名字、没有实现的选项。
 
 # 警告等级最高且视为错误。第三方头文件按 <> 引入，不参与告警；自己的头文件一律用 "" 引入。
 if(MSVC)

@@ -64,6 +64,11 @@ bool isPrefix(std::string_view prefix) {
     return true;
 }
 
+// a 按路径段是 b 的前缀（/tasks 是 /tasks/extra 的前缀，/tasks 不是 /tasks2 的前缀）。
+bool isUnderPrefix(std::string_view a, std::string_view b) {
+    return b.size() > a.size() && b.compare(0, a.size(), a) == 0 && b[a.size()] == '/';
+}
+
 std::optional<LocalizedText> readLabel(const nlohmann::json& manifest) {
     const auto it = manifest.find("label");
     if (it == manifest.end()) return std::nullopt;
@@ -229,9 +234,14 @@ PluginSet loadPlugins(const std::filesystem::path& dir, std::vector<std::string>
     for (std::size_t i = 0; i < out.plugins.size(); ++i) {
         const Plugin& plugin = out.plugins[i];
         for (std::size_t j = 0; j < i; ++j) {
-            if (out.plugins[j].prefix == plugin.prefix) {
+            const std::string& other = out.plugins[j].prefix;
+            if (other == plugin.prefix) {
                 errors.push_back("presentations '" + out.plugins[j].name + "' and '" + plugin.name +
                                  "' use the same prefix '" + plugin.prefix + "'");
+            } else if (isUnderPrefix(other, plugin.prefix) || isUnderPrefix(plugin.prefix, other)) {
+                // 前缀按注册顺序匹配，/tasks 会把 /tasks/extra 的请求也接走。
+                errors.push_back("the prefix of presentation '" + plugin.name + "' ('" + plugin.prefix +
+                                 "') overlaps the prefix of '" + out.plugins[j].name + "' ('" + other + "')");
             }
         }
 
