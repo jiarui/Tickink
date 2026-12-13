@@ -36,6 +36,10 @@ find_package(nlohmann_json CONFIG REQUIRED)
 find_package(md4c CONFIG REQUIRED)
 find_package(yaml-cpp CONFIG REQUIRED)
 
+# 上面几项里静态链接进 exe 的 vcpkg 依赖，按端口名。发布包要带上它们的许可文本，见文件末尾的
+# “第三方声明”。新增引擎依赖时加进来。Catch2 不在里面：它只参与测试，不随包发布。
+set(TICKINK_VCPKG_DEPENDENCIES cpp-httplib md4c nlohmann-json yaml-cpp)
+
 include(cmake/WebPlugin.cmake)
 
 add_subdirectory(src/platform)
@@ -55,7 +59,28 @@ endif()
 # 许可证跟着发布包走：exe 和官方呈现都在这个仓库里，一份 LICENSE 管全部。它放在 plugins/ 之外，宿主不读它。
 install(FILES "${CMAKE_SOURCE_DIR}/LICENSE" DESTINATION .)
 
-# 交付物是一个压缩包：tickink.exe、LICENSE 加 plugins/，解压即用（设计文档 14.3）。构建之后在构建目录里执行
+# 第三方声明：随包发布的依赖都是 MIT 或 Apache-2.0，都要求随副本保留许可和版权声明。文本不手抄，取自装好的
+# 依赖，写进构建目录的 licenses/，随包发布在顶层。引擎的取 vcpkg 的 share/<端口>/copyright，在这里拷；
+# 前端的取 node_modules 里的许可文件，在暂存插件时拷（cmake/CopyLicenses.cmake）。每次配置先清空目录，
+# 去掉的依赖不会留在包里。装的是整个目录，到打包时才看里面有什么，前端的那些那时已经拷进来了。
+# 没用 vcpkg 工具链时取不到，所以只给一条警告。
+if(VCPKG_INSTALLED_DIR)
+  set(TICKINK_LICENSES_DIR "${CMAKE_BINARY_DIR}/licenses")
+  file(REMOVE_RECURSE "${TICKINK_LICENSES_DIR}")
+  file(MAKE_DIRECTORY "${TICKINK_LICENSES_DIR}")
+  foreach(dependency IN LISTS TICKINK_VCPKG_DEPENDENCIES)
+    set(copyright "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/${dependency}/copyright")
+    if(NOT EXISTS "${copyright}")
+      message(FATAL_ERROR "vcpkg installed no copyright file for '${dependency}': ${copyright}")
+    endif()
+    file(COPY_FILE "${copyright}" "${TICKINK_LICENSES_DIR}/${dependency}.txt")
+  endforeach()
+  install(DIRECTORY "${TICKINK_LICENSES_DIR}/" DESTINATION licenses)
+else()
+  message(WARNING "Not building with the vcpkg toolchain: the package will not include the license texts of the engine's dependencies.")
+endif()
+
+# 交付物是一个压缩包：tickink.exe、LICENSE、licenses/ 加 plugins/，解压即用（设计文档 14.3）。构建之后在构建目录里执行
 #   cpack --config CPackConfig.cmake
 # zip 落在这个构建目录里，名字是 tickink-<版本>-<平台>.zip。在构建目录里执行是为了让 CPack 的临时目录
 # _CPack_Packages 也落在那里。不用 package 预设：它要预设文件的格式版本 6，也就是 CMake 3.25 起，

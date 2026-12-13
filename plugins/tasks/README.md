@@ -18,6 +18,11 @@ plugins/tasks/
 `manifest.json` 里的 `@TICKINK_VERSION@` 是占位符：暂存插件时 CMake 把它换成 `project()` 的版本。
 版本只在根目录的 `CMakeLists.txt` 里改，不要手写进清单。
 
+编进 `web/` 的第三方包，许可文本随发布包分发，在包的 `licenses/` 里：现在是 Svelte 的运行时、它带进来的
+clsx 和 DOMPurify。包名在 `src/host/CMakeLists.txt` 的 `tickink_stage_plugin(tasks BUNDLED …)` 里列着。
+前端换了依赖之后要核对这份名单：编进产物的有哪些包只有构建知道。临时开 sourcemap 构建到别处，
+看 `.map` 的 `sources` 里有 `node_modules/` 下的哪些包，例如 `npx vite build --outDir <临时目录> --sourcemap`。
+
 ## 构建
 
 从仓库根目录构建时，CMake 会自动跑 `npm ci` 和 `npm run build`（`TICKINK_BUILD_WEB=ON`，默认），

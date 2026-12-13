@@ -42,15 +42,25 @@ function(tickink_add_web_plugin name)
   add_dependencies(tickink ${name}_web)
 endfunction()
 
+# BUNDLED 列的是前端里会打进 web/ 的第三方包，按包名，它们的许可文本要随发布包分发。
+# 不从 package.json 推：编进产物的是哪些包只有构建知道，比如 clsx 是 Svelte 的运行时带进来的。
 function(tickink_stage_plugin name)
+  cmake_parse_arguments(STAGE "" "" "BUNDLED" ${ARGN})
+
   # 做成一个总是运行的目标：只改前端时 exe 不会重新链接，挂在 POST_BUILD 上就拷不到新资源。
   # 清单里的 @TICKINK_VERSION@ 也在这时换成 project() 的版本。
+  # 许可文件在 npm ci 之后才有，所以收集许可文本排在暂存插件之后，放在同一个目标里。
   add_custom_target(${name}_stage ALL
     COMMAND "${CMAKE_COMMAND}"
       "-DPLUGIN_DIR=${CMAKE_SOURCE_DIR}/plugins/${name}"
       "-DTICKINK_VERSION=${PROJECT_VERSION}"
       "-DTARGET_DIR=$<TARGET_FILE_DIR:tickink>/plugins/${name}"
       -P "${CMAKE_SOURCE_DIR}/cmake/CopyPlugin.cmake"
+    COMMAND "${CMAKE_COMMAND}"
+      "-DFRONTEND_DIR=${CMAKE_SOURCE_DIR}/plugins/${name}/frontend"
+      "-DPACKAGES=${STAGE_BUNDLED}"
+      "-DOUTPUT_DIR=${CMAKE_BINARY_DIR}/licenses"
+      -P "${CMAKE_SOURCE_DIR}/cmake/CopyLicenses.cmake"
     DEPENDS tickink ${name}_web
     COMMENT "Staging the ${name} presentation next to the executable"
     VERBATIM)

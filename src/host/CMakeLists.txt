@@ -19,7 +19,9 @@ add_executable(tickink src/main.cpp)
 target_link_libraries(tickink PRIVATE tickink::host)
 
 if(TICKINK_BUILD_WEB)
-  tickink_stage_plugin(tasks)
+  # BUNDLED 列的是编进 web/ 的第三方包，它们的许可文本随发布包分发：Svelte 的运行时和它带进来的 clsx，
+  # 还有 DOMPurify。前端换了依赖之后要核对这份名单，办法见 plugins/tasks/README.md。
+  tickink_stage_plugin(tasks BUNDLED svelte clsx dompurify)
 endif()
 
 # 交付物是解压即用的目录：exe 加上它旁边的 plugins/。插件文件由 tickink_stage_plugin 在构建时放好，
