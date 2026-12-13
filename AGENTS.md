@@ -74,11 +74,12 @@ npm test -- src/lib/save/controller.test.ts               # 单个前端测试�
 
 ## 提交
 
-标题是 `(类型): 英文标题`，正文用中文，分条写改了什么、测试数字，以及没有验证的部分。仓库目前没有 remote，`.github/workflows/ci.yml` 从未执行过。
+直接提交到 `main`，不开分支。标题是 `(类型): 英文标题`，正文用中文，分条写改了什么、测试数字，以及没有验证的部分。仓库目前没有 remote，`.github/workflows/ci.yml` 从未执行过。
 
 ## 容易踩的
 
 - `plugins/tasks/web/` 由 CMake 生成。构建树里 exe 旁边还有一份暂存的插件（`build/<预设>/src/host/plugins/`），运行时用的是那一份。
+- 版本号只在 `CMakeLists.txt` 的 `project()` 里改。`plugins/tasks/manifest.json` 写的是占位符 `@TICKINK_VERSION@`，暂存插件时由 CMake 替换；`vcpkg.json` 和前端的 `package.json` 不带版本，不要加回去。
 - 把工作区同步到 WSL 去构建时按内容比较（`rsync -rc`），不要保留修改时间：边改边构建时，源文件可能比旧的目标文件还旧，ninja 会跳过它。本机现成的脚本在 `build/wsl/`（不入库）：`wsl-env.sh` 的 `sync_source` 就是这个同步，`03-build-all.sh` 同步后构建，把所有编译错误一次列全。
 - 在 Git Bash 里调用 `tools\msvc-env.cmd` 要写成 `cmd //c "tools\\msvc-env.cmd …"`。Git Bash 会转换以 `/` 开头的参数，`taskkill /F` 要写成 `//F`。
 - 手工起服务做探针时用非默认端口并带上 `--no-open`：`build/windows-release/src/host/tickink.exe browser <库> --no-open --port <n>`。

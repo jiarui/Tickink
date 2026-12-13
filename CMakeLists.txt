@@ -52,7 +52,10 @@ if(BUILD_TESTING)
   add_subdirectory(tests)
 endif()
 
-# 交付物是一个压缩包：tickink.exe 加 plugins/，解压即用（设计文档 14.3）。构建之后在构建目录里执行
+# 许可证跟着发布包走：exe 和官方呈现都在这个仓库里，一份 LICENSE 管全部。它放在 plugins/ 之外，宿主不读它。
+install(FILES "${CMAKE_SOURCE_DIR}/LICENSE" DESTINATION .)
+
+# 交付物是一个压缩包：tickink.exe、LICENSE 加 plugins/，解压即用（设计文档 14.3）。构建之后在构建目录里执行
 #   cpack --config CPackConfig.cmake
 # zip 落在这个构建目录里，名字是 tickink-<版本>-<平台>.zip。在构建目录里执行是为了让 CPack 的临时目录
 # _CPack_Packages 也落在那里。不用 package 预设：它要预设文件的格式版本 6，也就是 CMake 3.25 起，

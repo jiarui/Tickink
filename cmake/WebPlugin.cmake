@@ -44,9 +44,11 @@ endfunction()
 
 function(tickink_stage_plugin name)
   # 做成一个总是运行的目标：只改前端时 exe 不会重新链接，挂在 POST_BUILD 上就拷不到新资源。
+  # 清单里的 @TICKINK_VERSION@ 也在这时换成 project() 的版本。
   add_custom_target(${name}_stage ALL
     COMMAND "${CMAKE_COMMAND}"
       "-DPLUGIN_DIR=${CMAKE_SOURCE_DIR}/plugins/${name}"
+      "-DTICKINK_VERSION=${PROJECT_VERSION}"
       "-DTARGET_DIR=$<TARGET_FILE_DIR:tickink>/plugins/${name}"
       -P "${CMAKE_SOURCE_DIR}/cmake/CopyPlugin.cmake"
     DEPENDS tickink ${name}_web

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "support/temp_dir.hpp"
+#include "tickink/host/http.hpp"
 #include "tickink/host/plugin.hpp"
 #include "tickink/library/library.hpp"
 #include "tickink/model/types.hpp"
@@ -31,6 +32,13 @@ TEST_CASE("the tasks plugin's manifest and seed load cleanly") {
     std::filesystem::copy_file(source / "manifest.json", dir.file("plugins/tasks/manifest.json"));
     std::filesystem::copy(source / "seed", dir.file("plugins/tasks/seed"), std::filesystem::copy_options::recursive);
     dir.write("plugins/tasks/web/index.html", "<!doctype html>");
+    // 版本不在源码的清单里：暂存插件时 CMake 把 @TICKINK_VERSION@ 换成 project() 的版本，这里照做。
+    std::string manifest = dir.read("plugins/tasks/manifest.json");
+    const std::string placeholder = "@TICKINK_VERSION@";
+    const std::size_t at = manifest.find(placeholder);
+    REQUIRE(at != std::string::npos);
+    manifest.replace(at, placeholder.size(), host::kTickinkVersion);
+    dir.write("plugins/tasks/manifest.json", manifest);
 
     std::vector<std::string> errors;
     const host::PluginSet plugins = host::loadPlugins(dir.file("plugins"), errors);
@@ -39,6 +47,7 @@ TEST_CASE("the tasks plugin's manifest and seed load cleanly") {
 
     const host::Plugin* tasks = plugins.byName("tasks");
     REQUIRE(tasks != nullptr);
+    CHECK(tasks->version == host::kTickinkVersion);
     CHECK(tasks->prefix == "/tasks");
     CHECK(tasks->isDefault);
     CHECK(tasks->views == std::vector<std::string>{"table", "kanban"});

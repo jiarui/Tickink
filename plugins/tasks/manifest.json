@@ -1,6 +1,6 @@
 {
   "name": "tasks",
-  "version": "0.1.0",
+  "version": "@TICKINK_VERSION@",
   "requiresApi": 1,
   "label": { "zh-CN": "任务追踪", "en": "Tasks" },
   "prefix": "/tasks",

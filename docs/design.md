@@ -854,7 +854,7 @@ plugins/
 ```json
 {
   "name": "tasks",
-  "version": "0.1.0",
+  "version": "@TICKINK_VERSION@",
   "requiresApi": 1,
   "label": { "zh-CN": "任务追踪", "en": "Tasks" },
   "prefix": "/tasks",
@@ -867,7 +867,7 @@ plugins/
 | 字段 | 含义 |
 |---|---|
 | `name` | 插件名，必须和目录名相同 |
-| `version` | 插件自己的版本 |
+| `version` | 插件的版本。仓库里的呈现写占位符 `@TICKINK_VERSION@`，暂存插件时 CMake 把它换成 `project()` 的版本（14.3），所以改版本只动 `CMakeLists.txt`；单独分发的清单自己写 |
 | `requiresApi` | 需要的库接口主版本。和库不一致时跳过并给警告 |
 | `label` | 本地化文本（见 5.1）。宿主在命令行列出呈现时用 |
 | `prefix` | `web/` 挂载的路径前缀。以 `/` 开头，各插件不能相同，也不能占用 `/api` 和 `/raw` |
@@ -1093,6 +1093,7 @@ plugins/tasks/frontend/          源码与构建脚本，不进产物
 ```
 TickInk/
 ├─ CMakeLists.txt、CMakePresets.json
+├─ LICENSE                   Apache-2.0
 ├─ vcpkg.json                 依赖清单，锁定 baseline
 ├─ cmake/                     辅助脚本（WebPlugin.cmake、CopyPlugin.cmake）
 ├─ src/
@@ -1119,11 +1120,13 @@ yaml-cpp 用两套接口：frontmatter 走事件流（4.3），配置文件用 `
 
 前端只依赖 Svelte、Vite、DOMPurify 和测试工具。库本身没有前端依赖，前端全部在呈现插件里。
 
+整个仓库用 Apache-2.0，全文在 `LICENSE`，随压缩包分发。依赖里没有和它相斥的许可：随 exe 发布的四个依赖都是 MIT；Catch2 是 BSL-1.0，只在构建时用。前端打进 `web/` 的只有 Svelte 的运行时（MIT）和 DOMPurify（MPL-2.0 或 Apache-2.0 二选一，按 Apache-2.0 用）；依赖树里的 lightningcss 是 MPL-2.0，只在构建时处理 CSS，不进发布包。
+
 ### 14.3 构建流程
 
 1. CMake 调用 `npm ci` 和 `npm run build` 构建每个呈现插件的 `web/`，得到静态文件。
 2. 编译引擎。库**静态链接进 exe**，发布版用 `x64-windows-static` 三元组，库和 CRT 都静态链接，得到单个 `tickink.exe`。
-3. 把 `tickink.exe` 和 `plugins/` 打包成一个压缩包。每个插件带 `manifest.json`、`seed/` 和 `web/`，`web/` 就是 `npm run build` 的产物，不带前端源码。**默认，可改**：前端资源先不压缩。打包由 CPack 做：构建之后在构建目录里执行 `cpack --config CPackConfig.cmake`，zip 落在这个构建目录里，名字是 `tickink-<版本>-<平台>.zip`，解压出来就是这一步说的目录。
+3. 把 `tickink.exe`、`LICENSE` 和 `plugins/` 打包成一个压缩包。每个插件带 `manifest.json`、`seed/` 和 `web/`，`web/` 就是 `npm run build` 的产物，不带前端源码。暂存插件时，清单里的 `@TICKINK_VERSION@` 被换成 `project()` 的版本（8.10）。**默认，可改**：前端资源先不压缩。打包由 CPack 做：构建之后在构建目录里执行 `cpack --config CPackConfig.cmake`，zip 落在这个构建目录里，名字是 `tickink-<版本>-<平台>.zip`，解压出来就是这一步说的目录。
 4. 警告等级最高且视为错误：MSVC 用 `/W4 /WX`，GCC 和 Clang 用 `-Wall -Wextra -Wpedantic -Werror`。
 
 库不做成独立的 DLL。库和 exe 同版本发布，“能单独换库”这个收益是零，而 DLL 会多一个 ABI 边界，还会带来静态 CRT 的跨堆问题（库返回的对象由 exe 释放会崩）。库静态链接之后，整个系统只有 exe 和呈现插件之间一个边界，而那个边界上是文件和 JSON，不跨 C++ 对象，见 8.10。
@@ -1398,6 +1401,7 @@ M2 补的两层：
 | 引擎侧用 md4c 渲染 | 前端不带 Markdown 库，各处渲染一致 | 已定 |
 | 平台相关代码只在 `platform/` | Linux 移植的成本就取决于这一条 | 默认 |
 | 发布版全静态链接 | exe 不依赖 VC 运行库 | 默认 |
+| 整个仓库用 Apache-2.0 | 依赖里没有和它相斥的许可（14.2）；一份 `LICENSE` 随压缩包分发 | 已定 |
 
 ### A.5 存储
 

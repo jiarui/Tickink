@@ -15,6 +15,9 @@ plugins/tasks/
 
 `web/` 由 `npm run build` 生成。`tickink init` 只拷 `seed/`，`tickink browser` 只把 `web/` 当静态资源提供。
 
+`manifest.json` 里的 `@TICKINK_VERSION@` 是占位符：暂存插件时 CMake 把它换成 `project()` 的版本。
+版本只在根目录的 `CMakeLists.txt` 里改，不要手写进清单。
+
 ## 构建
 
 从仓库根目录构建时，CMake 会自动跑 `npm ci` 和 `npm run build`（`TICKINK_BUILD_WEB=ON`，默认），
