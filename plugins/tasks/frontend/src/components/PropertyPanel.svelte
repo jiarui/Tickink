@@ -56,10 +56,17 @@
 
   {#each type.fields as field (field.name)}
     <div class="property">
-      <span class="property-label">
-        {field.label}
-        {#if field.required}<span class="required" aria-hidden="true">*</span>{/if}
-      </span>
+      {#if field.managed !== undefined}
+        <span class="property-label">
+          {field.label}
+          {#if field.required}<span class="required" aria-hidden="true">*</span>{/if}
+        </span>
+      {:else}
+        <label class="property-label" for={`field-${field.name}`}>
+          {field.label}
+          {#if field.required}<span class="required" aria-hidden="true">*</span>{/if}
+        </label>
+      {/if}
       <FieldControl
         {field}
         value={values[field.name] ?? null}
@@ -72,8 +79,9 @@
   {/each}
 
   <div class="property">
-    <span class="property-label">{messages.list.tags}</span>
+    <label class="property-label" for="field-tags">{messages.list.tags}</label>
     <TokenInput
+      name="tags"
       value={tags}
       {disabled}
       onChange={(next) => onTags(next)}

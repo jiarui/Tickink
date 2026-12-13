@@ -26,8 +26,10 @@ function(tickink_add_web_plugin name)
     COMMENT "Installing the ${name} front-end dependencies"
     VERBATIM)
 
+  # 构建配置和 public/ 里的静态文件也算源码：改了它们要重新构建。
   file(GLOB_RECURSE web_sources CONFIGURE_DEPENDS
-    "${frontend_dir}/src/*" "${frontend_dir}/index.html" "${frontend_dir}/vite.config.ts")
+    "${frontend_dir}/src/*" "${frontend_dir}/public/*" "${frontend_dir}/index.html" "${frontend_dir}/vite.config.ts"
+    "${frontend_dir}/tsconfig.json" "${frontend_dir}/svelte.config.js")
   add_custom_command(
     OUTPUT "${plugin_dir}/web/index.html"
     COMMAND "${NPM_EXECUTABLE}" run build

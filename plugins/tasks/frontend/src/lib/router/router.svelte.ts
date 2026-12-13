@@ -6,6 +6,7 @@ let pathname = $state(typeof location === 'undefined' ? '/' : location.pathname)
 let search = $state(typeof location === 'undefined' ? '' : location.search);
 let guard: Guard | null = null;
 let started = false;
+let settling = false;  // 有一轮 popstate 还在等守卫
 
 // 文档页有未保存内容时注册一个守卫：解决冲突或保存成功之前不离开这一页。
 export function setNavigationGuard(next: Guard | null): void {
@@ -29,6 +30,31 @@ async function go(url: string, replace: boolean): Promise<boolean> {
   return true;
 }
 
+// 前进后退和 go() 一样要过守卫：被拒绝就把当前页重新压回历史，地址栏停在原地。
+// 等守卫的空当用户又按了一次的话，location 已不是刚捕获的目标，用新的目标重来一遍。
+async function settlePop(): Promise<void> {
+  for (;;) {
+    const targetPath = location.pathname;
+    const targetSearch = location.search;
+    if (guard !== null) {
+      let allowed = false;
+      try {
+        allowed = await guard();
+      } catch {
+        allowed = false;
+      }
+      if (location.pathname !== targetPath || location.search !== targetSearch) continue;
+      if (!allowed) {
+        history.pushState(null, '', pathname + search);
+        return;
+      }
+    }
+    pathname = targetPath;
+    search = targetSearch;
+    return;
+  }
+}
+
 export const router = {
   get pathname(): string {
     return pathname;
@@ -46,8 +72,12 @@ export const router = {
     if (started) return;
     started = true;
     addEventListener('popstate', () => {
-      pathname = location.pathname;
-      search = location.search;
+      // 已经有一轮在等守卫时不再起一轮：它返回之后会按最新的地址重新判断，两轮同时跑只会把当前页压回去两次。
+      if (settling) return;
+      settling = true;
+      void settlePop().finally(() => {
+        settling = false;
+      });
     });
   },
 };

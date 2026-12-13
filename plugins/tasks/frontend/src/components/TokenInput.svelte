@@ -1,9 +1,8 @@
 <script lang="ts">
   import { i18n } from '../lib/i18n/index.svelte';
 
-  let uid = 0;
-
   let {
+    name,
     value,
     disabled = false,
     placeholder = '',
@@ -12,6 +11,8 @@
     onSuggest,
     onCommit,
   }: {
+    // 字段名派生 datalist 和输入框的 id：同名字段一页只有一处，不会撞也不会随挂载顺序变。
+    name: string;
     value: string[];
     disabled?: boolean;
     placeholder?: string;
@@ -21,7 +22,8 @@
     onCommit?: () => void;
   } = $props();
 
-  const listId = `token-suggestions-${++uid}`;
+  const listId = $derived(`field-suggestions-${name}`);
+  const inputId = $derived(`field-${name}`);
   let draft = $state('');
 
   function commit(): void {
@@ -70,6 +72,7 @@
     <input
       type="text"
       class="token-input"
+      id={inputId}
       {placeholder}
       bind:value={draft}
       list={suggestions.length > 0 ? listId : undefined}

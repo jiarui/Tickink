@@ -301,6 +301,16 @@ TEST_CASE("relative paths are normalized without touching the file system") {
     CHECK(isUnderDirectory("files/a/b.png", "files"));
     CHECK_FALSE(isUnderDirectory("files2/a.png", "files"));
     CHECK(isUnderDirectory("anything", ""));
+
+    // 地址里的百分号编码：% 加两位十六进制才解码，别处的 % 原样留着。
+    CHECK(percentDecode("my%20file.png") == std::optional<std::string>("my file.png"));
+    CHECK(percentDecode("%E6%88%AA%E5%9B%BE.png") == std::optional<std::string>("\xE6\x88\xAA\xE5\x9B\xBE.png"));
+    CHECK(percentDecode("100%.png") == std::optional<std::string>("100%.png"));
+    CHECK(percentDecode("a%2Gb") == std::optional<std::string>("a%2Gb"));
+    CHECK(percentDecode("") == std::optional<std::string>(""));
+    // 解出来不是合法 UTF-8 的不认。
+    CHECK_FALSE(percentDecode("%ff.png").has_value());
+    CHECK_FALSE(percentDecode("%E6%88").has_value());
 }
 
 TEST_CASE("attachments are served inline only for the whitelisted types") {

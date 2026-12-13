@@ -60,16 +60,29 @@ std::string percentEncodePath(std::string_view path) {
 render::LinkTarget resolveTarget(const LibraryState& state, const DocumentData& doc, std::string_view target,
                                  std::vector<RenderWarning>& warnings) {
     const std::size_t cut = target.find_first_of("#?");
-    const std::string_view path = cut == std::string_view::npos ? target : target.substr(0, cut);
+    const std::string_view written = cut == std::string_view::npos ? target : target.substr(0, cut);
     const std::string_view suffix = cut == std::string_view::npos ? std::string_view() : target.substr(cut);
 
     render::LinkTarget out;
+
+    const auto unavailable = [&] {
+        out.kind = render::LinkTarget::Kind::Unavailable;
+        out.href = std::string(target);
+        warnings.push_back(RenderWarning{std::string(issue_code::kLinkUnavailable), std::string(target)});
+        return out;
+    };
 
     // 1. 带协议的，当作绝对地址。
     if (hasScheme(target)) {
         out.href = std::string(target);
         return out;
     }
+
+    // 地址里的百分号编码先还原：%20 是空格在地址里的写法，解析文件名之前要变回去。
+    // 解不出合法 UTF-8 的地址指向不了一个文件，按不可用处理。
+    const std::optional<std::string> decoded = percentDecode(written);
+    if (!decoded) return unavailable();
+    const std::string_view path = *decoded;
 
     const auto document = [&](std::string id) {
         out.kind = render::LinkTarget::Kind::Document;
@@ -87,12 +100,7 @@ render::LinkTarget resolveTarget(const LibraryState& state, const DocumentData& 
 
     // 3 和 4. 以 / 开头的相对知识库根，其余相对当前文件所在目录。走出知识库的直接算不可用。
     std::string resolved;
-    if (!resolveRelative(parentDir(doc.path), path, resolved)) {
-        out.kind = render::LinkTarget::Kind::Unavailable;
-        out.href = std::string(target);
-        warnings.push_back(RenderWarning{std::string(issue_code::kLinkUnavailable), std::string(target)});
-        return out;
-    }
+    if (!resolveRelative(parentDir(doc.path), path, resolved)) return unavailable();
 
     for (const std::string& dir : attachmentDirectories(state, doc)) {
         if (isUnderDirectory(resolved, dir)) {
@@ -105,10 +113,7 @@ render::LinkTarget resolveTarget(const LibraryState& state, const DocumentData& 
     const auto byPath = state.byPath.find(resolved);
     if (byPath != state.byPath.end()) return document(state.docs[byPath->second]->id);
 
-    out.kind = render::LinkTarget::Kind::Unavailable;
-    out.href = std::string(target);
-    warnings.push_back(RenderWarning{std::string(issue_code::kLinkUnavailable), std::string(target)});
-    return out;
+    return unavailable();
 }
 
 }  // namespace
@@ -232,14 +237,17 @@ std::vector<std::shared_ptr<const DocumentData>> Library::backlinks(const DocId&
 }
 
 std::filesystem::path Library::attachmentPath(const std::string& requested) {
+    // 先查编码：后面的错误对象要原样带上这个路径，它自己得放得进 JSON。
+    if (!isValidUtf8(requested)) throwError(errors::kPathInvalid, "the attachment path is not valid UTF-8");
     // 文本层面：不是绝对路径，没有 ..，没有冒号，没有 Windows 的设备名和保留写法。
     const std::optional<std::string> rel = normalizeConfigPath(requested);
     if (!rel) throwError(errors::kPathInvalid, "invalid attachment path", {{"path", requested}});
 
     // 只提供附件目录下的文件。
     const std::shared_ptr<const LibraryState> state = fresh(false);
+    const std::vector<std::string> directories = allAttachmentDirectories(*state);
     bool allowed = false;
-    for (const std::string& dir : allAttachmentDirectories(*state)) {
+    for (const std::string& dir : directories) {
         if (isUnderDirectory(*rel, dir)) allowed = true;
     }
     if (!allowed) throwError(errors::kPathInvalid, "attachment is outside the attachment directories", {{"path", requested}});
@@ -255,7 +263,15 @@ std::filesystem::path Library::attachmentPath(const std::string& requested) {
     if (!std::filesystem::is_regular_file(real, ec) || ec) {
         throwError(errors::kNotFound, "attachment is not a regular file", {{"path", requested}});
     }
-    return real;
+    // 落点还得在某个附件目录里：附件目录里的符号链接和目录联接不能把请求带到库内别的地方。
+    // 两边都取真实路径再比，文件系统不分大小写时写法上的差异才不会误伤。
+    for (const std::string& dir : directories) {
+        const std::filesystem::path realDir = platform::canonicalPath(root_ / platform::utf8ToPath(dir), ec);
+        if (ec) continue;
+        const std::filesystem::path within = real.lexically_relative(realDir);
+        if (!within.empty() && *within.begin() != "..") return real;
+    }
+    throwError(errors::kPathInvalid, "attachment resolves outside the attachment directories", {{"path", requested}});
 }
 
 }  // namespace tickink

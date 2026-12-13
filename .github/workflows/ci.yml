@@ -1,24 +1,32 @@
-# Linux 构建与测试。Windows 构建机就是本机，日常在本地跑，这里不重复。
+# 构建与测试：Linux 和 Windows 各一个任务，跑完各自打一个发布用的压缩包。
 # 仓库没有 remote 时工作流不会执行；第一次 push 之后到 Actions 页看结果。
-# 见 docs/linux.md 和 docs/m5.md 第 6 节。
+# 见 docs/linux.md 和 docs/m5.md。
 
-name: Linux CI
+name: CI
 
 on:
   push:
   pull_request:
   workflow_dispatch:
 
+# 同一个分支或 PR 上来了新提交，就取消还在跑的旧提交。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   linux:
     runs-on: ubuntu-latest
+    env:
+      VCPKG_ROOT: ${{ github.workspace }}/vcpkg
     steps:
       - uses: actions/checkout@v4
 
+      # vcpkg 的引导脚本和一部分端口脚本要用 zip、unzip 和 pkg-config；运行器镜像里一般都有，写明了才不靠运气。
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build
+          sudo apt-get install -y ninja-build zip unzip pkg-config
 
       - name: Set up Node 22
         uses: actions/setup-node@v4
@@ -33,25 +41,14 @@ jobs:
           # vcpkg.json 的 builtin-baseline 决定依赖版本；vcpkg 由这个 action 拉取。
           runVcpkgInstall: false
 
-      - name: Install C++ dependencies
-        run: "$VCPKG_ROOT/vcpkg" install --triplet x64-linux
-        env:
-          VCPKG_ROOT: ${{ github.workspace }}/vcpkg
-
       - name: Configure
         run: cmake --preset linux-release
-        env:
-          VCPKG_ROOT: ${{ github.workspace }}/vcpkg
 
       - name: Build
         run: cmake --build --preset linux-release
-        env:
-          VCPKG_ROOT: ${{ github.workspace }}/vcpkg
 
       - name: Test (Catch2 via CTest)
         run: ctest --preset linux-release --output-on-failure
-        env:
-          VCPKG_ROOT: ${{ github.workspace }}/vcpkg
 
       - name: Front-end checks
         working-directory: plugins/tasks/frontend
@@ -59,3 +56,67 @@ jobs:
           npm ci --no-audit --no-fund
           npm run check
           npm test
+
+      # 在构建目录里执行：CPack 的临时目录 _CPack_Packages 落在当前目录，别留在仓库根。
+      - name: Package
+        working-directory: build/linux-release
+        run: cpack --config CPackConfig.cmake
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tickink-linux
+          path: build/linux-release/*.zip
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: cmd
+    env:
+      VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: plugins/tasks/frontend/package-lock.json
+
+      - name: Set up vcpkg
+        uses: lukka/run-vcpkg@v11
+        with:
+          runVcpkgInstall: false
+
+      # 预设用的是 Ninja 生成器。运行器镜像里一般自带，缺了就装一个。
+      - name: Make sure Ninja is on PATH
+        run: where ninja || pip install ninja
+
+      # Ninja 要在 Visual Studio 的开发者环境里跑：msvc-env.cmd 用 vswhere 找到它，再执行后面的命令。
+      - name: Configure
+        run: tools\msvc-env.cmd cmake --preset windows-release
+
+      - name: Build
+        run: tools\msvc-env.cmd cmake --build --preset windows-release
+
+      - name: Test (Catch2 via CTest)
+        run: ctest --preset windows-release --output-on-failure
+
+      - name: Front-end checks
+        working-directory: plugins/tasks/frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run check
+          npm test
+
+      - name: Package
+        working-directory: build/windows-release
+        run: cpack --config CPackConfig.cmake
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tickink-windows
+          path: build/windows-release/*.zip
+          if-no-files-found: error

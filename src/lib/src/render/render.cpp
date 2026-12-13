@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "tickink/model/error.hpp"
+
 #include <md4c.h>
 
 namespace tickink::render {
@@ -26,6 +28,13 @@ void appendCodePoint(std::string& out, std::uint32_t cp) {
         out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
         out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
     }
+}
+
+// 数字字符引用写出来的码点不一定存在：0、代理区和超出 U+10FFFF 的换成替换字符，和浏览器一样。
+// 原样编码的话写出的是非法 UTF-8，整个渲染结果都没法序列化。
+std::uint32_t existingCodePoint(std::uint32_t cp) {
+    if (cp == 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return 0xFFFD;
+    return cp;
 }
 
 // md4c 把实体原样传过来，比如 &amp;、&#x1F600;。这里还原成字符。
@@ -58,9 +67,10 @@ void appendEntity(std::string& out, std::string_view entity) {
                 out.append(entity);
                 return;
             }
-            cp = cp * (hex ? 16u : 10u) + static_cast<std::uint32_t>(value);
+            // 位数太多时不再累加：只要过了上限，结果都是替换字符，累加还会回绕。
+            if (cp <= 0x10FFFF) cp = cp * (hex ? 16u : 10u) + static_cast<std::uint32_t>(value);
         }
-        appendCodePoint(out, cp);
+        appendCodePoint(out, existingCodePoint(cp));
     } else {
         // 不认识的实体原样留着。
         out.append(entity);
@@ -74,6 +84,20 @@ void escapeHtml(std::string& out, std::string_view text) {
             case '<': out += "&lt;"; break;
             case '>': out += "&gt;"; break;
             case '"': out += "&quot;"; break;
+            default: out.push_back(c);
+        }
+    }
+}
+
+// 属性值里的文字：除了 escapeHtml 的四个字符，单引号也转义。
+void escapeAttribute(std::string& out, std::string_view text) {
+    for (const char c : text) {
+        switch (c) {
+            case '&': out += "&amp;"; break;
+            case '<': out += "&lt;"; break;
+            case '>': out += "&gt;"; break;
+            case '"': out += "&quot;"; break;
+            case '\'': out += "&#39;"; break;
             default: out.push_back(c);
         }
     }
@@ -352,16 +376,7 @@ public:
             case MD_TEXT_NORMAL:
                 if (imageDepth_ > 0) {
                     // 在 alt 属性里，引号也要转义。
-                    for (const char c : piece) {
-                        switch (c) {
-                            case '&': out_ += "&amp;"; break;
-                            case '<': out_ += "&lt;"; break;
-                            case '>': out_ += "&gt;"; break;
-                            case '"': out_ += "&quot;"; break;
-                            case '\'': out_ += "&#39;"; break;
-                            default: out_.push_back(c);
-                        }
-                    }
+                    escapeAttribute(out_, piece);
                 } else {
                     escapeHtml(out_, piece);
                 }
@@ -389,7 +404,12 @@ public:
                 escapeHtml(out_, piece);
                 break;
             case MD_TEXT_HTML:
-                out_.append(piece);
+                if (imageDepth_ > 0) {
+                    // 图片的 alt 是属性值：原始 HTML 自带引号，原样写进去会把属性截断。
+                    escapeAttribute(out_, piece);
+                } else {
+                    out_.append(piece);
+                }
                 break;
             default: break;
         }
@@ -499,7 +519,10 @@ std::string renderMarkdown(std::string_view markdown, bool rawHtml, const LinkRe
     parser.leave_span = onLeaveSpan;
     parser.text = onText;
 
-    md_parse(markdown.data(), static_cast<MD_SIZE>(markdown.size()), &parser, &renderer);
+    // 解析器只在内存耗尽时失败（这里的回调从不要求中止）。失败时返回的那半截 HTML 没有用处，按渲染失败报出去。
+    if (md_parse(markdown.data(), static_cast<MD_SIZE>(markdown.size()), &parser, &renderer) != 0) {
+        throwError(errors::kRenderError, "the markdown parser ran out of memory");
+    }
     return renderer.takeHtml();
 }
 

@@ -40,6 +40,28 @@ std::string param(const Issue& issue, std::string_view key) {
     return std::string("<missing>");
 }
 
+#ifdef _WIN32
+std::string quoted(const std::filesystem::path& path) { return "\"" + platform::pathToUtf8(path) + "\""; }
+#endif
+
+// 建一个指向 target 的目录链接。Windows 上用目录联接，不用管理员权限；POSIX 上用符号链接。
+// 删它只删链接本身，所以 Windows 上必须用 rmdir，不能用 remove_all。
+void makeDirectoryLink(const std::filesystem::path& link, const std::filesystem::path& target) {
+#ifdef _WIN32
+    std::system(("cmd /c mklink /J " + quoted(link) + " " + quoted(target) + " > nul").c_str());
+#else
+    std::filesystem::create_directory_symlink(target, link);
+#endif
+}
+
+void removeDirectoryLink(const std::filesystem::path& link) {
+#ifdef _WIN32
+    std::system(("cmd /c rmdir " + quoted(link)).c_str());
+#else
+    std::filesystem::remove(link);
+#endif
+}
+
 }  // namespace
 
 TEST_CASE("a library loads its types, collections and documents") {
@@ -475,3 +497,38 @@ TEST_CASE("attachments are only served from the attachment directories") {
         CHECK(e.code == errors::kNotFound);
     }
 }
+
+TEST_CASE("a link inside an attachment directory cannot lead somewhere else in the library") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("files/a.png", "png");
+    // 链接指向库内的 types/：文本上在 files/ 下，落点却不是附件目录。
+    makeDirectoryLink(dir.file("files/inside"), dir.file("types"));
+
+    Library library(dir.path);
+    CHECK(std::filesystem::equivalent(library.attachmentPath("files/a.png"), dir.file("files/a.png")));
+    try {
+        library.attachmentPath("files/inside/task.yaml");
+        FAIL("a link that leaves the attachment directories must be rejected");
+    } catch (const tickink::Error& e) {
+        CHECK(e.code == errors::kPathInvalid);
+    }
+
+    removeDirectoryLink(dir.file("files/inside"));
+}
+
+#ifndef _WIN32
+TEST_CASE("a file name that is not valid UTF-8 is skipped") {
+    // Linux 上文件名是字节串，别的工具会留下不是合法 UTF-8 的名字。它进了索引之后，带它的路径序列化不了，
+    // 整个集合的列表都会跟着出错。Windows 上这种名字本来就建不出来，所以只在 POSIX 上测。
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    dir.write(std::string("tasks/T-0002\xFF.md"), test::task("T-0002"));
+    dir.write(std::string("tasks/\xFF/T-0003.md"), test::task("T-0003"));
+
+    Library library(dir.path);
+    CHECK(library.info(true).issues.empty());
+    CHECK((list(library, "tasks") == std::vector<std::string>{"T-0001"}));
+}
+#endif

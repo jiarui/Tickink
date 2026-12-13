@@ -68,7 +68,9 @@ TEST_CASE("queries list a collection in id order") {
     writeDocs(dir);
     Library library(dir.path);
 
-    const Page<std::shared_ptr<const DocumentData>> page = library.query(Query{"tasks"}, true);
+    Query all;
+    all.collection = "tasks";
+    const Page<std::shared_ptr<const DocumentData>> page = library.query(all, true);
     CHECK(page.total == 5);
     CHECK(page.page == 1);
     CHECK(page.pageSize == 50);  // 默认每页 50 条
@@ -114,6 +116,13 @@ TEST_CASE("filters narrow the list and combine with AND") {
     Query numbers;
     numbers.conditions.push_back(Condition{Condition::Op::Range, "estimate", {}, "2", ""});
     CHECK((run(library, numbers) == std::vector<std::string>{"T-0001", "T-0004"}));
+    // 两头都给时按数值比先后：9 到 10 是正的，按字符串比会把它判成颠倒。
+    numbers.conditions[0].from = "9";
+    numbers.conditions[0].to = "10";
+    CHECK((run(library, numbers) == std::vector<std::string>{"T-0004"}));
+    numbers.conditions[0].from = "1.5";
+    numbers.conditions[0].to = "3";
+    CHECK((run(library, numbers) == std::vector<std::string>{"T-0001", "T-0002"}));
 
     // 列表字段用“含有”。
     CHECK((run(library, withCondition(Condition::Op::Contains, "depends", "T-0002")) ==
@@ -260,6 +269,21 @@ TEST_CASE("queries that do not fit the type are rejected") {
     CHECK(rejects(withSort("tags", false)));   // 列表字段不能排序
     CHECK(rejects(withSort("nope", false)));
     CHECK(rejects(withSort("folder", false)) == false);  // 系统列可以排序
+    // 数字区间两头颠倒，或者有一头不是数字（只给一头时也一样）。日期是定长写法，两头颠倒同样不收。
+    Query reversed;
+    reversed.conditions.push_back(Condition{Condition::Op::Range, "estimate", {}, "100", "99.5"});
+    CHECK(rejects(reversed));
+    reversed.conditions[0].to = "ten";
+    CHECK(rejects(reversed));
+    reversed.conditions[0].from.clear();
+    CHECK(rejects(reversed));
+    reversed.conditions[0].to.clear();
+    reversed.conditions[0].from = "ten";
+    CHECK(rejects(reversed));
+    reversed.conditions[0].field = "due";
+    reversed.conditions[0].from = "2026-12-31";
+    reversed.conditions[0].to = "2026-12-01";
+    CHECK(rejects(reversed));
     query.page = 0;
     CHECK(rejects(query));
     query.page = 1;
@@ -267,7 +291,9 @@ TEST_CASE("queries that do not fit the type are rejected") {
     CHECK(rejects(query));
 
     try {
-        library.query(Query{"nope"}, false);
+        Query missing;
+        missing.collection = "nope";
+        library.query(missing, false);
         FAIL("a missing collection must not be queried");
     } catch (const tickink::Error& e) {
         CHECK(e.code == errors::kCollectionNotFound);

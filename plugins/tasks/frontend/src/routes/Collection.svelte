@@ -11,7 +11,6 @@
   import BoardView from '../views/BoardView.svelte';
   import ViewTabs from '../components/ViewTabs.svelte';
   import { errorText, i18n, viewIssueText } from '../lib/i18n/index.svelte';
-  import { formatCount } from '../lib/format/format';
   import { collectionHref, docHref } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
   import { rememberCollection } from '../lib/state/prefs';
@@ -217,7 +216,7 @@
       {#if collection}
         <span class="muted">
           {type?.label ?? collection.type}
-          {#if total > 0}· {messages.list.total(formatCount(total, i18n.lang))}{/if}
+          {#if total > 0}· {messages.list.total(total)}{/if}
         </span>
       {/if}
     </div>

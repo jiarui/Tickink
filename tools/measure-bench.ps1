@@ -7,13 +7,17 @@
 #
 # 生成库之后先跑一次 `tickink check <Library>` 预热（Windows 杀毒首扫），
 # 等 2.5 秒越过修改时间窗口，再用 Release 构建测。见 docs/m5.md 第 5 节。
+#
+# 结果默认写到仓库的 build/bench-results.json（不入库）。要更新入库的那一份，
+# 显式写 -OutFile tools/bench-results.json，并把新数字抄进 docs。
 
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
     [Parameter(Mandatory = $true)][string]$Library,
     [int]$Port = 7589,
     [int]$Rounds = 3,
-    [int]$Docs = 10000
+    [int]$Docs = 10000,
+    [string]$OutFile = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -116,5 +120,7 @@ try {
 
 Write-Host "--- M5 performance ($Docs docs) ---"
 foreach ($key in $results.Keys) { Write-Host ("{0,-20} {1}" -f $key, $results[$key]) }
-$results | ConvertTo-Json | Out-File -FilePath (Join-Path $PSScriptRoot 'bench-results.json') -Encoding utf8
-Write-Host "saved: tools/bench-results.json"
+if ($OutFile -eq '') { $OutFile = Join-Path (Split-Path $PSScriptRoot -Parent) 'build/bench-results.json' }
+New-Item -ItemType Directory -Force -Path (Split-Path $OutFile -Parent) | Out-Null
+$results | ConvertTo-Json | Out-File -FilePath $OutFile -Encoding utf8
+Write-Host "saved: $OutFile"

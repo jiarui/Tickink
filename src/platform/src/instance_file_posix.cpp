@@ -31,9 +31,10 @@ std::string readAll(int fd) {
     return out;
 }
 
-void closeHandle(int& fd) {
+// fd 按平台句柄存成 intptr_t，关掉之后置回 -1。
+void closeHandle(std::intptr_t& fd) {
     if (fd < 0) return;
-    ::close(fd);
+    ::close(static_cast<int>(fd));
     fd = -1;
 }
 

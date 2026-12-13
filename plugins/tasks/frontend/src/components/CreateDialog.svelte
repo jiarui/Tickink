@@ -65,7 +65,7 @@
     <h2 class="dialog-title">{messages.create.title}</h2>
 
     {#if required.length === 0}
-      <p class="muted">{messages.create.required}</p>
+      <p class="muted">{messages.create.noRequired}</p>
     {/if}
 
     {#each required as field (field.name)}

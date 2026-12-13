@@ -214,7 +214,12 @@ nlohmann::json documentToJson(const Library::DocumentContent& content, std::stri
 void handleCreate(const httplib::Request& req, httplib::Response& res, Library& library) {
     const nlohmann::json body = parseJsonBody(req);
     if (!body.is_object()) throwError(errors::kBadRequest, "the request body must be a JSON object");
-    const auto fields = parseFields(body.value("fields", nlohmann::json::object()), false);
+    // fields 可以不写，写成 null 也当没写；别的形状是请求写错了。
+    const auto fieldsJson = body.find("fields");
+    if (fieldsJson != body.end() && !fieldsJson->is_null() && !fieldsJson->is_object()) {
+        throwError(errors::kBadRequest, "'fields' must be an object", {{"param", "fields"}});
+    }
+    const auto fields = parseFields(fieldsJson != body.end() ? *fieldsJson : nlohmann::json::object(), false);
 
     const std::string folder = req.get_param_value("folder");
     if (!folder.empty()) requireUtf8(folder, "folder");
@@ -298,7 +303,10 @@ void handleRender(const httplib::Request& req, httplib::Response& res, Library& 
         throwError(errors::kBadRequest, "the request body needs a document 'id'", {{"param", "id"}});
     }
     std::optional<std::string> markdown;
-    if (const auto text = body.find("markdown"); text != body.end() && text->is_string()) markdown = text->get<std::string>();
+    if (const auto text = body.find("markdown"); text != body.end() && !text->is_null()) {
+        if (!text->is_string()) throwError(errors::kBadRequest, "'markdown' must be a string", {{"param", "markdown"}});
+        markdown = text->get<std::string>();
+    }
 
     const Rendered rendered = library.render(body["id"].get<std::string>(), markdown);
 
@@ -325,7 +333,7 @@ int httpStatusFor(std::string_view errorCode) {
     }
     if (errorCode == kPayloadTooLarge) return 413;
     if (errorCode == kFileTypeNotAllowed) return 415;
-    if (errorCode == kDocInvalid || errorCode == kEncodingError) return 422;
+    if (errorCode == kDocInvalid || errorCode == kEncodingError || errorCode == kRenderError) return 422;
     // 配置有错误、文档只读、rev 不一致：请求本身没问题，是现在的状态不让写。
     if (errorCode == kConfigInvalid || errorCode == kDocNotEditable || errorCode == kRevConflict) {
         return 409;
@@ -408,11 +416,12 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
             sendJson(res, 200, toJson(library.collection(requireParam(req, "name"), refresh), lang).dump());
         } else if (path == "/api/collection/docs" || path == "/api/collection/facets") {
             const Query query = parseQuery(req);
+            // 重扫最多一次：集合找不到时它来报错。之后的两步都走节流，沿用刚扫出来的那份快照。
             const std::optional<TypeDef> type = library.type(library.collection(query.collection, refresh).typeName, false);
             if (path == "/api/collection/docs") {
-                sendJson(res, 200, pageToJson(library.query(query, refresh), type ? &*type : nullptr, lang).dump());
+                sendJson(res, 200, pageToJson(library.query(query, false), type ? &*type : nullptr, lang).dump());
             } else {
-                sendJson(res, 200, facetsToJson(library.facets(query, refresh)).dump());
+                sendJson(res, 200, facetsToJson(library.facets(query, false)).dump());
             }
         } else if (path == "/api/doc") {
             const Library::DocumentContent content = library.readDocument(requireParam(req, "id"), refresh);

@@ -21,3 +21,10 @@ target_link_libraries(tickink PRIVATE tickink::host)
 if(TICKINK_BUILD_WEB)
   tickink_stage_plugin(tasks)
 endif()
+
+# 交付物是解压即用的目录：exe 加上它旁边的 plugins/。插件文件由 tickink_stage_plugin 在构建时放好，
+# 所以装的是构建目录里实际存在的那一份（规则到 install 时才求值）。打包见根目录的 CPack 设置。
+install(TARGETS tickink RUNTIME DESTINATION .)
+if(TICKINK_BUILD_WEB)
+  install(DIRECTORY "$<TARGET_FILE_DIR:tickink>/plugins/" DESTINATION plugins)
+endif()

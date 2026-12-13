@@ -305,7 +305,7 @@ std::optional<std::vector<Entry>> fastParse(const Lines& lines) {
             std::size_t indent = 1;
             while (indent < line.size() && line[indent] == ' ') ++indent;
             if (line.size() - indent < 2 || line[indent] != '-' || line[indent + 1] != ' ') return std::nullopt;
-            const std::optional<std::string> item = plainText(skipSpaces(line.substr(indent + 2)));
+            std::optional<std::string> item = plainText(skipSpaces(line.substr(indent + 2)));
             // 列表里出现空值的写法不常见，交给 yaml-cpp。
             if (!item || isNullLiteral(*item)) return std::nullopt;
 
@@ -336,7 +336,7 @@ std::optional<std::vector<Entry>> fastParse(const Lines& lines) {
             entry.value.kind = ConfigValue::Kind::Null;
             listOwner = entries.size();
         } else {
-            const std::optional<std::string> value = plainText(rest);
+            std::optional<std::string> value = plainText(rest);
             if (!value) return std::nullopt;
             if (isNullLiteral(*value)) {
                 entry.value.kind = ConfigValue::Kind::Null;

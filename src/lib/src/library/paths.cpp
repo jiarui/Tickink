@@ -3,6 +3,8 @@
 #include <cctype>
 #include <vector>
 
+#include "tickink/model/utf8.hpp"
+
 namespace tickink {
 
 namespace {
@@ -136,6 +138,32 @@ bool resolveRelative(std::string_view baseDir, std::string_view target, std::str
 bool isUnderDirectory(std::string_view path, std::string_view dir) {
     if (dir.empty()) return true;
     return path == dir || (path.size() > dir.size() && path.compare(0, dir.size(), dir) == 0 && path[dir.size()] == '/');
+}
+
+std::optional<std::string> percentDecode(std::string_view text) {
+    const auto hex = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
+
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == '%' && i + 2 < text.size()) {
+            const int high = hex(text[i + 1]);
+            const int low = hex(text[i + 2]);
+            if (high >= 0 && low >= 0) {
+                out.push_back(static_cast<char>(high * 16 + low));
+                i += 2;
+                continue;
+            }
+        }
+        out.push_back(text[i]);
+    }
+    if (!isValidUtf8(out)) return std::nullopt;
+    return out;
 }
 
 }  // namespace tickink

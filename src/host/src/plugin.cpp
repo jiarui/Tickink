@@ -9,6 +9,7 @@
 
 #include "tickink/library/library.hpp"
 #include "tickink/library/paths.hpp"
+#include "tickink/model/utf8.hpp"
 #include "tickink/platform/path.hpp"
 
 namespace tickink::host {
@@ -16,6 +17,13 @@ namespace tickink::host {
 namespace {
 
 constexpr const char* kManifest = "manifest.json";
+
+// 目录名转成 UTF-8。转不出来的（Windows 上是落单的代理项，POSIX 上是不是合法 UTF-8 的字节）用占位符：
+// 名字要进警告文案和接口的 JSON，带不了这种字符。占位符过不了呈现名的检查，这个插件会被跳过并给出警告。
+std::string displayName(const std::filesystem::path& dir) {
+    const auto name = platform::tryPathToUtf8(dir.filename());
+    return name && isValidUtf8(*name) ? std::move(*name) : std::string("?");
+}
 
 // 和内置命令同名的呈现没法用 `tickink <呈现> browser` 启动。
 bool isReservedName(std::string_view name) {
@@ -89,7 +97,7 @@ std::optional<LocalizedText> readLabel(const nlohmann::json& manifest) {
 // 读一个插件的清单。有问题时返回空，reason 说明原因。
 std::optional<Plugin> loadPlugin(const std::filesystem::path& dir, std::string& reason) {
     std::error_code ec;
-    const std::string name = platform::pathToUtf8(dir.filename());
+    const std::string name = displayName(dir);
 
     const std::filesystem::path manifestPath = dir / kManifest;
     if (!std::filesystem::is_regular_file(manifestPath, ec)) {
@@ -225,8 +233,7 @@ PluginSet loadPlugins(const std::filesystem::path& dir, std::vector<std::string>
         if (plugin) {
             out.plugins.push_back(std::move(*plugin));
         } else {
-            const std::string name = platform::pathToUtf8(path.filename());
-            out.warnings.push_back("skipped presentation '" + name + "': " + reason);
+            out.warnings.push_back("skipped presentation '" + displayName(path) + "': " + reason);
         }
     }
 

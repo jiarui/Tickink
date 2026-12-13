@@ -55,7 +55,19 @@ void validateQuery(const Query& query, const TypeDef& type) {
             case Condition::Op::Contains: ok = isList(column) && !condition.values.empty(); break;
             case Condition::Op::Range: {
                 const FieldType field = column.kind == Column::Kind::Field ? column.field->type : FieldType::String;
-                ok = !isList(column) && (condition.from.empty() || condition.to.empty() || condition.from <= condition.to);
+                bool ordered = true;
+                if (field == FieldType::Number) {
+                    // 两头都得是数字；两头都给了才比先后，而且按数值比：按字符串比的话 9 到 10 会被判成颠倒，
+                    // 100 到 99.5 反倒通过。
+                    const std::optional<Number> from = condition.from.empty() ? std::nullopt : parseNumber(condition.from);
+                    const std::optional<Number> to = condition.to.empty() ? std::nullopt : parseNumber(condition.to);
+                    ordered = (condition.from.empty() || from.has_value()) && (condition.to.empty() || to.has_value());
+                    if (ordered && from && to) ordered = from->asReal <= to->asReal;
+                } else if (!condition.from.empty() && !condition.to.empty()) {
+                    // 日期和时间是定长的 ISO 写法，按字典序比较就是按时间比较。
+                    ordered = condition.from <= condition.to;
+                }
+                ok = !isList(column) && ordered;
                 if (column.kind == Column::Kind::Field) {
                     ok = ok && (field == FieldType::Date || field == FieldType::Datetime || field == FieldType::Number);
                 }

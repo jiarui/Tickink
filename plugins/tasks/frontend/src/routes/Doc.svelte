@@ -51,6 +51,8 @@
   let uploading = $state(false);
   let reloadToken = $state(0);
   let lastRefresh = 0;
+  let lastReload = 0;
+  let session = 0;
 
   const messages = $derived(i18n.messages);
   const title = $derived(typeof fields['title'] === 'string' ? (fields['title'] as string) : (doc?.title ?? ''));
@@ -72,8 +74,10 @@
     const lang = i18n.lang;
     const token = refresh.token;
     const reload = reloadToken;
-    const force = token !== lastRefresh || reload > 0;
+    // 强制重扫只在令牌变的那一次：之后切换语言、点刷新带来的重跑照常走引擎的节流。
+    const force = token !== lastRefresh || reload !== lastReload;
     lastRefresh = token;
+    lastReload = reload;
     const abort = new AbortController();
     loading = true;
 
@@ -151,11 +155,15 @@
       controller = null;
       return;
     }
+    const docId = loaded.id;
+    // 每建一个控制器换一个会话号：A 保存途中切到 B 又切回来，旧控制器的响应凭它作废。
+    const mine = ++session;
     controller = new SaveController({
       rev: loaded.rev,
       send: async (request, options) => {
         const saved = await saveDoc(loaded.id, i18n.lang, request, options);
-        if (doc !== null) {
+        // 路由已经换到别的文档（或这一页重新载入过）时，这次迟到的响应不能把旧 rev 写到新页面上。
+        if (session === mine && doc?.id === docId) {
           doc = { ...doc, rev: saved.rev, issues: saved.issues, hasErrors: saved.hasErrors, title: saved.title };
         }
         return saved;

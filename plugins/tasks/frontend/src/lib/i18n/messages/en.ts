@@ -1,3 +1,5 @@
+import { formatCount } from '../../format/format';
+import { counted } from '../plural';
 import type { Messages } from './zh-CN';
 
 export const en: Messages = {
@@ -23,7 +25,7 @@ export const en: Messages = {
   home: {
     title: 'Collections',
     empty: 'This library has no collections yet. Run tickink init on the command line first.',
-    count: (n: string) => `${n} documents`,
+    count: (n: number) => counted(n, 'en', '# document', '# documents'),
     configError: 'Configuration error',
     problems: 'Configuration problems',
     missing: 'The library cannot be read.',
@@ -39,7 +41,8 @@ export const en: Messages = {
     empty: 'No documents match these filters',
     emptyCollection: 'This collection is empty',
     createFirst: 'Create the first one',
-    page: (page: string, total: string) => `Page ${page} · ${total} documents`,
+    page: (page: number, total: number) =>
+      `Page ${formatCount(page, 'en')} · ${counted(total, 'en', '# document', '# documents')}`,
     previous: 'Previous',
     next: 'Next',
     columns: {
@@ -54,7 +57,7 @@ export const en: Messages = {
     from: 'From',
     to: 'To',
     loading: 'Loading…',
-    total: (n: string) => `${n} documents`,
+    total: (n: number) => counted(n, 'en', '# document', '# documents'),
     viewMissing: 'The view configured for this collection has no implementation.',
     views: 'Views',
     viewIssues: 'The view configuration has problems',
@@ -98,10 +101,16 @@ export const en: Messages = {
     moved: (title: string, column: string) => `${title} moved to ${column}`,
     moveFailed: 'This move was not saved.',
     conflictOne: (title: string) => `${title} was changed elsewhere; this move was not saved.`,
-    conflictMany: (titles: string) => `${titles} were changed elsewhere; these moves were not saved.`,
+    conflictMany: (titles: string[]) => `${titles.join(', ')} were changed elsewhere; these moves were not saved.`,
     reload: 'Reload (discard these moves)',
     overwrite: 'Overwrite with these moves',
-    unknownValues: (n: string, field: string) => `${n} documents have a "${field}" value outside the value list; the board hides them.`,
+    unknownValues: (n: number, field: string) =>
+      counted(
+        n,
+        'en',
+        `# document has a "${field}" value outside the value list; the board hides them.`,
+        `# documents have a "${field}" value outside the value list; the board hides them.`,
+      ),
     showInTable: 'Show in the table',
     more: (n: string) => `${n} more`,
     empty: 'No cards in this column yet',
@@ -175,6 +184,7 @@ export const en: Messages = {
     cancel: 'Cancel',
     failed: 'Could not create the document',
     required: 'Fill in the required fields',
+    noRequired: 'No required fields; create it as is.',
   },
   upload: {
     hint: 'Paste an image, drop a file, or click to choose',

@@ -80,6 +80,20 @@ TEST_CASE("rewrite drops the inline comment together with the old value") {
     CHECK(apply(text, {{"state", scalar("done")}}).text == "---\nstate: done\n---\n");
 }
 
+TEST_CASE("rewrite keeps the comment and blank lines above a key") {
+    // 改值从键所在的行开始。设计文档 4.3 让用户把想保住的注释写在键的上一行，就是因为写在那里不跟着旧值走。
+    const std::string text = "---\ntype: task\n# 状态\nstate: doing\n\n# 优先级\npriority: high\n---\nbody\n";
+    const Edited edited = apply(text, {{"state", scalar("done")}, {"priority", scalar("low")}});
+    CHECK(edited.text == "---\ntype: task\n# 状态\nstate: done\n\n# 优先级\npriority: low\n---\nbody\n");
+
+    // 块标量也一样，它上方紧贴的注释不丢。
+    const std::string block = "---\na: 1\n# 说明\ndescription: |\n  两行\n  文字\n---\n";
+    CHECK(apply(block, {{"description", scalar("一行")}}).text == "---\na: 1\n# 说明\ndescription: 一行\n---\n");
+
+    // 删键时才连它们一起删，免得留下双份空行。紧贴在下一个键上方的空行和注释归下一个键，原样留着。
+    CHECK(apply(text, {{"state", std::nullopt}}).text == "---\ntype: task\n\n# 优先级\npriority: high\n---\nbody\n");
+}
+
 TEST_CASE("rewrite keeps the quote style of the old value") {
     CHECK(apply("---\nstate: 'doing'\n---\n", {{"state", scalar("done")}}).text == "---\nstate: 'done'\n---\n");
     CHECK(apply("---\nstate: \"doing\"\n---\n", {{"state", scalar("done")}}).text == "---\nstate: \"done\"\n---\n");

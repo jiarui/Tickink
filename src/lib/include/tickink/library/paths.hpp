@@ -23,4 +23,8 @@ bool resolveRelative(std::string_view baseDir, std::string_view target, std::str
 // path 是否落在目录 dir 之下，或者是 dir 本身。
 bool isUnderDirectory(std::string_view path, std::string_view dir);
 
+// 把地址里的百分号编码还原：%20 是空格在地址里的写法，文件名里没有这三个字符。
+// % 后面不是两位十六进制的地方原样留着；解出来不是合法的 UTF-8 时返回空。
+std::optional<std::string> percentDecode(std::string_view text);
+
 }  // namespace tickink

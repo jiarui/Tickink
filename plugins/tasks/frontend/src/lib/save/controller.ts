@@ -137,8 +137,9 @@ export class SaveController {
   }
 
   // 离开页面时的尽力而为：正文或字段超过 60 KB 就不发，交给 800 ms 的自动保存。
+  // 已有一笔保存在路上时也不发：再发只会带着同一个 rev，多半换来 409，把最后的改动丢掉。
   flushKeepalive(): void {
-    if (this.disposed || !this.hasPending || this.status === 'conflict') return;
+    if (this.disposed || this.inflight !== null || !this.hasPending || this.status === 'conflict') return;
     const payload: SaveRequest = { rev: this.rev };
     if (this.pendingBody !== null) payload.body = this.pendingBody;
     if (Object.keys(this.pendingFields).length > 0) payload.fields = { ...this.pendingFields };

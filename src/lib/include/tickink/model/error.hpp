@@ -23,10 +23,11 @@ inline constexpr std::string_view kDocNotEditable = "DOC_NOT_EDITABLE";
 inline constexpr std::string_view kRevConflict = "REV_CONFLICT";
 inline constexpr std::string_view kEncodingError = "ENCODING_ERROR";
 inline constexpr std::string_view kPathInvalid = "PATH_INVALID";
-// 附件上传的扩展名不在白名单里。上传接口接上之前没有抛出点（见 m3.md 8.7）。
+// 附件上传的扩展名不在白名单里。
 inline constexpr std::string_view kFileTypeNotAllowed = "FILE_TYPE_NOT_ALLOWED";
 inline constexpr std::string_view kRequestRejected = "REQUEST_REJECTED";
 inline constexpr std::string_view kPayloadTooLarge = "PAYLOAD_TOO_LARGE";
+inline constexpr std::string_view kRenderError = "RENDER_ERROR";
 inline constexpr std::string_view kWriteFailed = "WRITE_FAILED";
 inline constexpr std::string_view kInternal = "INTERNAL";
 }  // namespace errors

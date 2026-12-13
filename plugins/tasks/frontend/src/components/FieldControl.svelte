@@ -21,6 +21,7 @@
   } = $props();
 
   const listId = $derived(`field-suggestions-${field.name}`);
+  const inputId = $derived(`field-${field.name}`);
   const text = $derived(typeof value === 'string' ? value : '');
 
   function asText(value: FieldValue): string {
@@ -32,6 +33,7 @@
   <span class="readonly-value">{text === '' ? '—' : formatDateTime(text, i18n.lang)}</span>
 {:else if field.type === 'enum'}
   <select
+    id={inputId}
     {disabled}
     value={asText(value)}
     onchange={(event) => onChange(event.currentTarget.value === '' ? null : event.currentTarget.value)}
@@ -43,6 +45,7 @@
   </select>
 {:else if field.type === 'boolean'}
   <select
+    id={inputId}
     {disabled}
     value={value === true ? 'true' : value === false ? 'false' : ''}
     onchange={(event) =>
@@ -55,6 +58,7 @@
 {:else if field.type === 'date'}
   <input
     type="date"
+    id={inputId}
     {disabled}
     value={asText(value)}
     oninput={(event) => onChange(event.currentTarget.value === '' ? null : event.currentTarget.value)}
@@ -63,6 +67,7 @@
   <input
     type="number"
     step="any"
+    id={inputId}
     {disabled}
     value={typeof value === 'number' ? String(value) : asText(value)}
     oninput={(event) => {
@@ -72,6 +77,7 @@
   />
 {:else if field.type === 'refs'}
   <TokenInput
+    name={field.name}
     value={Array.isArray(value) ? value : []}
     {disabled}
     {suggestions}
@@ -81,6 +87,7 @@
 {:else if field.type === 'ref'}
   <input
     type="text"
+    id={inputId}
     {disabled}
     value={text}
     list={suggestions.length > 0 ? listId : undefined}
@@ -99,6 +106,7 @@
 {:else}
   <input
     type="text"
+    id={inputId}
     {disabled}
     value={asText(value)}
     oninput={(event) => onChange(event.currentTarget.value === '' ? null : event.currentTarget.value)}

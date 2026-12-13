@@ -6,6 +6,8 @@
 /build/
 /vcpkg_installed/
 /out/
+# CPack 的临时目录落在执行 cpack 时所在的目录；在构建目录之外执行时会留在这里
+/_CPack_Packages/
 
 # 前端
 node_modules/

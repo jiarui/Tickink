@@ -1,6 +1,7 @@
 #include "tickink/model/utf8.hpp"
 
 #include <cctype>
+#include <cstdint>
 
 namespace tickink {
 

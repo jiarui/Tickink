@@ -51,3 +51,15 @@ if(BUILD_TESTING)
   find_package(Catch2 3 CONFIG REQUIRED)
   add_subdirectory(tests)
 endif()
+
+# 交付物是一个压缩包：tickink.exe 加 plugins/，解压即用（设计文档 14.3）。构建之后在构建目录里执行
+#   cpack --config CPackConfig.cmake
+# zip 落在这个构建目录里，名字是 tickink-<版本>-<平台>.zip。在构建目录里执行是为了让 CPack 的临时目录
+# _CPack_Packages 也落在那里。不用 package 预设：它要预设文件的格式版本 6，也就是 CMake 3.25 起，
+# 这里不想为一个打包命令抬高对 CMake 的要求。
+set(CPACK_GENERATOR "ZIP")
+set(CPACK_PACKAGE_NAME "TickInk")
+string(TOLOWER "${CMAKE_SYSTEM_NAME}" TICKINK_SYSTEM_NAME)
+set(CPACK_PACKAGE_FILE_NAME "tickink-${PROJECT_VERSION}-${TICKINK_SYSTEM_NAME}")
+set(CPACK_OUTPUT_FILE_PREFIX "${CMAKE_BINARY_DIR}")
+include(CPack)

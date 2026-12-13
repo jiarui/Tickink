@@ -165,7 +165,7 @@
 </script>
 
 {#if extra.count > 0}
-  <Banner tone="warning" title={messages.board.unknownValues(formatCount(extra.count, i18n.lang), groupField?.label ?? view.groupBy)}>
+  <Banner tone="warning" title={messages.board.unknownValues(extra.count, groupField?.label ?? view.groupBy)}>
     <p><a href={allHref} onclick={(event) => openTable(event, allHref)}>{messages.board.showInTable}</a></p>
   </Banner>
 {/if}
@@ -175,7 +175,7 @@
     <p>
       {moverState.conflicts.length === 1
         ? messages.board.conflictOne(moverState.conflicts[0].title || moverState.conflicts[0].id)
-        : messages.board.conflictMany(moverState.conflicts.map((item) => item.title || item.id).join('、'))}
+        : messages.board.conflictMany(moverState.conflicts.map((item) => item.title || item.id))}
     </p>
     <div class="actions">
       <button type="button" class="button" onclick={reload}>{messages.board.reload}</button>

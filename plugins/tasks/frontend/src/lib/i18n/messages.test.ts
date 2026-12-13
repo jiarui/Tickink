@@ -57,4 +57,23 @@ describe('message tables', () => {
     expect(zhCN.errors.COLLECTION_NOT_FOUND({ collection: 'tasks' })).toContain('tasks');
     expect(en.issues.DOC_FIELD_REQUIRED({ field: 'title' })).toContain('title');
   });
+
+  it('pluralise English counts with Intl.PluralRules', () => {
+    expect(en.home.count(1)).toBe('1 document');
+    expect(en.home.count(0)).toBe('0 documents');
+    expect(en.home.count(2)).toBe('2 documents');
+    expect(en.list.total(1)).toBe('1 document');
+    expect(en.list.page(2, 1)).toBe('Page 2 · 1 document');
+    expect(en.board.unknownValues(1, 'state')).toContain('1 document has a "state"');
+    expect(en.board.unknownValues(3, 'state')).toContain('3 documents have a "state"');
+  });
+
+  it('format counts through Intl.NumberFormat in both tables', () => {
+    expect(zhCN.home.count(1)).toBe('1 篇文档');
+    expect(zhCN.home.count(12345)).toBe('12,345 篇文档');
+    expect(zhCN.list.page(2, 30)).toBe('第 2 页 · 共 30 篇');
+    expect(zhCN.board.unknownValues(2, '状态')).toContain('2 篇文档的“状态”');
+    expect(en.board.conflictMany(['A', 'B'])).toContain('A, B');
+    expect(zhCN.board.conflictMany(['甲', '乙'])).toContain('甲、乙');
+  });
 });

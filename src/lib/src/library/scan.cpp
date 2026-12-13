@@ -47,7 +47,9 @@ bool hasExtension(const std::filesystem::path& path, std::string_view extension)
 
 std::string utf8Name(const std::filesystem::path& path) {
     const auto name = platform::tryPathToUtf8(path.filename());
-    return name ? std::move(*name) : std::string();
+    // Windows 上转不成 UTF-8 的名字返回空；POSIX 上路径本来就是字节串，要另外查是不是合法的 UTF-8。
+    // 两种情况都当没有这个文件：名字进不了索引，带它的路径序列化不了，整个集合的列表都会跟着出错。
+    return name && isValidUtf8(*name) ? std::move(*name) : std::string();
 }
 
 struct ScanContext {

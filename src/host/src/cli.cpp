@@ -7,6 +7,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -248,7 +249,8 @@ int runBrowser(const std::filesystem::path& exeDir, const std::vector<std::strin
     }
 
     try {
-        Library library(root);
+        // 尽力而为的失败要有人知道：本地副本写不进去时在这里打一行，保存照常进行。
+        Library library(root, [](std::string_view message) { std::cerr << message << '\n'; });
         HttpServer server(library, plugins);
 
         // 显式指定的端口被占用就报错：换掉地址会让“记住地址”失效。默认端口被占用就向后试。

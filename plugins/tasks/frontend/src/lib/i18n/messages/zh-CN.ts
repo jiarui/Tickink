@@ -1,3 +1,4 @@
+import { formatCount } from '../../format/format';
 import type { CodeParams, ErrorCode, IssueCode, ViewCode } from '../codes';
 
 export const zhCN = {
@@ -23,7 +24,7 @@ export const zhCN = {
   home: {
     title: '集合',
     empty: '这个知识库还没有集合。先在命令行运行 tickink init。',
-    count: (n: string) => `${n} 篇文档`,
+    count: (n: number) => `${formatCount(n, 'zh-CN')} 篇文档`,
     configError: '配置错误',
     problems: '配置问题',
     missing: '知识库读不到。',
@@ -39,7 +40,7 @@ export const zhCN = {
     empty: '没有符合条件的文档',
     emptyCollection: '这个集合还没有文档',
     createFirst: '新建第一篇',
-    page: (page: string, total: string) => `第 ${page} 页 · 共 ${total} 篇`,
+    page: (page: number, total: number) => `第 ${formatCount(page, 'zh-CN')} 页 · 共 ${formatCount(total, 'zh-CN')} 篇`,
     previous: '上一页',
     next: '下一页',
     columns: {
@@ -54,7 +55,7 @@ export const zhCN = {
     from: '从',
     to: '到',
     loading: '载入中…',
-    total: (n: string) => `共 ${n} 篇`,
+    total: (n: number) => `共 ${formatCount(n, 'zh-CN')} 篇`,
     viewMissing: '集合配置里的视图没有可用的实现。',
     viewIssues: '视图配置有问题',
     views: '视图',
@@ -97,10 +98,10 @@ export const zhCN = {
     moved: (title: string, column: string) => `${title} 已移到 ${column}`,
     moveFailed: '这一步没有写入。',
     conflictOne: (title: string) => `${title} 在别处被改过，这一步没有写入。`,
-    conflictMany: (titles: string) => `${titles} 在别处被改过，这几步没有写入。`,
+    conflictMany: (titles: string[]) => `${titles.join('、')} 在别处被改过，这几步没有写入。`,
     reload: '重新读取（丢弃这几步）',
     overwrite: '用当前结果覆盖',
-    unknownValues: (n: string, field: string) => `${n} 篇文档的“${field}”取值不在取值表里，看板不显示它们。`,
+    unknownValues: (n: number, field: string) => `${formatCount(n, 'zh-CN')} 篇文档的“${field}”取值不在取值表里，看板不显示它们。`,
     showInTable: '在表格中查看',
     more: (n: string) => `还有 ${n} 篇`,
     empty: '这一列暂时没有卡片',
@@ -174,6 +175,7 @@ export const zhCN = {
     cancel: '取消',
     failed: '新建失败',
     required: '请填写必填的字段',
+    noRequired: '没有必填字段，直接创建即可。',
   },
   upload: {
     hint: '粘贴图片、拖入文件，或点这里选择',

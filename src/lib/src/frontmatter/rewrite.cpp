@@ -309,7 +309,9 @@ Edited rewrite(std::string_view text, const Parsed& parsed, const std::vector<Ch
         if (change.value && sameValue(block->value, *change.value)) continue;
 
         Edit edit;
-        edit.begin = offsetOf(block->firstLine);
+        // 改值从键所在的行开始：紧贴在键上方的空行和注释行原样留着，设计文档 4.3 让用户把注释写在键的上一行，
+        // 就是因为写在那里能保住。删键才连它们一起删，免得留下双份空行。
+        edit.begin = offsetOf(change.value ? block->keyLine : block->firstLine);
         edit.end = offsetOf(block->lastLine);
         if (change.value) {
             edit.text = change.key + ": " + inlineValue(*change.value, eol, preferredStyle(block->value)) + eol;

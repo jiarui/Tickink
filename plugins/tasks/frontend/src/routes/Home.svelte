@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { LibraryInfo } from '../lib/api/types';
   import { i18n } from '../lib/i18n/index.svelte';
-  import { formatCount } from '../lib/format/format';
   import { collectionHref } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
   import Banner from '../components/Banner.svelte';
@@ -20,7 +19,7 @@
   <header class="page-header">
     <div class="page-title">
       <h1>{messages.home.title}</h1>
-      {#if library}<span class="muted">{messages.home.count(formatCount(library.collections.reduce((sum, item) => sum + item.docCount, 0), i18n.lang))}</span>{/if}
+      {#if library}<span class="muted">{messages.home.count(library.collections.reduce((sum, item) => sum + item.docCount, 0))}</span>{/if}
     </div>
   </header>
 
@@ -45,7 +44,7 @@
         {#each library.collections as collection (collection.name)}
           <a class="card" href={collectionHref('?col=' + encodeURIComponent(collection.name))} onclick={(event) => open(event, collection.name)}>
             <span class="card-name">{collection.name}</span>
-            <span class="card-meta">{messages.home.count(formatCount(collection.docCount, i18n.lang))}</span>
+            <span class="card-meta">{messages.home.count(collection.docCount)}</span>
             <span class="card-type">{collection.type}</span>
             {#if collection.configError}
               <span class="badge error">{messages.home.configError}</span>

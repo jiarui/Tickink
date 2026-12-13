@@ -7,6 +7,7 @@
 #include "tickink/library/library.hpp"
 #include "tickink/model/error.hpp"
 #include "tickink/model/issue.hpp"
+#include "tickink/model/utf8.hpp"
 #include "tickink/render/render.hpp"
 
 using namespace tickink;
@@ -149,6 +150,21 @@ TEST_CASE("link targets are resolved by the engine when rendering") {
         REQUIRE(readme.warnings.size() == 1);
     }
 
+    SECTION("percent-encoded targets are decoded before they are resolved") {
+        // %20 是空格在地址里的写法。解析之前还原，写进地址时再编码一次，才不多不少。
+        const Rendered out = renderDoc("T-0001", "[x](assets/my%20file.png)");
+        CHECK(contains(out.html, "href=\"/raw/tasks/assets/my%20file.png\""));
+        CHECK(out.warnings.empty());
+        CHECK(contains(renderDoc("T-0001", "[x](/files/my%20file.png)").html, "href=\"/raw/files/my%20file.png\""));
+        // 按编号找文档时也一样。
+        CHECK(contains(renderDoc("T-0001", "[x](%54-0002.md)").html, "data-tickink-doc=\"T-0002\""));
+        // 解不出合法 UTF-8 的地址指向不了一个文件：不可用，带警告。
+        const Rendered broken = renderDoc("T-0001", "[x](assets/%ff.png)");
+        CHECK(contains(broken.html, "data-tickink-unavailable=\"1\""));
+        REQUIRE(broken.warnings.size() == 1);
+        CHECK(broken.warnings[0].target == "assets/%ff.png");
+    }
+
     SECTION("targets with a scheme are left alone") {
         for (const char* target : {"https://example.com/a?b=1#c", "//example.com/x", "mailto:a@b.test", "ftp://h/x"}) {
             INFO(target);
@@ -192,4 +208,39 @@ TEST_CASE("entities in image alt text are escaped exactly once") {
     const std::string html = md("![&amp;](x.png)");
     CHECK(contains(html, "alt=\"&amp;\""));
     CHECK_FALSE(contains(html, "&amp;amp;"));
+}
+
+TEST_CASE("raw html inside image alt text is escaped like any other attribute value") {
+    // 集合打开 rawHtml 时也一样：alt 是属性值，原始 HTML 自带的引号会把属性截断。
+    const std::string html = md("![a <x a=\" onerror=alert(1) x=\"> b](/files/pic.png)\n", true);
+    CHECK(contains(html, "alt=\"a &lt;x a=&quot; onerror=alert(1) x=&quot;&gt; b\""));
+    CHECK(contains(html, "<img src=\"/files/pic.png\" "));
+    CHECK(contains(md("![a <x a=\"1\"> `b\"c` 'd](/files/pic.png)\n", true),
+                   "alt=\"a &lt;x a=&quot;1&quot;&gt; b&quot;c &#39;d\""));
+    // 正文里的原始 HTML 照旧原样递给前端。
+    CHECK(md("x <b>y</b> z\n", true) == "<p>x <b>y</b> z</p>\n");
+}
+
+TEST_CASE("numeric character references that are not code points become the replacement character") {
+    // 属性值里的实体由引擎还原。0、代理区和超出 U+10FFFF 的码点写不出合法的 UTF-8：和浏览器一样换成替换字符，
+    // 否则整个渲染结果序列化不了，一篇文档的预览都打不开。
+    const std::string replacement = "\xEF\xBF\xBD";
+    CHECK(md("[x](&#xD800;)\n") == "<p><a href=\"" + replacement + "\">x</a></p>\n");
+    CHECK(md("[x](&#xDFFF;)\n") == "<p><a href=\"" + replacement + "\">x</a></p>\n");
+    CHECK(md("[x](&#55296;)\n") == "<p><a href=\"" + replacement + "\">x</a></p>\n");
+    CHECK(md("[x](a \"&#0;\")\n") == "<p><a href=\"a\" title=\"" + replacement + "\">x</a></p>\n");
+    // 正常的不受影响。
+    CHECK(md("[x](&#x1F600;)\n") == "<p><a href=\"\xF0\x9F\x98\x80\">x</a></p>\n");
+    CHECK(md("[x](&#x10FFFF;)\n") == "<p><a href=\"\xF4\x8F\xBF\xBF\">x</a></p>\n");
+
+    // 位数多到溢出的，结果也得是合法的 UTF-8。
+    for (const char* text : {"&#x110000;", "&#x7FFFFFFF;", "&#xFFFFFFFF;", "&#99999999999999;"}) {
+        INFO(text);
+        const std::string html = md(std::string("[x](a\"") + text + "\")\n\n" + text + "\n");
+        CHECK(isValidUtf8(html));
+        CHECK(html.find('\0') == std::string::npos);
+    }
+
+    // 正文里的实体原样递给浏览器，由它解码，引擎不碰。
+    CHECK(md("&#xD800;\n") == "<p>&#xD800;</p>\n");
 }

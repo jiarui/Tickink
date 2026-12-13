@@ -508,6 +508,36 @@ TEST_CASE("a port that is already taken cannot be bound again, and the next port
     serving.join();
 }
 
+TEST_CASE("every error code maps to the status the design table gives it") {
+    struct Row {
+        std::string_view code;
+        int status;
+    };
+    const Row rows[] = {
+        {errors::kBadRequest, 400},
+        {errors::kPathInvalid, 400},
+        {errors::kRequestRejected, 403},
+        {errors::kNotFound, 404},
+        {errors::kTypeNotFound, 404},
+        {errors::kCollectionNotFound, 404},
+        {errors::kDocNotFound, 404},
+        {errors::kConfigInvalid, 409},
+        {errors::kDocNotEditable, 409},
+        {errors::kRevConflict, 409},
+        {errors::kPayloadTooLarge, 413},
+        {errors::kFileTypeNotAllowed, 415},
+        {errors::kDocInvalid, 422},
+        {errors::kEncodingError, 422},
+        {errors::kRenderError, 422},
+        {errors::kWriteFailed, 500},
+        {errors::kInternal, 500},
+    };
+    for (const Row& row : rows) {
+        INFO(row.code);
+        CHECK(httpStatusFor(row.code) == row.status);
+    }
+}
+
 TEST_CASE("the http layer serves the library, the attachments and the presentations") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);
@@ -587,6 +617,13 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK(contains(json(rendered)["html"].get<std::string>(), "data-tickink-doc=\"T-0002\""));
         REQUIRE(json(rendered)["warnings"].size() == 1);
         CHECK(json(rendered)["warnings"][0]["target"] == "T-9999.md");
+
+        // markdown 不是字符串是请求写错了，不能悄悄当成“渲染磁盘上的正文”。
+        const httplib::Result badMarkdown =
+            client.Post("/api/render", R"json({"id":"T-0001","markdown":123})json", "application/json");
+        REQUIRE(badMarkdown);
+        CHECK(badMarkdown->status == 400);
+        CHECK(code(badMarkdown) == errors::kBadRequest);
     }
 
     SECTION("the presentation manifest api") {
@@ -613,6 +650,10 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
 
     SECTION("the write api") {
         const nlohmann::json body = {{"fields", {{"title", "新任务"}}}};
+        // fields 的形状：不写或者写成 null 都当没写，别的形状是请求写错了。下面这几种都没有建出文档。
+        CHECK(client.Post("/api/collection/docs?name=tasks", R"({"fields":[]})", "application/json")->status == 400);
+        CHECK(client.Post("/api/collection/docs?name=tasks", R"({"fields":"x"})", "application/json")->status == 400);
+        CHECK(client.Post("/api/collection/docs?name=tasks", R"({"fields":null})", "application/json")->status == 422);
         const httplib::Result created = client.Post("/api/collection/docs?name=tasks", body.dump(), "application/json");
         REQUIRE(created);
         CHECK(created->status == 201);
@@ -806,6 +847,11 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
             CHECK(res->status == 400);
             CHECK(code(res) == errors::kPathInvalid);
         }
+        // 不是合法 UTF-8 的路径也是请求不合法，不是引擎内部错误。
+        const httplib::Result badBytes = get("/raw/files/%ff.png");
+        REQUIRE(badBytes);
+        CHECK(badBytes->status == 400);
+        CHECK(code(badBytes) == errors::kPathInvalid);
         const httplib::Result missing = get("/raw/files/none.png");
         REQUIRE(missing);
         CHECK(missing->status == 404);

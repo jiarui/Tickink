@@ -150,7 +150,8 @@ public:
     // 保存：字段和正文在同一次写入里落盘，字段由引擎做键块改写。
     // rev 和磁盘上的内容不一致时抛 REV_CONFLICT（带当前的 rev），文件不动。
     DocumentContent patch(const DocId& id, const DocEdit& edit, const std::string& rev);
-    // 删除：带 rev，删除前留一份副本。文件已经被别人删掉时也算成功。
+    // 删除：带 rev，删除前留一份副本。文档已经不在索引里时抛 DOC_NOT_FOUND；
+    // 文件在读取之后、删除之前被别人删掉不算错误。
     void remove(const DocId& id, const std::string& rev);
 
     // 上传附件：目录由文档所属类型决定（attachments 或知识库根的 files/），文件名清洗、

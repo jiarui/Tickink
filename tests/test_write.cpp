@@ -67,6 +67,19 @@ std::size_t countFiles(const std::filesystem::path& dir) {
     return count;
 }
 
+// 某篇文档的副本在备份目录里留了几份。名字是“编号.哈希.md”。
+std::size_t countBackups(const test::TempDir& dir, const std::string& stem) {
+    const std::string prefix = stem + ".";
+    std::error_code ec;
+    std::size_t count = 0;
+    for (std::filesystem::directory_iterator it(dir.file(".tickink/backup/tasks"), ec), end; !ec && it != end;
+         it.increment(ec)) {
+        const std::string name = platform::pathToUtf8(it->path().filename());
+        if (name.size() > prefix.size() && name.compare(0, prefix.size(), prefix) == 0 && name.ends_with(".md")) ++count;
+    }
+    return count;
+}
+
 // 托管字段的值是当前时间，测试里只看它们是否存在，比较文件时先抹掉这两行。
 std::string withoutManagedTimes(std::string text) {
     for (const char* key : {"created: ", "updated: "}) {
@@ -184,6 +197,20 @@ TEST_CASE("patch rewrites only the changed block and the updated stamp") {
     CHECK(raw.substr(lineEnd) == "\n---\n\n正文\n");
 }
 
+TEST_CASE("patch keeps the comment and blank lines above the keys it changes") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md",
+              "---\ntype: task\ntitle: 登录\n# 状态\nstate: doing\n\n# 优先级\npriority: low\n---\n\n正文\n");
+    Library library(dir.path);
+
+    library.patch("T-0001", fields({{"state", text("done")}, {"priority", text("high")}}),
+                  library.document("T-0001", true)->rev);
+    // 注释和空行原样留着；补上的托管字段追加在末尾。
+    CHECK(withoutManagedTimes(dir.read("tasks/T-0001.md")) ==
+          "---\ntype: task\ntitle: 登录\n# 状态\nstate: done\n\n# 优先级\npriority: high\n---\n\n正文\n");
+}
+
 TEST_CASE("patch writes the body and the fields in one go") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);
@@ -246,6 +273,35 @@ TEST_CASE("patch rejects unknown fields and values the type does not accept") {
     CHECK(catchError([&] { library.patch("T-0001", fields({{"due", text("2026-02-30")}}), rev()); })->code ==
           errors::kDocInvalid);
     CHECK(dir.read("tasks/T-0001.md") == before);
+}
+
+TEST_CASE("a document that already has errors can be repaired one field at a time") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    // 两个错：必填的 title 没写，state 不在取值表里。
+    dir.write("tasks/T-0001.md", "---\ntype: task\nstate: pending\npriority: low\n---\n\n正文\n");
+    Library library(dir.path);
+    REQUIRE(library.document("T-0001", true)->issues.size() == 2);
+
+    // 只改其中一个字段：被改的字段合法就放行，另一个错误原样留着，用户才修得下去。
+    const Library::DocumentContent first =
+        library.patch("T-0001", fields({{"state", text("todo")}}), library.document("T-0001", true)->rev);
+    REQUIRE(first.data->issues.size() == 1);
+    CHECK(first.data->issues[0].code == issue_code::kDocFieldRequired);
+    CHECK(dir.read("tasks/T-0001.md").find("state: todo\n") != std::string::npos);
+
+    // 把没问题的字段改坏，或者把有错的字段改成另一个错值：拒绝，文件不动。
+    const std::string afterFirst = dir.read("tasks/T-0001.md");
+    CHECK(catchError([&] { library.patch("T-0001", fields({{"priority", text("someday")}}), first.data->rev); })->code ==
+          errors::kDocInvalid);
+    CHECK(catchError([&] { library.patch("T-0001", fields({{"state", text("pending")}}), first.data->rev); })->code ==
+          errors::kDocInvalid);
+    CHECK(dir.read("tasks/T-0001.md") == afterFirst);
+
+    // 改完最后一个错，文档就干净了。
+    const Library::DocumentContent fixed =
+        library.patch("T-0001", fields({{"title", text("补上标题")}}), first.data->rev);
+    CHECK(fixed.data->issues.empty());
 }
 
 TEST_CASE("saving the same values again does not write") {
@@ -338,16 +394,42 @@ TEST_CASE("backups keep one copy per ten minutes and prune to twenty") {
     library.remove("T-0001", rev);
     CHECK(countFiles(dir.file(".tickink/backup/tasks")) == 2);
 
-    // 上限：预先放 25 份副本，再触发一次清理。
+    // 上限：预先放 25 份副本，修改时间从半小时前排到几分钟前，再触发一次清理。
     dir.write("tasks/T-0002.md", kDoc);
+    const auto now = std::filesystem::file_time_type::clock::now();
+    std::vector<std::filesystem::path> seeded;
     for (int i = 0; i < 25; ++i) {
         char name[64] = {};
         std::snprintf(name, sizeof name, "tasks/T-0002.%012x.md", i);
         dir.write(std::string(".tickink/backup/") + name, "old");
+        seeded.push_back(dir.file(std::string(".tickink/backup/") + name));
+        std::filesystem::last_write_time(seeded.back(), now - std::chrono::minutes(30 - i));
     }
     Library again(dir.path);
     again.remove("T-0002", again.document("T-0002", true)->rev);
-    CHECK(countFiles(dir.file(".tickink/backup/tasks")) <= 20 + 2);
+    // T-0002 只留 20 份：删的是最旧的 6 份，这次删除前留的那份还在。T-0001 的两份不受影响。
+    CHECK(countBackups(dir, "T-0002") == 20);
+    for (int i = 0; i < 25; ++i) {
+        INFO(i);
+        CHECK(std::filesystem::exists(seeded[static_cast<std::size_t>(i)]) == (i >= 6));
+    }
+    CHECK(countFiles(dir.file(".tickink/backup/tasks")) == 20 + 2);
+}
+
+TEST_CASE("a backup that cannot be written is reported and does not block the save") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", kDoc);
+    // 用一个同名文件占住备份目录，副本就写不进去。
+    dir.write(".tickink/backup", "in the way");
+    std::vector<std::string> logged;
+    Library library(dir.path, [&](std::string_view message) { logged.emplace_back(message); });
+
+    library.patch("T-0001", fields({{"state", text("done")}}), library.document("T-0001", true)->rev);
+    // 保存照常落盘，失败只在日志里说一声。
+    CHECK(dir.read("tasks/T-0001.md").find("state: done\n") != std::string::npos);
+    REQUIRE(logged.size() == 1);
+    CHECK(logged[0].find("backup directory") != std::string::npos);
 }
 
 TEST_CASE("a collection with configuration errors refuses writes") {

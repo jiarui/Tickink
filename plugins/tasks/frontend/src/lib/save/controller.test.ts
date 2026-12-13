@@ -170,6 +170,28 @@ describe('the autosave controller', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('skips the keepalive save while another save is in flight', async () => {
+    const pending = deferred();
+    const sent: SaveRequest[] = [];
+    const { controller } = makeController(async (request) => {
+      sent.push(request);
+      return sent.length === 1 ? pending.promise : { rev: 'rev-2', fields: {} };
+    });
+
+    controller.bodyChanged('first');
+    void controller.flush();
+    expect(sent).toHaveLength(1);
+
+    controller.bodyChanged('second');
+    controller.flushKeepalive();
+    expect(sent).toHaveLength(1); // 在途时不发第二个 PATCH，带着同一个 rev 只会换来 409
+
+    pending.resolve({ rev: 'rev-2', fields: {} });
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toEqual({ rev: 'rev-2', body: 'second' }); // 最后的改动改走正常的排队保存
+    controller.dispose();
+  });
+
   it('does not call back after being disposed', async () => {
     const pending = deferred();
     const statuses: SaveStatus[] = [];
