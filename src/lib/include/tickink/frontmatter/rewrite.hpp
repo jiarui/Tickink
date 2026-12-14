@@ -10,7 +10,7 @@
 
 namespace tickink::frontmatter {
 
-// 一个键的变更。value 为空表示删除这个键。见设计文档 4.3、docs/m2.md 第 5 节。
+// 一个键的变更。value 为空表示删除这个键。
 struct Change {
     std::string key;
     std::optional<ConfigValue> value;

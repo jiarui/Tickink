@@ -102,7 +102,7 @@ export interface ColumnView extends ColumnSpec {
 const emptyColumn: ColumnData = { items: [], total: 0, loading: true, error: null };
 
 // 快照加覆盖层：快照只被“服务端响应”和“重新读取”改写，移动中的卡片在这里搬。
-// 失败时丢掉覆盖层就回到原样，不需要记住原位置再搬回去（docs/m4.md 5.3）。
+// 失败时丢掉覆盖层就回到原样，不需要记住原位置再搬回去。
 export function boardColumns(
   view: KanbanView,
   type: TypeDef | null,
@@ -196,7 +196,7 @@ export function facetCount(facets: Facets | null, field: string, value: string |
   return entry.values.find((item) => item.value === value)?.count ?? 0;
 }
 
-// 可拖判据：只读、结构或字段有错、路径型 id 都不能拖（设计文档 7.2、7.3）。
+// 可拖判据：只读、结构或字段有错、路径型 id 都不能拖。
 export function canDrag(doc: DocSummary): boolean {
   return doc.editable && !doc.hasErrors && !doc.configError && !doc.id.startsWith('~');
 }

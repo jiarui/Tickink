@@ -80,7 +80,7 @@ TEST_CASE("raw html is a switch per collection") {
 }
 
 TEST_CASE("task lists render as read-only checkboxes") {
-    // 只读：复选框带着 disabled，勾没勾在正文里改（设计文档 8.6）。
+    // 只读：复选框带着 disabled，勾没勾在正文里改。
     const std::string out = md("- [ ] todo\n- [x] done\n");
     CHECK(contains(out, "<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled />"
                         "todo</li>"));

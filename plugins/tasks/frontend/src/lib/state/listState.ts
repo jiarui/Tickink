@@ -1,5 +1,5 @@
 // 列表状态就是地址栏。这里只有纯函数：解析、拼装、改一个维度。
-// 查询串的参数和 docs/design.md 8.7 一一对应，不做中间映射。
+// 查询串的参数和接口的查询参数一一对应，不做中间映射。
 
 export interface ConditionState {
   field: string;
@@ -240,7 +240,7 @@ export function withoutCondition(state: ListState, field: string): ListState {
 
 // 切到看板时的状态：列就是 groupBy 这个维度，页码也只对表格有意义。
 // 排序留着：卡片在列里的上下顺序就是它，列菜单改的也是它。
-// 地址栏里不能留着看不见的条件（docs/m4.md 2.3、docs/m6.md）。
+// 地址栏里不能留着看不见的条件。
 export function toBoardState(state: ListState, groupBy: string): ListState {
   const next = clone(withoutCondition(state, groupBy));
   next.page = 1;

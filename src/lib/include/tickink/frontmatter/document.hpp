@@ -10,7 +10,7 @@
 
 namespace tickink::frontmatter {
 
-// 一个顶层键和它的块。切分规则见设计文档 4.3。行号都相对 frontmatter 的第一行，从 0 数。
+// 一个顶层键和它的块：从键所在的行开始，到下一个顶层键的键所在行之前。行号都相对 frontmatter 的第一行，从 0 数。
 struct KeyBlock {
     std::string key;
     ConfigValue value;
@@ -41,7 +41,7 @@ struct Parsed {
 
     const KeyBlock* find(std::string_view key) const;
 
-    // 有结构问题，也就是设计文档 5.3 表里的第三类：引擎没法安全地按键块改写，文档在应用里只读。
+    // 有结构问题：引擎没法安全地按键块改写，文档在应用里只读。
     bool broken() const;
 };
 

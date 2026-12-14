@@ -6,7 +6,7 @@
 # 一份都找不到就报错：悄悄漏掉一个，发布包就不满足那个包的许可。
 #
 # PACKAGES 是明确的名单，不从 package.json 推：编进产物的是哪些包只有构建知道，clsx 就是 Svelte 的
-# 运行时带进来的。名单在 src/host/CMakeLists.txt 的 BUNDLED 里，核对的办法见 plugins/tasks/README.md。
+# 运行时带进来的。名单在 src/host/CMakeLists.txt 的 BUNDLED 里。
 file(MAKE_DIRECTORY "${OUTPUT_DIR}")
 foreach(package IN LISTS PACKAGES)
   # 匹配区分大小写，而文件名的大小写各包不一样：clsx 是小写的 license，其余多半是大写的 LICENSE。

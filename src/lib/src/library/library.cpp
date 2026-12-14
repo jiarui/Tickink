@@ -56,7 +56,7 @@ std::string percentEncodePath(std::string_view path) {
 
 // 全库的附件目录见 validate.cpp 的 allAttachmentDirectories。
 
-// 设计文档 4.5 的解析顺序。判断一个目标是不是内部文档、是不是附件目录下的文件，都要全库索引。
+// 解析正文里的链接目标。判断一个目标是不是内部文档、是不是附件目录下的文件，都要全库索引。
 render::LinkTarget resolveTarget(const LibraryState& state, const DocumentData& doc, std::string_view target,
                                  std::vector<RenderWarning>& warnings) {
     const std::size_t cut = target.find_first_of("#?");

@@ -1,7 +1,7 @@
 import { renderDoc } from '../api/queries';
 
 // 引擎生成的 HTML 里，内部文档链接带 data-tickink-doc，锚点带 data-tickink-anchor，
-// 取不到的附件带 data-tickink-unavailable（设计文档 8.6）。前端不做路径解析。
+// 取不到的附件带 data-tickink-unavailable。前端不做路径解析。
 export function bindPreviewLinks(
   container: HTMLElement,
   openDoc: (id: string, anchor: string) => void,

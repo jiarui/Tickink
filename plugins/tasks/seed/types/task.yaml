@@ -33,7 +33,7 @@ fields:
   assignee:
     type: strings
     label: { zh-CN: 负责人, en: Assignee }
-  # of 写明指向哪个类型：选值时界面上从那个类型的集合里找，见 docs/design.md 5.2。
+  # of 写明指向哪个类型：选值时界面上从那个类型的集合里找。
   milestone:
     type: ref
     of: milestone

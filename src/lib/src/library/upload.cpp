@@ -145,7 +145,7 @@ std::string tempName() {
 }  // namespace
 
 std::string Library::uploadAttachment(const DocId& id, std::string_view name, std::string_view data) {
-    // 写请求一律强制重扫（设计文档 8.3）：这样外部刚改过的东西不会被旧索引遮住。
+    // 写请求一律强制重扫：这样外部刚改过的东西不会被旧索引遮住。
     std::lock_guard<std::mutex> writeLock(writeMutex_);
 
     const std::shared_ptr<const LibraryState> state = fresh(true);

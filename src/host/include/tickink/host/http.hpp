@@ -20,7 +20,7 @@ extern const char* const kContentSecurityPolicy;
 // 库的错误码 → HTTP 状态码。
 int httpStatusFor(std::string_view errorCode);
 
-// 设计文档 8.8 的错误对象：code、英文的 message、params、details。前端按 code 和 params 翻译。
+// 请求出错时返回的错误对象：code、英文的 message、params、details。前端按 code 和 params 翻译。
 void sendError(httplib::Response& res, const tickink::Error& error);
 void sendError(httplib::Response& res, int status, std::string_view code, std::string message);
 

@@ -1659,7 +1659,7 @@ a:focus-visible {
   }
 }
 
-/* 设置页：只读信息的分组与表格。见 docs/m5.md 第 3 节。 */
+/* 设置页：只读信息的分组与表格。 */
 .settings-page {
   max-width: 1040px;
 }

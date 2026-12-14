@@ -104,7 +104,7 @@ inline constexpr std::string_view kLinkUnavailable = "LINK_UNAVAILABLE";
 
 }  // namespace issue_code
 
-// 这个错误码属于“结构问题”，也就是设计文档 5.3 表里的第三类：文档在应用里只读。
+// 这个错误码属于“结构问题”：有它的文档在应用里只读，要到应用外修。
 bool isStructuralIssue(std::string_view code);
 
 }  // namespace tickink

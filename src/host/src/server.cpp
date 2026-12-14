@@ -48,7 +48,7 @@ std::string mediaType(std::string value) {
     return lowered(trimmed(std::move(value)));
 }
 
-// 插件 web/ 的类型表，见设计文档 8.10。扩展名不分大小写。
+// 插件 web/ 的类型表。扩展名不分大小写。
 std::string webContentType(const std::filesystem::path& file) {
     std::string ext = lowered(platform::pathToUtf8(file.extension()));
     if (!ext.empty() && ext.front() == '.') ext.erase(ext.begin());  // 去掉开头的点

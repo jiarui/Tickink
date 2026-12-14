@@ -1,0 +1,111 @@
+# TickInk
+
+本地优先的 Markdown 知识库引擎。数据是文件夹里的 `.md` 加 YAML frontmatter，任何编辑器、备份、同步或版本管理工具都能直接用。TickInk 自己只是一个解压即用的可执行文件：启动后在浏览器里使用，只监听本机。第一个呈现是任务追踪，有表格、看板和文档弹窗。
+
+## 特点
+
+- **文件归用户。** 保存时只改被改的键和正文，其余字节不动；不认识的键原样保留。引擎不做版本管理，也不假设数据在 git 上。
+- **解压即用。** 一个 `tickink` 加旁边的 `plugins/` 目录，不依赖运行时，不需要 Node。
+- **类型驱动。** 有哪些字段、怎么显示，写在 `types/*.yaml` 里；一个集合用哪些视图，写在它自己的 `collection.yaml` 里。界面按类型自动生成，中英双语。
+- **可以扩展。** 一种新的界面是 exe 旁边的一个插件目录，引擎不用改。
+
+## 快速开始
+
+`tickink` 从发布包里解压得到，目前还没有挂出来的发布包，先按下面「从源码构建」自己打一个。然后在解压出来的目录里：
+
+```sh
+tickink init my-library        # 生成知识库骨架，只补缺失的文件
+tickink browser my-library     # 起服务并打开浏览器，默认地址 http://127.0.0.1:7465
+```
+
+## 命令行
+
+| 命令 | 作用 |
+|---|---|
+| `tickink init <目录>` | 生成知识库骨架：把每个已安装插件的种子拷进去。可以重复执行，已有文件不覆盖 |
+| `tickink browser <目录>` | 起服务并打开浏览器。`--port <n>` 指定端口，`--no-open` 不打开浏览器 |
+| `tickink <呈现> browser <目录>` | 同上，定位到指定的呈现 |
+| `tickink check <目录>` | 只加载和校验，不起服务。全部通过退出码 0，有错误 1，只有警告 0 |
+| `tickink --version`、`--help` | 版本与帮助 |
+
+同一个知识库同一时间只能有一个实例。手工改了文件之后，界面要等到下一次跳转或手动刷新才看到。
+
+## 知识库长什么样
+
+```
+my-library/
+├─ types/
+│  ├─ task.yaml             任务类型：字段、取值、显示名
+│  └─ milestone.yaml        里程碑类型
+├─ tasks/                   任务集合
+│  ├─ collection.yaml       编号前缀，列表和看板两种视图
+│  └─ T-0001.md             一篇文档，文件名就是编号
+├─ milestones/              里程碑集合
+│  ├─ collection.yaml
+│  └─ M-0001.md
+├─ files/                   附件
+└─ .tickink/                引擎的本机状态：实例记录，覆盖和删除前的副本。不要同步或提交
+```
+
+一篇文档：
+
+```markdown
+---
+type: task
+title: 实现登录页
+state: doing
+priority: high
+due: 2026-12-20
+assignee: [zhangsan]
+tags: [frontend, auth]
+milestone: M-0001
+created: 2026-12-09T05:00:00Z
+---
+
+## 描述
+
+自由的 Markdown 正文。
+
+## 验收标准
+
+- [ ] 能用手机号登录
+```
+
+文件格式、类型系统和视图配置的完整规则在 [docs/design.md](docs/design.md)。
+
+## 从源码构建
+
+需要 CMake 3.24 以上、Ninja、vcpkg（环境变量 `VCPKG_ROOT` 指向它）、Node 22 与 npm。CMake 会自动跑前端的 `npm ci` 和 `npm run build`。
+
+Windows 上要在 Visual Studio 的开发者环境里跑，`tools\msvc-env.cmd` 负责进入这个环境：
+
+```bat
+tools\msvc-env.cmd cmake --preset windows-release
+tools\msvc-env.cmd cmake --build --preset windows-release
+ctest --preset windows-release --output-on-failure
+```
+
+Linux 把预设换成 `linux-release`，外面不用包一层：
+
+```sh
+cmake --preset linux-release && cmake --build --preset linux-release
+ctest --preset linux-release --output-on-failure
+```
+
+前端的检查和测试不依赖 CMake，在 `plugins/tasks/frontend` 下跑 `npm run check && npm test`。打包：在构建目录里执行 `cpack --config CPackConfig.cmake`。
+
+依赖、WSL 的做法、调试和性能测量见 [docs/dev_manual.md](docs/dev_manual.md)。
+
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [docs/design.md](docs/design.md) | 设计文档：文件格式、类型系统、引擎、接口、安全、前端 |
+| [docs/adr/](docs/adr/part-1.md) | 技术决策记录，分四个文件：为什么这么做，代价是什么，哪些决定被推翻过 |
+| [docs/dev_manual.md](docs/dev_manual.md) | 开发手册：环境、构建、测试、调试、性能测量 |
+| [AGENTS.md](AGENTS.md) | 给代理的工作说明：必须遵守的规则 |
+| [plugins/tasks/README.md](plugins/tasks/README.md) | 任务追踪插件：构建、开发，以及已有的库怎么跟上种子的变化 |
+
+## 许可证
+
+Apache-2.0，全文在 [LICENSE](LICENSE)。随包发布的依赖，许可原文在发布包的 `licenses/` 里。

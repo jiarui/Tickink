@@ -312,7 +312,7 @@ function parseKanban(
   return { type: 'kanban', ...head, groupBy, order, show, colors, lanes, other };
 }
 
-// 集合配置里的 views 归呈现管：库只保证它是合法 YAML（设计文档 6）。
+// 集合配置里的 views 归呈现管：库只保证它是合法 YAML。
 export function parseViews(
   raw: unknown,
   type: TypeDef | null,
@@ -354,7 +354,7 @@ export function parseViews(
   return { views, issues };
 }
 
-// defaultView 不存在时回落到第一个视图（设计文档 6）。
+// defaultView 不存在时回落到第一个视图。
 export function pickView(views: ViewConfig[], defaultView: string, requested?: string): ViewConfig | undefined {
   return (
     views.find((view) => view.id === requested) ??

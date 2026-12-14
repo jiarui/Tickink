@@ -9,7 +9,7 @@ state / priority / due / assignee / tags / milestone / depends 按比例分配�
 让看板的“其他”一栏有内容。已有文件不覆盖；重复运行会跳过它们。
 
 生成之后先跑一次 `tickink check <path>` 预热（Windows 上第一次读刚写出来的文件
-会被杀毒软件逐个扫描），再量冷启动。见 docs/m5.md 第 5 节。
+会被杀毒软件逐个扫描），再量冷启动。
 """
 
 from __future__ import annotations

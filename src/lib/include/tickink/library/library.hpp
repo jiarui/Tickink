@@ -41,7 +41,7 @@ struct DocumentData {
     std::string folder;   // 相对集合根；在集合根目录时为空
     std::string typeName;
     std::string rev;
-    // 排序用的比较键，加载时算好：按字节比较它的结果，和按 4.4 的规则比较 id 相同。
+    // 排序用的比较键，加载时算好：按字节比较它的结果，和按“前缀加序号数值”比较 id 相同。
     // 现算的话，每比较一次都要重新解析两个编号。
     std::string sortKey;
     std::shared_ptr<const frontmatter::Parsed> frontmatter;
@@ -137,7 +137,7 @@ public:
     std::shared_ptr<const DocumentData> document(const DocId& id, bool refresh);
     // 读磁盘上此刻的正文和原始文件。
     DocumentContent readDocument(const DocId& id, bool refresh);
-    // 渲染。markdown 为空时渲染磁盘上的正文。链接目标在渲染时解析，见设计文档 8.6。
+    // 渲染。markdown 为空时渲染磁盘上的正文。链接目标在渲染时解析：判断它是不是内部文档需要全库索引。
     Rendered render(const DocId& id, const std::optional<std::string>& markdown);
     // 链接到这篇文档的文档。第一版是空的，为笔记呈现预留。
     std::vector<std::shared_ptr<const DocumentData>> backlinks(const DocId& id);

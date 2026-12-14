@@ -6,9 +6,9 @@
 #       -Library "C:\Users\admin\AppData\Local\Temp\tickink-10k" -Port 7589
 #
 # 生成库之后先跑一次 `tickink check <Library>` 预热（Windows 杀毒首扫），
-# 等 2.5 秒越过修改时间窗口，再用 Release 构建测。见 docs/m5.md 第 5 节。
+# 等 2.5 秒越过修改时间窗口，再用 Release 构建测。
 # 量之前还要确认杀毒引擎（任务管理器里的 MsMpEng）是闲的：它忙的时候冷启动
-# 会到一分钟以上，各项都偏高，那一轮不能作数。见 docs/m6.md 8.5。
+# 会到一分钟以上，各项都偏高，那一轮不能作数。
 #
 # 结果默认写到仓库的 build/bench-results.json（不入库）。要更新入库的那一份，
 # 显式写 -OutFile tools/bench-results.json，并把新数字抄进 docs。
@@ -100,7 +100,7 @@ for ($i = 0; $i -lt $Rounds; $i++) {
 $results['patch_ms'] = [math]::Round(($patchTimes | Measure-Object -Average).Average, 1)
 
 # 5. 看板首屏的后端成本：3 个列查询 + 1 次聚合。浏览器首屏在无桌面环境的 CI 里量不了，
-#    这里量它的后端部分，前端渲染另记。见 docs/m5.md 5.1、6.4。
+#    这里量它的后端部分，前端渲染另记。
 Write-Host "  measuring board backend..."
 $boardTimes = @()
 for ($i = 0; $i -lt $Rounds; $i++) {

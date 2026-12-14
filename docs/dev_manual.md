@@ -1,0 +1,180 @@
+# TickInk 开发手册
+
+给改代码的人和代理：环境、构建、测试、调试，以及踩过的坑。设计在 `design.md`，决定和它们的理由在 `docs/adr/`，代理必须遵守的规则在根目录的 `AGENTS.md`。
+
+## 1. 环境
+
+| | Windows | Linux |
+|---|---|---|
+| 编译器 | VS 2022 的 C++ 工具集（MSVC） | GCC 或 Clang，C++20。基线是 GCC 12 或 Clang 14，实机上跑过 GCC 15 |
+| 构建 | CMake 3.24 以上、Ninja（VS 自带） | CMake 3.24 以上、Ninja |
+| 依赖 | vcpkg，环境变量 `VCPKG_ROOT` 指向它 | 同左，另外要有 `zip`、`unzip`、`pkg-config` |
+| 前端 | Node 22 与 npm 在 PATH 上 | 同左 |
+
+引擎的依赖在 `vcpkg.json` 里，版本由基线锁定：cpp-httplib、nlohmann-json、md4c、yaml-cpp、catch2。预设里的 toolchain 会自动装，不用逐个装。本机的 vcpkg 克隆不能比基线旧，旧的工具读不出新基线的版本库。
+
+Linux 上装齐：
+
+```sh
+sudo apt-get install -y ninja-build zip unzip pkg-config
+git clone https://github.com/microsoft/vcpkg.git && ./vcpkg/bootstrap-vcpkg.sh
+export VCPKG_ROOT="$PWD/vcpkg"
+```
+
+第一次构建要联网：vcpkg 从源码装依赖（WSL 上约 3 分钟），`npm ci` 要访问 registry。
+
+## 2. 构建与测试
+
+Windows 上 Ninja 要在 Visual Studio 的开发者环境里跑，`tools\msvc-env.cmd` 负责进入这个环境：
+
+```bat
+tools\msvc-env.cmd cmake --preset windows-release
+tools\msvc-env.cmd cmake --build --preset windows-release
+ctest --preset windows-release --output-on-failure
+```
+
+Debug 把 `windows-release` 换成 `windows-debug`。Linux 不用包一层：
+
+```sh
+cmake --preset linux-release
+cmake --build --preset linux-release
+ctest --preset linux-release --output-on-failure
+```
+
+前端的检查不依赖 CMake：
+
+```sh
+cd plugins/tasks/frontend && npm run check && npm test
+```
+
+**只跑一部分：**
+
+```sh
+ctest --preset windows-release -R "<用例名片段>"          # 正则，优先用这个
+build/windows-release/tests/tickink_tests.exe "[bench]"   # 带 [.] 的耗时用例不进 CTest
+npm test -- src/lib/save/controller.test.ts               # 单个前端测试文件，在 frontend 目录下
+```
+
+直接执行测试 exe 时，不带 `*` 的名字必须是全名；逗号会切断名字（写成 `\,`），`*` 跨不过空格，所以挑一段不含空格的片段，比如 `"*taken*"`。
+
+**常用的配置选项：**
+
+- `-DTICKINK_BUILD_WEB=OFF`：只改引擎时跳过前端构建。运行时宿主会跳过那个呈现并给一条警告。
+- `-DBUILD_TESTING=OFF`：临时关掉测试。默认开着。
+
+**提交之前**，Windows 的 Debug 和 Release、Linux 的 `linux-release` 都要绿。这台机器上 Linux 在 WSL 里跑，见第 4 节。CI（`.github/workflows/ci.yml`）在两个平台上各跑一遍构建、CTest、前端检查和打包，但仓库没有 remote，它一次也没有执行过。
+
+**打包**：在构建目录里执行 `cpack --config CPackConfig.cmake`，得到 `tickink-<版本>-<平台>.zip`。在别处执行会把临时目录 `_CPack_Packages` 留在当前目录。Linux 上解压要用 `unzip` 这类会还原可执行位的工具，Python 的 `zipfile` 不还原。
+
+## 3. 运行与调试
+
+| 命令 | 作用 |
+|---|---|
+| `tickink init <目录>` | 生成知识库骨架：把每个已安装插件的种子拷进去。只补缺失的文件，可以重复执行 |
+| `tickink check <目录>` | 只加载和校验，不起服务。全部通过退出码 0，有错误 1，只有警告 0 |
+| `tickink browser <目录>` | 起服务并打开浏览器，地址是 `http://127.0.0.1:7465`。选项：`--port <n>` 指定端口（被占用就直接报错，不换端口），`--no-open` 不打开浏览器 |
+
+几条运行时的规矩：
+
+- **一个知识库同一时间只有一个实例。** 对同一个库再起一次 `browser`，换了端口也不行，只会打印 `This library is already being served` 并以 0 退出。要并排起两个服务，就用两个库目录。
+- 进程被强杀会留下 `.tickink/instance.json`。下一次启动会核对那个进程还在不在，不在就接管。
+- 读请求最多每 2 秒重扫一次。手工改了文件想马上从接口看到，请求带 `refresh=1`；写请求总是强制重扫。
+- 运行时用的插件是构建树里 exe 旁边暂存的那一份（`build/<预设>/src/host/plugins/`），不是 `plugins/tasks/web/`。改了前端要重新构建才会更新。
+
+手工起服务做探针，用非默认端口并带上 `--no-open`，别占着 7465：
+
+```sh
+build/windows-release/src/host/tickink.exe browser <库> --no-open --port <n>
+```
+
+要停一个在跑的实例之前，先看它在服务哪个库、哪个端口：
+
+```powershell
+Get-CimInstance Win32_Process -Filter "name='tickink.exe'" | Select-Object CommandLine
+```
+
+确认是上一轮留下的探针服务再停；停了之后记得在原端口起回来。链接时报 `LNK1104: cannot open file 'src\host\tickink.exe'`，也是有实例在运行，占着构建目录下的 exe。
+
+**改前端**用 `npm run dev`（在 `plugins/tasks/frontend` 下，地址是 http://127.0.0.1:5173/tasks/）。它把 `/api` 和 `/raw` 代理到固定的 127.0.0.1:7465，所以这时引擎要监听在 7465 上：不带 `--port`，而且 7465 没被别的实例占用。换端口要改 `vite.config.ts`。
+
+## 4. 在 WSL 里构建 Linux
+
+做法是把工作区同步到 Linux 原生目录，在那里构建。本机现成的脚本在 `build/wsl/`，不入库：
+
+| 脚本 | 做什么 |
+|---|---|
+| `wsl-env.sh` | 公共环境。`sync_source` 负责同步，`run` 负责跑一条命令并留日志 |
+| `03-build-all.sh` | 同步后构建，`ninja -k 0` 把所有编译错误一次列全 |
+| `07-ctest.sh` | 在已经构建好的副本上再跑一遍测试，不同步、不构建 |
+| `04-frontend.sh` | 在 Linux 上跑前端的 check 和 test |
+| `06-probes.sh` | 用 curl 把审查时实测过的场景在 Linux 二进制上重打一遍 |
+
+从 Git Bash 调它们时加 `MSYS_NO_PATHCONV=1`，否则 `/mnt/d/…` 开头的路径会被改写：
+
+```sh
+MSYS_NO_PATHCONV=1 wsl bash /mnt/d/Workspace/TickInk/build/wsl/03-build-all.sh
+```
+
+三条经验：
+
+- **同步按内容比较**（`rsync -rc`），不保留修改时间。边改边构建时，源文件可能比旧的目标文件还旧，ninja 会跳过它。
+- **不要用 `wsl bash -c '…$VAR…'`。** 命令先经过 WSL 的登录 shell，变量在那里就被展开成空。
+- **WSL 把 Windows 的 PATH 接在后面**，40 多个 `/mnt` 下的目录。查一个不存在的命令要 0.3 秒，vcpkg 的编译器探测要做很多次这种查找，每次 configure 白等 45 秒左右。`wsl-env.sh` 把它们从 PATH 里去掉了。
+
+环境上还有两处要留意：没有 sudo 时，`ninja`、`zip`、`unzip` 可以 `apt-get download` 之后用 `dpkg -x` 解到用户目录，`pkg-config` 带一个共享库，用 sudo 装更省事；nvm 装的 Node 只在交互 shell 的 PATH 上，脚本要自己加进去。
+
+## 5. Git Bash 的写法
+
+Git Bash 会改写以 `/` 开头的参数。在它里面：
+
+- 调 `tools\msvc-env.cmd` 要写成 `cmd //c "tools\\msvc-env.cmd …"`。
+- `taskkill /F` 要写成 `taskkill //F`。
+- 调 `wsl` 时，`/mnt/d/…` 开头的脚本路径前面加 `MSYS_NO_PATHCONV=1`。
+
+另外两条：
+
+- 不要用 `sed -i` 改知识库里的文件。这台机器上 Git Bash 的 `sed -i` 会把 CRLF 改成 LF。
+- `.cmd` 文件里只能有 ASCII（cmd 按 OEM 代码页读批处理），`.gitattributes` 让它检出为 CRLF。`.ps1` 里有中文时要留 BOM，Windows PowerShell 5.1 没有 BOM 会读错中文注释。
+
+## 6. 性能测量
+
+工具在 `tools/`：`make-bench-library.py` 生成一个 N 篇的库（只用标准库），`measure-bench.ps1` 量六项并写成 JSON。
+
+```powershell
+python tools/make-bench-library.py --path <目录> --docs 10000 --folders 20
+tickink check <目录>      # 预热
+powershell -ExecutionPolicy Bypass -File tools/measure-bench.ps1 `
+    -Exe build/windows-release/src/host/tickink.exe -Library <目录> -Port 7589
+```
+
+结果默认写到 `build/bench-results.json`，不入库。要更新入库的那一份，显式写 `-OutFile tools/bench-results.json`，并把新数字抄进 `docs/adr/` 第 13 节的实测记录。
+
+一轮数字能不能作数，取决于四件事：
+
+1. **用 Release 构建。** Debug 只用来跑测试。
+2. **先预热。** Windows 上第一次读刚写出来的文件会被杀毒软件逐个扫描，1 万篇的冷扫要近 2 分钟。
+3. **确认杀毒软件的引擎进程是闲的**（任务管理器里的 Antimalware Service Executable，`MsMpEng.exe`）。它忙的时候冷启动会到 40 到 116 秒，各项都偏高，那一轮不能作数；十轮里往往只有一两轮能作数。
+4. **越过 2 秒的修改时间窗口。** 刚批量写过文件的 2 秒内，重扫要逐个读内容比对哈希。测重扫前等 2.5 秒。
+
+脚本的每一项都经过 PowerShell 的 `Invoke-RestMethod`，同一个库前后两轮能差二三十毫秒。要分辨细微的差别（比如多一个聚合维度），用 `curl` 直接计时：同一个 exe 服务两个库，交替请求，取十几次里的最小值。
+
+两个约束：
+
+- **生成的库必须和种子一致。** 种子改了类型或集合，`make-bench-library.py` 里的 `TYPE_YAML`、`COLLECTION_YAML` 和文档内容要跟着改，否则量出来的数字对应的不是真实的样子。入库的 `tools/bench-results.json` 是 2026-12-13 那一轮；之后种子又改过三次（负责人变成列表、任务类型去掉正文模板、去掉 `updated`），没有重测。
+- **数字只在 Windows Release 上作数。** Linux 上要用同一套脚本重量，不能套用；`measure-bench.ps1` 依赖 PowerShell 和 `Get-NetTCPConnection`，在 Linux 上不能直接跑。
+
+## 7. 测试怎么写
+
+- **引擎**是 `tests/` 下的 Catch2，一个测试可执行文件，按主题分文件，用临时目录建库（`tests/support/temp_dir.*`）。`test_rewrite.cpp` 和 `test_write.cpp` 是逐字节比对的，改写规则以它们为准。耗时用例带 `[.]` 标签（比如 `[bench]`），不进 CTest。
+- **前端**用 Vitest，只测纯逻辑（`src/**/*.test.ts`），`environment: 'node'`，没有 jsdom。界面行为靠浏览器冒烟或手测。
+- **浏览器冒烟**用 Edge headless 加 playwright-core，脚本不入库。HTML5 拖放能用 `dragAndDrop` 合成，但卡片高度不同，元素位置会在两次读取之间变化，按坐标自己发鼠标事件更稳。实在不行就用“移到…”菜单，它和拖拽是同一条写路径。
+- **应用内浏览器面板有时不出帧**（`requestAnimationFrame` 不触发），合成的真实点击会超时。这时退化成在页面里直接做：按钮用 `click()`，输入框改值后派发 `input`，下拉框派发 `change`。这样测不到真实的指针、键盘导航和输入法，报告里要写明。
+
+## 8. Linux 上的已知限制
+
+- `xdg-open` 在没有桌面环境的机器上会失败。带 `--no-open` 时不该调用它，但打开浏览器这一步从来没有在真实桌面上验证过：WSL 里一直带着 `--no-open`。
+- `/proc` 的解析在容器里可能拿不到 `exe` 链接（权限），退化成“对不上号”：表现为重复执行命令时接管了陈旧记录，而不是复用活着的实例。WSL2 里不受影响。
+- 文件系统大小写敏感：`T-0001.md` 和 `t-0001.md` 是两个文件，Windows 上是一个。编号前缀是大写，正常使用不会撞；导入外部文件时要注意。
+- 文件名不是合法 UTF-8 的文件和目录在扫描时跳过，不会出现在界面里。别的工具从 Windows 带过来的文件可能带着这种名字。
+
+实机记录：2026-12-12 在 WSL2 的 Ubuntu 26.04 上从零构建并跑通了全部测试（GCC 15、CMake 4.2），第一次构建暴露的四处编译错误都是 MSVC 放过而 GCC 不放过的，见 `AGENTS.md` 的编码约定。之后的每一轮都在同一个环境里复测过。

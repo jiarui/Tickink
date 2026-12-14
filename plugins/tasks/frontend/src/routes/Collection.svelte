@@ -241,7 +241,7 @@
     apply(withoutSort(list));
   }
 
-  // 切视图：目标要是看板，就把只对表格有意义的状态一起去掉（docs/m4.md 2.3）。
+  // 切视图：目标要是看板，就把只对表格有意义的状态一起去掉。
   function viewState(id: string): ListState {
     const target = parsed.views.find((item) => item.id === id);
     const next = withView(list, id);

@@ -1,4 +1,4 @@
-// 8.8 的请求错误码，加上网络层的 NETWORK（连不上引擎）。
+// 引擎的请求错误码，加上网络层的 NETWORK（连不上引擎）。
 export const ERROR_CODES = [
   'LIBRARY_NOT_FOUND',
   'PORT_IN_USE',
@@ -23,7 +23,8 @@ export const ERROR_CODES = [
   'NETWORK',
 ] as const;
 
-// 附录 B 的文档和配置问题码。
+// 加载和校验时发现的问题码：文档的、类型文件的、集合配置的，加上渲染时的 LINK_UNAVAILABLE。
+// 它们随文档、集合和渲染结果返回，不是请求错误。
 export const ISSUE_CODES = [
   'TYPE_NAME_INVALID',
   'TYPE_YAML_SYNTAX',
@@ -82,7 +83,7 @@ export const ISSUE_CODES = [
   'LINK_UNAVAILABLE',
 ] as const;
 
-// 呈现层自己的视图配置问题，见 docs/m3.md 第 7 节。
+// 呈现层自己的视图配置问题。库只保证 views 是合法的 YAML，语义由这边校验。
 export const VIEW_CODES = [
   'VIEW_LIST_INVALID',
   'VIEW_INVALID',

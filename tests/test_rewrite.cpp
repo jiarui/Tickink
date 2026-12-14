@@ -81,7 +81,7 @@ TEST_CASE("rewrite drops the inline comment together with the old value") {
 }
 
 TEST_CASE("rewrite keeps the comment and blank lines above a key") {
-    // 改值从键所在的行开始。设计文档 4.3 让用户把想保住的注释写在键的上一行，就是因为写在那里不跟着旧值走。
+    // 改值从键所在的行开始。想保住的注释要写在键的上一行，就是因为写在那里不跟着旧值走。
     const std::string text = "---\ntype: task\n# 状态\nstate: doing\n\n# 优先级\npriority: high\n---\nbody\n";
     const Edited edited = apply(text, {{"state", scalar("done")}, {"priority", scalar("low")}});
     CHECK(edited.text == "---\ntype: task\n# 状态\nstate: done\n\n# 优先级\npriority: low\n---\nbody\n");

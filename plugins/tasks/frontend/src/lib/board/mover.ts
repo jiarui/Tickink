@@ -2,7 +2,7 @@ import { ApiError } from '../api/client';
 import type { DocSummary, FieldValue } from '../api/types';
 import type { MovedCard } from './board';
 
-// 一次拖动/移动的写路径（docs/m4.md 5）。纯逻辑：发送函数注入，状态用不可变对象往外抛，
+// 一次拖动/移动的写路径。纯逻辑：发送函数注入，状态用不可变对象往外抛，
 // 组件只负责把它们画出来。
 
 export interface MoveConflict {

@@ -352,7 +352,7 @@ std::optional<std::vector<Entry>> fastParse(const Lines& lines) {
     return entries;
 }
 
-// 两条路径共用的收尾：按 4.3 切出键块，报重复的键。
+// 两条路径共用的收尾：按顶层键切出键块，报重复的键。
 void cutBlocks(Parsed& out, std::vector<Entry> entries, const Lines& lines, const std::string& file) {
     std::unordered_map<std::string, int> keyLines;
     for (std::size_t i = 0; i < entries.size(); ++i) {

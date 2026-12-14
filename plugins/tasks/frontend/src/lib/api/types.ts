@@ -1,4 +1,4 @@
-// 引擎 JSON 的形状。字段名和 docs/m3.md 第 6 节、docs/design.md 8.7 一一对应。
+// 引擎 JSON 的形状。字段名和接口返回的一一对应。
 
 export interface Issue {
   severity: 'error' | 'warning';
@@ -21,7 +21,7 @@ export interface FieldDef {
   values?: string[];
   labels?: Record<string, string>;
   managed?: 'created' | 'updated';
-  // ref / refs 指向的类型。选值时从这个类型的各个集合里找候选，见 docs/design.md 5.2。
+  // ref / refs 指向的类型。选值时从这个类型的各个集合里找候选。
   of?: string;
 }
 
@@ -116,7 +116,7 @@ export interface Rendered {
   warnings: { code: string; target: string }[];
 }
 
-// GET /api/presentations：宿主扫描到的呈现清单，运行期间不变。见 docs/m5.md 第 4 节。
+// GET /api/presentations：宿主扫描到的呈现清单，运行期间不变。
 export interface Presentation {
   name: string;
   version: string;

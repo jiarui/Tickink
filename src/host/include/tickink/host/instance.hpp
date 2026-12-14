@@ -43,7 +43,7 @@ enum class RecordKind {
     Foreign,       // 对得上号，但它是另一个位置的 TickInk
 };
 
-// 设计文档 3.2 第 2 步的判断。只看 pid 不够：Windows 上 pid 会被频繁复用。
+// 判断一份实例记录属于哪种情况。只看 pid 不够：Windows 上 pid 会被频繁复用。
 RecordKind judgeRecord(const std::optional<InstanceRecord>& record, const std::string& selfExe,
                        const InstanceProbes& probes);
 

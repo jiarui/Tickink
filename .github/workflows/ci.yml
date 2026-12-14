@@ -1,6 +1,5 @@
 # 构建与测试：Linux 和 Windows 各一个任务，跑完各自打一个发布用的压缩包。
 # 仓库没有 remote 时工作流不会执行；第一次 push 之后到 Actions 页看结果。
-# 见 docs/linux.md 和 docs/m5.md。
 
 name: CI
 

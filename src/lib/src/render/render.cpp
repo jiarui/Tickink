@@ -152,7 +152,7 @@ public:
                 const auto* item = static_cast<const MD_BLOCK_LI_DETAIL*>(detail);
                 const bool tight = !tightStack_.empty() && tightStack_.back();
                 if (item->is_task) {
-                    // 任务列表是只读的（设计文档 8.6）：复选框带着 disabled，勾没勾在正文里改。
+                    // 任务列表是只读的：复选框带着 disabled，勾没勾在正文里改。
                     out_ += "<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled";
                     if (item->task_mark != ' ') out_ += " checked";
                     out_ += tight ? " />" : " />\n";
@@ -516,7 +516,7 @@ std::string renderMarkdown(std::string_view markdown, bool rawHtml, const LinkRe
     if (markdown.empty()) return std::string();
     Renderer renderer(resolve);
 
-    // flags 为 0 时只遵循 CommonMark，扩展要显式打开。任务列表渲染成只读的复选框，见设计文档 8.6。
+    // flags 为 0 时只遵循 CommonMark，扩展要显式打开。任务列表渲染成只读的复选框。
     unsigned flags = MD_FLAG_TABLES | MD_FLAG_STRIKETHROUGH | MD_FLAG_FOOTNOTES | MD_FLAG_PERMISSIVEAUTOLINKS |
                     MD_FLAG_TASKLISTS;
     if (!rawHtml) flags |= MD_FLAG_NOHTML;

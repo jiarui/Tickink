@@ -1,5 +1,5 @@
 // 设置页的纯逻辑：把库、类型和呈现清单三份数据汇总成页面要显示的行与问题。
-// 不 import Svelte，也不发请求；这样跨集合汇总、片段生成都能在 Vitest 里覆盖。见 docs/m5.md 第 7 节。
+// 不 import Svelte，也不发请求；这样跨集合汇总、片段生成都能在 Vitest 里覆盖。
 import type { Collection, LibraryInfo, Presentations, TypeDef } from '../api/types';
 import { parseViews, type ViewIssue } from '../views/config';
 

@@ -5,7 +5,7 @@ import { formatDate, formatDateTime, formatNumber } from './format';
 export type TitleResolver = (id: string) => string | undefined;
 
 // 一列或一个字段的值怎么显示。表格的单元格和看板的卡片共用这一份，
-// 免得同一个字段在两个视图里长得不一样（设计文档 7.1、7.2）。
+// 免得同一个字段在两个视图里长得不一样。
 // resolve 只用在单个 ref 字段上：拿得到标题就显示标题。
 export function fieldText(
   doc: DocSummary,
