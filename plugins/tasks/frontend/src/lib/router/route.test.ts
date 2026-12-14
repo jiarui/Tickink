@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collectionHref, docHref, homeHref, parseRoute, settingsHref } from './route';
+import { collectionHref, docHref, docOf, homeHref, parseRoute, settingsHref, withDoc } from './route';
 
 const base = '/tasks';
 
@@ -36,5 +36,27 @@ describe('routes', () => {
     expect(docHref('T-0001', '', base)).toBe('/tasks/d?id=T-0001');
     expect(docHref('~tasks/会议记录.md', '', base)).toContain('tasks%2F');
     expect(docHref('T-0001', 'intro', base)).toBe('/tasks/d?id=T-0001&anchor=intro');
+  });
+
+  it('reads and replaces the document opened over a collection', () => {
+    expect(docOf('?col=tasks&view=board')).toBeNull();
+    expect(docOf('?col=tasks&doc=')).toBeNull();
+    expect(docOf('?col=tasks&doc=T-0001')).toEqual({ id: 'T-0001', anchor: '' });
+    expect(docOf('?col=tasks&doc=T-0001&anchor=intro')).toEqual({ id: 'T-0001', anchor: 'intro' });
+
+    const opened = withDoc('?col=tasks&view=board', { id: 'T-0001', anchor: '' });
+    expect(opened).toBe('?col=tasks&view=board&doc=T-0001');
+    expect(docOf(opened)).toEqual({ id: 'T-0001', anchor: '' });
+
+    // 换一篇不带锚点的文档时，上一篇的锚点不能留着。
+    const anchored = withDoc(opened, { id: 'T-0002', anchor: 'intro' });
+    expect(anchored).toBe('?col=tasks&view=board&doc=T-0002&anchor=intro');
+    expect(withDoc(anchored, { id: 'T-0003', anchor: '' })).toBe('?col=tasks&view=board&doc=T-0003');
+
+    expect(withDoc(anchored, null)).toBe('?col=tasks&view=board');
+    expect(withDoc('?doc=T-0001', null)).toBe('');
+
+    const pathId = '~tasks/会议记录.md';
+    expect(docOf(withDoc('?col=tasks', { id: pathId, anchor: '' }))?.id).toBe(pathId);
   });
 });

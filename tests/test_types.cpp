@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include "support/temp_dir.hpp"
 #include "tickink/library/attachments.hpp"
 #include "tickink/library/library.hpp"
 #include "tickink/library/loader.hpp"
@@ -39,6 +40,7 @@ TEST_CASE("a well-formed type definition loads") {
         "label: { zh-CN: 任务, en: Task }\n"
         "bodyTemplate: |\n"
         "  ## 描述\n"
+        "sections: [描述, 验收标准]\n"
         "attachments: tasks/assets/\n"
         "fields:\n"
         "  title:\n"
@@ -61,6 +63,7 @@ TEST_CASE("a well-formed type definition loads") {
     CHECK(type.labelFor("zh-CN") == "任务");
     CHECK(type.labelFor("en") == "Task");
     CHECK(type.bodyTemplate == std::optional<std::string>("## 描述\n"));
+    CHECK(type.sections == std::vector<std::string>{"描述", "验收标准"});
     // 结尾的斜杠被去掉。
     CHECK(type.attachments == std::optional<std::string>("tasks/assets"));
     REQUIRE(type.fields.size() == 3);
@@ -157,6 +160,102 @@ TEST_CASE("system keys cannot be declared as fields") {
     REQUIRE(find(type.issues, issue_code::kTypeFieldNameInvalid) != nullptr);
 }
 
+TEST_CASE("'of' says which type a reference points at, and is checked against the other types") {
+    const FieldDef reference = field("{ type: ref, of: milestone }").fields[0];
+    CHECK(reference.of == std::optional<std::string>("milestone"));
+    CHECK(reference.ofLine == 2);
+    CHECK_FALSE(field("{ type: ref }").fields[0].of.has_value());
+
+    // 只读一个类型文件时判不了对错：指向的类型在不在，要到全库的类型都读齐才知道。
+    CHECK(field("{ type: string, of: milestone }").issues.empty());
+
+    test::TempDir dir;
+    dir.write("types/milestone.yaml", "label: 里程碑\nfields:\n  title: { type: string }\n");
+    dir.write("types/task.yaml",
+              "fields:\n"                                    // 1
+              "  milestone: { type: ref, of: milestone }\n"  // 2
+              "  depends: { type: refs, of: task }\n"        // 3
+              "  owner: { type: string, of: task }\n"        // 4
+              "  parent: { type: ref, of: nope }\n"          // 5
+              "  other: { type: ref, of: [a] }\n");          // 6
+    dir.write("tasks/collection.yaml", test::kTasksCollection);
+    Library library(dir.path);
+
+    const std::optional<TypeDef> task = library.type("task", true);
+    REQUIRE(task.has_value());
+    // 只是警告：它只影响界面上的补全，类型照常可用。
+    CHECK(task->valid());
+    CHECK(task->field("milestone")->of == std::optional<std::string>("milestone"));
+
+    const auto param = [](const Issue& issue, std::string_view key) {
+        for (const auto& [name, value] : issue.params) {
+            if (name == key) return value;
+        }
+        return std::string();
+    };
+    const auto warning = [&](const char* fieldName) {
+        for (const Issue& issue : task->issues) {
+            if (issue.code == issue_code::kTypeFieldOfInvalid && param(issue, "field") == fieldName) return &issue;
+        }
+        return static_cast<const Issue*>(nullptr);
+    };
+
+    const Issue* owner = warning("owner");  // of 只对 ref 和 refs 有意义
+    REQUIRE(owner != nullptr);
+    CHECK(owner->severity == Issue::Severity::Warning);
+    CHECK(owner->file == "types/task.yaml");
+    CHECK(param(*owner, "of") == "task");
+
+    const Issue* parent = warning("parent");  // 指向的类型不存在
+    REQUIRE(parent != nullptr);
+    CHECK(param(*parent, "of") == "nope");
+
+    const Issue* other = warning("other");  // 不是类型名
+    REQUIRE(other != nullptr);
+    CHECK(other->line == 6);
+
+    CHECK(warning("milestone") == nullptr);
+    CHECK(warning("depends") == nullptr);
+
+    // 警告也进配置问题的汇总，tickink check 和设置页靠它。
+    std::size_t reported = 0;
+    for (const Issue& issue : library.info(true).issues) {
+        if (issue.code == issue_code::kTypeFieldOfInvalid) ++reported;
+    }
+    CHECK(reported == 3);
+}
+
+TEST_CASE("declared sections are single-line titles, and bad ones only warn") {
+    const TypeDef repeated = loadType("x", "sections: [描述, 验收标准, 描述]\nfields: {}\n", "types/x.yaml");
+    // 类型照常可用：重复的那一项跳过并警告。
+    CHECK(repeated.valid());
+    CHECK(repeated.sections == std::vector<std::string>{"描述", "验收标准"});
+    REQUIRE(repeated.issues.size() == 1);
+    CHECK(repeated.issues[0].code == issue_code::kTypeSectionsInvalid);
+    CHECK(repeated.issues[0].severity == Issue::Severity::Warning);
+
+    const TypeDef unusable = loadType("x", "sections: [描述, '', [a]]\nfields: {}\n", "types/x.yaml");
+    CHECK(unusable.valid());
+    CHECK(unusable.sections == std::vector<std::string>{"描述"});
+
+    const TypeDef notList = loadType("x", "sections: 描述\nfields: {}\n", "types/x.yaml");
+    CHECK(notList.valid());
+    CHECK(notList.sections.empty());
+    CHECK(find(notList.issues, issue_code::kTypeSectionsInvalid) != nullptr);
+
+    CHECK(loadType("x", "fields: {}\n", "types/x.yaml").sections.empty());
+
+    // 警告也进配置问题的汇总，tickink check 和设置页靠它。
+    test::TempDir dir;
+    dir.write("types/x.yaml", "sections: 描述\nfields: {}\n");
+    Library library(dir.path);
+    std::size_t reported = 0;
+    for (const Issue& issue : library.info(true).issues) {
+        if (issue.code == issue_code::kTypeSectionsInvalid) ++reported;
+    }
+    CHECK(reported == 1);
+}
+
 TEST_CASE("attachment directories are validated") {
     const auto attachments = [](const std::string& path) {
         return loadType("x", "attachments: " + path + "\nfields: {}\n", "types/x.yaml");
@@ -209,6 +308,48 @@ TEST_CASE("values are checked against field types") {
     list.sequence.push_back(ConfigValue::makeScalar("T-0001", ScalarStyle::Plain, 0));
     CHECK(conformsToType(list, FieldType::Refs, refs.fields[0]));
     CHECK_FALSE(conformsToType(ConfigValue::makeScalar("T-0001", ScalarStyle::Plain, 0), FieldType::Refs, refs.fields[0]));
+}
+
+TEST_CASE("strings is a list of single-line non-empty values, and a single value counts as one item") {
+    using Items = std::optional<std::vector<std::string>>;
+    const auto sequence = [](std::vector<std::string> items) {
+        ConfigValue value;
+        value.kind = ConfigValue::Kind::Sequence;
+        for (std::string& item : items) value.sequence.push_back(ConfigValue::makeScalar(std::move(item), ScalarStyle::Plain, 0));
+        return value;
+    };
+
+    const TypeDef type = field("{ type: strings, default: [a, b] }");
+    REQUIRE(type.valid());
+    const FieldDef& list = type.fields[0];
+    CHECK(list.type == FieldType::Strings);
+    CHECK(fieldName(FieldType::Strings) == "strings");
+    CHECK(parseFieldType("strings") == std::optional<FieldType>(FieldType::Strings));
+    // 默认值也按这条规则查。
+    REQUIRE(list.default_.has_value());
+    CHECK(list.default_->stringItems() == Items(std::vector<std::string>{"a", "b"}));
+    CHECK(field("{ type: strings, default: bob }").valid());
+    REQUIRE_FALSE(field("{ type: strings, default: [a, ''] }").valid());
+
+    // 列表、空列表和单个值都行。refs 不一样，它的单个值不算。
+    CHECK(conformsToType(sequence({"a", "b c"}), FieldType::Strings, list));
+    CHECK(conformsToType(sequence({}), FieldType::Strings, list));
+    CHECK(conformsToType(ConfigValue::makeScalar("Zhang San", ScalarStyle::Plain, 0), FieldType::Strings, list));
+    CHECK(sequence({"a", "b"}).stringItems() == Items(std::vector<std::string>{"a", "b"}));
+    CHECK(sequence({}).stringItems() == Items(std::vector<std::string>{}));
+    CHECK(ConfigValue::makeScalar("Zhang San", ScalarStyle::Plain, 0).stringItems() ==
+          Items(std::vector<std::string>{"Zhang San"}));
+
+    // 空项、跨行的项、嵌套的列表和没有值都不行。
+    CHECK_FALSE(conformsToType(sequence({"a", ""}), FieldType::Strings, list));
+    CHECK_FALSE(conformsToType(sequence({"a\nb"}), FieldType::Strings, list));
+    ConfigValue nested = sequence({});
+    nested.sequence.push_back(sequence({"a"}));
+    CHECK_FALSE(conformsToType(nested, FieldType::Strings, list));
+    CHECK_FALSE(conformsToType(ConfigValue{}, FieldType::Strings, list));
+    CHECK_FALSE(conformsToType(ConfigValue::makeScalar("", ScalarStyle::Plain, 0), FieldType::Strings, list));
+    CHECK(sequence({""}).stringItems() == std::nullopt);
+    CHECK(ConfigValue{}.stringItems() == std::nullopt);
 }
 
 TEST_CASE("scalars are typed by the yaml 1.2 core schema") {

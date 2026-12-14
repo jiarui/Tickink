@@ -2,26 +2,38 @@
   import type { FieldDef, FieldValue } from '../lib/api/types';
   import { formatDateTime } from '../lib/format/format';
   import { i18n } from '../lib/i18n/index.svelte';
+  import { createOptionValue } from '../lib/refs/quickCreate';
   import TokenInput from './TokenInput.svelte';
 
   let {
     field,
     value,
     disabled,
+    idPrefix = 'field',
     suggestions = [],
+    options,
+    createLabel,
+    onCreate,
     onChange,
     onSuggest,
   }: {
     field: FieldDef;
     value: FieldValue;
     disabled: boolean;
+    // 控件 id 的前缀。同一个页面上有两份字段时要错开，label 的 for 才指得准。
+    idPrefix?: string;
     suggestions?: { value: string; label: string }[];
+    // 单个 ref 字段的全部候选值。给了就渲染成下拉框；不给（目标类型的文档取不全）就是输入框加补全。
+    options?: { value: string; label: string }[];
+    // 下拉框底部“新建…”那一项的文字。选它时不改字段的值，只调 onCreate。
+    createLabel?: string;
+    onCreate?: () => void;
     onChange: (value: FieldValue) => void;
     onSuggest?: (text: string) => void;
   } = $props();
 
   const listId = $derived(`field-suggestions-${field.name}`);
-  const inputId = $derived(`field-${field.name}`);
+  const inputId = $derived(`${idPrefix}-${field.name}`);
   const text = $derived(typeof value === 'string' ? value : '');
 
   function asText(value: FieldValue): string {
@@ -84,6 +96,38 @@
     onChange={(next) => onChange(next.length === 0 ? null : next)}
     onSuggest={onSuggest}
   />
+{:else if field.type === 'strings'}
+  <TokenInput
+    name={field.name}
+    value={Array.isArray(value) ? value : []}
+    {disabled}
+    {suggestions}
+    onChange={(next) => onChange(next.length === 0 ? null : next)}
+  />
+{:else if field.type === 'ref' && options !== undefined}
+  {@const known = options.some((option) => option.value === text)}
+  <select
+    id={inputId}
+    {disabled}
+    value={text}
+    onchange={(event) => {
+      const select = event.currentTarget;
+      // 选了“新建…”：先把下拉框拨回原值，字段的值不动。建成了由调用方设上新编号，取消了就停在原值上。
+      if (select.value === createOptionValue && onCreate !== undefined) {
+        select.value = text;
+        onCreate();
+        return;
+      }
+      onChange(select.value === '' ? null : select.value);
+    }}
+  >
+    <option value="">{i18n.messages.list.unset}</option>
+    {#if !known && text !== ''}<option value={text}>{text}</option>{/if}
+    {#each options as option (option.value)}
+      <option value={option.value}>{option.label}</option>
+    {/each}
+    {#if createLabel !== undefined}<option value={createOptionValue}>{createLabel}</option>{/if}
+  </select>
 {:else if field.type === 'ref'}
   <input
     type="text"

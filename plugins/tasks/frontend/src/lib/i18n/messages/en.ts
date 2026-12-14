@@ -37,6 +37,7 @@ export const en: Messages = {
     folder: 'Folder',
     allFolders: 'All',
     unset: 'Not set',
+    other: 'Other',
     clear: 'Clear filters',
     empty: 'No documents match these filters',
     emptyCollection: 'This collection is empty',
@@ -62,10 +63,18 @@ export const en: Messages = {
     views: 'Views',
     viewIssues: 'The view configuration has problems',
     configReadonly: 'This collection has configuration errors and is read-only.',
+    filters: 'Filters',
+    showFilters: 'Show filters',
+    hideFilters: 'Hide filters',
+    pair: (label: string, value: string) => `${label}: ${value}`,
+    rangeBoth: (field: string, from: string, to: string) => `${field}: ${from} to ${to}`,
+    rangeFrom: (field: string, from: string) => `${field}: from ${from}`,
+    rangeTo: (field: string, to: string) => `${field}: until ${to}`,
   },
   doc: {
-    back: 'Back to the collection',
     saved: 'Saved',
+    close: 'Close',
+    done: 'Done',
     saving: 'Saving…',
     dirty: 'Unsaved changes',
     failed: 'Save failed',
@@ -77,8 +86,6 @@ export const en: Messages = {
     issues: 'Document problems',
     raw: 'Show the raw file',
     edit: 'Edit',
-    preview: 'Preview',
-    split: 'Split',
     delete: 'Delete',
     deleteTitle: 'Delete this document?',
     deleteBody:
@@ -94,6 +101,15 @@ export const en: Messages = {
     loading: 'Loading…',
     missing: 'This document does not exist; it may have been deleted.',
     openRaw: 'Raw file',
+    sectionAdd: 'Add section',
+    sectionTitle: 'Section title',
+    sectionMenu: 'Section actions',
+    sectionRename: 'Rename',
+    sectionDelete: 'Delete section',
+    sectionDeleteTitle: 'Delete this section?',
+    sectionDeleteBody: (title: string) =>
+      `“${title}” and its text will be removed from this document. A copy of the content before the save is kept under .tickink/backup/; everything else relies on your own backups.`,
+    sectionExists: 'The document already has a section with this title',
   },
   board: {
     moveTo: 'Move to',
@@ -104,13 +120,10 @@ export const en: Messages = {
     conflictMany: (titles: string[]) => `${titles.join(', ')} were changed elsewhere; these moves were not saved.`,
     reload: 'Reload (discard these moves)',
     overwrite: 'Overwrite with these moves',
-    unknownValues: (n: number, field: string) =>
-      counted(
-        n,
-        'en',
-        `# document has a "${field}" value outside the value list; the board hides them.`,
-        `# documents have a "${field}" value outside the value list; the board hides them.`,
-      ),
+    otherHint: (field: string) =>
+      `Documents with no "${field}" set, and those whose "${field}" is not in the value list`,
+    hiddenLane: (title: string, n: number) =>
+      counted(n, 'en', `“${title}” holds # document and is hidden on this board.`, `“${title}” holds # documents and is hidden on this board.`),
     showInTable: 'Show in the table',
     more: (n: string) => `${n} more`,
     empty: 'No cards in this column yet',
@@ -118,6 +131,10 @@ export const en: Messages = {
     pathId: 'This document has no usable id and cannot be dragged in the app',
     loading: 'Loading…',
     retry: 'Retry',
+    columnActions: (title: string) => `Actions for the ${title} column`,
+    sort: 'Sort by',
+    defaultOrder: 'Default order',
+    addHere: 'New in this column',
   },
   settings: {
     title: 'Settings',
@@ -185,6 +202,8 @@ export const en: Messages = {
     failed: 'Could not create the document',
     required: 'Fill in the required fields',
     noRequired: 'No required fields; create it as is.',
+    refOption: (label: string) => `New ${label}…`,
+    refTitle: (label: string) => `New ${label}`,
   },
   upload: {
     hint: 'Paste an image, drop a file, or click to choose',
@@ -226,6 +245,8 @@ export const en: Messages = {
     TYPE_FIELD_INVALID: (p) => `Invalid field definition: ${p.field ?? ''}`,
     TYPE_FIELD_TYPE_UNKNOWN: (p) => `Unknown type for field ${p.field ?? ''}: ${p.type ?? ''}`,
     TYPE_FIELD_DEFAULT_INVALID: (p) => `The default of ${p.field ?? ''} does not match its type`,
+    TYPE_FIELD_OF_INVALID: (p) =>
+      `The 'of' of ${p.field ?? ''} cannot be used (${p.of ?? ''}): it only belongs on ref and refs fields and must name an existing type. Only suggestions are affected.`,
     TYPE_ENUM_NO_VALUES: (p) => `Enum field ${p.field ?? ''} has no values`,
     TYPE_ENUM_VALUE_INVALID: (p) => `Invalid enum value: ${p.value ?? ''}`,
     TYPE_ENUM_VALUE_AMBIGUOUS: (p) => `Enum value ${p.value ?? ''} is ambiguous with booleans or null`,
@@ -234,6 +255,8 @@ export const en: Messages = {
     TYPE_LABEL_INVALID: () => 'The label is not valid',
     TYPE_LABELS_INVALID: () => 'The value labels are not valid',
     TYPE_BODY_TEMPLATE_INVALID: () => 'bodyTemplate is not a string',
+    TYPE_SECTIONS_INVALID: (p) =>
+      `An item of sections is not a single-line title and was skipped: ${p.value === '' ? '(empty)' : p.value ?? ''}. Only the empty boxes in the editor are affected.`,
     TYPE_ATTACHMENTS_INVALID: (p) => `Invalid attachment directory: ${p.path ?? ''}`,
     TYPE_MANAGED_INVALID: (p) => `managed must be created or updated: ${p.field ?? ''}`,
     TYPE_MANAGED_NOT_DATETIME: (p) => `A managed field must be a datetime: ${p.field ?? ''}`,
@@ -288,5 +311,9 @@ export const en: Messages = {
     VIEW_ORDER_DUPLICATE: (p) => `The order of board ${p.id ?? ''} repeats ${p.value ?? ''}`,
     VIEW_SHOW_INVALID: (p) => `The show of board ${p.id ?? ''} must be a list of fields`,
     VIEW_SHOW_UNKNOWN: (p) => `The show of board ${p.id ?? ''} has an unknown field: ${p.field ?? ''}`,
+    VIEW_COLOR_INVALID: (p) =>
+      `The colors of board ${p.id ?? ''} have an unknown entry: ${p.entry ?? ''}. Use a value from groupBy and one of neutral, accent, ok, warn, danger.`,
+    VIEW_LANE_INVALID: (p) =>
+      `The lane settings of board ${p.id ?? ''} have an unknown entry${p.lane ? ` in "${p.lane}"` : ''}${p.entry ? `: ${p.entry}` : ''}. Keys of lanes must be values of groupBy, other is the catch-all lane, and display is one of show, auto, hidden.`,
   },
 };

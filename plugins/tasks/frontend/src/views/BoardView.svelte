@@ -2,47 +2,62 @@
   import { untrack } from 'svelte';
   import type { DocSummary, Facets, TypeDef } from '../lib/api/types';
   import type { KanbanView } from '../lib/views/config';
-  import { clone, buildSearch, withView, type ListState } from '../lib/state/listState';
+  import { buildSearch, withView, type ListState } from '../lib/state/listState';
   import { collectionHref } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
   import { fetchDocs, saveDoc } from '../lib/api/queries';
   import { isAbort } from '../lib/api/client';
   import { errorText, i18n } from '../lib/i18n/index.svelte';
   import { formatCount } from '../lib/format/format';
+  import type { TitleResolver } from '../lib/format/fieldValue';
+  import { cardFocus } from '../lib/state/focus.svelte';
   import { refresh } from '../lib/state/refresh.svelte';
   import {
     boardColumns,
+    boardSortOptions,
     columnKey,
     columnLimit,
     columnSpecs,
     columnState,
     facetCount,
-    outOfRange,
     planMove,
+    visibleLanes,
     type ColumnView,
     type Snapshot,
   } from '../lib/board/board';
   import { CardMover, type MoverState } from '../lib/board/mover';
   import BoardCard from '../components/BoardCard.svelte';
   import Banner from '../components/Banner.svelte';
+  import PopupMenu from '../components/PopupMenu.svelte';
 
   let {
     type,
     view,
     base,
     facets,
+    version,
+    resolve,
+    canCreate,
     onOpen,
+    onCreate,
+    onSort,
+    onResetSort,
   }: {
     type: TypeDef | null;
     view: KanbanView;
     base: ListState;
     facets: Facets | null;
+    // 文档弹窗里改过、删过、新建过东西就变：各列跟着重新取一遍。
+    version: number;
+    // 单个 ref 字段的“编号 → 标题”，拿不到就显示编号。
+    resolve?: TitleResolver;
+    canCreate: boolean;
     onOpen: (id: string) => void;
+    // 在某一栏里新建，带上这一栏的取值；兜底的“其他”栏是 null。
+    onCreate: (value: string | null) => void;
+    onSort: (field: string) => void;
+    onResetSort: () => void;
   } = $props();
-
-  const messages = $derived(i18n.messages);
-  const groupField = $derived(type?.fields.find((item) => item.name === view.groupBy));
-  const extra = $derived(outOfRange(facets, groupField));
 
   let snapshot = $state<Snapshot>({});
   let moverState = $state<MoverState>({ moved: {}, busy: new Set<string>(), conflicts: [], error: null });
@@ -51,8 +66,30 @@
   let announcement = $state('');
   let lastRefresh = 0;
 
-  const columns = $derived(boardColumns(view, type, snapshot, moverState.moved, messages.list.unset));
+  const messages = $derived(i18n.messages);
+  const groupField = $derived(type?.fields.find((item) => item.name === view.groupBy));
+
+  // 全部条目。“移到…”菜单用这一份：藏起来的条目也能把卡片移进去。
+  const columns = $derived(boardColumns(view, type, snapshot, moverState.moved, messages.list.other));
   const targets = $derived(columns.map((column) => ({ key: column.key, title: column.title, value: column.value })));
+  // 画出来的条目由各自的显示方式决定（见 board.ts 的 visibleLanes）。
+  const visible = $derived(visibleLanes(columns));
+  // 配置成不画、却里面有卡片的条目：不能让这些文档悄无声息地不见，顶部说一声并给去表格的路。
+  const tucked = $derived(columns.filter((column) => column.display === 'hidden' && column.total > 0 && !column.loading));
+
+  // 文档弹窗关掉后把焦点还给那张卡片。改过东西时卡片是重新取数之后才重建的，所以要跟着快照看。
+  $effect(() => {
+    const wanted = cardFocus.wanted;
+    if (wanted === null) return;
+    void columns;
+    const card = document.querySelector<HTMLElement>(`.board-card[data-id="${CSS.escape(wanted)}"] .board-card-title`);
+    if (card === null) return;
+    untrack(() => cardFocus.clear());
+    card.focus();
+  });
+  const sortOptions = $derived(boardSortOptions(type, messages.list.columns));
+  // 列菜单里标出的是真正生效的排序：地址栏里有就用它，没有就是视图配置的默认排序。
+  const currentSort = $derived(base.sort[0]);
 
   const mover = new CardMover({
     groupBy: () => view.groupBy,
@@ -64,11 +101,13 @@
 
   $effect(() => () => mover.dispose());
 
-  // 每列一条查询：列是配置的一部分，不是查询结果，所以空列也要发（拿到 0 和 total）。
+  // 每个条目一条查询：条目是配置的一部分，不是查询结果，所以空着的也要发（拿到 0 和 total），
+  // 设成 auto 的条目更要靠它才知道该不该画。
   $effect(() => {
     const specs = columnSpecs(view);
     const current = base;
     const lang = i18n.lang;
+    void version;
     const force = refresh.token !== lastRefresh;
     lastRefresh = refresh.token;
 
@@ -76,11 +115,12 @@
     // 聚合只是数据到达前的一个占位计数：用 untrack 读，别让它成为这次取数的依赖，
     // 否则聚合一到就会把整板再取一遍（5000 篇上就是多四个请求）。
     const hint = untrack(() => facets);
+    const known = untrack(() => type);
     const next: Snapshot = {};
     for (const spec of specs) {
       next[spec.key] = {
         items: [],
-        total: facetCount(hint, view.groupBy, spec.value),
+        total: facetCount(hint, view.groupBy, spec.value, known),
         loading: true,
         error: null,
       };
@@ -151,24 +191,47 @@
     if (doc !== null) void move(doc, column.value);
   }
 
-  // “还有 N 篇 · 在表格中查看”：列出这一列的条件，切到表格视图。
+  // “还有 N 篇 · 在表格中查看”：列出这一栏的条件，切到表格视图。
   function tableHref(column: ColumnView): string {
     return collectionHref(buildSearch(withView(columnState(base, view.groupBy, column.value), 'list')));
   }
-
-  const allHref = $derived(collectionHref(buildSearch(withView(clone(base), 'list'))));
 
   function openTable(event: MouseEvent, href: string): void {
     event.preventDefault();
     void router.navigate(href);
   }
+
+  // “其他”栏里新建出来的文档要有默认值才会落在别处，所以这一栏只在字段没有默认值时才给“新建”。
+  function canCreateIn(column: ColumnView): boolean {
+    if (!canCreate) return false;
+    return column.value !== null || groupField?.default === undefined;
+  }
+
+  // 第一项是“默认顺序”：去掉地址栏里的 sort，回到视图配置的排序。
+  function sortItems() {
+    return [
+      { key: '', text: messages.board.defaultOrder, current: currentSort === undefined },
+      ...sortOptions.map((option) => ({
+        key: option.field,
+        text: option.label,
+        current: currentSort?.field === option.field,
+        hint: currentSort?.field === option.field ? (currentSort.descending ? '↓' : '↑') : undefined,
+      })),
+    ];
+  }
+
+  function pickSort(key: string): void {
+    if (key === '') onResetSort();
+    else onSort(key);
+  }
 </script>
 
-{#if extra.count > 0}
-  <Banner tone="warning" title={messages.board.unknownValues(extra.count, groupField?.label ?? view.groupBy)}>
-    <p><a href={allHref} onclick={(event) => openTable(event, allHref)}>{messages.board.showInTable}</a></p>
-  </Banner>
-{/if}
+{#each tucked as column (column.key)}
+  <p class="board-tucked">
+    {messages.board.hiddenLane(column.title, column.total)}
+    <a href={tableHref(column)} onclick={(event) => openTable(event, tableHref(column))}>{messages.board.showInTable}</a>
+  </p>
+{/each}
 
 {#if moverState.conflicts.length > 0}
   <Banner tone="warning" title={messages.doc.conflict}>
@@ -194,18 +257,28 @@
 <p class="visually-hidden" aria-live="polite">{announcement}</p>
 
 <div class="board">
-  {#each columns as column (column.key)}
+  {#each visible as column (column.key)}
     <section
-      class="board-column"
+      class="board-column tone-{column.tone}"
+      class:other={column.value === null}
       class:over={overKey === column.key}
       aria-label={`${column.title} ${column.total}`}
       ondragover={(event) => onDragOver(event, column)}
       ondragleave={(event) => onDragLeave(event, column.key)}
       ondrop={(event) => onDrop(event, column)}
     >
-      <header class="board-column-head">
+      <header
+        class="board-column-head"
+        title={column.value === null ? messages.board.otherHint(groupField?.label ?? view.groupBy) : undefined}
+      >
         <span class="board-column-title">{column.title}</span>
         <span class="board-column-count">{formatCount(column.total, i18n.lang)}</span>
+        <PopupMenu
+          label={messages.board.columnActions(column.title)}
+          title={messages.board.sort}
+          items={sortItems()}
+          onPick={pickSort}
+        />
       </header>
 
       <div class="board-cards">
@@ -214,6 +287,7 @@
             {doc}
             {view}
             {type}
+            {resolve}
             currentKey={column.key}
             {targets}
             busy={moverState.busy.has(doc.id)}
@@ -245,6 +319,12 @@
         <a class="board-more" href={tableHref(column)} onclick={(event) => openTable(event, tableHref(column))}>
           {messages.board.more(formatCount(column.total - columnLimit, i18n.lang))} · {messages.board.showInTable}
         </a>
+      {/if}
+
+      {#if canCreateIn(column)}
+        <button type="button" class="board-add" onclick={() => onCreate(column.value)}>
+          + {messages.board.addHere}
+        </button>
       {/if}
     </section>
   {/each}

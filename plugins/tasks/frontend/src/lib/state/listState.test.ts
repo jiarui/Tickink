@@ -1,32 +1,38 @@
 import { describe, expect, it } from 'vitest';
 import {
+  activeFilters,
   buildQuery,
   buildSearch,
   clearFilters,
   hasFilters,
   parseListState,
+  removeFilter,
   setCondition,
-  toggleValue,
   toBoardState,
+  toggleValue,
+  withDefaultSort,
   withPage,
   withSort,
   withView,
   withoutCondition,
+  withoutSort,
+  type FilterNaming,
 } from './listState';
 
 describe('list state and the address bar', () => {
   it('round-trips a full state', () => {
     const search =
       '?col=tasks&view=list&q=%E7%99%BB%E5%BD%95&tag=a&tag=b' +
-      '&in.state=todo&in.state=doing&unset.due=1&from.due=2026-01-01&to.due=2026-12-31' +
+      '&in.state=todo&in.state=doing&unset.due=1&from.due=2026-01-01&to.due=2026-12-31&other.priority=1' +
       '&folder=%E5%AE%98%E7%BD%91%E6%94%B9%E7%89%88&sort=-updated&sort=id&page=3';
     const state = parseListState(search);
     expect(state.collection).toBe('tasks');
     expect(state.q).toBe('登录');
     expect(state.tags).toEqual(['a', 'b']);
     expect(state.conditions).toEqual([
-      { field: 'state', values: ['todo', 'doing'], unset: false, from: '', to: '' },
-      { field: 'due', values: [], unset: true, from: '2026-01-01', to: '2026-12-31' },
+      { field: 'state', values: ['todo', 'doing'], unset: false, other: false, from: '', to: '' },
+      { field: 'due', values: [], unset: true, other: false, from: '2026-01-01', to: '2026-12-31' },
+      { field: 'priority', values: [], unset: false, other: true, from: '', to: '' },
     ]);
     expect(state.folder).toBe('官网改版');
     expect(state.sort).toEqual([
@@ -79,6 +85,82 @@ describe('list state and the address bar', () => {
     const state = parseListState('?col=tasks&page=2');
     expect(withPage(state, 0).page).toBe(1);
   });
+
+  it('falls back to the default sort only when the address bar has none', () => {
+    const fallback = [{ field: 'updated', descending: true }];
+    const plain = parseListState('?col=tasks');
+    expect(withDefaultSort(plain, fallback).sort).toEqual(fallback);
+    expect(plain.sort).toEqual([]);
+    const own = parseListState('?col=tasks&sort=id');
+    expect(withDefaultSort(own, fallback)).toBe(own);
+    expect(withDefaultSort(plain, [])).toBe(plain);
+  });
+
+  it('drops the sort to get back to the default order', () => {
+    const sorted = parseListState('?col=tasks&sort=-updated&page=2');
+    const plain = withoutSort(sorted);
+    expect(plain.sort).toEqual([]);
+    expect(plain.page).toBe(1);
+    expect(withoutSort(plain)).toBe(plain);
+  });
+});
+
+describe('active filters', () => {
+  const naming: FilterNaming = {
+    group: (field) => (field === 'tags' ? '标签' : field === 'folder' ? '子文件夹' : field.toUpperCase()),
+    value: (field, value) => `${field}=${value}`,
+    unset: '未设置',
+    other: '其他',
+    pair: (label, value) => `${label}：${value}`,
+    range: (field, from, to) => `${field}：${from || '…'} 至 ${to || '…'}`,
+  };
+
+  it('lists every condition except the keyword', () => {
+    const state = parseListState(
+      '?col=tasks&q=x&tag=a&tag=b&in.state=todo&in.state=doing&unset.due=1&from.due=2026-01-01&other.priority=1&folder=sub',
+    );
+    expect(activeFilters(state, naming)).toEqual([
+      { key: 'tag:a', text: '标签：a' },
+      { key: 'tag:b', text: '标签：b' },
+      { key: 'in:state=todo', text: 'STATE：state=todo' },
+      { key: 'in:state=doing', text: 'STATE：state=doing' },
+      { key: 'unset:due', text: 'DUE：未设置' },
+      { key: 'range:due', text: 'DUE：2026-01-01 至 …' },
+      { key: 'other:priority', text: 'PRIORITY：其他' },
+      { key: 'folder', text: '子文件夹：sub' },
+    ]);
+    expect(activeFilters(parseListState('?col=tasks&q=only'), naming)).toEqual([]);
+  });
+
+  it('encodes values that would clash with the separators', () => {
+    const state = parseListState('?col=tasks&tag=' + encodeURIComponent('a:b=c'));
+    const [filter] = activeFilters(state, naming);
+    expect(filter.key).toBe('tag:a%3Ab%3Dc');
+    expect(removeFilter(state, filter.key).tags).toEqual([]);
+  });
+
+  it('removes one condition and keeps the rest', () => {
+    const search = '?col=tasks&tag=a&tag=b&in.state=todo&in.state=doing&unset.due=1&from.due=2026-01-01&folder=sub&page=3';
+    const state = parseListState(search);
+    expect(removeFilter(state, 'tag:a').tags).toEqual(['b']);
+    expect(removeFilter(state, 'in:state=doing').conditions).toEqual([
+      { field: 'state', values: ['todo'], unset: false, other: false, from: '', to: '' },
+      { field: 'due', values: [], unset: true, other: false, from: '2026-01-01', to: '' },
+    ]);
+    // 只去掉那一种条件，同一个字段上的别的条件留着。
+    expect(removeFilter(state, 'unset:due').conditions[1]).toMatchObject({ field: 'due', unset: false, from: '2026-01-01' });
+    expect(removeFilter(state, 'range:due').conditions[1]).toMatchObject({ field: 'due', unset: true, from: '', to: '' });
+    // 去掉之后字段上什么条件都不剩了，整条消失。
+    const onlyUnset = parseListState('?col=tasks&unset.due=1&in.state=todo');
+    expect(removeFilter(onlyUnset, 'unset:due').conditions.map((item) => item.field)).toEqual(['state']);
+    const onlyOther = parseListState('?col=tasks&other.state=1&tag=a');
+    expect(removeFilter(onlyOther, 'other:state').conditions).toEqual([]);
+    expect(removeFilter(onlyOther, 'other:state').tags).toEqual(['a']);
+    const noFolder = removeFilter(state, 'folder');
+    expect(noFolder.folder).toBeUndefined();
+    expect(noFolder.page).toBe(1);
+    expect(removeFilter(state, 'tag:a').conditions).toEqual(state.conditions);
+  });
 });
 
 describe('view switching', () => {
@@ -91,11 +173,11 @@ describe('view switching', () => {
     expect(withoutCondition(without, 'state')).toBe(without);
   });
 
-  it('clears sort, page and the grouped condition when entering a board', () => {
-    const state = parseListState('?col=tasks&col=x&view=board&in.state=todo&unset.state=1&sort=-due&page=4');
+  it('keeps the sort but clears the page and the grouped condition when entering a board', () => {
+    const state = parseListState('?col=tasks&view=board&in.state=todo&unset.state=1&other.state=1&sort=-due&page=4');
     const board = toBoardState(state, 'state');
     expect(board.conditions).toEqual([]);
-    expect(board.sort).toEqual([]);
+    expect(board.sort).toEqual([{ field: 'due', descending: true }]);
     expect(board.page).toBe(1);
     expect(board.view).toBe('board');
   });

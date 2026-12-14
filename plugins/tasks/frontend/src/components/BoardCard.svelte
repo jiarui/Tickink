@@ -2,9 +2,10 @@
   import type { DocSummary, TypeDef } from '../lib/api/types';
   import type { KanbanView } from '../lib/views/config';
   import { canDrag } from '../lib/board/board';
-  import { fieldText } from '../lib/format/fieldValue';
+  import { fieldText, type TitleResolver } from '../lib/format/fieldValue';
   import { i18n } from '../lib/i18n/index.svelte';
   import { docHref } from '../lib/router/route';
+  import PopupMenu from './PopupMenu.svelte';
 
   let {
     doc,
@@ -14,6 +15,7 @@
     targets,
     busy,
     conflict,
+    resolve,
     onOpen,
     onMove,
     onDragState,
@@ -25,6 +27,8 @@
     targets: { key: string; title: string; value: string | null }[];
     busy: boolean;
     conflict: boolean;
+    // 单个 ref 字段的“编号 → 标题”，拿不到就显示编号。
+    resolve?: TitleResolver;
     onOpen: (id: string) => void;
     onMove: (value: string | null) => void;
     onDragState: (doc: DocSummary | null) => void;
@@ -35,30 +39,6 @@
   const blockedReason = $derived(
     !doc.editable ? messages.doc.readonly : doc.id.startsWith('~') ? messages.board.pathId : messages.board.notDraggable,
   );
-
-  let open = $state(false);
-  let root: HTMLDivElement | undefined = $state();
-  let button: HTMLButtonElement | undefined = $state();
-
-  function closeMenu(refocus: boolean): void {
-    if (!open) return;
-    open = false;
-    if (refocus) button?.focus();
-  }
-
-  function pick(value: string | null): void {
-    closeMenu(true);
-    onMove(value);
-  }
-
-  $effect(() => {
-    if (!open) return;
-    const away = (event: MouseEvent): void => {
-      if (root !== undefined && !root.contains(event.target as Node)) closeMenu(false);
-    };
-    addEventListener('mousedown', away);
-    return () => removeEventListener('mousedown', away);
-  });
 
   function showFields(): string[] {
     return view.show;
@@ -84,39 +64,17 @@
     <a class="board-card-id" href={docHref(doc.id)} draggable="false" onclick={(event) => { event.preventDefault(); onOpen(doc.id); }}>
       {doc.id}
     </a>
-    <div class="board-card-menu" bind:this={root}>
-      <button
-        type="button"
-        class="board-card-menu-button"
-        bind:this={button}
-        aria-label={messages.board.menu(doc.title || doc.id)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onclick={() => (open = !open)}
-        onkeydown={(event) => {
-          if (event.key === 'Escape') closeMenu(true);
-        }}
-      >
-        ⋯
-      </button>
-      {#if open}
-        <div class="board-card-menu-list" role="menu" tabindex="-1" onkeydown={(event) => { if (event.key === 'Escape') closeMenu(true); }}>
-          <span class="board-card-menu-title">{messages.board.moveTo}</span>
-          {#each targets as target (target.key)}
-            <button
-              type="button"
-              role="menuitem"
-              class="board-card-menu-item"
-              aria-current={target.key === currentKey ? 'true' : undefined}
-              disabled={target.key === currentKey || busy}
-              onclick={() => pick(target.value)}
-            >
-              {target.title}
-            </button>
-          {/each}
-        </div>
-      {/if}
-    </div>
+    <PopupMenu
+      label={messages.board.menu(doc.title || doc.id)}
+      title={messages.board.moveTo}
+      items={targets.map((target) => ({
+        key: target.key,
+        text: target.title,
+        current: target.key === currentKey,
+        disabled: target.key === currentKey || busy,
+      }))}
+      onPick={(key) => onMove(targets.find((target) => target.key === key)?.value ?? null)}
+    />
   </div>
 
   <a class="board-card-title" href={docHref(doc.id)} draggable="false" onclick={(event) => { event.preventDefault(); onOpen(doc.id); }}>
@@ -139,7 +97,7 @@
   {#if showFields().length > 0}
     <dl class="board-card-fields">
       {#each showFields() as name (name)}
-        {@const text = fieldText(doc, name, type, i18n.lang)}
+        {@const text = fieldText(doc, name, type, i18n.lang, resolve)}
         {#if text !== ''}
           <div class="board-card-field">
             <dt>{type?.fields.find((item) => item.name === name)?.label ?? name}</dt>

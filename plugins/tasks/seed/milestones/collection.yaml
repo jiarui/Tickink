@@ -1,0 +1,10 @@
+# milestones 集合：任务追踪呈现的里程碑。任务用 milestone 字段指向这里。
+type: milestone
+idPrefix: M
+defaultView: list
+views:
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, due, tags]
+    sort: { by: due, dir: asc }

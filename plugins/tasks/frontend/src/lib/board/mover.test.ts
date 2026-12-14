@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import type { DocSummary, FieldValue } from '../api/types';
 import { CardMover, type MoverState, type SendMove } from './mover';
-import { unsetKey } from './board';
+import { otherKey } from './board';
 
 function doc(id: string, rev = 'r1', state: string | null = 'todo'): DocSummary {
   return {
@@ -58,7 +58,7 @@ describe('moving a card', () => {
     const { mover } = setup(send);
 
     await mover.move(doc('T-1'), 'todo', 'doing', 'doing');
-    await mover.move(doc('T-1', 'r2', 'doing'), 'todo', unsetKey, null);
+    await mover.move(doc('T-1', 'r2', 'doing'), 'todo', otherKey, null);
 
     expect(send.mock.calls[0]).toEqual(['T-1', 'r1', { state: 'doing' }]);
     expect(send.mock.calls[1]).toEqual(['T-1', 'r2', { state: null }]);
@@ -70,7 +70,7 @@ describe('moving a card', () => {
     const { mover } = setup(send);
 
     const first = mover.move(doc('T-1'), 'todo', 'doing', 'doing');
-    await mover.move(doc('T-1'), 'todo', unsetKey, null);
+    await mover.move(doc('T-1'), 'todo', otherKey, null);
     pending.resolve(doc('T-1', 'r2', 'doing'));
     await first;
 
@@ -113,11 +113,11 @@ describe('moving a card', () => {
     });
 
     await mover.move(doc('T-1'), 'todo', 'doing', 'doing');
-    await mover.move(doc('T-1', 'r2', 'doing'), 'doing', unsetKey, null);
+    await mover.move(doc('T-1', 'r2', 'doing'), 'doing', otherKey, null);
 
     expect(mover.state.moved['T-1']).toMatchObject({ from: 'todo', to: 'doing', doc: { rev: 'r2' } });
     expect(mover.state.conflicts).toHaveLength(1);
-    expect(mover.state.conflicts[0]).toMatchObject({ from: 'todo', target: unsetKey, value: null });
+    expect(mover.state.conflicts[0]).toMatchObject({ from: 'todo', target: otherKey, value: null });
   });
 });
 

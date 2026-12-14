@@ -42,6 +42,32 @@ struct ConfigValue {
     // 取“每一项都是标量”的序列的原文；其余情况返回空。
     std::optional<std::vector<std::string>> stringList() const;
 
+    // 字符串列表字段（strings）的取值：每一项都是单行的非空字符串。写成单个值时算一项，
+    // 和 tags 一样，所以这种字段从 string 改过来时老文件不用动。值不合这些规则时返回空。
+    std::optional<std::vector<std::string>> stringItems() const;
+
+    // 同样的取值，逐项交给 fn，不建列表：聚合和筛选每篇都要走一遍，一万篇上省下的分配有值。
+    // fn 返回 false 表示不再往下看。值不合 stringItems 的规则时一次也不调用，整体返回 false。
+    template <typename Fn>
+    bool forEachStringItem(Fn&& fn) const {
+        const auto usable = [](const ConfigValue& item) {
+            return item.isScalar() && !item.text.empty() && item.text.find_first_of("\r\n") == std::string::npos;
+        };
+        if (isScalar()) {
+            if (!usable(*this)) return false;
+            return fn(std::string_view(text));
+        }
+        // 空列表是“没有取值”，合法。先整体判一次，免得判到一半才发现不合法、白数了几项。
+        if (!isSequence()) return false;
+        for (const ConfigValue& item : sequence) {
+            if (!usable(item)) return false;
+        }
+        for (const ConfigValue& item : sequence) {
+            if (!fn(std::string_view(item.text))) return false;
+        }
+        return true;
+    }
+
     // 在映射里按键找第一个匹配的值。
     const ConfigValue* find(std::string_view key) const;
 

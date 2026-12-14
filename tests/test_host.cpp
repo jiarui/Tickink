@@ -428,6 +428,7 @@ TEST_CASE("documents and configuration are serialized to the shape the front-end
     CHECK(typeJson["fields"][10]["managed"] == "updated");
     CHECK(typeJson["fields"][2]["label"] == "priority");  // 没有显示名就回到字段名
     CHECK(typeJson["bodyTemplate"] == "## 描述\n");
+    CHECK(typeJson["sections"] == std::vector<std::string>{"描述", "验收标准"});
 
     const nlohmann::json collectionJson = toJson(library.collection("tasks", false), "zh-CN");
     CHECK(collectionJson["name"] == "tasks");
@@ -505,6 +506,93 @@ TEST_CASE("a port that is already taken cannot be bound again, and the next port
     CHECK(nlohmann::json::parse(ping->body)["api"] == kApiVersion);
 
     b.raw().stop();
+    serving.join();
+}
+
+TEST_CASE("the api takes and gives a strings field as an array and filters it by any of its values") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("types/task.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  assignee: { type: strings }\n");
+    dir.write("tasks/T-0001.md", test::task("T-0001", "assignee: [alice, bob]\n", ""));
+    makePlugin(dir, "tasks", kTasksManifest);
+    Library library(dir.path);
+    std::vector<std::string> errors;
+    HttpServer server(library, loadPlugins(dir.path / "plugins", errors));
+    REQUIRE(errors.empty());
+    const int port = server.raw().bind_to_any_port("127.0.0.1");
+    REQUIRE(port > 0);
+    server.setPort(port);
+    std::thread serving([&server] { server.raw().listen_after_bind(); });
+
+    httplib::Client client("127.0.0.1", port);
+    client.set_connection_timeout(std::chrono::milliseconds(2000));
+    for (int i = 0; i < 100 && !client.Get("/api/ping"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+
+    const auto json = [](const httplib::Result& res) { return nlohmann::json::parse(res->body); };
+    const auto code = [&](const httplib::Result& res) { return json(res)["code"].get<std::string>(); };
+
+    const httplib::Result types = client.Get("/api/types?lang=en");
+    REQUIRE(types);
+    CHECK(json(types)[0]["fields"][1]["name"] == "assignee");
+    CHECK(json(types)[0]["fields"][1]["type"] == "strings");
+
+    // 新建：数组照原样写进文件。
+    const nlohmann::json body = {{"fields", {{"title", "新任务"}, {"assignee", {"carol", "dave"}}}}};
+    const httplib::Result created = client.Post("/api/collection/docs?name=tasks", body.dump(), "application/json");
+    REQUIRE(created);
+    CHECK(created->status == 201);
+    CHECK(json(created)["fields"]["assignee"] == std::vector<std::string>{"carol", "dave"});
+    CHECK(dir.read("tasks/T-0002.md") == "---\ntype: task\ntitle: 新任务\nassignee: [carol, dave]\n---\n");
+
+    // 数组里混了不是字符串的项，是请求写错了。
+    const httplib::Result mixed = client.Post(
+        "/api/collection/docs?name=tasks", R"({"fields":{"title":"x","assignee":["carol",3]}})", "application/json");
+    REQUIRE(mixed);
+    CHECK(mixed->status == 400);
+    CHECK(code(mixed) == errors::kBadRequest);
+
+    // 读：给前端的始终是数组。
+    const httplib::Result doc = client.Get("/api/doc?id=T-0001");
+    REQUIRE(doc);
+    CHECK(json(doc)["fields"]["assignee"] == std::vector<std::string>{"alice", "bob"});
+
+    // “其中之一”命中任意一个人；“含有”要求都在；列表字段不能排序。
+    const httplib::Result any = client.Get("/api/collection/docs?name=tasks&in.assignee=bob");
+    REQUIRE(any);
+    CHECK(json(any)["total"] == 1);
+    CHECK(json(any)["items"][0]["id"] == "T-0001");
+    const httplib::Result either = client.Get("/api/collection/docs?name=tasks&in.assignee=carol&in.assignee=bob");
+    REQUIRE(either);
+    CHECK(json(either)["total"] == 2);
+    const httplib::Result both = client.Get("/api/collection/docs?name=tasks&has.assignee=alice&has.assignee=bob");
+    REQUIRE(both);
+    CHECK(json(both)["total"] == 1);
+    const httplib::Result sorted = client.Get("/api/collection/docs?name=tasks&sort=assignee");
+    REQUIRE(sorted);
+    CHECK(sorted->status == 400);
+
+    // 聚合按人计数。
+    const httplib::Result facets = client.Get("/api/collection/facets?name=tasks");
+    REQUIRE(facets);
+    REQUIRE(json(facets)["fields"].size() == 1);
+    CHECK(json(facets)["fields"][0]["field"] == "assignee");
+    CHECK(json(facets)["fields"][0]["values"][0]["value"] == "alice");
+    CHECK(json(facets)["fields"][0]["values"][0]["count"] == 1);
+    CHECK(json(facets)["fields"][0]["values"][2]["value"] == "carol");
+    CHECK(json(facets)["fields"][0]["unset"] == 0);
+
+    // 改：去掉一个人。
+    const nlohmann::json patch = {{"rev", json(doc)["rev"]}, {"fields", {{"assignee", {"alice"}}}}};
+    const httplib::Result patched = client.Patch("/api/doc?id=T-0001", patch.dump(), "application/json");
+    REQUIRE(patched);
+    CHECK(patched->status == 200);
+    CHECK(json(patched)["fields"]["assignee"] == std::vector<std::string>{"alice"});
+    CHECK(dir.read("tasks/T-0001.md") == "---\ntype: task\ntitle: 任务 T-0001\nassignee: [alice]\n---\n");
+
+    server.raw().stop();
     serving.join();
 }
 
@@ -593,10 +681,31 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK(json(docs)["items"][0]["id"] == "T-0002");
         CHECK(json(docs)["total"] == 1);
 
+        // 兜底条件 other.<字段>：两篇的状态都在取值表里，“其他”里一篇也没有。参数不被当成没看见：不认的话会列出两篇。
+        const httplib::Result other = get("/api/collection/docs?name=tasks&other.state=1");
+        REQUIRE(other);
+        CHECK(other->status == 200);
+        CHECK(json(other)["total"] == 0);
+        // 只对枚举字段成立。
+        const httplib::Result otherOnText = get("/api/collection/docs?name=tasks&other.title=1");
+        REQUIRE(otherOnText);
+        CHECK(otherOnText->status == 400);
+        CHECK(code(otherOnText) == errors::kBadRequest);
+
+        const auto entryOf = [](const nlohmann::json& entries, const char* key, const char* value) {
+            for (const auto& entry : entries) {
+                if (entry[key] == value) return entry;
+            }
+            return nlohmann::json();
+        };
+
         const httplib::Result facets = get("/api/collection/facets?name=tasks");
         REQUIRE(facets);
         CHECK(json(facets)["fields"][0]["field"] == "state");
         CHECK(json(facets)["fields"][0]["values"][0]["count"] == 1);
+        // 取值有限的 string 字段和单个 ref 字段也在聚合里，形状和枚举一样。
+        CHECK_FALSE(entryOf(json(facets)["fields"], "field", "assignee").is_null());
+        CHECK(entryOf(json(facets)["fields"], "field", "parent")["unset"] == 2);
 
         const httplib::Result doc = get("/api/doc?id=T-0001");
         REQUIRE(doc);
@@ -607,6 +716,8 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         const httplib::Result types = get("/api/types?lang=en");
         REQUIRE(types);
         CHECK(json(types)[0]["label"] == "Task");
+        // 引用字段指向哪个类型也交给界面，它据此决定去哪里找候选值。
+        CHECK(entryOf(json(types)[0]["fields"], "name", "parent")["of"] == "task");
 
         // 渲染：链接目标在引擎里解析好。
         const httplib::Result rendered =

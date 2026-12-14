@@ -5,6 +5,8 @@ export interface ConditionState {
   field: string;
   values: string[];
   unset: boolean;
+  // 兜底：没有值，或者值不在枚举的取值表里。只对枚举字段有意义，看板的“其他”一栏和筛选条上同名的片用它。
+  other: boolean;
   from: string;
   to: string;
 }
@@ -25,15 +27,20 @@ export interface ListState {
   page: number;
 }
 
-const prefixes = ['in.', 'unset.', 'from.', 'to.'];
+const prefixes = ['in.', 'unset.', 'other.', 'from.', 'to.'];
 
 function conditionFor(state: ListState, field: string): ConditionState {
   let condition = state.conditions.find((item) => item.field === field);
   if (!condition) {
-    condition = { field, values: [], unset: false, from: '', to: '' };
+    condition = { field, values: [], unset: false, other: false, from: '', to: '' };
     state.conditions.push(condition);
   }
   return condition;
+}
+
+// 四种条件都没有的字段，等于没有条件。
+function isEmpty(item: ConditionState): boolean {
+  return item.values.length === 0 && !item.unset && !item.other && item.from === '' && item.to === '';
 }
 
 export function parseListState(search: string, collection = ''): ListState {
@@ -66,13 +73,12 @@ export function parseListState(search: string, collection = ''): ListState {
     const condition = conditionFor(state, field);
     if (prefix === 'in.') condition.values.push(value);
     else if (prefix === 'unset.') condition.unset = true;
+    else if (prefix === 'other.') condition.other = true;
     else if (prefix === 'from.') condition.from = value;
     else condition.to = value;
   }
 
-  state.conditions = state.conditions.filter(
-    (item) => item.values.length > 0 || item.unset || item.from !== '' || item.to !== '',
-  );
+  state.conditions = state.conditions.filter((item) => !isEmpty(item));
   return state;
 }
 
@@ -83,6 +89,7 @@ export function filterParams(state: ListState): URLSearchParams {
   for (const condition of state.conditions) {
     for (const value of condition.values) params.append('in.' + condition.field, value);
     if (condition.unset) params.set('unset.' + condition.field, '1');
+    if (condition.other) params.set('other.' + condition.field, '1');
     if (condition.from !== '') params.set('from.' + condition.field, condition.from);
     if (condition.to !== '') params.set('to.' + condition.field, condition.to);
   }
@@ -112,6 +119,84 @@ export function buildQuery(state: ListState): URLSearchParams {
 
 export function hasFilters(state: ListState): boolean {
   return state.q !== '' || state.tags.length > 0 || state.conditions.length > 0 || state.folder !== undefined;
+}
+
+export interface ActiveFilter {
+  key: string;
+  text: string;
+}
+
+// 文字由调用方给：这里不认识消息表和类型。
+export interface FilterNaming {
+  group: (field: string) => string;
+  value: (field: string, value: string) => string;
+  unset: string;
+  other: string;
+  pair: (label: string, value: string) => string;
+  range: (field: string, from: string, to: string) => string;
+}
+
+// 收起时筛选条上列出的条件，一条一个，点一下就去掉（见 removeFilter）。关键字不在这里：搜索框一直在。
+export function activeFilters(state: ListState, naming: FilterNaming): ActiveFilter[] {
+  const out: ActiveFilter[] = [];
+  for (const tag of state.tags) {
+    out.push({ key: 'tag:' + encodeURIComponent(tag), text: naming.pair(naming.group('tags'), tag) });
+  }
+  for (const condition of state.conditions) {
+    const group = naming.group(condition.field);
+    for (const value of condition.values) {
+      const key = `in:${condition.field}=${encodeURIComponent(value)}`;
+      out.push({ key, text: naming.pair(group, naming.value(condition.field, value)) });
+    }
+    if (condition.unset) out.push({ key: 'unset:' + condition.field, text: naming.pair(group, naming.unset) });
+    if (condition.other) out.push({ key: 'other:' + condition.field, text: naming.pair(group, naming.other) });
+    if (condition.from !== '' || condition.to !== '') {
+      out.push({ key: 'range:' + condition.field, text: naming.range(group, condition.from, condition.to) });
+    }
+  }
+  if (state.folder !== undefined) out.push({ key: 'folder', text: naming.pair(naming.group('folder'), state.folder) });
+  return out;
+}
+
+// 去掉 activeFilters 列出的某一个条件，其余原样保留。
+export function removeFilter(state: ListState, key: string): ListState {
+  const next = clone(state);
+  const condition = (field: string) => next.conditions.find((item) => item.field === field);
+  if (key === 'folder') {
+    next.folder = undefined;
+  } else if (key.startsWith('tag:')) {
+    const tag = decodeURIComponent(key.slice(4));
+    next.tags = next.tags.filter((item) => item !== tag);
+  } else if (key.startsWith('in:')) {
+    const at = key.indexOf('=', 3);
+    const current = condition(key.slice(3, at));
+    if (current) {
+      const value = decodeURIComponent(key.slice(at + 1));
+      current.values = current.values.filter((item) => item !== value);
+    }
+  } else if (key.startsWith('unset:')) {
+    const current = condition(key.slice(6));
+    if (current) current.unset = false;
+  } else if (key.startsWith('other:')) {
+    const current = condition(key.slice(6));
+    if (current) current.other = false;
+  } else if (key.startsWith('range:')) {
+    const current = condition(key.slice(6));
+    if (current) {
+      current.from = '';
+      current.to = '';
+    }
+  }
+  next.page = 1;
+  return dropEmpty(next);
+}
+
+// 地址栏里没有 sort 时用视图配置里的默认排序。默认值只进查询，不写进地址栏。
+export function withDefaultSort(state: ListState, fallback: SortKeyState[]): ListState {
+  if (state.sort.length > 0 || fallback.length === 0) return state;
+  const next = clone(state);
+  next.sort = fallback.map((item) => ({ field: item.field, descending: item.descending }));
+  return next;
 }
 
 export function toggleValue(state: ListState, field: string, value: string): ListState {
@@ -153,11 +238,11 @@ export function withoutCondition(state: ListState, field: string): ListState {
   return next;
 }
 
-// 切到看板时的状态：列就是 groupBy 这个维度，排序和页码也只对表格有意义。
-// 地址栏里不能留着看不见的条件（docs/m4.md 2.3）。
+// 切到看板时的状态：列就是 groupBy 这个维度，页码也只对表格有意义。
+// 排序留着：卡片在列里的上下顺序就是它，列菜单改的也是它。
+// 地址栏里不能留着看不见的条件（docs/m4.md 2.3、docs/m6.md）。
 export function toBoardState(state: ListState, groupBy: string): ListState {
   const next = clone(withoutCondition(state, groupBy));
-  next.sort = [];
   next.page = 1;
   return next;
 }
@@ -181,6 +266,15 @@ export function withSort(state: ListState, field: string): ListState {
   return next;
 }
 
+// 回到视图配置的默认排序：把地址栏里的 sort 去掉。
+export function withoutSort(state: ListState): ListState {
+  if (state.sort.length === 0) return state;
+  const next = clone(state);
+  next.sort = [];
+  next.page = 1;
+  return next;
+}
+
 export function clone(state: ListState): ListState {
   return {
     ...state,
@@ -191,8 +285,6 @@ export function clone(state: ListState): ListState {
 }
 
 function dropEmpty(state: ListState): ListState {
-  state.conditions = state.conditions.filter(
-    (item) => item.values.length > 0 || item.unset || item.from !== '' || item.to !== '',
-  );
+  state.conditions = state.conditions.filter((item) => !isEmpty(item));
   return state;
 }

@@ -12,6 +12,7 @@ const type: TypeDef = {
     { name: 'state', type: 'enum', required: false, label: 'State', values: ['todo', 'done'] },
     { name: 'due', type: 'date', required: false, label: 'Due' },
     { name: 'depends', type: 'refs', required: false, label: 'Depends' },
+    { name: 'assignee', type: 'strings', required: false, label: 'Assignee' },
   ],
 };
 
@@ -90,6 +91,27 @@ describe('view configuration', () => {
     );
     expect(parsed.views[0].sort).toEqual([]);
     expect(parsed.issues[0].code).toBe('VIEW_SORT_INVALID');
+
+    // 字符串列表也是列表。
+    const strings = parseViews(
+      [{ view: 'table', id: 'list', columns: ['id'], sort: { by: 'assignee', dir: 'asc' } }],
+      type,
+      implemented,
+      'en',
+    );
+    expect(strings.views[0].sort).toEqual([]);
+    expect(strings.issues[0].code).toBe('VIEW_SORT_INVALID');
+  });
+
+  it('still sorts by an ordinary string field', () => {
+    const parsed = parseViews(
+      [{ view: 'table', id: 'list', columns: ['id'], sort: { by: 'title', dir: 'desc' } }],
+      type,
+      implemented,
+      'en',
+    );
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.views[0].sort).toEqual([{ field: 'title', descending: true }]);
   });
 
   it('falls back to the first view when defaultView is missing', () => {
@@ -200,6 +222,80 @@ describe('kanban view configuration', () => {
     const parsed = parseViews([{ ...base, columns: ['id', 'nope'] }], kanbanType, bothViews, 'en');
     expect(parsed.issues).toEqual([]);
     expect(parsed.views[0]).toMatchObject({ type: 'kanban' });
+  });
+
+  it('keeps the colors it recognises and reports the rest without dropping the view', () => {
+    const parsed = parseViews(
+      [{ ...base, colors: { todo: 'neutral', doing: 'warn', done: 'nope', blocked: 'ok', extra: 'danger' } }],
+      kanbanType,
+      bothViews,
+      'en',
+    );
+    expect(parsed.views).toHaveLength(1);
+    expect(parsed.views[0]).toMatchObject({ colors: { todo: 'neutral', doing: 'warn' } });
+    expect(parsed.issues).toEqual([
+      { code: 'VIEW_COLOR_INVALID', params: { id: 'board', entry: 'done: nope' } },
+      { code: 'VIEW_COLOR_INVALID', params: { id: 'board', entry: 'blocked: ok' } },
+      { code: 'VIEW_COLOR_INVALID', params: { id: 'board', entry: 'extra: danger' } },
+    ]);
+
+    const notMapping = parseViews([{ ...base, colors: 'warn' }], kanbanType, bothViews, 'en');
+    expect(notMapping.views[0]).toMatchObject({ colors: {} });
+    expect(notMapping.issues).toEqual([{ code: 'VIEW_COLOR_INVALID', params: { id: 'board', entry: '' } }]);
+  });
+
+  it('reads the lane settings and localizes their labels', () => {
+    const parsed = parseViews(
+      [
+        {
+          ...base,
+          lanes: { done: { display: 'hidden' }, doing: { label: { 'zh-CN': '在做', en: 'In progress' } } },
+          other: { display: 'show', label: '剩下' },
+        },
+      ],
+      kanbanType,
+      bothViews,
+      'zh-CN',
+    );
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.views[0]).toMatchObject({
+      lanes: { done: { display: 'hidden' }, doing: { label: '在做' } },
+      other: { display: 'show', label: '剩下' },
+    });
+  });
+
+  it('leaves lanes and other empty when they are not written', () => {
+    const parsed = parseViews([base], kanbanType, bothViews, 'en');
+    expect(parsed.views[0]).toMatchObject({ lanes: {}, other: {} });
+  });
+
+  it('reports lane settings it cannot use and keeps the rest of the view', () => {
+    const parsed = parseViews(
+      [
+        {
+          ...base,
+          lanes: { done: { display: 'nope', width: 3 }, blocked: { display: 'hidden' }, todo: 'narrow' },
+          other: { display: 'sometimes', label: 5 },
+        },
+      ],
+      kanbanType,
+      bothViews,
+      'en',
+    );
+    expect(parsed.views).toHaveLength(1);
+    expect(parsed.views[0]).toMatchObject({ lanes: { done: {} }, other: {} });
+    expect(parsed.issues).toEqual([
+      { code: 'VIEW_LANE_INVALID', params: { id: 'board', lane: 'done', entry: 'display: nope' } },
+      { code: 'VIEW_LANE_INVALID', params: { id: 'board', lane: 'done', entry: 'width' } },
+      { code: 'VIEW_LANE_INVALID', params: { id: 'board', lane: 'blocked', entry: '' } },
+      { code: 'VIEW_LANE_INVALID', params: { id: 'board', lane: 'todo', entry: 'narrow' } },
+      { code: 'VIEW_LANE_INVALID', params: { id: 'board', lane: 'other', entry: 'display: sometimes' } },
+      { code: 'VIEW_LANE_INVALID', params: { id: 'board', lane: 'other', entry: 'label: 5' } },
+    ]);
+
+    const notMapping = parseViews([{ ...base, lanes: 'done' }], kanbanType, bothViews, 'en');
+    expect(notMapping.views[0]).toMatchObject({ lanes: {} });
+    expect(notMapping.issues).toEqual([{ code: 'VIEW_LANE_INVALID', params: { id: 'board', lane: '', entry: 'done' } }]);
   });
 
   it('parses a collection with both views', () => {

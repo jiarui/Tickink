@@ -43,7 +43,7 @@ void requireUtf8(const std::string& text, const std::string& name) {
     }
 }
 
-// 参数名是 in.<字段>、has.<字段>、unset.<字段>、from.<字段>、to.<字段>。
+// 参数名是 in.<字段>、has.<字段>、unset.<字段>、other.<字段>、from.<字段>、to.<字段>。
 std::string_view fieldAfter(const std::string& key, const char* prefix) {
     const std::string_view view(key);
     const std::size_t length = std::char_traits<char>::length(prefix);
@@ -100,6 +100,8 @@ Query parseQuery(const httplib::Request& req) {
             add(Condition::Op::Contains, hasField);
         } else if (auto unsetField = fieldAfter(key, "unset."); !unsetField.empty()) {
             add(Condition::Op::Unset, unsetField);
+        } else if (auto otherField = fieldAfter(key, "other."); !otherField.empty()) {
+            add(Condition::Op::Other, otherField);
         } else if (auto fromField = fieldAfter(key, "from."); !fromField.empty()) {
             rangeFor(query.conditions, fromField).from = value;
         } else if (auto toField = fieldAfter(key, "to."); !toField.empty()) {

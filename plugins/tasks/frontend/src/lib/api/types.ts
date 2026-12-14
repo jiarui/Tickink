@@ -9,7 +9,8 @@ export interface Issue {
   detail: string;
 }
 
-export type FieldType = 'string' | 'number' | 'boolean' | 'date' | 'datetime' | 'enum' | 'ref' | 'refs';
+// strings 是字符串列表（比如负责人）：和 refs 之于 ref 的关系一样，用标签输入框编辑。
+export type FieldType = 'string' | 'strings' | 'number' | 'boolean' | 'date' | 'datetime' | 'enum' | 'ref' | 'refs';
 
 export interface FieldDef {
   name: string;
@@ -20,6 +21,8 @@ export interface FieldDef {
   values?: string[];
   labels?: Record<string, string>;
   managed?: 'created' | 'updated';
+  // ref / refs 指向的类型。选值时从这个类型的各个集合里找候选，见 docs/design.md 5.2。
+  of?: string;
 }
 
 export interface TypeDef {
@@ -30,6 +33,8 @@ export interface TypeDef {
   issues: Issue[];
   attachments?: string;
   bodyTemplate?: string;
+  // 类型声明的小节（二级标题）：编辑器里各有一栏，写了内容才写进文件。
+  sections?: string[];
 }
 
 export interface FolderInfo {

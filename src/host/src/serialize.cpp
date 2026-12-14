@@ -65,13 +65,14 @@ nlohmann::json toJson(const ConfigValue& value) {
 }
 
 nlohmann::json fieldToJson(const ConfigValue& value, const FieldDef& field) {
-    if (field.type == FieldType::Refs) {
-        if (auto list = value.stringList()) {
-            nlohmann::json out = nlohmann::json::array();
-            for (const std::string& item : *list) out.push_back(item);
-            return out;
-        }
-        return toJson(value);
+    std::optional<std::vector<std::string>> list;
+    // strings 在文件里写成单个值时也归成数组：前端只认一种形状。
+    if (field.type == FieldType::Refs) list = value.stringList();
+    if (field.type == FieldType::Strings) list = value.stringItems();
+    if (list) {
+        nlohmann::json out = nlohmann::json::array();
+        for (const std::string& item : *list) out.push_back(item);
+        return out;
     }
     // 数字和布尔按数值给，其余都是字符串：日期、时间、枚举取值、编号在文件里本来就是文本。
     if (value.isScalar() && !value.isNullish()) {
@@ -101,6 +102,7 @@ nlohmann::json toJson(const TypeDef& type, std::string_view lang) {
             {"label", field.labelFor(lang)},
         };
         if (field.default_) entry["default"] = fieldToJson(*field.default_, field);
+        if (field.of) entry["of"] = *field.of;
         if (!field.values.empty()) entry["values"] = field.values;
         if (!labels.empty()) entry["labels"] = std::move(labels);
         switch (field.managed) {
@@ -120,6 +122,7 @@ nlohmann::json toJson(const TypeDef& type, std::string_view lang) {
     };
     if (type.attachments) out["attachments"] = *type.attachments;
     if (type.bodyTemplate) out["bodyTemplate"] = *type.bodyTemplate;
+    if (!type.sections.empty()) out["sections"] = type.sections;
     return out;
 }
 

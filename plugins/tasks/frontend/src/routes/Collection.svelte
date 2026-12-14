@@ -4,6 +4,7 @@
   import { isAbort } from '../lib/api/client';
   import Banner from '../components/Banner.svelte';
   import CreateDialog from '../components/CreateDialog.svelte';
+  import DocDialog from '../components/DocDialog.svelte';
   import FilterBar from '../components/FilterBar.svelte';
   import IssueList from '../components/IssueList.svelte';
   import Pagination from '../components/Pagination.svelte';
@@ -11,26 +12,32 @@
   import BoardView from '../views/BoardView.svelte';
   import ViewTabs from '../components/ViewTabs.svelte';
   import { errorText, i18n, viewIssueText } from '../lib/i18n/index.svelte';
-  import { collectionHref, docHref } from '../lib/router/route';
+  import { collectionHref, docOf, withDoc } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
   import { rememberCollection } from '../lib/state/prefs';
   import { refresh } from '../lib/state/refresh.svelte';
+  import { loadRefOptions, refOptions } from '../lib/refs/options.svelte';
+  import { titleOf } from '../lib/refs/titles';
   import {
     buildSearch,
     clearFilters,
     clone,
     hasFilters,
     parseListState,
+    removeFilter,
     setCondition,
     toBoardState,
     toggleValue,
+    withDefaultSort,
     withPage,
     withSort,
     withView,
+    withoutSort,
     type ConditionState,
     type ListState,
   } from '../lib/state/listState';
   import { parseViews, pickView } from '../lib/views/config';
+  import { needsPrompt, placeholderFields } from '../lib/state/create';
 
   let {
     library,
@@ -48,23 +55,49 @@
   let listError = $state<unknown>(null);
   let loading = $state(true);
   let creating = $state(false);
+  // 不弹小窗直接新建时请求在途：挡住重复点击，免得点两下建出两篇。
+  let createBusy = $state(false);
+  // 刚新建的文档打开后把焦点放到哪个字段上。用完就清，下次再打开这篇不该又跳过去。
+  let focusField = $state<string | null>(null);
+  // 从看板的某一列新建时，先把这一列的取值填上，新建出来的文档就落在这列里。
+  let createInitial = $state<Record<string, FieldValue>>({});
+  // 文档弹窗里改过、删过、新建过东西就加一：聚合、表格和各列跟着重新取一遍。
+  let dataVersion = $state(0);
   let lastMetaRefresh = 0;
   let lastFacetRefresh = 0;
   let lastDocRefresh = 0;
 
   const messages = $derived(i18n.messages);
-  const list = $derived(parseListState(search, collectionName));
+  // props 是 getter：在派生值和效应里直接读它们，等于依赖整个路由对象，每次导航都会重算，哪怕值没变。
+  // 这两个派生值只是字符串，值不变就不往下传。
+  const listCollection = $derived(collectionName);
+  // 开关文档只改地址栏里的 doc 参数，不算筛选变了：先把它摘掉再解析，
+  // 否则每次开弹窗各列都会重新取数，卡片先清空再重建。
+  const listSearch = $derived(withDoc(search, null));
+  const list = $derived(parseListState(listSearch, listCollection));
   const type = $derived(types.find((item) => item.name === collection?.type) ?? null);
   const parsed = $derived(parseViews(collection?.views ?? null, type, implemented, i18n.lang));
   const view = $derived(pickView(parsed.views, collection?.defaultView ?? '', list.view));
   const board = $derived(view !== undefined && view.type === 'kanban' ? view : null);
-  // 看板的列就是这个维度：进入看板后不再按它筛，排序和页码也只对表格有意义。
+  // 看板的列就是这个维度：进入看板后不再按它筛，页码也只对表格有意义。
   const base = $derived(board === null ? list : toBoardState(list, board.groupBy));
+  // 真正发出去的排序：地址栏里有就用它，没有就用视图配置里的默认排序。
+  const queryState = $derived(withDefaultSort(base, view?.sort ?? []));
   const configError = $derived(collection?.configError ?? false);
   const total = $derived(page?.total ?? facets?.total ?? 0);
+  // 开在这个集合页上的文档。
+  const opened = $derived(docOf(search));
+  // 单个 ref 字段指向的类型。候选值取回来后，表格、卡片和筛选片就能把编号换成标题。
+  const refTargets = $derived([
+    ...new Set(
+      (type?.fields ?? [])
+        .filter((field) => field.type === 'ref' && field.of !== undefined)
+        .map((field) => field.of as string),
+    ),
+  ]);
 
   $effect(() => {
-    const name = collectionName;
+    const name = listCollection;
     const lang = i18n.lang;
     const token = refresh.token;
     const force = token !== lastMetaRefresh;
@@ -92,6 +125,7 @@
     if (collection === null) return;
     const current = base;
     const token = refresh.token;
+    void dataVersion;
     const force = token !== lastFacetRefresh;
     lastFacetRefresh = token;
     const controller = new AbortController();
@@ -106,9 +140,10 @@
   });
 
   $effect(() => {
-    const current = base;
+    const current = queryState;
     const which = view;
     const token = refresh.token;
+    void dataVersion;
     const force = token !== lastDocRefresh;
     lastDocRefresh = token;
     if (which === undefined || which.type !== 'table') {
@@ -132,6 +167,17 @@
     return () => controller.abort();
   });
 
+  // 候选值跟着类型走：of 写的类型各有各的集合，集合、“重新读取”和这个集合里的改动都会让它重取。
+  $effect(() => {
+    void dataVersion;
+    const stops = refTargets.map((target) => loadRefOptions(target, library?.collections));
+    return () => {
+      for (const stop of stops) stop();
+    };
+  });
+
+  const resolveTitle = $derived(titleOf(refTargets.flatMap((target) => refOptions.get(target))));
+
   // 直接打开带 sort / page / groupBy 条件的看板地址时，把这几样从地址栏去掉（replaceState）。
   // 地址栏里不能留着看不见的条件，否则分享出去的链接和看到的不是一回事。
   $effect(() => {
@@ -145,7 +191,7 @@
   });
 
   function apply(next: ListState, replace = false): void {
-    void router.navigate(collectionHref(buildSearch(next)), { replace });
+    void router.navigate(collectionHref(withDoc(buildSearch(next), opened)), { replace });
   }
 
   function setQuery(value: string): void {
@@ -172,6 +218,10 @@
     apply(withPage(setCondition(list, field, patch), 1));
   }
 
+  function removeOne(key: string): void {
+    apply(removeFilter(list, key));
+  }
+
   function setFolder(folder: string | undefined): void {
     const next = clone(list);
     next.folder = folder;
@@ -187,6 +237,10 @@
     apply(withSort(list, field));
   }
 
+  function resetSort(): void {
+    apply(withoutSort(list));
+  }
+
   // 切视图：目标要是看板，就把只对表格有意义的状态一起去掉（docs/m4.md 2.3）。
   function viewState(id: string): ListState {
     const target = parsed.views.find((item) => item.id === id);
@@ -198,18 +252,67 @@
     return collectionHref(buildSearch(viewState(id)));
   }
 
-  function openDoc(id: string): void {
-    void router.navigate(docHref(id));
+  // 文档开在集合页上：地址多一个 doc 参数，压一条历史，后退就关。
+  function openDoc(id: string, anchor = ''): void {
+    void router.navigate(collectionHref(withDoc(search, { id, anchor })));
   }
 
-  async function create(fields: Record<string, FieldValue>): Promise<void> {
-    const created = await createDoc(collectionName, list.folder ?? '', fields, i18n.lang);
+  function closeDoc(): void {
+    // 用 replace：关掉之后按后退不该又把这篇打开。
+    void router.navigate(collectionHref(withDoc(search, null)), { replace: true });
+  }
+
+  function dataChanged(): void {
+    dataVersion += 1;
+    // 指向这个类型的 ref 字段在别的集合页上也有：它们的候选值要跟着重取。
+    if (collection !== null) refOptions.invalidate(collection.type);
+  }
+
+  function startCreate(): void {
+    createInitial = {};
+    openCreate(createInitial);
+  }
+
+  function createIn(value: string | null): void {
+    createInitial = board !== null && value !== null ? { [board.groupBy]: value } : {};
+    openCreate(createInitial);
+  }
+
+  // 只缺字符串（多半就一个标题）就点了直接建，缺的用占位值；有别的必填字段缺值才弹小窗问齐。规则在 lib/state/create.ts。
+  function openCreate(initial: Record<string, FieldValue>): void {
+    if (needsPrompt(type, initial)) {
+      creating = true;
+      return;
+    }
+    createBusy = true;
+    // 标题是占位值：建好之后把焦点放上去并全选，打字就替换掉。
+    create(initial, true)
+      .catch((problem: unknown) => {
+        // 这条路没有小窗，错误显示在页面顶上。
+        error = problem;
+      })
+      .finally(() => {
+        createBusy = false;
+      });
+  }
+
+  // focusTitle：直接新建的把焦点交给占位的标题。经过小窗的标题是用户刚填的，不动它。
+  async function create(initial: Record<string, FieldValue>, focusTitle = false): Promise<void> {
+    const created = await createDoc(
+      collectionName,
+      list.folder ?? '',
+      { ...placeholderFields(type, initial, messages.doc.noTitle), ...initial },
+      i18n.lang,
+    );
     creating = false;
-    await router.navigate(docHref(created.id));
+    dataChanged();
+    await router.navigate(collectionHref(withDoc(search, { id: created.id, anchor: '' })));
+    // 导航之后才记：早一步的话弹窗里还是上一篇，属性面板会在那一篇的标题上全选，新文档一载入全选就没了。
+    if (focusTitle) focusField = 'title';
   }
 </script>
 
-<section class="page wide">
+<section class="page wide collection">
   <header class="page-header">
     <div class="page-title">
       <h1>{collectionName}</h1>
@@ -221,15 +324,11 @@
       {/if}
     </div>
     <div class="actions">
-      <button type="button" class="button primary" disabled={configError || collection === null} onclick={() => (creating = true)}>
+      <button type="button" class="button primary" disabled={configError || collection === null || createBusy} onclick={startCreate}>
         {messages.list.newDoc}
       </button>
     </div>
   </header>
-
-  {#if parsed.views.length > 1 && view !== undefined}
-    <ViewTabs views={parsed.views} current={view.id} hrefFor={viewHref} />
-  {/if}
 
   {#if error !== null}
     <Banner tone="error" title={messages.app.unexpected}>
@@ -261,19 +360,26 @@
   {#if collection === null}
     {#if loading}<p class="muted">{messages.list.loading}</p>{/if}
   {:else}
-    <FilterBar
-      {type}
-      {facets}
-      {collection}
-      list={base}
-      hiddenField={board?.groupBy}
-      onQuery={setQuery}
-      onToggleTag={toggleTag}
-      onToggleValue={toggleFieldValue}
-      onCondition={patchCondition}
-      onFolder={setFolder}
-      onClear={clear}
-    />
+    <div class="collection-bar">
+      {#if parsed.views.length > 1 && view !== undefined}
+        <ViewTabs views={parsed.views} current={view.id} hrefFor={viewHref} />
+      {/if}
+      <FilterBar
+        {type}
+        {facets}
+        {collection}
+        list={base}
+        hiddenField={board?.groupBy}
+        resolve={resolveTitle}
+        onQuery={setQuery}
+        onToggleTag={toggleTag}
+        onToggleValue={toggleFieldValue}
+        onCondition={patchCondition}
+        onFolder={setFolder}
+        onRemove={removeOne}
+        onClear={clear}
+      />
+    </div>
 
     {#if listError !== null}
       <Banner tone="error">
@@ -284,7 +390,7 @@
     {#if view === undefined}
       <p class="muted">{messages.list.viewMissing}</p>
     {:else if view.type === 'table'}
-      <TableView {type} {view} {page} list={base} onSort={sortBy} onOpen={openDoc} />
+      <TableView {type} {view} {page} list={queryState} resolve={resolveTitle} onSort={sortBy} onOpen={openDoc} />
 
       {#if page !== null && page.items.length === 0}
         <div class="empty">
@@ -294,7 +400,7 @@
           {:else}
             <p>{messages.list.emptyCollection}</p>
             {#if !configError}
-              <button type="button" class="button primary" onclick={() => (creating = true)}>{messages.list.createFirst}</button>
+              <button type="button" class="button primary" disabled={createBusy} onclick={startCreate}>{messages.list.createFirst}</button>
             {/if}
           {/if}
         </div>
@@ -308,10 +414,36 @@
       {/if}
     {:else if type !== null}
       {#key view.id}
-        <BoardView {type} view={view} {base} {facets} onOpen={openDoc} />
+        <BoardView
+          {type}
+          view={view}
+          base={queryState}
+          {facets}
+          version={dataVersion}
+          resolve={resolveTitle}
+          canCreate={!configError && !createBusy}
+          onOpen={openDoc}
+          onCreate={createIn}
+          onSort={sortBy}
+          onResetSort={resetSort}
+        />
       {/key}
+    {/if}
+
+    {#if opened !== null}
+      <DocDialog
+        id={opened.id}
+        anchor={opened.anchor}
+        collections={library?.collections ?? []}
+        {facets}
+        {focusField}
+        onClose={closeDoc}
+        onOpenDoc={openDoc}
+        onChanged={dataChanged}
+        onFocused={() => (focusField = null)}
+      />
     {/if}
   {/if}
 </section>
 
-<CreateDialog open={creating} {type} onClose={() => (creating = false)} onCreate={create} />
+<CreateDialog open={creating} {type} initial={createInitial} onClose={() => (creating = false)} onCreate={create} />

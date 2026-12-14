@@ -3,15 +3,19 @@
   import { ApiError } from '../lib/api/client';
   import { errorText, i18n } from '../lib/i18n/index.svelte';
   import IssueList from './IssueList.svelte';
+  import TokenInput from './TokenInput.svelte';
 
   let {
     open,
     type,
+    initial = {},
     onClose,
     onCreate,
   }: {
     open: boolean;
     type: TypeDef | null;
+    // 打开时已经填好的字段：从看板的某一列新建时带上这一列的取值。
+    initial?: Record<string, FieldValue>;
     onClose: () => void;
     onCreate: (fields: Record<string, FieldValue>) => Promise<void>;
   } = $props();
@@ -26,7 +30,7 @@
   $effect(() => {
     if (dialog === null) return;
     if (open && !dialog.open) {
-      values = {};
+      values = { ...initial };
       error = null;
       dialog.showModal();
     } else if (!open && dialog.open) {
@@ -43,7 +47,8 @@
     error = null;
     const missing = required.some((field) => {
       const value = values[field.name];
-      return value === undefined || value === null || value === '';
+      // 列表字段清空了也算没填。
+      return value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
     });
     if (missing) {
       error = messages.create.required;
@@ -91,6 +96,12 @@
             <option value="true">✓</option>
             <option value="false">—</option>
           </select>
+        {:else if field.type === 'strings' || field.type === 'refs'}
+          <TokenInput
+            name={field.name}
+            value={Array.isArray(values[field.name]) ? (values[field.name] as string[]) : []}
+            onChange={(next) => setValue(field.name, next)}
+          />
         {:else}
           <input
             type="text"

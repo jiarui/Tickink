@@ -1,18 +1,14 @@
 import type { DocSummary, Facets, FieldDef, FieldValue, TypeDef } from '../api/types';
 import { clone, type ListState } from '../state/listState';
-import type { KanbanView } from '../views/config';
+import { boardTones, type BoardTone, type KanbanView, type LaneDisplay } from '../views/config';
 
-// 未设置列在内部分配一个不可能和取值撞车的键：取值是 YAML 标量，不会含 NUL。
-export const unsetKey = '\u0000unset';
+// 兜底条目“其他”在内部分配一个不可能和取值撞车的键：取值是 YAML 标量，不会含 NUL。
+export const otherKey = '\u0000other';
 
 export const columnLimit = 50;
 
 export function columnKey(value: string | null): string {
-  return value === null ? unsetKey : value;
-}
-
-export function isUnsetKey(key: string): boolean {
-  return key === unsetKey;
+  return value === null ? otherKey : value;
 }
 
 export interface ColumnSpec {
@@ -20,25 +16,42 @@ export interface ColumnSpec {
   value: string | null;
 }
 
-// 列的顺序在解析视图配置时已经补全过（config.ts 的 parseOrder）。
+// 条目的顺序在解析视图配置时已经补全过（config.ts 的 parseOrder）：每个取值一个，加上兜底的 null。
 export function columnSpecs(view: KanbanView): ColumnSpec[] {
   return view.order.map((value) => ({ key: columnKey(value), value }));
 }
 
-export function columnTitle(view: KanbanView, value: string | null, type: TypeDef | null, unsetLabel: string): string {
-  if (value === null) return unsetLabel;
+export function columnTitle(view: KanbanView, value: string | null, type: TypeDef | null, otherLabel: string): string {
+  if (value === null) return view.other.label ?? otherLabel;
+  const own = view.lanes[value]?.label;
+  if (own !== undefined) return own;
   const field = type?.fields.find((item) => item.name === view.groupBy);
   return field?.labels?.[value] ?? value;
 }
 
-// 一列的查询状态：在基础筛选上再加一个条件。未设置列是“这个键没有值”，不是“等于空串”。
+// 列头的色调：视图配置的 colors 里写了就用它，没写的取值和兜底条目都是中性。
+export function columnTone(view: KanbanView, value: string | null): BoardTone {
+  if (value === null) return 'neutral';
+  const tone = view.colors[value];
+  return tone !== undefined && (boardTones as readonly string[]).includes(tone) ? tone : 'neutral';
+}
+
+// 一个条目的显示方式。没写时取值条目一直画；兜底条目是“其他”，平时应该是空的，有卡片才画。
+export function laneDisplay(view: KanbanView, value: string | null): LaneDisplay {
+  if (value === null) return view.other.display ?? 'auto';
+  return view.lanes[value]?.display ?? 'show';
+}
+
+// 一栏的查询状态：在基础筛选上再加一个条件。取值条目是“等于这个值”；兜底条目用 other 条件
+// （没有值，或者值不在取值表里），这样几个条目合起来正好把文档分完。
 export function columnState(base: ListState, groupBy: string, value: string | null): ListState {
   const next = clone(base);
   next.conditions = next.conditions.filter((item) => item.field !== groupBy);
   next.conditions.push({
     field: groupBy,
     values: value === null ? [] : [value],
-    unset: value === null,
+    unset: false,
+    other: value === null,
     from: '',
     to: '',
   });
@@ -46,7 +59,8 @@ export function columnState(base: ListState, groupBy: string, value: string | nu
   return next;
 }
 
-// 拖到某一列要写的字段。拖到当前所在的列返回 null：不发请求，也不产生一次 diff。
+// 拖到某一栏要写的字段。拖到当前所在的栏返回 null：不发请求，也不产生一次 diff。
+// 拖到“其他”是 null，等于删掉这个键。
 export function planMove(
   view: KanbanView,
   doc: DocSummary,
@@ -58,7 +72,7 @@ export function planMove(
   return { [view.groupBy]: target };
 }
 
-// 一次移动。from 是这张卡在服务端快照里的列，to 是它现在该在的列。
+// 一次移动。from 是这张卡在服务端快照里的栏，to 是它现在该在的栏。
 export interface MovedCard {
   from: string;
   to: string;
@@ -76,6 +90,8 @@ export type Snapshot = Record<string, ColumnData>;
 
 export interface ColumnView extends ColumnSpec {
   title: string;
+  tone: BoardTone;
+  display: LaneDisplay;
   items: DocSummary[];
   total: number;
   more: boolean;
@@ -92,7 +108,7 @@ export function boardColumns(
   type: TypeDef | null,
   snapshot: Snapshot,
   moved: Readonly<Record<string, MovedCard>>,
-  unsetLabel: string,
+  otherLabel: string,
   limit = columnLimit,
 ): ColumnView[] {
   const entries = Object.values(moved);
@@ -110,7 +126,9 @@ export function boardColumns(
     const total = base.total + incoming.length - outgoing.length;
     return {
       ...spec,
-      title: columnTitle(view, spec.value, type, unsetLabel),
+      title: columnTitle(view, spec.value, type, otherLabel),
+      tone: columnTone(view, spec.value),
+      display: laneDisplay(view, spec.value),
       items,
       total,
       more: total > limit,
@@ -120,15 +138,30 @@ export function boardColumns(
   });
 }
 
-// 数据还没到时，列头的数用聚合里的计数顶上。
-export function facetCount(facets: Facets | null, field: string, value: string | null): number {
-  const entry = facets?.fields.find((item) => item.field === field);
-  if (entry === undefined) return 0;
-  if (value === null) return entry.unset;
-  return entry.values.find((item) => item.value === value)?.count ?? 0;
+// 要画的条目（每栏的 display 已由 boardColumns 算好）：show 的一直画，空着也占一整栏；auto 的有卡片才画，
+// 这一栏的查询出错时也画，不然错误看不见；hidden 的不画。拖动时也不临时出现：藏起来的栏用卡片上的“移到…”菜单。
+export function visibleLanes(columns: ColumnView[]): ColumnView[] {
+  return columns.filter((column) => {
+    if (column.display === 'show') return true;
+    return column.display === 'auto' && (column.total > 0 || column.error !== null);
+  });
 }
 
-// 取值表之外的值：这些文档在看板上没有列，只在顶部提示里计数（docs/m4.md 4.5）。
+export interface SortOption {
+  field: string;
+  label: string;
+}
+
+// 列菜单里能选的排序：编号，加上类型里能排序的字段。列表字段引擎不让排，子文件夹对卡片没有意义。
+export function boardSortOptions(type: TypeDef | null, system: Record<string, string>): SortOption[] {
+  const out: SortOption[] = [{ field: 'id', label: system.id ?? 'id' }];
+  for (const field of type?.fields ?? []) {
+    if (field.type !== 'refs' && field.type !== 'strings') out.push({ field: field.name, label: field.label });
+  }
+  return out;
+}
+
+// 取值表之外的值。它们属于兜底条目“其他”，这里单独数出来，是为了给筛选条上“其他”那一片计数。
 export interface OutOfRange {
   count: number;
   values: string[];
@@ -146,6 +179,21 @@ export function outOfRange(facets: Facets | null, field: FieldDef | undefined): 
     count += item.count;
   }
   return { count, values };
+}
+
+// 兜底条目“其他”在聚合里有几篇：没有值的，加上取值不在取值表里的。
+export function otherCount(facets: Facets | null, field: FieldDef | undefined): number {
+  const entry = facets?.fields.find((item) => item.field === field?.name);
+  return (entry?.unset ?? 0) + outOfRange(facets, field).count;
+}
+
+// 数据还没到时，列头的数用聚合里的计数顶上。兜底条目的数是“没有值”加上取值表之外的取值，
+// 所以要知道类型的取值表。
+export function facetCount(facets: Facets | null, field: string, value: string | null, type: TypeDef | null = null): number {
+  const entry = facets?.fields.find((item) => item.field === field);
+  if (entry === undefined) return 0;
+  if (value === null) return otherCount(facets, type?.fields.find((item) => item.name === field));
+  return entry.values.find((item) => item.value === value)?.count ?? 0;
 }
 
 // 可拖判据：只读、结构或字段有错、路径型 id 都不能拖（设计文档 7.2、7.3）。

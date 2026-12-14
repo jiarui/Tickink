@@ -205,6 +205,26 @@ void validateDocument(DocumentData& doc, const CollectionDef& collection, const 
 void finalizeState(LibraryState& state, Collected collected, std::vector<PendingDoc> docs) {
     state.types = std::move(collected.types);
 
+    // ref 和 refs 的 of 指向哪个类型。只是警告：它只影响界面上的补全，写错了不该让集合变只读。
+    for (auto& entry : state.types) {
+        TypeDef& type = entry.second;
+        for (const FieldDef& field : type.fields) {
+            if (!field.of) continue;
+            std::string detail;
+            if (field.type != FieldType::Ref && field.type != FieldType::Refs) {
+                detail = "'of' is only meaningful on ref and refs fields";
+            } else if (field.of->empty() || !isIdentifier(*field.of)) {
+                detail = "'of' must be a type name";
+            } else if (state.types.count(*field.of) == 0) {
+                detail = "'of' names a type that does not exist: " + *field.of;
+            }
+            if (detail.empty()) continue;
+            type.issues.push_back(Issue::warning(issue_code::kTypeFieldOfInvalid, type.file, field.ofLine, std::move(detail))
+                                      .with("field", field.name)
+                                      .with("of", *field.of));
+        }
+    }
+
     // 集合：引用的类型在不在、好不好；前缀在全库是否唯一。撞了前缀的集合每一个都算配置错误。
     std::map<std::string, std::vector<std::string>> prefixUsers;
     for (const auto& entry : collected.configs) {

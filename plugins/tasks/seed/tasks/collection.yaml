@@ -6,12 +6,17 @@ views:
   - view: table
     id: list
     name: { zh-CN: 列表, en: List }
-    columns: [id, title, state, priority, due, tags]
-    sort: { by: updated, dir: desc }
+    columns: [id, title, state, priority, due, milestone, tags]
+    sort: { by: id, dir: desc }
   - view: kanban
     id: board
     name: { zh-CN: 看板, en: Board }
     groupBy: state
     order: [todo, doing, done]
-    show: [priority, due, assignee]
+    # order 里可以写 null，它是兜底的条目“其他”：没有状态的，和状态不在取值表里的任务。不写就排在最后。
+    # lanes 按取值写每个条目的呈现，other 写“其他”的：display 是 show（一直画）、auto（有卡片才画）或 hidden（不画），
+    # label 改名字。不写时取值条目一直画，“其他”有卡片才画。例如 lanes: { done: { display: hidden } }。
+    # colors 给取值配色，用在列头的计数上。色调只能是 neutral、accent、ok、warn、danger。
+    colors: { todo: neutral, doing: warn, done: ok }
+    show: [priority, due, assignee, milestone]
     sort: { by: priority, dir: desc }

@@ -79,12 +79,26 @@ TEST_CASE("raw html is a switch per collection") {
     CHECK(md("<div>block</div>\n", true) == "<div>block</div>\n");
 }
 
-TEST_CASE("task lists are not enabled") {
-    // 开了会把正文里的 - [ ] 渲染成能点却没有行为的复选框。
+TEST_CASE("task lists render as read-only checkboxes") {
+    // 只读：复选框带着 disabled，勾没勾在正文里改（设计文档 8.6）。
     const std::string out = md("- [ ] todo\n- [x] done\n");
-    CHECK_FALSE(contains(out, "checkbox"));
-    CHECK(contains(out, "<li>[ ] todo</li>"));
-    CHECK(contains(out, "<li>[x] done</li>"));
+    CHECK(contains(out, "<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled />"
+                        "todo</li>"));
+    CHECK(contains(out, "<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled checked />"
+                        "done</li>"));
+
+    // 宽松列表的条目里是块级内容：复选框在段落前面，各占一行。
+    const std::string loose = md("- [ ] todo\n\n  more\n");
+    CHECK(contains(loose, "<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled />\n"
+                          "<p>todo"));
+
+    // md4c 在有序列表里也认任务标记。
+    CHECK(contains(md("1. [ ] x\n"),
+                   "<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled />"
+                   "x</li>"));
+
+    // 方括号后面不是空白就不是任务标记，比如链接。
+    CHECK(contains(md("- [x](https://e.test)\n"), "<li><a href=\"https://e.test\">x</a></li>"));
 }
 
 TEST_CASE("link targets are resolved by the engine when rendering") {

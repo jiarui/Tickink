@@ -109,9 +109,13 @@ pre,
 
 .main {
   flex: 1;
+  /* 纵向的弹性容器：集合页靠它占满顶栏以下的高度。 */
+  display: flex;
+  flex-direction: column;
 }
 
 .page {
+  width: 100%;
   max-width: 900px;
   margin: 0 auto;
   padding: 24px 20px 64px;
@@ -119,6 +123,27 @@ pre,
 
 .page.wide {
   max-width: 1240px;
+}
+
+/* 集合页占满剩余的高度，看板拿走表格和筛选条之外的那部分。
+   不对着顶栏和筛选条的高度写死一个数：筛选条换行、标签换行之后那个数就不对了。 */
+.page.collection {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-bottom: 16px;
+}
+
+/* 看板在场时把外框钉在视口高度上，看板才拿得到“剩下的高度”。
+   外框只有最小高度不行：那样高度还是由内容决定，卡片多的那一列会把整页撑长。
+   其它页面和表格视图照旧由内容决定高度。 */
+.app:has(.board) {
+  height: 100vh;
+}
+
+.app:has(.board) .main {
+  min-height: 0;
 }
 
 .page-header {
@@ -453,20 +478,66 @@ a:focus-visible {
 
 /* 筛选 */
 
-.filters {
+/* 视图标签和筛选在同一行；筛选条展开的部分另起一行，占满整行。 */
+.collection-bar {
+  flex: none;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
   margin-bottom: 12px;
+}
+
+.collection-bar .view-tabs {
+  margin: 0;
+}
+
+/* 常驻的一行：搜索框、已经启用的条件、“清除筛选”和展开筛选的开关。 */
+.filter-compact {
+  flex: 1 1 440px;
+  min-width: 0;
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.filter-search {
+  flex: 0 1 300px;
+  min-width: 160px;
 }
 
 .filter-search input {
   width: 100%;
-  max-width: 420px;
+}
+
+.filter-active {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: flex-end;
+}
+
+.filter-active .chip {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chip-remove {
+  margin-left: 5px;
+  opacity: 0.7;
+}
+
+/* 展开后的各行筛选片。 */
+.filters {
+  flex: 0 0 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 0;
 }
 
 .filter-row {
@@ -702,10 +773,47 @@ a:focus-visible {
   margin-top: 6px;
 }
 
-/* 文档页 */
+/* 文档弹窗：开在集合页上，正文区和属性区各自滚动。 */
 
-.doc {
-  max-width: 1320px;
+.doc-dialog {
+  width: min(1040px, calc(100vw - 48px));
+  max-width: none;
+  height: min(820px, calc(100dvh - 48px));
+  padding: 16px 20px;
+}
+
+/* <dialog> 关着时不显示，所以布局只写在打开的状态上。 */
+.doc-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.doc-dialog-message {
+  flex: none;
+}
+
+.doc-dialog .doc-header {
+  flex: none;
+  margin-bottom: 0;
+}
+
+.doc-close {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.doc-close:hover {
+  background: var(--surface-2);
+  color: var(--text);
 }
 
 .doc-header {
@@ -729,6 +837,10 @@ a:focus-visible {
   word-break: break-word;
 }
 
+.doc-dialog .doc-heading h1 {
+  font-size: 18px;
+}
+
 .doc-actions {
   display: flex;
   align-items: center;
@@ -747,31 +859,6 @@ a:focus-visible {
   color: var(--danger);
 }
 
-.segmented {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  overflow: hidden;
-}
-
-.segmented button {
-  border: none;
-  background: var(--surface);
-  padding: 4px 10px;
-  cursor: pointer;
-  font-size: 13px;
-  border-right: 1px solid var(--border);
-}
-
-.segmented button:last-child {
-  border-right: none;
-}
-
-.segmented button.on {
-  background: var(--accent);
-  color: var(--accent-text);
-}
-
 .doc-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
@@ -783,14 +870,34 @@ a:focus-visible {
   min-width: 0;
 }
 
-.doc-panes {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+.doc-dialog .doc-body {
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  align-items: stretch;
 }
 
-.doc-panes.split {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+.doc-dialog .doc-main {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* 弹窗里正文区的高度是定下来的：编辑器和预览撑满它，在各自里面滚动，不再拿视口高度当最小高度。 */
+.doc-dialog .editor,
+.doc-dialog .preview,
+.doc-dialog .raw {
+  min-height: 0;
+  height: 100%;
+}
+
+.doc-dialog .properties {
+  position: static;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.doc-dialog .banner {
+  flex: none;
 }
 
 .editor {
@@ -823,22 +930,91 @@ a:focus-visible {
   font-size: 12px;
 }
 
-.editor-text {
+/* 分栏编辑器：在弹窗里整列在自己的框里滚动，工具栏留在顶上；小节一个接一个排在下面。 */
+.doc-dialog .editor {
+  overflow-y: auto;
+}
+
+.doc-dialog .editor-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.editor-sections {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+}
+
+.editor-section {
+  display: flex;
+  flex-direction: column;
+}
+
+.editor-section + .editor-section {
+  border-top: 1px solid var(--border);
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 0 14px;
+}
+
+.section-title {
+  flex: 1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.section-rename {
+  flex: 1;
+  min-width: 0;
+  border-color: var(--accent);
+}
+
+.section-rename.invalid {
+  border-color: var(--danger);
+}
+
+.editor-text {
+  display: block;
   width: 100%;
-  min-height: 56vh;
+  min-height: 7em;
   border: none;
-  border-radius: 0;
   padding: 14px;
-  resize: vertical;
+  resize: none;
   background: var(--surface);
   font-family: var(--mono);
   font-size: 14px;
   line-height: 1.65;
 }
 
+/* 最后一栏撑到底：它下面就是接着写的地方。文本框的高度写在 style 上，flex 在这之上再把它拉满。 */
+.editor-section:last-child,
+.editor-section:last-child .editor-text {
+  flex: 1;
+}
+
 .editor-text:focus-visible {
   outline: none;
+}
+
+.editor-add {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+}
+
+.editor-add-error {
+  color: var(--danger);
+  font-size: 12px;
 }
 
 .preview {
@@ -1029,17 +1205,46 @@ a:focus-visible {
   color: var(--warn);
 }
 
+/* 任务列表是只读的：复选框不可点，勾没勾在正文里改。
+   复选框绝对定位到列表符号的位置，紧凑和宽松两种列表里文字都对齐在同一处。 */
+.markdown li.task-list-item {
+  position: relative;
+  list-style: none;
+}
+
+.markdown li.task-list-item > input {
+  position: absolute;
+  left: -1.5em;
+  top: 0.3em;
+  margin: 0;
+}
+
 @media (max-width: 900px) {
-  .doc-body {
+  .doc-dialog {
+    width: calc(100vw - 16px);
+    height: calc(100dvh - 16px);
+    padding: 12px;
+  }
+
+  /* 窄窗口里正文在上、属性在下，整个正文区一起滚动。 */
+  .doc-dialog .doc-body {
     grid-template-columns: minmax(0, 1fr);
+    overflow-y: auto;
+  }
+
+  .doc-dialog .doc-main {
+    overflow: visible;
+  }
+
+  .doc-dialog .editor,
+  .doc-dialog .preview,
+  .doc-dialog .raw {
+    height: auto;
+    min-height: 50vh;
   }
 
   .properties {
     position: static;
-  }
-
-  .doc-panes.split {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .topbar {
@@ -1083,6 +1288,9 @@ a:focus-visible {
 
 .board {
   display: flex;
+  /* 集合页是纵向的弹性容器，看板拿走剩余的高度；各列在卡片区里滚动。 */
+  flex: 1;
+  min-height: 260px;
   gap: 12px;
   align-items: stretch;
   overflow-x: auto;
@@ -1095,11 +1303,31 @@ a:focus-visible {
   max-width: 380px;
   display: flex;
   flex-direction: column;
-  /* 列高到视口底部为止：顶栏 + 页头 + 视图标签 + 筛选条大约 390px。 */
-  height: clamp(260px, calc(100vh - 390px), 900px);
+  min-height: 0;
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+}
+
+/* 兜底的“其他”栏不是用户定义的分类：虚线边框、不铺底色，一眼看得出它和别的栏不是一类。 */
+.board-column.other {
+  background: transparent;
+  border-style: dashed;
+}
+
+.board-column.other .board-column-head {
+  background: transparent;
+}
+
+/* 配置成不画、里面却有卡片的条目：顶部说一声，别让这些文档悄无声息地不见。 */
+.board-tucked {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.board-tucked a {
+  margin-left: 6px;
 }
 
 .board-column.over {
@@ -1118,16 +1346,54 @@ a:focus-visible {
   border-radius: var(--radius) var(--radius) 0 0;
   position: sticky;
   top: 0;
+  /* 粘性定位自成一个层叠上下文，不加层级会排在下面的卡片后面，列头菜单就被卡片上的按钮盖住。 */
+  z-index: 2;
 }
 
 .board-column-title {
+  flex: 1;
+  min-width: 0;
   font-size: 13px;
   font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 取值的色调。看板视图配置的 colors 决定用哪一个；两套变量在深浅两种模式下都有。 */
+.tone-neutral {
+  --tone: var(--muted);
+  --tone-surface: var(--surface);
+}
+
+.tone-accent {
+  --tone: var(--accent-text);
+  --tone-surface: var(--accent);
+}
+
+.tone-ok {
+  --tone: var(--ok);
+  --tone-surface: var(--ok-surface);
+}
+
+.tone-warn {
+  --tone: var(--warn);
+  --tone-surface: var(--warn-surface);
+}
+
+.tone-danger {
+  --tone: var(--danger);
+  --tone-surface: var(--danger-surface);
 }
 
 .board-column-count {
-  color: var(--muted);
+  flex: none;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--tone-surface);
+  color: var(--tone);
   font-size: 12px;
+  line-height: 20px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1138,7 +1404,8 @@ a:focus-visible {
   gap: 8px;
   padding: 10px;
   overflow-y: auto;
-  min-height: 120px;
+  min-height: 0;
+  scrollbar-width: thin;
 }
 
 .board-empty {
@@ -1149,6 +1416,11 @@ a:focus-visible {
   gap: 8px;
   color: var(--muted);
   font-size: 12px;
+}
+
+/* 空着的栏照常占一整栏，提示文字放在正中。 */
+.board-cards > .board-empty:only-child {
+  margin: auto;
 }
 
 .board-more {
@@ -1162,6 +1434,25 @@ a:focus-visible {
 
 .board-more:hover {
   text-decoration: underline;
+}
+
+/* 列尾的“在这一列新建”。收起的空列里只剩一个加号。 */
+.board-add {
+  flex: none;
+  margin: 0 10px 10px;
+  padding: 7px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.board-add:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 /* 看板的卡片 */
@@ -1210,11 +1501,13 @@ a:focus-visible {
   color: var(--text);
 }
 
-.board-card-menu {
+/* 弹出菜单：卡片的“移到…”和列头的排序共用。 */
+.popup {
   position: relative;
+  flex: none;
 }
 
-.board-card-menu-button {
+.popup-button {
   padding: 0 2px;
   border: none;
   border-radius: 4px;
@@ -1226,13 +1519,14 @@ a:focus-visible {
   opacity: 0.45;
 }
 
-.board-card:hover .board-card-menu-button,
-.board-card-menu-button:focus-visible,
-.board-card-menu-button[aria-expanded='true'] {
+.board-card:hover .popup-button,
+.board-column-head:hover .popup-button,
+.popup-button:focus-visible,
+.popup-button[aria-expanded='true'] {
   opacity: 1;
 }
 
-.board-card-menu-list {
+.popup-list {
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
@@ -1247,13 +1541,16 @@ a:focus-visible {
   box-shadow: 0 6px 18px rgb(0 0 0 / 14%);
 }
 
-.board-card-menu-title {
+.popup-title {
   padding: 4px 8px;
   color: var(--muted);
   font-size: 11px;
 }
 
-.board-card-menu-item {
+.popup-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
   padding: 6px 8px;
   border: none;
   border-radius: 6px;
@@ -1265,15 +1562,24 @@ a:focus-visible {
   cursor: pointer;
 }
 
-.board-card-menu-item:hover:not(:disabled) {
+.popup-text {
+  min-width: 0;
+}
+
+.popup-hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.popup-item:hover:not(:disabled) {
   background: var(--surface-2);
 }
 
-.board-card-menu-item[aria-current='true'] {
+.popup-item[aria-current='true'] {
   color: var(--accent);
 }
 
-.board-card-menu-item:disabled {
+.popup-item:disabled {
   color: var(--muted);
   cursor: default;
 }
@@ -1345,6 +1651,11 @@ a:focus-visible {
 
   .board-cards {
     overflow-y: visible;
+  }
+
+  /* 窄屏上列是竖着排的，整页跟着内容滚动，不再把外框钉在视口高度上。 */
+  .app:has(.board) {
+    height: auto;
   }
 }
 

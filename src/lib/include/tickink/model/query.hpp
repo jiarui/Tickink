@@ -12,6 +12,7 @@ struct Condition {
     enum class Op : std::uint8_t {
         In,        // 值在 values 之内
         Unset,     // 没有这个键
+        Other,     // 兜底：没有这个键，或者值不在枚举的取值表里。只对 enum 字段
         Range,     // 闭区间，from 或 to 为空表示这一头不限
         Contains,  // 列表字段里含有 values 里的每一个
     };
@@ -52,7 +53,8 @@ struct FacetValue {
     std::size_t count = 0;
 };
 
-// 每个 enum 字段一项：各个取值的计数，加上没设置这个键的篇数。取值按声明顺序，没出现的也在，计数是 0。
+// 每个字段一项：各个取值的计数，加上没设置这个键的篇数。
+// enum 字段的取值按声明顺序，没出现的也在，计数是 0；取值有限的 string 字段和单个 ref 字段只列出现过的，按码位排序。
 struct FieldFacet {
     std::string field;
     std::vector<FacetValue> values;

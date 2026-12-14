@@ -1,9 +1,7 @@
 # 任务追踪呈现的种子文件。tickink init 会把它拷进知识库，已有文件不覆盖。
+# 不带 bodyTemplate，小节改由 sections 声明：编辑器里各有一栏，写了内容才写进正文，空的不占地方。
 label: { zh-CN: 任务, en: Task }
-bodyTemplate: |
-  ## 描述
-
-  ## 验收标准
+sections: [描述, 验收标准]
 fields:
   title:
     type: string
@@ -31,8 +29,18 @@ fields:
   due:
     type: date
     label: { zh-CN: 截止日期, en: Due date }
+  # 负责人可以有多个人：strings 是字符串列表，文件里写成 [a, b]，单个值也算一项。
   assignee:
-    type: string
+    type: strings
     label: { zh-CN: 负责人, en: Assignee }
+  # of 写明指向哪个类型：选值时界面上从那个类型的集合里找，见 docs/design.md 5.2。
+  milestone:
+    type: ref
+    of: milestone
+    label: { zh-CN: 里程碑, en: Milestone }
+  depends:
+    type: refs
+    of: task
+    label: { zh-CN: 依赖, en: Depends on }
+  # 只留 created：文件的修改时间就是它的更新时间，不再在文件里存一个。
   created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }
-  updated: { type: datetime, managed: updated, label: { zh-CN: 更新时间, en: Updated } }

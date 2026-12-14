@@ -36,6 +36,7 @@ export const zhCN = {
     folder: '子文件夹',
     allFolders: '全部',
     unset: '未设置',
+    other: '其他',
     clear: '清除筛选',
     empty: '没有符合条件的文档',
     emptyCollection: '这个集合还没有文档',
@@ -60,10 +61,18 @@ export const zhCN = {
     viewIssues: '视图配置有问题',
     views: '视图',
     configReadonly: '这个集合的配置有错误，暂时只读。',
+    filters: '筛选',
+    showFilters: '展开筛选',
+    hideFilters: '收起筛选',
+    pair: (label: string, value: string) => `${label}：${value}`,
+    rangeBoth: (field: string, from: string, to: string) => `${field}：${from} 至 ${to}`,
+    rangeFrom: (field: string, from: string) => `${field}：不早于 ${from}`,
+    rangeTo: (field: string, to: string) => `${field}：不晚于 ${to}`,
   },
   doc: {
-    back: '返回集合',
     saved: '已保存',
+    close: '关闭',
+    done: '完成',
     saving: '保存中…',
     dirty: '有未保存的改动',
     failed: '保存失败',
@@ -75,8 +84,6 @@ export const zhCN = {
     issues: '文档问题',
     raw: '查看原始文件',
     edit: '编辑',
-    preview: '预览',
-    split: '分栏',
     delete: '删除',
     deleteTitle: '删除这篇文档？',
     deleteBody: '删除后应用里无法撤销。删除前的内容会在 .tickink/backup/ 里留一份，其余靠你自己的备份。',
@@ -91,6 +98,15 @@ export const zhCN = {
     loading: '载入中…',
     missing: '这篇文档不存在，可能已经被删除了。',
     openRaw: '原始文件',
+    sectionAdd: '添加小节',
+    sectionTitle: '小节标题',
+    sectionMenu: '小节操作',
+    sectionRename: '改名',
+    sectionDelete: '删除小节',
+    sectionDeleteTitle: '删除这个小节？',
+    sectionDeleteBody: (title: string) =>
+      `“${title}”和它的内容会从这篇文档里删掉。保存之前的内容会在 .tickink/backup/ 里留一份，其余靠你自己的备份。`,
+    sectionExists: '已经有这个小节了',
   },
   board: {
     moveTo: '移到',
@@ -101,7 +117,9 @@ export const zhCN = {
     conflictMany: (titles: string[]) => `${titles.join('、')} 在别处被改过，这几步没有写入。`,
     reload: '重新读取（丢弃这几步）',
     overwrite: '用当前结果覆盖',
-    unknownValues: (n: number, field: string) => `${formatCount(n, 'zh-CN')} 篇文档的“${field}”取值不在取值表里，看板不显示它们。`,
+    otherHint: (field: string) => `没有设置“${field}”的文档，以及“${field}”的取值不在取值表里的文档`,
+    hiddenLane: (title: string, n: number) =>
+      `“${title}”里有 ${formatCount(n, 'zh-CN')} 篇文档，看板上不显示这一栏。`,
     showInTable: '在表格中查看',
     more: (n: string) => `还有 ${n} 篇`,
     empty: '这一列暂时没有卡片',
@@ -109,6 +127,10 @@ export const zhCN = {
     pathId: '编号不可用，不能在应用里拖动',
     loading: '载入中…',
     retry: '重试',
+    columnActions: (title: string) => `${title} 列的操作`,
+    sort: '排序',
+    defaultOrder: '默认顺序',
+    addHere: '在这一列新建',
   },
   settings: {
     title: '设置',
@@ -176,6 +198,8 @@ export const zhCN = {
     failed: '新建失败',
     required: '请填写必填的字段',
     noRequired: '没有必填字段，直接创建即可。',
+    refOption: (label: string) => `新建${label}…`,
+    refTitle: (label: string) => `新建${label}`,
   },
   upload: {
     hint: '粘贴图片、拖入文件，或点这里选择',
@@ -217,6 +241,8 @@ export const zhCN = {
     TYPE_FIELD_INVALID: (p) => `字段定义不合法：${p.field ?? ''}`,
     TYPE_FIELD_TYPE_UNKNOWN: (p) => `字段 ${p.field ?? ''} 的类型不认识：${p.type ?? ''}`,
     TYPE_FIELD_DEFAULT_INVALID: (p) => `字段 ${p.field ?? ''} 的默认值和类型不符`,
+    TYPE_FIELD_OF_INVALID: (p) =>
+      `字段 ${p.field ?? ''} 的 of 不可用（${p.of ?? ''}）：它只能写在 ref 和 refs 字段上，并且要是一个存在的类型名。只影响选值时的补全。`,
     TYPE_ENUM_NO_VALUES: (p) => `枚举字段 ${p.field ?? ''} 没有取值`,
     TYPE_ENUM_VALUE_INVALID: (p) => `枚举取值不合法：${p.value ?? ''}`,
     TYPE_ENUM_VALUE_AMBIGUOUS: (p) => `枚举取值 ${p.value ?? ''} 会和布尔或空值混淆`,
@@ -225,6 +251,8 @@ export const zhCN = {
     TYPE_LABEL_INVALID: () => '显示名不合法',
     TYPE_LABELS_INVALID: () => '枚举显示名不合法',
     TYPE_BODY_TEMPLATE_INVALID: () => 'bodyTemplate 不是字符串',
+    TYPE_SECTIONS_INVALID: (p) =>
+      `sections 里有一项不是单行的标题，已经跳过：${p.value === '' ? '（空）' : p.value ?? ''}。只影响编辑器里的空栏。`,
     TYPE_ATTACHMENTS_INVALID: (p) => `附件目录不合法：${p.path ?? ''}`,
     TYPE_MANAGED_INVALID: (p) => `managed 只能是 created 或 updated：${p.field ?? ''}`,
     TYPE_MANAGED_NOT_DATETIME: (p) => `托管字段必须是 datetime：${p.field ?? ''}`,
@@ -279,6 +307,10 @@ export const zhCN = {
     VIEW_ORDER_DUPLICATE: (p) => `看板 ${p.id ?? ''} 的 order 里有重复：${p.value ?? ''}`,
     VIEW_SHOW_INVALID: (p) => `看板 ${p.id ?? ''} 的 show 必须是字段列表`,
     VIEW_SHOW_UNKNOWN: (p) => `看板 ${p.id ?? ''} 的 show 里有未知字段：${p.field ?? ''}`,
+    VIEW_COLOR_INVALID: (p) =>
+      `看板 ${p.id ?? ''} 的 colors 里有不认识的项：${p.entry ?? ''}。取值要在 groupBy 的取值表里，色调只能是 neutral、accent、ok、warn、danger。`,
+    VIEW_LANE_INVALID: (p) =>
+      `看板 ${p.id ?? ''} 的条目设置里有不认识的项${p.lane ? `（${p.lane}）` : ''}${p.entry ? `：${p.entry}` : ''}。lanes 的键要是 groupBy 的取值，other 是兜底条目“其他”，display 只能是 show、auto、hidden。`,
   } satisfies Record<ViewCode, (p: CodeParams) => string>,
 };
 

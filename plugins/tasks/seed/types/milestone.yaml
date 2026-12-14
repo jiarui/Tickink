@@ -1,0 +1,12 @@
+# 里程碑的种子文件。tickink init 会把它拷进知识库，已有文件不覆盖。
+# 任务用 milestone 字段指向这里的一篇，见 types/task.yaml。
+label: { zh-CN: 里程碑, en: Milestone }
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+  due:
+    type: date
+    label: { zh-CN: 目标日期, en: Target date }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

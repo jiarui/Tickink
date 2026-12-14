@@ -17,12 +17,33 @@ export interface TableView extends ViewBase {
   columns: string[];
 }
 
+// 列头的配色只认这几个色调：每一个都对应一套现成的 CSS 变量，深浅两种模式都有。
+export const boardTones = ['neutral', 'accent', 'ok', 'warn', 'danger'] as const;
+export type BoardTone = (typeof boardTones)[number];
+
+// 条目的显示方式：show 一直画；auto 有卡片才画；hidden 不画。
+export const laneDisplays = ['show', 'auto', 'hidden'] as const;
+export type LaneDisplay = (typeof laneDisplays)[number];
+
+// 看板上一个条目的呈现。两项都可以不写：display 的默认值按条目的种类定（见 board.ts 的 laneDisplay），
+// label 不写时取值条目用枚举的 labels，兜底条目用消息表里的“其他”。
+export interface LaneConfig {
+  display?: LaneDisplay;
+  label?: string;
+}
+
 export interface KanbanView extends ViewBase {
   type: 'kanban';
   groupBy: string;
-  // 已完成补全：order 里没写到的取值按取值表顺序接在后面，未设置列若不写 null 就排在最后。
+  // 已完成补全：order 里没写到的取值按取值表顺序接在后面，兜底条目“其他”（null）若不写就排在最后。
   order: (string | null)[];
   show: string[];
+  // 取值 → 色调，用在列头的计数上。没写的取值是中性。
+  colors: Record<string, BoardTone>;
+  // 每个取值条目的呈现，按取值查。没写的取值用默认。
+  lanes: Record<string, LaneConfig>;
+  // 兜底条目“其他”的呈现。
+  other: LaneConfig;
 }
 
 export type ViewConfig = TableView | KanbanView;
@@ -53,7 +74,8 @@ export function isSortableColumn(name: string, type: TypeDef | null): boolean {
   if (name === 'tags') return false;
   if (systemColumns.includes(name)) return true;
   const field = type?.fields.find((item) => item.name === name);
-  return field !== undefined && field.type !== 'refs';
+  // 列表字段引擎不让排。
+  return field !== undefined && field.type !== 'refs' && field.type !== 'strings';
 }
 
 function parseSort(raw: unknown): ViewSort[] | null {
@@ -192,10 +214,38 @@ function parseOrder(
   return ok ? order : null;
 }
 
+// 一个条目的呈现。认得的键留下，认不得的只报不丢整个视图（和 colors 一样）：条目怎么画是装饰性的问题。
+function parseLane(raw: unknown, id: string, lane: string, lang: string, issues: ViewIssue[]): LaneConfig {
+  const config: LaneConfig = {};
+  if (!isRecord(raw)) {
+    issues.push({ code: 'VIEW_LANE_INVALID', params: { id, lane, entry: String(raw) } });
+    return config;
+  }
+  if (raw.display !== undefined) {
+    if (typeof raw.display === 'string' && (laneDisplays as readonly string[]).includes(raw.display)) {
+      config.display = raw.display as LaneDisplay;
+    } else {
+      issues.push({ code: 'VIEW_LANE_INVALID', params: { id, lane, entry: `display: ${String(raw.display)}` } });
+    }
+  }
+  if (raw.label !== undefined) {
+    const label = localized(raw.label, lang);
+    if (label === undefined) issues.push({ code: 'VIEW_LANE_INVALID', params: { id, lane, entry: `label: ${String(raw.label)}` } });
+    else config.label = label;
+  }
+  for (const key of Object.keys(raw)) {
+    if (key !== 'display' && key !== 'label') {
+      issues.push({ code: 'VIEW_LANE_INVALID', params: { id, lane, entry: key } });
+    }
+  }
+  return config;
+}
+
 function parseKanban(
   item: Record<string, unknown>,
   head: ViewHead,
   type: TypeDef | null,
+  lang: string,
   issues: ViewIssue[],
 ): KanbanView | null {
   if (typeof item.groupBy !== 'string' || item.groupBy === '') {
@@ -227,7 +277,39 @@ function parseKanban(
     }
   }
 
-  return { type: 'kanban', ...head, groupBy, order, show };
+  // 和 show 一样，认得的留着，认不得的只报不丢整个视图。
+  const colors: Record<string, BoardTone> = {};
+  if (item.colors !== undefined) {
+    if (!isRecord(item.colors)) {
+      issues.push({ code: 'VIEW_COLOR_INVALID', params: { id: head.id, entry: '' } });
+    } else {
+      for (const [value, tone] of Object.entries(item.colors)) {
+        const known =
+          (field.values ?? []).includes(value) && typeof tone === 'string' && (boardTones as readonly string[]).includes(tone);
+        if (known) colors[value] = tone as BoardTone;
+        else issues.push({ code: 'VIEW_COLOR_INVALID', params: { id: head.id, entry: `${value}: ${String(tone)}` } });
+      }
+    }
+  }
+
+  // 条目的呈现：lanes 按取值写，other 是兜底条目。键不是 groupBy 的取值时只报，它不是任何一个条目。
+  const lanes: Record<string, LaneConfig> = {};
+  if (item.lanes !== undefined) {
+    if (!isRecord(item.lanes)) {
+      issues.push({ code: 'VIEW_LANE_INVALID', params: { id: head.id, lane: '', entry: String(item.lanes) } });
+    } else {
+      for (const [value, raw] of Object.entries(item.lanes)) {
+        if (!(field.values ?? []).includes(value)) {
+          issues.push({ code: 'VIEW_LANE_INVALID', params: { id: head.id, lane: value, entry: '' } });
+          continue;
+        }
+        lanes[value] = parseLane(raw, head.id, value, lang, issues);
+      }
+    }
+  }
+  const other = item.other === undefined ? {} : parseLane(item.other, head.id, 'other', lang, issues);
+
+  return { type: 'kanban', ...head, groupBy, order, show, colors, lanes, other };
 }
 
 // 集合配置里的 views 归呈现管：库只保证它是合法 YAML（设计文档 6）。
@@ -261,7 +343,7 @@ export function parseViews(
     if (head === null) continue;
 
     if (viewType === 'kanban') {
-      const kanban = parseKanban(item, head, type, issues);
+      const kanban = parseKanban(item, head, type, lang, issues);
       if (kanban !== null) views.push(kanban);
     } else {
       const table = parseTable(item, head, type, issues);

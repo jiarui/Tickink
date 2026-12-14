@@ -87,6 +87,12 @@ void parseField(TypeDef& type, const std::string& name, const ConfigValue& def,
                              .with("field", name));
     }
 
+    if (const ConfigValue* value = def.find("of"); value && !value->isNullish()) {
+        // 指向哪个类型。写得对不对要到所有类型都读齐了才判得准，留给 finalizeState 报。
+        out.of = value->isScalar() ? value->text : std::string();
+        out.ofLine = Issue::toLine(value->line);
+    }
+
     if (const ConfigValue* value = def.find("required")) {
         const std::optional<bool> parsed = value->isScalar() ? parseBoolean(value->text) : std::nullopt;
         if (parsed) {
@@ -204,6 +210,7 @@ bool conformsToType(const ConfigValue& value, FieldType type, const FieldDef& fi
     switch (type) {
         case FieldType::String:
             return value.isScalar() && value.text.find_first_of("\r\n") == std::string::npos;
+        case FieldType::Strings: return value.stringItems().has_value();
         case FieldType::Number: return value.isScalar() && parseNumber(value.text).has_value();
         case FieldType::Boolean: return value.isScalar() && parseBoolean(value.text).has_value();
         case FieldType::Date: return value.isScalar() && isDate(value.text);
@@ -246,6 +253,25 @@ TypeDef loadType(std::string_view name, std::string_view text, std::string_view 
         } else {
             issues.push_back(Issue::error(issue_code::kTypeBodyTemplateInvalid, type.file, Issue::toLine(value->line),
                                           "'bodyTemplate' must be a string"));
+        }
+    }
+    if (const ConfigValue* value = root.find("sections"); value && !value->isNullish()) {
+        // 每一项是一个二级标题：非空的单行文字，不重复。它只影响编辑器里的空栏，所以不合法的项只是警告并跳过，
+        // 不让类型失效。
+        if (value->isSequence()) {
+            for (const ConfigValue& item : value->sequence) {
+                const bool title = item.isScalar() && !item.text.empty() && item.text.find_first_of("\r\n") == std::string::npos;
+                if (title && std::find(type.sections.begin(), type.sections.end(), item.text) == type.sections.end()) {
+                    type.sections.push_back(item.text);
+                } else {
+                    issues.push_back(Issue::warning(issue_code::kTypeSectionsInvalid, type.file, Issue::toLine(item.line),
+                                                    "'sections' items must be single-line titles that are not repeated")
+                                         .with("value", item.isScalar() ? item.text : std::string()));
+                }
+            }
+        } else {
+            issues.push_back(Issue::warning(issue_code::kTypeSectionsInvalid, type.file, Issue::toLine(value->line),
+                                            "'sections' must be a list of titles"));
         }
     }
     if (const ConfigValue* value = root.find("attachments"); value && !value->isNullish()) {

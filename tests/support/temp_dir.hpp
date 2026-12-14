@@ -27,7 +27,8 @@ public:
     void remove(std::string_view rel) const;
 };
 
-// 任务追踪呈现的种子文件，测试里照着种子的内容写。
+// 测试用的任务类型和集合配置，形状照着种子的写。有两样故意和种子不一样：
+// 留着 bodyTemplate 和字符串类型的负责人，好把“带模板新建”和字符串字段的聚合这两条路也测到。
 extern const char* const kTaskType;
 extern const char* const kTasksCollection;
 

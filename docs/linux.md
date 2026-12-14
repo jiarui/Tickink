@@ -102,3 +102,7 @@ M5 对着源码逐条查过：
 - CI 用的是 Node 22，这里是 26。
 
 还没有在 Linux 上做的：性能实测（见上面的已知限制），以及 GitHub Actions 上的第一次运行。
+
+## M6 之后的复测（2026-12-13，WSL2）
+
+同一个环境，把工作区按内容同步过去之后增量构建：`cmake --build --preset linux-release` 通过，`-Werror` 下没有告警；`ctest --preset linux-release` 127/127 通过（M6 新增了聚合、`of` 和任务列表渲染的用例）。没有重新打包，也没有重打那套 curl 场景。

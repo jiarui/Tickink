@@ -12,7 +12,8 @@
 
 namespace tickink {
 
-enum class FieldType : std::uint8_t { String, Number, Boolean, Date, Datetime, Enum, Ref, Refs };
+// Strings 是字符串列表（比如负责人），和 Refs 之于 Ref 的关系一样。
+enum class FieldType : std::uint8_t { String, Strings, Number, Boolean, Date, Datetime, Enum, Ref, Refs };
 
 std::string_view fieldName(FieldType type);
 std::optional<FieldType> parseFieldType(std::string_view name);
@@ -29,6 +30,9 @@ struct FieldDef {
     std::vector<std::pair<std::string, LocalizedText>> labels;  // enum 取值 → 显示名
     std::optional<LocalizedText> label;
     Managed managed = Managed::None;
+    // ref / refs 指向的类型。不写时，界面上的补全只在文档自己所在的集合里找。
+    std::optional<std::string> of;
+    int ofLine = 0;  // 'of' 所在的行，从 1 数；报问题用
 
     // 显示名。回退顺序：当前语言、英文、字段名。
     std::string labelFor(std::string_view lang) const;
@@ -42,6 +46,8 @@ struct TypeDef {
     std::string file;  // 相对知识库根
     std::optional<LocalizedText> label;
     std::optional<std::string> bodyTemplate;
+    // 类型声明的小节，每个是一个二级标题。编辑器给它们各留一栏，写了内容才写进正文；引擎自己不用它。
+    std::vector<std::string> sections;
     std::optional<std::string> attachments;  // 规范化后的相对路径，不带尾斜杠
     std::vector<FieldDef> fields;
     std::vector<Issue> issues;

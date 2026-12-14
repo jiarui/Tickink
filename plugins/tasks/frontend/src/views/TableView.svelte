@@ -1,17 +1,20 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { DocSummary, FieldDef, PageResult, TypeDef } from '../lib/api/types';
   import type { TableView as TableViewConfig } from '../lib/views/config';
   import { isSortableColumn } from '../lib/views/config';
   import type { ListState } from '../lib/state/listState';
   import { i18n } from '../lib/i18n/index.svelte';
-  import { fieldText } from '../lib/format/fieldValue';
+  import { fieldText, type TitleResolver } from '../lib/format/fieldValue';
   import { docHref } from '../lib/router/route';
+  import { cardFocus } from '../lib/state/focus.svelte';
 
   let {
     type,
     view,
     page,
     list,
+    resolve,
     onSort,
     onOpen,
   }: {
@@ -19,11 +22,24 @@
     view: TableViewConfig;
     page: PageResult | null;
     list: ListState;
+    // 单个 ref 字段的“编号 → 标题”，拿不到就显示编号。
+    resolve?: TitleResolver;
     onSort: (field: string) => void;
     onOpen: (id: string) => void;
   } = $props();
 
   const messages = $derived(i18n.messages);
+
+  // 文档弹窗关掉后把焦点还给那一行。改过东西时表格是重新取数之后才重建的，所以要跟着这一页看。
+  $effect(() => {
+    const wanted = cardFocus.wanted;
+    if (wanted === null) return;
+    void page;
+    const link = document.querySelector<HTMLElement>(`tr[data-id="${CSS.escape(wanted)}"] .cell-title`);
+    if (link === null) return;
+    untrack(() => cardFocus.clear());
+    link.focus();
+  });
 
   function fieldOf(name: string): FieldDef | undefined {
     return type?.fields.find((field) => field.name === name);
@@ -42,7 +58,7 @@
   }
 
   function textOf(doc: DocSummary, column: string): string {
-    return fieldText(doc, column, type, i18n.lang);
+    return fieldText(doc, column, type, i18n.lang, resolve);
   }
 
   function open(event: MouseEvent, id: string): void {
@@ -86,7 +102,7 @@
         <tr><td class="table-loading" colspan={view.columns.length}>{messages.list.loading}</td></tr>
       {:else}
         {#each page.items as doc (doc.id)}
-          <tr class:has-errors={doc.hasErrors}>
+          <tr class:has-errors={doc.hasErrors} data-id={doc.id}>
             {#each view.columns as column (column)}
               <td class={column === 'id' ? 'cell-id' : ''}>
                 {#if column === 'id'}

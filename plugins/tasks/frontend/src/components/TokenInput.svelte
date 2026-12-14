@@ -78,9 +78,11 @@
       list={suggestions.length > 0 ? listId : undefined}
       onkeydown={onKeydown}
       oninput={onInput}
+      onchange={commit}
       onblur={commit}
     />
     {#if suggestions.length > 0}
+      <!-- 候选列表是浏览器自己画的。从里面选一项时回车到不了页面，只来一个 change：在这里也成词，选一下就落成一个标签。 -->
       <datalist id={listId}>
         {#each suggestions as suggestion (suggestion.value)}
           <option value={suggestion.value}>{suggestion.label}</option>

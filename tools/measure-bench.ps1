@@ -7,6 +7,8 @@
 #
 # 生成库之后先跑一次 `tickink check <Library>` 预热（Windows 杀毒首扫），
 # 等 2.5 秒越过修改时间窗口，再用 Release 构建测。见 docs/m5.md 第 5 节。
+# 量之前还要确认杀毒引擎（任务管理器里的 MsMpEng）是闲的：它忙的时候冷启动
+# 会到一分钟以上，各项都偏高，那一轮不能作数。见 docs/m6.md 8.5。
 #
 # 结果默认写到仓库的 build/bench-results.json（不入库）。要更新入库的那一份，
 # 显式写 -OutFile tools/bench-results.json，并把新数字抄进 docs。

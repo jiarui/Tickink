@@ -61,6 +61,13 @@ std::size_t facetCount(const std::vector<FacetValue>& values, const char* value)
     return 999;
 }
 
+const FieldFacet* facetOf(const Facets& facets, const char* field) {
+    for (const FieldFacet& facet : facets.fields) {
+        if (facet.field == field) return &facet;
+    }
+    return nullptr;
+}
+
 }  // namespace
 
 TEST_CASE("queries list a collection in id order") {
@@ -214,7 +221,7 @@ TEST_CASE("facets count each dimension without that dimension's own filter") {
     REQUIRE(plain.tags.size() == 3);  // 按码位排序
     CHECK(plain.tags[0].value == "auth");
     CHECK(plain.tags[2].value == kBackend);
-    REQUIRE(plain.fields.size() == 2);  // state 和 priority 都是 enum
+    REQUIRE(plain.fields.size() == 4);  // state、priority、assignee、parent
     CHECK(plain.fields[0].field == "state");
     CHECK(plain.fields[0].values.size() == 3);
     CHECK(facetCount(plain.fields[0].values, "todo") == 2);
@@ -222,6 +229,13 @@ TEST_CASE("facets count each dimension without that dimension's own filter") {
     CHECK(plain.fields[0].unset == 1);
     CHECK(plain.fields[1].field == "priority");
     CHECK(facetCount(plain.fields[1].values, "medium") == 2);
+    // 这五篇都没写负责人和父任务：两项照样在，取值是空的，未设置是 5。
+    CHECK(plain.fields[2].field == "assignee");
+    CHECK(plain.fields[2].values.empty());
+    CHECK(plain.fields[2].unset == 5);
+    CHECK(plain.fields[3].field == "parent");
+    CHECK(plain.fields[3].values.empty());
+    CHECK(plain.fields[3].unset == 5);
 
     // 选中 todo 之后，state 自己的计数不变；别的维度按筛选后的范围算。
     Query todo = withCondition(Condition::Op::In, "state", "todo");
@@ -244,6 +258,183 @@ TEST_CASE("facets count each dimension without that dimension's own filter") {
     CHECK(facetCount(byTag.tags, kBackend) == 1);
     CHECK(facetCount(byTag.fields[0].values, "todo") == 1);
     CHECK(facetCount(byTag.fields[0].values, "doing") == 1);
+}
+
+TEST_CASE("string and single reference fields count their values for the filter bar") {
+    test::TempDir dir;
+    writeDocs(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001", "state: todo\nassignee: alice\nparent: T-0002\n"));
+    dir.write("tasks/官网改版/T-0002.md", test::task("T-0002", "state: doing\nassignee: alice\nparent: T-0001\n"));
+    dir.write("tasks/官网改版/T-0003.md", test::task("T-0003", "state: todo\nassignee: bob\n"));
+    Library library(dir.path);
+
+    Query all;
+    all.collection = "tasks";
+    const Facets plain = library.facets(all, true);
+    // 取值按码位排序，只列出现过的；没写这个键的算未设置。
+    const FieldFacet* assignee = facetOf(plain, "assignee");
+    REQUIRE(assignee != nullptr);
+    REQUIRE(assignee->values.size() == 2);
+    CHECK(assignee->values[0].value == "alice");
+    CHECK(assignee->values[0].count == 2);
+    CHECK(assignee->values[1].value == "bob");
+    CHECK(assignee->values[1].count == 1);
+    CHECK(assignee->unset == 2);
+
+    const FieldFacet* parent = facetOf(plain, "parent");
+    REQUIRE(parent != nullptr);
+    REQUIRE(parent->values.size() == 2);
+    CHECK(facetCount(parent->values, "T-0001") == 1);
+    CHECK(facetCount(parent->values, "T-0002") == 1);
+    CHECK(parent->unset == 3);
+
+    // 和别的维度一样：选中一个负责人之后，它自己的计数不变，别的维度按筛选后的范围算。
+    Query alice = withCondition(Condition::Op::In, "assignee", "alice");
+    alice.collection = "tasks";
+    const Facets byAssignee = library.facets(alice, true);
+    CHECK(byAssignee.total == 2);
+    CHECK(facetCount(facetOf(byAssignee, "assignee")->values, "bob") == 1);
+    CHECK(facetOf(byAssignee, "parent")->unset == 0);
+}
+
+TEST_CASE("a strings field counts each of its values and filters by any of them") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("types/task.yaml",
+              "fields:\n"
+              "  title:\n"
+              "    type: string\n"
+              "    required: true\n"
+              "  assignee:\n"
+              "    type: strings\n"
+              "  depends:\n"
+              "    type: refs\n");
+    dir.write("tasks/T-0001.md", test::task("T-0001", "assignee: [alice, bob]\n"));
+    // 老库里负责人是单个字符串：字段改成 strings 之后，这样的文件照样合法。
+    dir.write("tasks/T-0002.md", test::task("T-0002", "assignee: alice\n"));
+    dir.write("tasks/T-0003.md", test::task("T-0003", "assignee: [carol, alice, alice]\n"));
+    dir.write("tasks/T-0004.md", test::task("T-0004", "assignee: []\n"));
+    dir.write("tasks/T-0005.md", test::task("T-0005", ""));
+    dir.write("tasks/T-0006.md", test::task("T-0006", "assignee: [alice, '']\n"));
+    Library library(dir.path);
+
+    // 单个值、列表、空列表都合法，里面有空项的不合法。
+    for (const char* id : {"T-0001", "T-0002", "T-0003", "T-0004", "T-0005"}) {
+        INFO(id);
+        CHECK_FALSE(library.document(id, true)->hasErrors());
+    }
+    CHECK(library.document("T-0006", true)->hasErrors());
+
+    Query all;
+    all.collection = "tasks";
+    const Facets facets = library.facets(all, true);
+    const FieldFacet* facet = facetOf(facets, "assignee");
+    REQUIRE(facet != nullptr);
+    // 每一项各算一篇：一篇多人的任务，在每个人的计数里都有。同一篇里重复写的只算一次。
+    REQUIRE(facet->values.size() == 3);
+    CHECK(facet->values[0].value == "alice");
+    CHECK(facet->values[0].count == 3);
+    CHECK(facet->values[1].value == "bob");
+    CHECK(facet->values[1].count == 1);
+    CHECK(facet->values[2].value == "carol");
+    CHECK(facet->values[2].count == 1);
+    // 没写这个键的和写了空列表的都算未设置；值不合法的那篇两边都不算。
+    CHECK(facet->unset == 2);
+
+    const auto ids = [&](Condition::Op op, std::vector<std::string> values) {
+        Query query;
+        query.conditions.push_back(Condition{op, "assignee", std::move(values), {}, {}});
+        return run(library, query);
+    };
+    using Ids = std::vector<std::string>;
+    // “其中之一”：一篇多人的任务，选谁都算命中。
+    CHECK((ids(Condition::Op::In, {"alice"}) == Ids{"T-0001", "T-0002", "T-0003"}));
+    CHECK((ids(Condition::Op::In, {"bob", "carol"}) == Ids{"T-0001", "T-0003"}));
+    // “含有”：列出来的人都要在。别的列表字段只有这一种，refs 仍然不认“其中之一”。
+    CHECK((ids(Condition::Op::Contains, {"alice"}) == Ids{"T-0001", "T-0002", "T-0003"}));
+    CHECK((ids(Condition::Op::Contains, {"alice", "bob"}) == Ids{"T-0001"}));
+    CHECK((ids(Condition::Op::Unset, {}) == Ids{"T-0004", "T-0005"}));
+
+    // 列表字段不能排序，也没有区间。
+    const auto rejected = [&](Query query) {
+        query.collection = "tasks";
+        try {
+            library.query(query, false);
+            return false;
+        } catch (const tickink::Error& e) {
+            return e.code == errors::kBadRequest;
+        }
+    };
+    CHECK(rejected(withSort("assignee", false)));
+    CHECK(rejected(withCondition(Condition::Op::Range, "assignee", "x")));
+    CHECK(rejected(withCondition(Condition::Op::In, "depends", "T-0001")));
+}
+
+TEST_CASE("a strings field with too many distinct values stays out of facets") {
+    // 每篇一个人名，再加一个大家共有的：取值的种数比篇数多一。
+    const auto writeMany = [](const test::TempDir& dir, int count) {
+        test::makeTaskLibrary(dir);
+        dir.write("types/task.yaml",
+                  "fields:\n"
+                  "  title: { type: string, required: true }\n"
+                  "  assignee: { type: strings }\n");
+        for (int i = 1; i <= count; ++i) {
+            const std::string digits = std::to_string(i);
+            const std::string id = "T-" + std::string(4 - digits.size(), '0') + digits;
+            dir.write("tasks/" + id + ".md", test::task(id, "assignee: [person" + digits + ", shared]\n"));
+        }
+    };
+
+    Query all;
+    all.collection = "tasks";
+
+    // 正好到上限：在，共有的那个人算在里面。
+    test::TempDir exact;
+    writeMany(exact, 99);
+    Library atLimit(exact.path);
+    const Facets keptFacets = atLimit.facets(all, true);
+    const FieldFacet* kept = facetOf(keptFacets, "assignee");
+    REQUIRE(kept != nullptr);
+    CHECK(kept->values.size() == 100);
+    CHECK(facetCount(kept->values, "shared") == 99);
+
+    // 一超过上限就不出这一项。
+    test::TempDir over;
+    writeMany(over, 100);
+    Library pastLimit(over.path);
+    CHECK(facetOf(pastLimit.facets(all, true), "assignee") == nullptr);
+}
+
+TEST_CASE("fields with too many distinct values and the title stay out of facets") {
+    const auto writeMany = [](const test::TempDir& dir, int count) {
+        test::makeTaskLibrary(dir);
+        for (int i = 1; i <= count; ++i) {
+            const std::string digits = std::to_string(i);
+            const std::string id = "T-" + std::string(4 - digits.size(), '0') + digits;
+            dir.write("tasks/" + id + ".md", test::task(id, "assignee: person" + digits + "\nparent: X-" + digits + "\n"));
+        }
+    };
+
+    Query all;
+    all.collection = "tasks";
+
+    // 正好到上限：两项都在。标题从来都不聚合，哪怕只有 100 篇。
+    test::TempDir exact;
+    writeMany(exact, 100);
+    Library atLimit(exact.path);
+    const Facets kept = atLimit.facets(all, true);
+    CHECK(facetOf(kept, "assignee")->values.size() == 100);
+    CHECK(facetOf(kept, "parent")->values.size() == 100);
+    CHECK(facetOf(kept, "title") == nullptr);
+
+    // 一超过上限就不出这一项，别的字段照常。
+    test::TempDir over;
+    writeMany(over, 201);
+    Library pastLimit(over.path);
+    const Facets dropped = pastLimit.facets(all, true);
+    CHECK(facetOf(dropped, "assignee") == nullptr);
+    CHECK(facetOf(dropped, "parent") == nullptr);
+    CHECK(facetOf(dropped, "state") != nullptr);
 }
 
 TEST_CASE("queries that do not fit the type are rejected") {
@@ -325,4 +516,45 @@ TEST_CASE("unset.folder matches the documents at the collection root") {
            std::vector<std::string>{"T-0001", "T-0004", "T-0005"}));
     // id 每篇都有，没有“未设置”的。
     CHECK(run(library, withCondition(Condition::Op::Unset, "id", "")).empty());
+}
+
+TEST_CASE("other on an enum field is the catch-all next to the value lanes") {
+    test::TempDir dir;
+    writeDocs(dir);
+    // 一篇的取值不在取值表里，一篇把枚举写成了列表：都不是取值表里的一个值。
+    dir.write("tasks/T-0006.md", test::task("T-0006", "state: blocked\npriority: medium\n"));
+    dir.write("tasks/T-0007.md", test::task("T-0007", "state: [todo]\n"));
+    Library library(dir.path);
+
+    // T-0005 没有状态。取值表里有取值的都不在其中。
+    CHECK((run(library, withCondition(Condition::Op::Other, "state", "")) ==
+           std::vector<std::string>{"T-0005", "T-0006", "T-0007"}));
+
+    // 每个取值一栏，再加上“其他”，合起来正好把文档分完，也没有重复。
+    std::size_t covered = 0;
+    for (const char* value : {"todo", "doing", "done"}) {
+        covered += run(library, withCondition(Condition::Op::In, "state", value)).size();
+    }
+    covered += run(library, withCondition(Condition::Op::Other, "state", "")).size();
+    CHECK(covered == 7);
+
+    // 和别的条件是“同时满足”。
+    Query narrowed = withCondition(Condition::Op::Other, "state", "");
+    narrowed.conditions.push_back(Condition{Condition::Op::In, "priority", {"medium"}, {}, {}});
+    CHECK((run(library, narrowed) == std::vector<std::string>{"T-0005", "T-0006"}));
+
+    // 只对枚举字段成立：别的字段和系统列没有取值表可对。
+    const auto rejects = [&](Query query) {
+        query.collection = "tasks";
+        try {
+            library.query(query, false);
+            return false;
+        } catch (const tickink::Error& e) {
+            return e.code == errors::kBadRequest;
+        }
+    };
+    CHECK(rejects(withCondition(Condition::Op::Other, "title", "")));
+    CHECK(rejects(withCondition(Condition::Op::Other, "tags", "")));
+    CHECK(rejects(withCondition(Condition::Op::Other, "folder", "")));
+    CHECK(rejects(withCondition(Condition::Op::Other, "priority", "")) == false);  // 另一个枚举字段可以
 }

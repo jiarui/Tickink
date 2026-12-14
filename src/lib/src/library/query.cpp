@@ -16,6 +16,10 @@ namespace {
 
 constexpr int kMaxPageSize = 500;
 
+// string 字段和单个 ref 字段的取值超过这么多种就不进聚合：这种字段筛不动，也没必要把剩下的篇数完。
+constexpr std::size_t kMaxStringFacetValues = 100;
+constexpr std::size_t kMaxRefFacetValues = 200;
+
 struct Column {
     enum class Kind : std::uint8_t { Id, Folder, Tags, Field };
     Kind kind = Kind::Field;
@@ -33,7 +37,17 @@ Column columnOf(std::string_view name, const TypeDef& type) {
 
 bool isList(const Column& column) {
     return column.kind == Column::Kind::Tags ||
-           (column.kind == Column::Kind::Field && column.field->type == FieldType::Refs);
+           (column.kind == Column::Kind::Field &&
+            (column.field->type == FieldType::Refs || column.field->type == FieldType::Strings));
+}
+
+bool isStrings(const Column& column) {
+    return column.kind == Column::Kind::Field && column.field->type == FieldType::Strings;
+}
+
+// 兜底条件要知道取值表，所以只认枚举字段。
+bool isEnum(const Column& column) {
+    return column.kind == Column::Kind::Field && column.field->type == FieldType::Enum;
 }
 
 bool isSortable(const Column& column) {
@@ -51,7 +65,9 @@ void validateQuery(const Query& query, const TypeDef& type) {
         bool ok = true;
         switch (condition.op) {
             case Condition::Op::Unset: ok = true; break;
-            case Condition::Op::In: ok = !isList(column) && !condition.values.empty(); break;
+            case Condition::Op::Other: ok = isEnum(column); break;
+            // strings 既是列表又认 in：筛选片上多选时，命中其中任意一个就算。
+            case Condition::Op::In: ok = (!isList(column) || isStrings(column)) && !condition.values.empty(); break;
             case Condition::Op::Contains: ok = isList(column) && !condition.values.empty(); break;
             case Condition::Op::Range: {
                 const FieldType field = column.kind == Column::Kind::Field ? column.field->type : FieldType::String;
@@ -101,6 +117,7 @@ bool conditionHolds(const DocumentData& doc, const Column& column, const Conditi
     if (column.kind == Column::Kind::Tags) {
         switch (condition.op) {
             case Condition::Op::Unset: return doc.tags.empty();
+            case Condition::Op::Other: return false;
             case Condition::Op::Contains: return containsAll(doc.tags, condition.values);
             case Condition::Op::In:
                 for (const std::string& value : condition.values) {
@@ -122,17 +139,51 @@ bool conditionHolds(const DocumentData& doc, const Column& column, const Conditi
             case Condition::Op::Unset:
                 // folder 是相对集合根的路径，空即“在集合根”；id 每篇都有，永远不会是未设置。
                 return column.kind == Column::Kind::Folder && text.empty();
+            case Condition::Op::Other:
             case Condition::Op::Contains: return false;
         }
     }
 
     const frontmatter::KeyBlock* block = doc.find(column.field->name);
-    if (condition.op == Condition::Op::Unset) return block == nullptr || block->value.isNullish();
+    if (condition.op == Condition::Op::Unset) {
+        // strings 的空列表等于没有取值。
+        return block == nullptr || block->value.isNullish() ||
+               (isStrings(column) && block->value.isSequence() && block->value.sequence.empty());
+    }
+    if (condition.op == Condition::Op::Other) {
+        // 兜底：没有值，或者值不在取值表里。看板的“其他”一栏用它，这样每个文档都落在某一栏里。
+        // 写成了列表或映射的值也不是取值表里的一个，一并算进来；只对枚举字段成立，validateQuery 已经把关。
+        return block == nullptr || block->value.isNullish() || !block->value.isScalar() ||
+               column.field->valueIndex(block->value.text) < 0;
+    }
     if (block == nullptr || block->value.isNullish()) return false;
 
     if (column.field->type == FieldType::Refs) {
         const std::optional<std::vector<std::string>> list = block->value.stringList();
         return list && condition.op == Condition::Op::Contains && containsAll(*list, condition.values);
+    }
+    if (column.field->type == FieldType::Strings) {
+        // 逐项看，不把列表取出来：一万篇上每篇省两次分配。值不合法时一项也走不到，哪种条件都不成立。
+        if (condition.op == Condition::Op::Contains) {
+            // “含有”：列出来的人逐个找，都要在。
+            for (const std::string& wanted : condition.values) {
+                bool present = false;
+                block->value.forEachStringItem([&](std::string_view item) {
+                    present = item == wanted;
+                    return !present;
+                });
+                if (!present) return false;
+            }
+            return true;
+        }
+        if (condition.op != Condition::Op::In) return false;
+        // “其中之一”：命中一个就够了。
+        bool hit = false;
+        block->value.forEachStringItem([&](std::string_view item) {
+            hit = containsValue(condition.values, item);
+            return !hit;
+        });
+        return hit;
     }
     if (!block->value.isScalar()) return false;
     const std::string& text = block->value.text;
@@ -156,7 +207,8 @@ bool conditionHolds(const DocumentData& doc, const Column& column, const Conditi
             // 日期和时间是定长的 ISO 写法，按字典序比较就是按时间比较。
             return (condition.from.empty() || text >= condition.from) && (condition.to.empty() || text <= condition.to);
         case Condition::Op::Contains:
-        case Condition::Op::Unset: return false;
+        case Condition::Op::Unset:
+        case Condition::Op::Other: return false;
     }
     return false;
 }
@@ -356,6 +408,56 @@ Facets Library::facets(const Query& query, bool refresh) {
         for (const auto& entry : valueCounts) {
             if (field.valueIndex(entry.first) < 0) facet.values.push_back(FacetValue{entry.first, entry.second});
         }
+        out.fields.push_back(std::move(facet));
+    }
+
+    // 取值有限的 string 和 strings 字段（比如负责人）和单个 ref 字段（比如里程碑）也各一项，取值按码位排序。
+    // 标题每篇都不一样，不聚合；refs 是列表，依赖列表做不成筛选片，也不聚合。
+    // strings 的每一项各计一次，所以一篇多人的任务在每个人的计数里都算。
+    for (const FieldDef& field : fields.fields) {
+        const bool text =
+            (field.type == FieldType::String && field.name != "title") || field.type == FieldType::Strings;
+        if (!text && field.type != FieldType::Ref) continue;
+        const std::size_t limit = text ? kMaxStringFacetValues : kMaxRefFacetValues;
+
+        std::map<std::string, std::size_t> valueCounts;
+        FieldFacet facet;
+        facet.field = field.name;
+        bool tooMany = false;
+        // strings 字段查重用的，见下。
+        std::vector<std::string_view> seen;
+        for (std::size_t i = begin; i < end && !tooMany; ++i) {
+            const DocumentData& doc = *state->docs[i];
+            if (!matches(doc, fields, query, field.name)) continue;
+            const frontmatter::KeyBlock* block = doc.find(field.name);
+            if (block == nullptr || block->value.isNullish()) {
+                ++facet.unset;
+            } else if (field.type == FieldType::Strings) {
+                // 这一篇的取值先收在这里查重。容量留着复用，不每篇重新分配。
+                seen.clear();
+                // 值不合法的文档两边都不算；空列表等于没有取值。
+                if (!block->value.forEachStringItem([&](std::string_view item) {
+                        seen.push_back(item);
+                        return true;
+                    })) {
+                    continue;
+                }
+                if (seen.empty()) {
+                    ++facet.unset;
+                    continue;
+                }
+                for (auto item = seen.cbegin(); item != seen.cend(); ++item) {
+                    // 同一篇里重复写的只算一次，筛选片上的数字才和筛出来的篇数对得上。
+                    if (std::find(seen.cbegin(), item, *item) == item) ++valueCounts[std::string(*item)];
+                }
+                tooMany = valueCounts.size() > limit;
+            } else if (block->value.isScalar()) {
+                ++valueCounts[block->value.text];
+                tooMany = valueCounts.size() > limit;
+            }
+        }
+        if (tooMany) continue;
+        for (const auto& entry : valueCounts) facet.values.push_back(FacetValue{entry.first, entry.second});
         out.fields.push_back(std::move(facet));
     }
     return out;

@@ -1,9 +1,16 @@
 <script lang="ts">
-  import type { Collection, Facets, FieldDef, TypeDef } from '../lib/api/types';
+  import type { Collection, Facets, FieldDef, FieldFacet, TypeDef } from '../lib/api/types';
   import { i18n } from '../lib/i18n/index.svelte';
   import { formatCount } from '../lib/format/format';
-  import type { ConditionState, ListState } from '../lib/state/listState';
-  import { hasFilters } from '../lib/state/listState';
+  import type { TitleResolver } from '../lib/format/fieldValue';
+  import { otherCount } from '../lib/board/board';
+  import {
+    activeFilters,
+    hasFilters,
+    type ConditionState,
+    type FilterNaming,
+    type ListState,
+  } from '../lib/state/listState';
 
   let {
     type,
@@ -11,11 +18,13 @@
     collection,
     list,
     hiddenField,
+    resolve,
     onQuery,
     onToggleTag,
     onToggleValue,
     onCondition,
     onFolder,
+    onRemove,
     onClear,
   }: {
     type: TypeDef | null;
@@ -23,15 +32,20 @@
     collection: Collection;
     list: ListState;
     hiddenField?: string;
+    // 单个 ref 字段的“编号 → 标题”，拿不到就显示编号。
+    resolve?: TitleResolver;
     onQuery: (value: string) => void;
     onToggleTag: (tag: string) => void;
     onToggleValue: (field: string, value: string) => void;
     onCondition: (field: string, patch: Partial<Omit<ConditionState, 'field'>>) => void;
     onFolder: (folder: string | undefined) => void;
+    onRemove: (key: string) => void;
     onClear: () => void;
   } = $props();
 
   const messages = $derived(i18n.messages);
+  // 默认收起：常驻的只有搜索框和已经启用的条件，地址栏里的条件不会看不见。点开才看到每一行的筛选片。
+  let expanded = $state(false);
   let timer: ReturnType<typeof setTimeout> | null = null;
 
   function onSearchInput(event: Event): void {
@@ -48,26 +62,67 @@
   });
 
   function conditionOf(field: string): ConditionState {
-    return list.conditions.find((item) => item.field === field) ?? { field, values: [], unset: false, from: '', to: '' };
+    return list.conditions.find((item) => item.field === field) ?? { field, values: [], unset: false, other: false, from: '', to: '' };
   }
 
-  // 看板把 groupBy 这个维度交给列了，筛选条里再出现一行只会让人以为它有用。
-  const enumFields = $derived(
-    (type?.fields ?? []).filter((field) => field.type === 'enum' && field.name !== hiddenField),
-  );
-  const dateFields = $derived((type?.fields ?? []).filter((field) => field.type === 'date'));
+  function facetOf(field: string): FieldFacet | null {
+    return facets?.fields.find((item) => item.field === field) ?? null;
+  }
 
   function facetValues(field: string): { value: string; count: number }[] {
-    return facets?.fields.find((item) => item.field === field)?.values ?? [];
+    return facetOf(field)?.values ?? [];
   }
 
   function facetUnset(field: string): number {
-    return facets?.fields.find((item) => item.field === field)?.unset ?? 0;
+    return facetOf(field)?.unset ?? 0;
   }
 
-  function enumLabel(field: FieldDef, value: string): string {
-    return field.labels?.[value] ?? value;
+  // 枚举字段的兜底片“其他”收多少篇：没有值的，加上取值不在取值表里的。
+  function facetOther(field: string): number {
+    return otherCount(facets, fieldOf(field));
   }
+
+  // 看板把 groupBy 这个维度交给列了，筛选条里再出现一行只会让人以为它有用。
+  // 字符串、字符串列表和单个引用字段要有东西可选才出一行：取值太多的字段引擎不聚合，空集合也没有可筛的。
+  const valueFields = $derived(
+    (type?.fields ?? []).filter((field) => {
+      if (field.name === hiddenField) return false;
+      if (field.type === 'enum') return true;
+      if (field.type !== 'string' && field.type !== 'strings' && field.type !== 'ref') return false;
+      return facetValues(field.name).length > 0;
+    }),
+  );
+  const dateFields = $derived((type?.fields ?? []).filter((field) => field.type === 'date'));
+
+  function fieldOf(name: string): FieldDef | undefined {
+    return type?.fields.find((field) => field.name === name);
+  }
+
+  function valueLabel(field: string, value: string): string {
+    const definition = fieldOf(field);
+    if (definition?.type === 'enum') return definition.labels?.[value] ?? value;
+    if (definition?.type === 'ref') return resolve?.(value) ?? value;
+    return value;
+  }
+
+  const naming = $derived<FilterNaming>({
+    group: (field) =>
+      field === 'tags' ? messages.list.tags : field === 'folder' ? messages.list.folder : (fieldOf(field)?.label ?? field),
+    value: valueLabel,
+    unset: messages.list.unset,
+    other: messages.list.other,
+    pair: messages.list.pair,
+    range: (field, from, to) =>
+      from !== '' && to !== ''
+        ? messages.list.rangeBoth(field, from, to)
+        : from !== ''
+          ? messages.list.rangeFrom(field, from)
+          : messages.list.rangeTo(field, to),
+  });
+  const active = $derived(activeFilters(list, naming));
+  const showTags = $derived(
+    list.tags.length > 0 || (facets !== null && facets.tags.length > 0) || valueFields.length > 0 || dateFields.length > 0,
+  );
 
   interface FolderRow {
     path: string;
@@ -85,7 +140,7 @@
   const folders = $derived(flatten(collection.folders));
 </script>
 
-<div class="filters">
+<div class="filter-compact">
   <div class="filter-search">
     <input
       type="search"
@@ -96,99 +151,144 @@
     />
   </div>
 
-  {#if enumFields.length > 0 || list.tags.length > 0 || (facets && facets.tags.length > 0)}
-    <div class="filter-row" role="group" aria-label={messages.list.tags}>
-      <span class="filter-label">{messages.list.tags}</span>
-      <div class="chips">
-        {#each facets?.tags ?? [] as tag (tag.value)}
-          <button
-            type="button"
-            class="chip"
-            class:on={list.tags.includes(tag.value)}
-            aria-pressed={list.tags.includes(tag.value)}
-            onclick={() => onToggleTag(tag.value)}
-          >
-            {tag.value}<span class="chip-count">{formatCount(tag.count, i18n.lang)}</span>
-          </button>
-        {/each}
-      </div>
-    </div>
-  {/if}
-
-  {#each enumFields as field (field.name)}
-    <div class="filter-row" role="group" aria-label={field.label}>
-      <span class="filter-label">{field.label}</span>
-      <div class="chips">
-        {#each facetValues(field.name) as item (item.value)}
-          <button
-            type="button"
-            class="chip"
-            class:on={conditionOf(field.name).values.includes(item.value)}
-            aria-pressed={conditionOf(field.name).values.includes(item.value)}
-            onclick={() => onToggleValue(field.name, item.value)}
-          >
-            {enumLabel(field, item.value)}<span class="chip-count">{formatCount(item.count, i18n.lang)}</span>
-          </button>
-        {/each}
+  {#if active.length > 0}
+    <div class="chips filter-active">
+      {#each active as item (item.key)}
         <button
           type="button"
-          class="chip"
-          class:on={conditionOf(field.name).unset}
-          aria-pressed={conditionOf(field.name).unset}
-          onclick={() => onCondition(field.name, { unset: !conditionOf(field.name).unset })}
+          class="chip on"
+          title={item.text}
+          aria-label={messages.common.remove(item.text)}
+          onclick={() => onRemove(item.key)}
         >
-          {messages.list.unset}<span class="chip-count">{formatCount(facetUnset(field.name), i18n.lang)}</span>
+          {item.text}<span class="chip-remove" aria-hidden="true">×</span>
         </button>
-      </div>
-    </div>
-  {/each}
-
-  {#each dateFields as field (field.name)}
-    <div class="filter-row">
-      <span class="filter-label">{field.label}</span>
-      <div class="date-range">
-        <label>
-          <span class="visually-hidden">{messages.list.from}</span>
-          <input
-            type="date"
-            value={conditionOf(field.name).from}
-            aria-label={messages.list.from + ' ' + field.label}
-            onchange={(event) => onCondition(field.name, { from: event.currentTarget.value })}
-          />
-        </label>
-        <span aria-hidden="true">–</span>
-        <label>
-          <span class="visually-hidden">{messages.list.to}</span>
-          <input
-            type="date"
-            value={conditionOf(field.name).to}
-            aria-label={messages.list.to + ' ' + field.label}
-            onchange={(event) => onCondition(field.name, { to: event.currentTarget.value })}
-          />
-        </label>
-      </div>
-    </div>
-  {/each}
-
-  {#if folders.length > 0}
-    <div class="filter-row">
-      <span class="filter-label">{messages.list.folder}</span>
-      <select
-        value={list.folder ?? ''}
-        aria-label={messages.list.folder}
-        onchange={(event) => onFolder(event.currentTarget.value === '' ? undefined : event.currentTarget.value)}
-      >
-        <option value="">{messages.list.allFolders}</option>
-        {#each folders as folder (folder.path)}
-          <option value={folder.path}>{'　'.repeat(folder.depth)}{folder.path}</option>
-        {/each}
-      </select>
+      {/each}
     </div>
   {/if}
 
   {#if hasFilters(list)}
-    <div class="filter-row">
-      <button type="button" class="button ghost" onclick={onClear}>{messages.list.clear}</button>
-    </div>
+    <button type="button" class="button ghost small" onclick={onClear}>{messages.list.clear}</button>
   {/if}
+
+  <button
+    type="button"
+    class="button ghost small filter-toggle"
+    aria-expanded={expanded}
+    aria-controls={expanded ? 'filter-panel' : undefined}
+    aria-label={expanded ? messages.list.hideFilters : messages.list.showFilters}
+    onclick={() => (expanded = !expanded)}
+  >
+    {messages.list.filters}
+    {#if active.length > 0}<span class="chip-count">{formatCount(active.length, i18n.lang)}</span>{/if}
+  </button>
 </div>
+
+{#if expanded}
+  <div class="filters" id="filter-panel">
+    {#if showTags}
+      <div class="filter-row" role="group" aria-label={messages.list.tags}>
+        <span class="filter-label">{messages.list.tags}</span>
+        <div class="chips">
+          {#each facets?.tags ?? [] as tag (tag.value)}
+            <button
+              type="button"
+              class="chip"
+              class:on={list.tags.includes(tag.value)}
+              aria-pressed={list.tags.includes(tag.value)}
+              onclick={() => onToggleTag(tag.value)}
+            >
+              {tag.value}<span class="chip-count">{formatCount(tag.count, i18n.lang)}</span>
+            </button>
+          {/each}
+        </div>
+      </div>
+    {/if}
+
+    {#each valueFields as field (field.name)}
+      <div class="filter-row" role="group" aria-label={field.label}>
+        <span class="filter-label">{field.label}</span>
+        <div class="chips">
+          {#each facetValues(field.name) as item (item.value)}
+            {#if item.value !== ''}
+              <button
+                type="button"
+                class="chip"
+                class:on={conditionOf(field.name).values.includes(item.value)}
+                aria-pressed={conditionOf(field.name).values.includes(item.value)}
+                onclick={() => onToggleValue(field.name, item.value)}
+              >
+                {valueLabel(field.name, item.value)}<span class="chip-count">{formatCount(item.count, i18n.lang)}</span>
+              </button>
+            {/if}
+          {/each}
+          {#if field.type === 'enum'}
+            <!-- 枚举字段的兜底片是“其他”：没有值的，加上取值不在取值表里的，和看板的“其他”一栏是同一批文档。 -->
+            <button
+              type="button"
+              class="chip"
+              class:on={conditionOf(field.name).other}
+              aria-pressed={conditionOf(field.name).other}
+              onclick={() => onCondition(field.name, { other: !conditionOf(field.name).other })}
+            >
+              {messages.list.other}<span class="chip-count">{formatCount(facetOther(field.name), i18n.lang)}</span>
+            </button>
+          {:else}
+            <button
+              type="button"
+              class="chip"
+              class:on={conditionOf(field.name).unset}
+              aria-pressed={conditionOf(field.name).unset}
+              onclick={() => onCondition(field.name, { unset: !conditionOf(field.name).unset })}
+            >
+              {messages.list.unset}<span class="chip-count">{formatCount(facetUnset(field.name), i18n.lang)}</span>
+            </button>
+          {/if}
+        </div>
+      </div>
+    {/each}
+
+    {#each dateFields as field (field.name)}
+      <div class="filter-row">
+        <span class="filter-label">{field.label}</span>
+        <div class="date-range">
+          <label>
+            <span class="visually-hidden">{messages.list.from}</span>
+            <input
+              type="date"
+              value={conditionOf(field.name).from}
+              aria-label={messages.list.from + ' ' + field.label}
+              onchange={(event) => onCondition(field.name, { from: event.currentTarget.value })}
+            />
+          </label>
+          <span aria-hidden="true">–</span>
+          <label>
+            <span class="visually-hidden">{messages.list.to}</span>
+            <input
+              type="date"
+              value={conditionOf(field.name).to}
+              aria-label={messages.list.to + ' ' + field.label}
+              onchange={(event) => onCondition(field.name, { to: event.currentTarget.value })}
+            />
+          </label>
+        </div>
+      </div>
+    {/each}
+
+    {#if folders.length > 0}
+      <div class="filter-row">
+        <span class="filter-label">{messages.list.folder}</span>
+        <select
+          value={list.folder ?? ''}
+          aria-label={messages.list.folder}
+          onchange={(event) => onFolder(event.currentTarget.value === '' ? undefined : event.currentTarget.value)}
+        >
+          <option value="">{messages.list.allFolders}</option>
+          {#each folders as folder (folder.path)}
+            <option value={folder.path}>{'　'.repeat(folder.depth)}{folder.path}</option>
+          {/each}
+        </select>
+      </div>
+    {/if}
+  </div>
+{/if}

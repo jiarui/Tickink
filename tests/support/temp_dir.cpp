@@ -14,6 +14,7 @@ namespace tickink::test {
 const char* const kTaskType = R"yaml(label: { zh-CN: 任务, en: Task }
 bodyTemplate: |
   ## 描述
+sections: [描述, 验收标准]
 fields:
   title:
     type: string
@@ -37,8 +38,10 @@ fields:
     type: string
   parent:
     type: ref
+    of: task
   depends:
     type: refs
+    of: task
   estimate:
     type: number
   flagged:

@@ -51,3 +51,31 @@ export function docHref(id: string, anchor = '', base = basePath()): string {
   if (anchor !== '') params.set('anchor', anchor);
   return base + '/d?' + params.toString();
 }
+
+// 文档弹窗开在集合页上。doc 和 anchor 是路由层的参数：不进列表状态，也不进接口查询。
+export interface OpenDoc {
+  id: string;
+  anchor: string;
+}
+
+export function docOf(search: string): OpenDoc | null {
+  const params = new URLSearchParams(search);
+  const id = params.get('doc');
+  if (id === null || id === '') return null;
+  return { id, anchor: params.get('anchor') ?? '' };
+}
+
+// 把集合页地址里的文档换成一篇，传 null 就是不开文档。其余参数原样留着。
+export function withDoc(search: string, doc: OpenDoc | null): string {
+  const params = new URLSearchParams(search);
+  if (doc === null) {
+    params.delete('doc');
+    params.delete('anchor');
+  } else {
+    params.set('doc', doc.id);
+    if (doc.anchor !== '') params.set('anchor', doc.anchor);
+    else params.delete('anchor');
+  }
+  const text = params.toString();
+  return text === '' ? '' : '?' + text;
+}

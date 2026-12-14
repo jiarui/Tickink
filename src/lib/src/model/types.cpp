@@ -5,6 +5,7 @@ namespace tickink {
 std::string_view fieldName(FieldType type) {
     switch (type) {
         case FieldType::String: return "string";
+        case FieldType::Strings: return "strings";
         case FieldType::Number: return "number";
         case FieldType::Boolean: return "boolean";
         case FieldType::Date: return "date";
@@ -17,9 +18,9 @@ std::string_view fieldName(FieldType type) {
 }
 
 std::optional<FieldType> parseFieldType(std::string_view name) {
-    static const FieldType types[] = {FieldType::String, FieldType::Number, FieldType::Boolean,
-                                      FieldType::Date,   FieldType::Datetime, FieldType::Enum,
-                                      FieldType::Ref,    FieldType::Refs};
+    static const FieldType types[] = {FieldType::String,  FieldType::Strings, FieldType::Number,
+                                      FieldType::Boolean, FieldType::Date,    FieldType::Datetime,
+                                      FieldType::Enum,    FieldType::Ref,     FieldType::Refs};
     for (const FieldType type : types) {
         if (fieldName(type) == name) return type;
     }

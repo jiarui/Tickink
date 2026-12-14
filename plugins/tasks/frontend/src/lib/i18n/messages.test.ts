@@ -64,15 +64,15 @@ describe('message tables', () => {
     expect(en.home.count(2)).toBe('2 documents');
     expect(en.list.total(1)).toBe('1 document');
     expect(en.list.page(2, 1)).toBe('Page 2 · 1 document');
-    expect(en.board.unknownValues(1, 'state')).toContain('1 document has a "state"');
-    expect(en.board.unknownValues(3, 'state')).toContain('3 documents have a "state"');
+    expect(en.board.hiddenLane('Done', 1)).toContain('holds 1 document and is hidden');
+    expect(en.board.hiddenLane('Done', 3)).toContain('holds 3 documents and is hidden');
   });
 
   it('format counts through Intl.NumberFormat in both tables', () => {
     expect(zhCN.home.count(1)).toBe('1 篇文档');
     expect(zhCN.home.count(12345)).toBe('12,345 篇文档');
     expect(zhCN.list.page(2, 30)).toBe('第 2 页 · 共 30 篇');
-    expect(zhCN.board.unknownValues(2, '状态')).toContain('2 篇文档的“状态”');
+    expect(zhCN.board.hiddenLane('已完成', 12345)).toContain('“已完成”里有 12,345 篇文档');
     expect(en.board.conflictMany(['A', 'B'])).toContain('A, B');
     expect(zhCN.board.conflictMany(['甲', '乙'])).toContain('甲、乙');
   });

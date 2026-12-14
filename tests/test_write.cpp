@@ -163,6 +163,42 @@ TEST_CASE("create refuses to write an invalid document") {
     CHECK(catchError([&] { library.create("nope", "", {}); })->code == errors::kCollectionNotFound);
 }
 
+TEST_CASE("a strings field is written as a list, and a single value from an older file still reads as one item") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("types/task.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  assignee: { type: strings }\n");
+    dir.write("tasks/T-0001.md", test::task("T-0001", "assignee: alice\n", ""));
+    Library library(dir.path);
+
+    const auto before = library.document("T-0001", true);
+    CHECK_FALSE(before->hasErrors());
+
+    // 加一个人：只动这一个键块，单个值的写法顺势换成列表。
+    const Library::DocumentContent added =
+        library.patch("T-0001", fields({{"assignee", strings({"alice", "bob"})}}), before->rev);
+    CHECK(dir.read("tasks/T-0001.md") == "---\ntype: task\ntitle: 任务 T-0001\nassignee: [alice, bob]\n---\n");
+
+    // 清空就是删掉这个键。
+    library.patch("T-0001", fields({{"assignee", std::nullopt}}), added.data->rev);
+    CHECK(dir.read("tasks/T-0001.md") == "---\ntype: task\ntitle: 任务 T-0001\n---\n");
+
+    // 新建时给的列表照原样写进去，一个人的也写成列表。
+    library.create("tasks", "", {{"title", text("多人")}, {"assignee", strings({"carol"})}});
+    CHECK(dir.read("tasks/T-0002.md") == "---\ntype: task\ntitle: 多人\nassignee: [carol]\n---\n");
+
+    // 里面有空项的不收，文件不动。
+    const auto current = library.document("T-0002", true);
+    const auto bad = catchError([&] {
+        library.patch("T-0002", fields({{"assignee", strings({"carol", ""})}}), current->rev);
+    });
+    REQUIRE(bad);
+    CHECK(bad->code == errors::kDocInvalid);
+    CHECK(dir.read("tasks/T-0002.md") == "---\ntype: task\ntitle: 多人\nassignee: [carol]\n---\n");
+}
+
 TEST_CASE("create puts the document in the folder it was given") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);

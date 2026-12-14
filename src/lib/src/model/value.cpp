@@ -29,6 +29,17 @@ std::optional<std::vector<std::string>> ConfigValue::stringList() const {
     return out;
 }
 
+std::optional<std::vector<std::string>> ConfigValue::stringItems() const {
+    std::vector<std::string> out;
+    if (!forEachStringItem([&](std::string_view item) {
+            out.emplace_back(item);
+            return true;
+        })) {
+        return std::nullopt;
+    }
+    return out;
+}
+
 const ConfigValue* ConfigValue::find(std::string_view key) const {
     if (kind != Kind::Mapping) return nullptr;
     for (const auto& entry : mapping) {
