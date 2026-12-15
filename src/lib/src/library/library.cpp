@@ -95,7 +95,7 @@ render::LinkTarget resolveTarget(const LibraryState& state, const DocumentData& 
     // 2. 形如“编号.md”，而且这个编号存在。这一步在全库范围内找。
     if (path.size() > 3 && path.compare(path.size() - 3, 3, ".md") == 0 && path.find('/') == std::string_view::npos) {
         const std::string number(path.substr(0, path.size() - 3));
-        if (state.byId.count(number) != 0) return document(std::move(number));
+        if (state.skeleton->byId.count(number) != 0) return document(std::move(number));
     }
 
     // 3 和 4. 以 / 开头的相对知识库根，其余相对当前文件所在目录。走出知识库的直接算不可用。
@@ -110,8 +110,8 @@ render::LinkTarget resolveTarget(const LibraryState& state, const DocumentData& 
         }
     }
 
-    const auto byPath = state.byPath.find(resolved);
-    if (byPath != state.byPath.end()) return document(state.docs[byPath->second]->id);
+    const auto byPath = state.skeleton->byPath.find(resolved);
+    if (byPath != state.skeleton->byPath.end()) return document(state.docs[byPath->second]->id);
 
     return unavailable();
 }
@@ -151,15 +151,15 @@ LibraryInfo Library::info(bool refresh) {
     LibraryInfo out;
     out.path = rootDisplay_;
     out.name = rootName_;
-    out.issues = state->configIssues;
-    for (const auto& entry : state->collections) out.collections.push_back(entry.second);
+    out.issues = state->skeleton->configIssues;
+    for (const auto& entry : state->skeleton->collections) out.collections.push_back(entry.second);
     return out;
 }
 
 std::vector<TypeDef> Library::types(bool refresh) {
     const std::shared_ptr<const LibraryState> state = fresh(refresh);
     std::vector<TypeDef> out;
-    for (const auto& entry : state->types) out.push_back(entry.second);
+    for (const auto& entry : state->skeleton->types) out.push_back(entry.second);
     return out;
 }
 
@@ -180,16 +180,18 @@ CollectionDef Library::collection(const std::string& name, bool refresh) {
 
 std::shared_ptr<const DocumentData> Library::document(const DocId& id, bool refresh) {
     const std::shared_ptr<const LibraryState> state = fresh(refresh);
-    const auto it = state->byId.find(id);
-    if (it == state->byId.end()) throwError(errors::kDocNotFound, "document does not exist: " + id, {{"id", id}});
+    const auto it = state->skeleton->byId.find(id);
+    if (it == state->skeleton->byId.end()) {
+        throwError(errors::kDocNotFound, "document does not exist: " + id, {{"id", id}});
+    }
     return state->docs[it->second];
 }
 
 Library::DocumentContent Library::readDocument(const DocId& id, bool refresh) {
     for (int attempt = 0; attempt < 2; ++attempt) {
         const std::shared_ptr<const LibraryState> state = fresh(refresh || attempt > 0);
-        const auto it = state->byId.find(id);
-        if (it == state->byId.end()) {
+        const auto it = state->skeleton->byId.find(id);
+        if (it == state->skeleton->byId.end()) {
             throwError(errors::kDocNotFound, "document does not exist: " + id, {{"id", id}});
         }
         const std::shared_ptr<const DocumentData> data = state->docs[it->second];
@@ -211,8 +213,10 @@ Library::DocumentContent Library::readDocument(const DocId& id, bool refresh) {
 
 Rendered Library::render(const DocId& id, const std::optional<std::string>& markdown) {
     const std::shared_ptr<const LibraryState> state = fresh(false);
-    const auto it = state->byId.find(id);
-    if (it == state->byId.end()) throwError(errors::kDocNotFound, "document does not exist: " + id, {{"id", id}});
+    const auto it = state->skeleton->byId.find(id);
+    if (it == state->skeleton->byId.end()) {
+        throwError(errors::kDocNotFound, "document does not exist: " + id, {{"id", id}});
+    }
     const DocumentData& doc = *state->docs[it->second];
 
     std::string text = markdown ? *markdown : readDocument(id, false).body;
@@ -230,7 +234,7 @@ Rendered Library::render(const DocId& id, const std::optional<std::string>& mark
 std::vector<std::shared_ptr<const DocumentData>> Library::backlinks(const DocId& id) {
     // 第一版返回空数组，为笔记呈现的双链面板预留。
     const std::shared_ptr<const LibraryState> state = fresh(false);
-    if (state->byId.count(id) == 0) {
+    if (state->skeleton->byId.count(id) == 0) {
         throwError(errors::kDocNotFound, "document does not exist: " + id, {{"id", id}});
     }
     return {};

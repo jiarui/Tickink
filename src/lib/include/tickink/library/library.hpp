@@ -171,8 +171,14 @@ private:
     // previous 是上一份快照：这次重扫什么都没发现的话，直接沿用它。
     std::shared_ptr<const LibraryState> scan(const std::shared_ptr<const LibraryState>& previous);
 
-    // 落盘之后把这个文件从解析缓存里去掉：重扫靠修改时间和大小判断变化，
-    // 同步盘和 FAT 的时间精度会让等长改写被漏掉。
+    // 写路径落盘之后调用：这一篇换进快照，它的缓存条目换成刚写下的内容。重扫时间不动，
+    // 紧跟着的读请求直接拿到新快照，下一次重扫看到的是文件没变。
+    // 换不成时返回 false（文件的状态取不到，或者快照里已经不是写之前的那一篇），调用处退回 forget。
+    bool applyWritten(const DocumentData& old, std::string_view text,
+                      std::shared_ptr<const frontmatter::Parsed> parsed);
+
+    // 把这个文件从解析缓存里去掉，下一次重扫一定重新读它。删除和换不成的保存用它：
+    // 重扫靠修改时间和大小判断变化，同步盘和 FAT 的时间精度会让等长改写被漏掉。
     void forget(const std::string& relPath);
     // 覆盖或删除之前的本地副本。deleting 为真时不受 10 分钟窗口限制。失败只记日志。
     void backupBeforeChange(const std::string& relPath, std::string_view content, bool deleting);

@@ -236,7 +236,7 @@ std::shared_ptr<DocumentData> checkCandidate(const std::string& text, const std:
     if (!doc->frontmatter->split.ok || doc->frontmatter->broken()) {
         throwError(errors::kInternal, "the engine produced a frontmatter it cannot read back: " + path);
     }
-    validateDocument(*doc, collection, type, state.numberCount);
+    validateDocument(*doc, collection, type, state.skeleton->numberCount);
     return doc;
 }
 
@@ -345,8 +345,10 @@ Library::DocumentContent Library::create(
         }
 
         const std::shared_ptr<const LibraryState> after = fresh(true);
-        const auto found = after->byPath.find(path);
-        if (found == after->byPath.end()) throwError(errors::kInternal, "the new document did not appear: " + path);
+        const auto found = after->skeleton->byPath.find(path);
+        if (found == after->skeleton->byPath.end()) {
+            throwError(errors::kInternal, "the new document did not appear: " + path);
+        }
         return readDocument(after->docs[found->second]->id, false);
     }
 
@@ -364,9 +366,12 @@ Library::DocumentContent Library::patch(const DocId& id, const DocEdit& edit, co
 
     std::lock_guard<std::mutex> writeLock(writeMutex_);
 
-    const std::shared_ptr<const LibraryState> state = fresh(true);
-    const auto found = state->byId.find(id);
-    if (found == state->byId.end()) {
+    // 快照按节流取，最多是两秒前的：外部刚建出来或者挪过来的文档可能还不在里面，找不到再强制重扫。
+    // rev 是和磁盘上刚读到的内容比的，不靠重扫来保证。
+    std::shared_ptr<const LibraryState> state = fresh(false);
+    if (!state->skeleton->byId.contains(id)) state = fresh(true);
+    const auto found = state->skeleton->byId.find(id);
+    if (found == state->skeleton->byId.end()) {
         throwError(errors::kDocNotFound, "document does not exist: " + id, {{"id", id}});
     }
     const std::shared_ptr<const DocumentData> doc = state->docs[found->second];
@@ -450,7 +455,7 @@ Library::DocumentContent Library::patch(const DocId& id, const DocEdit& edit, co
     original->path = doc->path;
     original->collection = doc->collection;
     original->frontmatter = std::make_shared<const frontmatter::Parsed>(parsed);
-    validateDocument(*original, *collection, type, state->numberCount);
+    validateDocument(*original, *collection, type, state->skeleton->numberCount);
 
     const std::vector<std::string> before = errorKeys(original->issues);
     const std::vector<std::string> after = errorKeys(candidate->issues);
@@ -472,10 +477,13 @@ Library::DocumentContent Library::patch(const DocId& id, const DocEdit& edit, co
         throwError(errors::kWriteFailed, "cannot write the document: " + errorText(ec), {{"id", id}});
     }
 
-    // 落盘之后不重扫：返回值用刚校验过的候选，下一次请求再重扫。
-    // 5000 篇上重建一次索引要好几十毫秒，而自动保存每 800 ms 就可能来一次；文件名没变，
-    // 旧文档上那些和文件内容无关的字段（id、编号、比较键、子文件夹）可以直接沿用。
-    forget(doc->path);
+    // 落盘之后不重扫：这一篇已经换进快照，紧跟着的读请求就看得到它，下一次重扫看到的也是文件没变。
+    // 返回值用刚校验过的候选；文件名没变，旧文档上那些和文件内容无关的字段可以直接沿用。
+    if (!applyWritten(*doc, edited.text, candidate->frontmatter)) {
+        forget(doc->path);
+        std::lock_guard<std::mutex> lock(mutex_);
+        scannedAt_ = std::chrono::steady_clock::time_point{};
+    }
     candidate->id = doc->id;
     candidate->number = doc->number;
     candidate->folder = doc->folder;
@@ -488,10 +496,6 @@ Library::DocumentContent Library::patch(const DocId& id, const DocEdit& edit, co
     out.type = *type;
     out.body = body ? *body : std::string(oldBody);
     out.raw = std::move(edited.text);
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        scannedAt_ = std::chrono::steady_clock::time_point{};
-    }
     return out;
 }
 
@@ -499,8 +503,8 @@ void Library::remove(const DocId& id, const std::string& rev) {
     std::lock_guard<std::mutex> writeLock(writeMutex_);
 
     const std::shared_ptr<const LibraryState> state = fresh(true);
-    const auto found = state->byId.find(id);
-    if (found == state->byId.end()) {
+    const auto found = state->skeleton->byId.find(id);
+    if (found == state->skeleton->byId.end()) {
         throwError(errors::kDocNotFound, "document does not exist: " + id, {{"id", id}});
     }
     const std::shared_ptr<const DocumentData> doc = state->docs[found->second];

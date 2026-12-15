@@ -141,8 +141,8 @@ std::string Library::uploadAttachment(const DocId& id, std::string_view name, st
     std::lock_guard<std::mutex> writeLock(writeMutex_);
 
     const std::shared_ptr<const LibraryState> state = fresh(true);
-    const auto found = state->byId.find(id);
-    if (found == state->byId.end()) {
+    const auto found = state->skeleton->byId.find(id);
+    if (found == state->skeleton->byId.end()) {
         throwError(errors::kDocNotFound, "document does not exist: " + id, {{"id", id}});
     }
     const std::shared_ptr<const DocumentData> doc = state->docs[found->second];

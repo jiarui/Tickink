@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "support/describe.hpp"
 #include "support/temp_dir.hpp"
 #include "tickink/library/library.hpp"
 #include "tickink/model/error.hpp"
@@ -497,6 +498,91 @@ TEST_CASE("changes made outside are picked up by the next rescan") {
 
     dir.remove("tasks/T-0002.md");
     CHECK_THROWS_AS(library.document("T-0002", true), tickink::Error);
+}
+
+TEST_CASE("documents edited in place are swapped into the index, and the result equals a full rebuild") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    // 形形色色的文档：带引用和标签的、在子文件夹里的、文件名不合格的、原本就有错的、引用悬空的。
+    dir.write("tasks/T-0001.md", "---\ntype: task\ntitle: 登录\nstate: todo\nparent: T-0002\ntags: [frontend, auth]\n---\n\n正文\n");
+    dir.write("tasks/T-0002.md", test::task("T-0002", "state: doing\n"));
+    dir.write("tasks/官网改版/T-0003.md", test::task("T-0003", "state: done\npriority: low\n"));
+    dir.write("tasks/会议记录.md", "---\ntype: task\ntitle: 会议\nstate: doing\n---\n");
+    dir.write("tasks/T-0004.md", test::task("T-0004", "state: pending\n"));
+    dir.write("tasks/T-0005.md", test::task("T-0005", "depends: [T-0002, T-9999]\n"));
+
+    Library library(dir.path);
+    const std::vector<std::string> ids = list(library, "tasks");
+    REQUIRE(ids.size() == 6);
+
+    // 外部改了五篇，文件名都没动。
+    dir.write("tasks/T-0001.md", "---\ntype: task\ntitle: 改过的标题\nstate: done\nparent: T-7777\ntags: [backend]\n---\n\n正文\n");
+    dir.write("tasks/T-0002.md", "---\ntype: task\nstate: doing\n---\n\n正文\n");  // 必填的 title 没了
+    dir.write("tasks/官网改版/T-0003.md", test::task("T-0003", "state: done\nfoo: bar\n"));  // 类型没声明的键
+    dir.write("tasks/会议记录.md", "---\ntype: task\ntitle: 会议\nstate: doing\n\n正文\n");  // frontmatter 没有收尾
+    dir.write("tasks/T-0004.md", test::task("T-0004", "state: doing\n"));  // 原来的错改好了
+
+    library.info(true);
+
+    // 位置和顺序都不变。
+    CHECK(list(library, "tasks") == ids);
+    const auto first = library.document("T-0001", false);
+    CHECK(first->title == "改过的标题");
+    CHECK(first->tags == std::vector<std::string>{"backend"});
+    REQUIRE(find(first->issues, issue_code::kDocRefNotFound) != nullptr);
+    REQUIRE(find(library.document("T-0002", false)->issues, issue_code::kDocFieldRequired) != nullptr);
+    REQUIRE(find(library.document("T-0003", false)->issues, issue_code::kDocKeyUndeclared) != nullptr);
+    CHECK_FALSE(library.document("~tasks/会议记录.md", false)->editable);
+    CHECK(library.document("T-0004", false)->issues.empty());
+    REQUIRE(find(library.document("T-0005", false)->issues, issue_code::kDocRefNotFound) != nullptr);
+
+    // 和全量重建逐字段相同：另一个实例从零加载同一个库。
+    const auto swapped = test::describeAll(library, "tasks");
+    Library rebuilt(dir.path);
+    CHECK(swapped == test::describeAll(rebuilt, "tasks"));
+
+    // 同一个实例里后来真的全量重建一次（有文件新增），原来那六篇还是一样的。
+    dir.write("tasks/T-0006.md", test::task("T-0006"));
+    const auto afterRebuild = test::describeAll(library, "tasks");
+    REQUIRE(afterRebuild.size() == 7);
+    for (std::size_t i = 0; i < 5; ++i) CHECK(afterRebuild[i] == swapped[i]);
+    CHECK(afterRebuild[6] == swapped[5]);
+}
+
+TEST_CASE("added, removed and reconfigured files still rebuild the whole index") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001", "state: todo\n"));
+    dir.write("tasks/T-0002.md", test::task("T-0002"));
+    dir.write("tasks/官网改版/T-0003.md", test::task("T-0003", "state: done\ndepends: [T-0002]\n"));
+    Library library(dir.path);
+
+    // 先原地改一篇，走换入那条路。之后的增删和配置变化不能被它带偏。
+    dir.write("tasks/T-0001.md", test::task("T-0001", "state: doing\n"));
+    CHECK(library.document("T-0001", true)->find("state")->value.text == "doing");
+    CHECK(library.document("T-0001", false)->issues.empty());
+
+    // 引用的目标被挪走：引用它的那一篇要报出悬空的引用，列表里也没有它了。
+    dir.remove("tasks/T-0002.md");
+    CHECK(list(library, "tasks") == std::vector<std::string>{"T-0001", "T-0003"});
+    REQUIRE(find(library.document("T-0003", false)->issues, issue_code::kDocRefNotFound) != nullptr);
+
+    // 加回来，警告消失。
+    dir.write("tasks/T-0002.md", test::task("T-0002"));
+    CHECK(list(library, "tasks") == std::vector<std::string>{"T-0001", "T-0002", "T-0003"});
+    CHECK(library.document("T-0003", false)->issues.empty());
+
+    // 类型文件变了：每一篇都按新类型重新校验，不只是刚才碰过的那些。
+    dir.write("types/task.yaml",
+              "fields:\n  title:\n    type: string\n  state:\n    type: enum\n    values: [todo, doing]\n  depends:\n    type: refs\n");
+    library.info(true);
+    REQUIRE(find(library.document("T-0003", false)->issues, issue_code::kDocFieldInvalid) != nullptr);
+    CHECK(find(library.document("T-0001", false)->issues, issue_code::kDocFieldInvalid) == nullptr);
+
+    // 集合配置变了：前缀改掉，所有编号都对不上，id 全部退回路径型。
+    dir.write("tasks/collection.yaml", "type: task\nidPrefix: X\n");
+    CHECK(list(library, "tasks") ==
+          std::vector<std::string>{"~tasks/T-0001.md", "~tasks/T-0002.md", "~tasks/官网改版/T-0003.md"});
 }
 
 TEST_CASE("things that do not exist raise the documented errors") {

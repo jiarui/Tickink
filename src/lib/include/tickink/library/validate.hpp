@@ -15,12 +15,12 @@
 
 namespace tickink {
 
-// 一次重扫得到的完整快照。换掉整个快照就等于换掉索引。
-struct LibraryState {
+// 快照的骨架：只取决于文件名和配置的那部分。已有的文档改了内容时它不变，新旧快照共用一份，
+// 换的只有 docs 里那几篇，所以它建好之后不再改。
+struct LibrarySkeleton {
     std::map<std::string, TypeDef> types;
     std::map<std::string, CollectionDef> collections;
     std::vector<Issue> configIssues;  // 类型和集合配置的问题
-    std::vector<std::shared_ptr<const DocumentData>> docs;  // 按集合名、id 排好序
     std::unordered_map<std::string, std::size_t> byId;      // id → docs 的下标
     std::unordered_map<std::string, std::size_t> byPath;    // 相对路径 → docs 的下标
     // 每个编号在全库出现了几次。校验 ref 和判断撞号都用它；写路径校验候选文档时也读它。
@@ -28,6 +28,15 @@ struct LibraryState {
 
     const CollectionDef* collection(const std::string& name) const;
     const TypeDef* type(const std::string& name) const;
+};
+
+// 一次重扫得到的完整快照。换掉整个快照就等于换掉索引。
+struct LibraryState {
+    std::shared_ptr<const LibrarySkeleton> skeleton;
+    std::vector<std::shared_ptr<const DocumentData>> docs;  // 按集合名、id 排好序
+
+    const CollectionDef* collection(const std::string& name) const { return skeleton->collection(name); }
+    const TypeDef* type(const std::string& name) const { return skeleton->type(name); }
 };
 
 // 扫描过程中攒下来的中间结果，交给 finalizeState 收尾。
@@ -43,6 +52,12 @@ struct Collected {
     std::map<std::string, CollectionConfig> configs;
     std::vector<Issue> issues;
 };
+
+// 从一篇文档的解析结果建出索引里的条目：定 id、按类型校验、算比较键。
+// 结果只取决于这个文件的内容和路径、它所在集合的配置、类型的定义和全库的编号计数，和别的文档的内容无关。
+// 所以只改了一篇的时候，重扫和写路径都用它单独重建这一篇，不必重建整个快照。
+// 传进来的骨架要有齐的 types、collections、numberCount。
+std::shared_ptr<const DocumentData> buildDocument(const LibrarySkeleton& skeleton, PendingDoc pending);
 
 // 扫描收尾：集合之间以及集合和类型之间的交叉检查，给文档定 id、做校验、建索引。
 void finalizeState(LibraryState& state, Collected collected, std::vector<PendingDoc> docs);

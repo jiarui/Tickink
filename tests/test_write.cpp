@@ -12,10 +12,12 @@
 #include <utility>
 #include <vector>
 
+#include "support/describe.hpp"
 #include "support/temp_dir.hpp"
 #include "tickink/library/library.hpp"
 #include "tickink/model/document.hpp"
 #include "tickink/model/error.hpp"
+#include "tickink/model/issue.hpp"
 #include "tickink/model/scalar.hpp"
 #include "tickink/platform/file.hpp"
 #include "tickink/platform/path.hpp"
@@ -97,6 +99,28 @@ std::string withoutManagedTimes(std::string text) {
 const char* const kDoc =
     "---\ntype: task\ntitle: 登录\nstate: doing\ncreated: 2026-12-01T00:00:00Z\n"
     "updated: 2026-12-01T00:00:00Z\n---\n\n正文\n";
+
+// tasks 集合里 state 是某个取值的文档。
+Query withState(std::string_view state) {
+    Query query;
+    query.collection = "tasks";
+    Condition condition;
+    condition.field = "state";
+    condition.values.emplace_back(state);
+    query.conditions.push_back(std::move(condition));
+    return query;
+}
+
+// 聚合里某个字段某个取值的计数。
+std::size_t countOf(const Facets& facets, std::string_view field, std::string_view value) {
+    for (const FieldFacet& facet : facets.fields) {
+        if (facet.field != field) continue;
+        for (const FacetValue& entry : facet.values) {
+            if (entry.value == value) return entry.count;
+        }
+    }
+    return 0;
+}
 
 }  // namespace
 
@@ -834,4 +858,167 @@ TEST_CASE("deleting a field removes the key and does not refill its default") {
     library.patch("T-0001", fields({{"state", text("doing")}}), cleared.data->rev);
     CHECK(withoutManagedTimes(dir.read("tasks/T-0001.md")) ==
           "---\ntype: task\ntitle: 任务\npriority: high\nstate: doing\n---\n");
+}
+
+TEST_CASE("a saved document is in the index right away, without a rescan") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", kDoc);
+    Library library(dir.path);
+
+    std::string rev = library.document("T-0001", false)->rev;
+    rev = library.patch("T-0001", fields({{"state", text("done")}, {"title", text("做完登录")}}), rev).data->rev;
+
+    // 都不强制重扫：读请求走节流，拿到的是保存时换进快照的那一篇。筛选和聚合跟着它走。
+    const auto doc = library.document("T-0001", false);
+    CHECK(doc->rev == rev);
+    CHECK(doc->title == "做完登录");
+    CHECK(doc->find("state")->value.text == "done");
+    CHECK(library.readDocument("T-0001", false).body == "\n正文\n");
+    CHECK(library.query(withState("done"), false).total == 1);
+    CHECK(library.query(withState("doing"), false).total == 0);
+
+    Query all;
+    all.collection = "tasks";
+    const Facets facets = library.facets(all, false);
+    CHECK(countOf(facets, "state", "done") == 1);
+    CHECK(countOf(facets, "state", "doing") == 0);
+
+    // 连着再存，正文和字段一起：上一笔返回的 rev 直接能用，不用等重扫。
+    Library::DocEdit edit;
+    edit.body = "## 新正文\n";
+    edit.fields.emplace_back("state", text("todo"));
+    edit.hasFields = true;
+    rev = library.patch("T-0001", edit, rev).data->rev;
+    CHECK(library.document("T-0001", false)->rev == rev);
+    CHECK(library.document("T-0001", false)->find("state")->value.text == "todo");
+    CHECK(library.readDocument("T-0001", false).body == "## 新正文\n");
+    CHECK(library.query(withState("todo"), false).total == 1);
+    CHECK(countOf(library.facets(all, false), "state", "todo") == 1);
+    const std::string swapped = test::describe(*library.document("T-0001", false));
+
+    // 强制重扫读的是同一个文件：换进去的那一篇要和重新读出来的一模一样。
+    library.info(true);
+    CHECK(test::describe(*library.document("T-0001", false)) == swapped);
+}
+
+TEST_CASE("a document with an unusable file name keeps its file-name problem after a save") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/会议记录.md", "---\ntype: task\ntitle: 会议\nstate: doing\n---\n");
+    Library library(dir.path);
+    const std::string id = "~tasks/会议记录.md";
+
+    const std::string rev = library.document(id, false)->rev;
+    library.patch(id, fields({{"state", text("done")}}), rev);
+
+    // 文件名的错误以前靠下一次重扫补回来。换进快照的那一篇自己就带着它，和重新读出来的一样。
+    const auto doc = library.document(id, false);
+    CHECK(doc->find("state")->value.text == "done");
+    REQUIRE(doc->hasErrors());
+    const std::string swapped = test::describe(*doc);
+    library.info(true);
+    CHECK(test::describe(*library.document(id, false)) == swapped);
+}
+
+TEST_CASE("saving a document the snapshot has not seen yet rescans first") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", kDoc);
+    Library library(dir.path);
+
+    const std::string rev = library.document("T-0001", false)->rev;
+    // 外部把文件挪成了另一个编号。重扫有节流，快照里还没有 T-0005；rev 是内容的哈希，挪动不改它。
+    std::filesystem::rename(dir.file("tasks/T-0001.md"), dir.file("tasks/T-0005.md"));
+    const Library::DocumentContent saved = library.patch("T-0005", fields({{"state", text("done")}}), rev);
+    CHECK(saved.data->id == "T-0005");
+    CHECK(dir.read("tasks/T-0005.md").find("state: done\n") != std::string::npos);
+    CHECK_FALSE(std::filesystem::exists(dir.file("tasks/T-0001.md")));
+
+    // 旧编号已经不在了，强制重扫之后也找不到。
+    CHECK(catchError([&] { library.patch("T-0001", fields({{"state", text("todo")}}), rev); })->code ==
+          errors::kDocNotFound);
+}
+
+TEST_CASE("saves and rescans running together keep the index in step with the disk") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    // 每个线程负责自己的一批文档，照前端的用法：读当前的 rev，再保存。
+    constexpr int kDocs = 40;
+    constexpr int kWriters = 4;
+    constexpr int kRounds = 2;
+    const char* const values[] = {"todo", "doing", "done"};
+    for (int number = 1; number <= kDocs; ++number) {
+        char name[64] = {};
+        std::snprintf(name, sizeof name, "tasks/T-%04d.md", number);
+        dir.write(name, test::task(name, "state: todo\n"));
+        // 刚写出来的文件在“修改时间窗口”里，每次重扫都要重读一遍。拨到一小时前，像真实的库：
+        // 之后只有刚保存过的那一篇会被重读。
+        std::filesystem::last_write_time(dir.file(name), std::filesystem::file_time_type::clock::now() -
+                                                              std::chrono::hours(1));
+    }
+    Library library(dir.path);
+    library.info(true);
+
+    const auto idOf = [](int number) {
+        char id[16] = {};
+        std::snprintf(id, sizeof id, "T-%04d", number);
+        return std::string(id);
+    };
+
+    std::atomic<bool> done{false};
+    std::atomic<int> failed{0};
+    const auto write = [&](int index) {
+        for (int round = 0; round < kRounds; ++round) {
+            for (int number = index + 1; number <= kDocs; number += kWriters) {
+                try {
+                    const std::string id = idOf(number);
+                    const std::string rev = library.document(id, false)->rev;
+                    library.patch(id, fields({{"state", text(values[round % 3])}}), rev);
+                } catch (const Error&) {
+                    // 快照要是落后于磁盘，读到的是旧 rev，保存就成了冲突。
+                    ++failed;
+                }
+            }
+        }
+    };
+    // 读的线程强制重扫、再读一篇，和保存抢同一把重扫锁。读到的 rev 必须和盘上的内容对得上。
+    const auto read = [&] {
+        Query query;
+        query.collection = "tasks";
+        query.pageSize = 500;
+        int number = 1;
+        while (!done.load()) {
+            try {
+                library.info(true);
+                if (library.query(query, false).total != static_cast<std::size_t>(kDocs)) ++failed;
+                const Library::DocumentContent content = library.readDocument(idOf(number), false);
+                if (revToString(hashContent(content.raw)) != content.data->rev) ++failed;
+            } catch (const Error&) {
+                ++failed;
+            }
+            // 这里要的是和保存交错，不是把重扫锁压满：保存写完之后要拿着它发布快照，读的不歇手保存就一直排队。
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            number = number % kDocs + 1;
+        }
+    };
+
+    std::vector<std::thread> threads;
+    for (int index = 0; index < kWriters; ++index) threads.emplace_back(write, index);
+    threads.emplace_back(read);
+    threads.emplace_back(read);
+    for (int index = 0; index < kWriters; ++index) threads[static_cast<std::size_t>(index)].join();
+    done.store(true);
+    threads[static_cast<std::size_t>(kWriters)].join();
+    threads[static_cast<std::size_t>(kWriters) + 1].join();
+    CHECK(failed.load() == 0);
+
+    // 都停下来之后强制重扫：每一篇都是盘上的最后一次保存。
+    for (int number = 1; number <= kDocs; ++number) {
+        INFO(number);
+        const std::string id = idOf(number);
+        const auto doc = library.document(id, true);
+        CHECK(doc->find("state")->value.text == values[(kRounds - 1) % 3]);
+        CHECK(revToString(hashContent(library.readDocument(id, false).raw)) == doc->rev);
+    }
 }

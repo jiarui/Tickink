@@ -166,7 +166,7 @@ std::vector<std::string> attachmentDirectories(const LibraryState& state, const 
 
 std::vector<std::string> allAttachmentDirectories(const LibraryState& state) {
     std::vector<std::string> dirs{"files"};
-    for (const auto& entry : state.types) {
+    for (const auto& entry : state.skeleton->types) {
         if (!entry.second.attachments) continue;
         const std::string& dir = *entry.second.attachments;
         if (std::find(dirs.begin(), dirs.end(), dir) == dirs.end()) dirs.push_back(dir);
@@ -209,11 +209,70 @@ void validateDocument(DocumentData& doc, const CollectionDef& collection, const 
     std::sort(doc.issues.begin(), doc.issues.end(), docIssueLess);
 }
 
+std::shared_ptr<const DocumentData> buildDocument(const LibrarySkeleton& skeleton, PendingDoc pending) {
+    auto doc = std::make_shared<DocumentData>();
+    doc->path = std::move(pending.path);
+    doc->collection = std::move(pending.collection);
+    doc->rev = revToString(pending.rev);
+    doc->frontmatter = std::move(pending.parsed);
+
+    // 文档只会从集合的目录里收上来，它的集合一定在。
+    const CollectionDef& collection = *skeleton.collection(doc->collection);
+
+    // 子文件夹：相对集合根的路径。
+    const std::string_view parent = parentDir(doc->path);
+    doc->folder = parent.size() > collection.name.size()
+                      ? std::string(parent.substr(collection.name.size() + 1))
+                      : std::string();
+
+    validateDocument(*doc, collection, skeleton.type(collection.typeName), skeleton.numberCount);
+
+    // 编号和 id：取决于文件名，validateDocument 不管这一层。
+    const std::string stem(stemOf(doc->path));
+    const std::optional<DocNumber> number = parseDocNumber(stem);
+    std::string id = number ? stem : std::string();
+    if (!number) {
+        doc->issues.push_back(Issue::error(issue_code::kDocIdInvalid, doc->path, 0,
+                                            "file name is not a document number")
+                                  .with("name", stem + ".md"));
+    } else if (!collection.idPrefix.empty() && number->prefix != collection.idPrefix) {
+        doc->issues.push_back(Issue::error(issue_code::kDocPrefixMismatch, doc->path, 0,
+                                           "the prefix in the file name differs from the collection's idPrefix")
+                                  .with("expected", collection.idPrefix)
+                                  .with("actual", number->prefix));
+        id.clear();
+    } else if (const auto counted = skeleton.numberCount.find(stem);
+               counted != skeleton.numberCount.end() && counted->second > 1) {
+        doc->issues.push_back(
+            Issue::error(issue_code::kDocIdDuplicate, doc->path, 0, "another document has the same number")
+                .with("id", stem));
+        id.clear();
+    }
+    doc->number = id;
+    doc->id = id.empty() ? pathDocId(doc->path) : id;
+    // 比较键：编号的序号补齐成等长，按字节比较就等于按“前缀加序号数值”比较；
+    // 路径型 id 以 ~ 开头，比所有编号的字符都大，自然排在后面。
+    doc->sortKey = doc->id;
+    if (!id.empty() && number->digits.size() < kSortDigits) {
+        doc->sortKey = number->prefix;
+        doc->sortKey += '-';
+        doc->sortKey.append(kSortDigits - number->digits.size(), '0');
+        doc->sortKey += number->digits;
+    }
+
+    // id 的问题是在 validateDocument 之后放进去的，重新排一次。
+    std::sort(doc->issues.begin(), doc->issues.end(), docIssueLess);
+    return doc;
+}
+
 void finalizeState(LibraryState& state, Collected collected, std::vector<PendingDoc> docs) {
-    state.types = std::move(collected.types);
+    // 骨架建的过程中文档就要靠它查集合、类型和编号计数，所以先单独建一份，建完了再挂到快照上。
+    auto built = std::make_shared<LibrarySkeleton>();
+    LibrarySkeleton& shape = *built;
+    shape.types = std::move(collected.types);
 
     // ref 和 refs 的 of 指向哪个类型。只是警告：它只影响界面上的补全，写错了不该让集合变只读。
-    for (auto& entry : state.types) {
+    for (auto& entry : shape.types) {
         TypeDef& type = entry.second;
         for (const FieldDef& field : type.fields) {
             if (!field.of) continue;
@@ -222,7 +281,7 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
                 detail = "'of' is only meaningful on ref and refs fields";
             } else if (field.of->empty() || !isIdentifier(*field.of)) {
                 detail = "'of' must be a type name";
-            } else if (state.types.count(*field.of) == 0) {
+            } else if (shape.types.count(*field.of) == 0) {
                 detail = "'of' names a type that does not exist: " + *field.of;
             }
             if (detail.empty()) continue;
@@ -252,7 +311,7 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
         def.rawHtml = config.rawHtml;
         def.issues = std::move(config.issues);
 
-        const TypeDef* type = state.type(def.typeName);
+        const TypeDef* type = shape.type(def.typeName);
         if (type == nullptr) {
             def.issues.push_back(Issue::error(issue_code::kCollectionTypeNotFound, def.file, 1,
                                               "collection refers to a type that does not exist: " + def.typeName)
@@ -276,17 +335,17 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
         }
         std::sort(def.issues.begin(), def.issues.end(), issueLess);
         def.configError = hasError(def.issues);
-        state.collections[name] = std::move(def);
+        shape.collections[name] = std::move(def);
     }
 
     // 配置问题汇总：类型的在前，集合的在后。
-    for (const auto& entry : state.types) {
+    for (const auto& entry : shape.types) {
         for (const Issue& issue : entry.second.issues) collected.issues.push_back(issue);
     }
-    for (const auto& entry : state.collections) {
+    for (const auto& entry : shape.collections) {
         for (const Issue& issue : entry.second.issues) collected.issues.push_back(issue);
     }
-    state.configIssues = std::move(collected.issues);
+    shape.configIssues = std::move(collected.issues);
 
     // 编号先数一遍：重复的编号两篇都标成错误，各用各的路径型 id。
     std::unordered_map<std::string, int> numberCount;
@@ -294,63 +353,11 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
         const std::string stem(stemOf(pending.path));
         if (parseDocNumber(stem)) ++numberCount[stem];
     }
-    state.numberCount = numberCount;
+    shape.numberCount = numberCount;
 
     std::map<std::string, FolderNode> trees;
 
-    for (PendingDoc& pending : docs) {
-        auto doc = std::make_shared<DocumentData>();
-        doc->path = std::move(pending.path);
-        doc->collection = std::move(pending.collection);
-        doc->rev = revToString(pending.rev);
-        doc->frontmatter = std::move(pending.parsed);
-
-        const CollectionDef& collection = *state.collection(doc->collection);
-
-        // 子文件夹：相对集合根的路径。
-        const std::string_view parent = parentDir(doc->path);
-        doc->folder = parent.size() > collection.name.size()
-                          ? std::string(parent.substr(collection.name.size() + 1))
-                          : std::string();
-
-        validateDocument(*doc, collection, state.type(collection.typeName), numberCount);
-
-        // 编号和 id：取决于文件名，validateDocument 不管这一层。
-        const std::string stem(stemOf(doc->path));
-        const std::optional<DocNumber> number = parseDocNumber(stem);
-        std::string id = number ? stem : std::string();
-        if (!number) {
-            doc->issues.push_back(Issue::error(issue_code::kDocIdInvalid, doc->path, 0,
-                                               "file name is not a document number")
-                                      .with("name", stem + ".md"));
-        } else if (!collection.idPrefix.empty() && number->prefix != collection.idPrefix) {
-            doc->issues.push_back(Issue::error(issue_code::kDocPrefixMismatch, doc->path, 0,
-                                               "the prefix in the file name differs from the collection's idPrefix")
-                                      .with("expected", collection.idPrefix)
-                                      .with("actual", number->prefix));
-            id.clear();
-        } else if (const auto counted = numberCount.find(stem); counted != numberCount.end() && counted->second > 1) {
-            doc->issues.push_back(Issue::error(issue_code::kDocIdDuplicate, doc->path, 0,
-                                               "another document has the same number")
-                                      .with("id", stem));
-            id.clear();
-        }
-        doc->number = id;
-        doc->id = id.empty() ? pathDocId(doc->path) : id;
-        // 比较键：编号的序号补齐成等长，按字节比较就等于按“前缀加序号数值”比较；
-        // 路径型 id 以 ~ 开头，比所有编号的字符都大，自然排在后面。
-        doc->sortKey = doc->id;
-        if (!id.empty() && number->digits.size() < kSortDigits) {
-            doc->sortKey = number->prefix;
-            doc->sortKey += '-';
-            doc->sortKey.append(kSortDigits - number->digits.size(), '0');
-            doc->sortKey += number->digits;
-        }
-
-        // id 的问题是在 validateDocument 之后放进去的，重新排一次。
-        std::sort(doc->issues.begin(), doc->issues.end(), docIssueLess);
-        state.docs.push_back(std::move(doc));
-    }
+    for (PendingDoc& pending : docs) state.docs.push_back(buildDocument(shape, std::move(pending)));
 
     // 子文件夹树：只列出有文档的文件夹。
     std::map<std::string, std::size_t> counts;
@@ -367,22 +374,36 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
         ++node->count;
     }
     for (const auto& entry : trees) {
-        CollectionDef& def = state.collections.at(entry.first);
+        CollectionDef& def = shape.collections.at(entry.first);
         def.folders = flattenFolders(entry.second, std::string());
     }
-    for (const auto& entry : counts) state.collections.at(entry.first).docCount = entry.second;
+    for (const auto& entry : counts) shape.collections.at(entry.first).docCount = entry.second;
 
     // 索引：按集合名、id 排好序，之后所有查询都从这个顺序出发。
     std::sort(state.docs.begin(), state.docs.end(), [](const auto& a, const auto& b) {
         if (a->collection != b->collection) return a->collection < b->collection;
         return a->sortKey < b->sortKey;
     });
-    state.byId.reserve(state.docs.size());
-    state.byPath.reserve(state.docs.size());
+    shape.byId.reserve(state.docs.size());
+    shape.byPath.reserve(state.docs.size());
     for (std::size_t i = 0; i < state.docs.size(); ++i) {
-        state.byId.emplace(state.docs[i]->id, i);
-        state.byPath.emplace(state.docs[i]->path, i);
+        shape.byId.emplace(state.docs[i]->id, i);
+        shape.byPath.emplace(state.docs[i]->path, i);
     }
+
+    // 配置问题按文件和行号排好。挂到快照上之后骨架就不再改。
+    std::sort(shape.configIssues.begin(), shape.configIssues.end(), issueLess);
+    state.skeleton = std::move(built);
+}
+
+const CollectionDef* LibrarySkeleton::collection(const std::string& name) const {
+    const auto it = collections.find(name);
+    return it == collections.end() ? nullptr : &it->second;
+}
+
+const TypeDef* LibrarySkeleton::type(const std::string& name) const {
+    const auto it = types.find(name);
+    return it == types.end() ? nullptr : &it->second;
 }
 
 }  // namespace tickink

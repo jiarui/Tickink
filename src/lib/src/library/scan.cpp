@@ -23,7 +23,7 @@ constexpr auto kRescanInterval = std::chrono::seconds(2);
 constexpr auto kRecentWindow = std::chrono::seconds(2);
 
 // 文件级缓存：只存“只取决于这个文件内容”的解析结果。
-// 和别的文件有关的校验（引用的类型、编号是否重复）每次重扫都重做，它们很便宜。
+// 和别的文件有关的校验（引用的类型、编号是否重复）在给文档建索引条目时做，不缓存在这里。
 struct CachedFile {
     platform::FileStat stat;
     std::uint64_t rev = 0;
@@ -64,7 +64,17 @@ struct ScanContext {
     // 有文件新增、改动或者消失时置位。什么都没变的话，上一份快照原样可用，不必重建索引。
     bool changed = false;
     std::size_t reused = 0;
+    // 这一轮重新解析过类型文件或者 collection.yaml。配置一变，所有文档都要重新校验。
+    bool configChanged = false;
+    // 这一轮重新读过内容的文档在 docs 里的下标：新增的和改动过的都在里面。
+    std::vector<std::size_t> modified{};
 };
+
+// 修改时间离现在不到窗口的长度。这样的文件下次重扫要读内容比对：同步工具可能把修改时间截断到秒。
+bool isRecent(std::filesystem::file_time_type now, std::filesystem::file_time_type modified) {
+    const auto age = now - modified;
+    return age >= std::filesystem::file_time_type::duration::zero() ? age < kRecentWindow : -age < kRecentWindow;
+}
 
 std::string readText(const ScanContext& ctx, const std::string& rel, std::error_code& ec) {
     std::string bytes;
@@ -89,22 +99,17 @@ CachedFile* reuse(ScanContext& ctx, const std::string& rel, const platform::File
     }
     if (!same) return nullptr;
 
-    const auto age = ctx.now - stat.modified;
-    const bool recent = age >= std::filesystem::file_time_type::duration::zero() ? age < kRecentWindow
-                                                                                  : -age < kRecentWindow;
     CachedFile& moved = ctx.next[rel];
     moved = std::move(old);
-    moved.recent = recent;
+    moved.recent = isRecent(ctx.now, stat.modified);
     ++ctx.reused;
     return &moved;
 }
 
 // 一个新增或者改动过的文件进了缓存。
 void remember(ScanContext& ctx, const std::string& rel, const platform::FileStat& stat, CachedFile file) {
-    const auto age = ctx.now - stat.modified;
     file.stat = stat;
-    file.recent =
-        age >= std::filesystem::file_time_type::duration::zero() ? age < kRecentWindow : -age < kRecentWindow;
+    file.recent = isRecent(ctx.now, stat.modified);
     ctx.next[rel] = std::move(file);
     ctx.changed = true;
 }
@@ -170,6 +175,7 @@ CachedFile* config(ScanContext& ctx, const std::string& rel, const platform::Fil
     if (CachedFile* cached = reuse(ctx, rel, stat)) return cached;
     CachedFile file = parse();
     remember(ctx, rel, stat, std::move(file));
+    ctx.configChanged = true;
     return &ctx.next[rel];
 }
 
@@ -224,6 +230,7 @@ void walk(ScanContext& ctx, const std::filesystem::path& dir, const std::string&
             ctx.collected.issues.push_back(Issue::error(issue_code::kCollectionAtRoot, "collection.yaml", 1,
                                                         "collection.yaml must live in a subfolder of the library"));
             ctx.changed = true;
+            ctx.configChanged = true;
         } else {
             std::error_code entryEc;
             const std::string rel = joinRel(relDir, "collection.yaml");
@@ -256,6 +263,7 @@ void walk(ScanContext& ctx, const std::filesystem::path& dir, const std::string&
         if (file == nullptr) {
             remember(ctx, rel, stat, parseDocument(ctx, rel));
             file = &ctx.next[rel];
+            ctx.modified.push_back(ctx.docs.size());
         }
 
         PendingDoc doc;
@@ -267,10 +275,33 @@ void walk(ScanContext& ctx, const std::filesystem::path& dir, const std::string&
     }
 }
 
-bool issueLess(const Issue& a, const Issue& b) {
-    if (a.file != b.file) return a.file < b.file;
-    if (a.line != b.line) return a.line < b.line;
-    return a.code < b.code;
+// 这一轮只有已有的文档改了内容：把它们换进上一份快照，不重建索引。
+// id、比较键、按 id 和按路径查的下标、子文件夹的计数、编号计数都只取决于文件名和配置：
+// 文件没有增删、配置没有变，它们就都没变，要换的只有 docs 里那几篇，位置也不动。
+// 条件不满足时返回空，调用处照常全量重建。
+std::shared_ptr<const LibraryState> replaceModified(const std::shared_ptr<const LibraryState>& previous,
+                                                     const ScanContext& ctx) {
+    if (!previous || ctx.configChanged || previous->docs.size() != ctx.docs.size()) return nullptr;
+    // 上一轮的每个缓存条目要么原样沿用，要么是改了内容、又被重新读过的文档：数目对不上就是有文件没了。
+    if (ctx.reused + ctx.modified.size() != ctx.previous.size()) return nullptr;
+
+    // 先都建好、核对过再动快照：中途发现不合条件就放弃，这一轮的解析结果还要留给全量重建用。
+    std::vector<std::pair<std::size_t, std::shared_ptr<const DocumentData>>> rebuilt;
+    for (std::size_t index : ctx.modified) {
+        const PendingDoc& pending = ctx.docs[index];
+        const auto found = previous->skeleton->byPath.find(pending.path);
+        if (found == previous->skeleton->byPath.end()) return nullptr;  // 新增的文档
+        std::shared_ptr<const DocumentData> doc = buildDocument(*previous->skeleton, pending);
+        // 换进原来的位置。比较键只取决于文件名和配置，这里只是核对。
+        if (doc->sortKey != previous->docs[found->second]->sortKey) return nullptr;
+        rebuilt.emplace_back(found->second, std::move(doc));
+    }
+    if (rebuilt.empty()) return nullptr;
+
+    // 骨架原样共用，复制的只有 docs 这个指针向量。
+    auto state = std::make_shared<LibraryState>(*previous);
+    for (auto& [slot, doc] : rebuilt) state->docs[slot] = std::move(doc);
+    return state;
 }
 
 }  // namespace
@@ -306,16 +337,6 @@ Library::Library(std::filesystem::path root, Logger logger) : root_(std::move(ro
 }
 
 
-const CollectionDef* LibraryState::collection(const std::string& name) const {
-    const auto it = collections.find(name);
-    return it == collections.end() ? nullptr : &it->second;
-}
-
-const TypeDef* LibraryState::type(const std::string& name) const {
-    const auto it = types.find(name);
-    return it == types.end() ? nullptr : &it->second;
-}
-
 std::shared_ptr<const LibraryState> Library::scan(const std::shared_ptr<const LibraryState>& previous) {
     // 调用处已经拿着 scanMutex_。遍历目录和比较修改时间只读文件系统，不碰状态锁。
     std::unordered_map<std::string, CachedFile> next;
@@ -328,14 +349,15 @@ std::shared_ptr<const LibraryState> Library::scan(const std::shared_ptr<const Li
 
     cache_->files = std::move(next);
     // 什么都没变：索引原样沿用。重建索引的代价和文件数成正比，而重扫大多发生在这种时候。
-    // 文档数也要对得上：写路径落盘后会把那条缓存作废（forget），删除时文件已不在目录里，
-    // 单看 reused 和 previous.size() 会得出“没变”，于是沿用了还带着已删文档的旧索引。
+    // 文档数也要对得上：删除时缓存条目已经作废、文件也已不在目录里，单看 reused 和 previous.size()
+    // 会得出“没变”，于是沿用了还带着已删文档的旧索引。
     if (!ctx.changed && previous && previous->docs.size() == ctx.docs.size()) return previous;
+
+    // 只有已有的文档改了内容：换进上一份快照，不重建索引。
+    if (std::shared_ptr<const LibraryState> swapped = replaceModified(previous, ctx); swapped) return swapped;
 
     auto state = std::make_shared<LibraryState>();
     finalizeState(*state, std::move(ctx.collected), std::move(ctx.docs));
-
-    std::sort(state->configIssues.begin(), state->configIssues.end(), issueLess);
     return state;
 }
 
@@ -346,18 +368,13 @@ std::shared_ptr<const LibraryState> Library::fresh(bool force) {
         if (state_ && now - scannedAt_ < kRescanInterval) return state_;
     }
 
+    std::lock_guard<std::mutex> scanLock(scanMutex_);
     std::shared_ptr<const LibraryState> previous;
     {
-        // 上一份快照留一份引用：这次重扫要是什么都没发现，就沿用它的索引。
         std::lock_guard<std::mutex> lock(mutex_);
-        previous = state_;
-    }
-
-    std::lock_guard<std::mutex> scanLock(scanMutex_);
-    if (!force) {
         // 排队等锁的时候，别人可能刚扫完。
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (state_ && std::chrono::steady_clock::now() - scannedAt_ < kRescanInterval) return state_;
+        if (!force && state_ && std::chrono::steady_clock::now() - scannedAt_ < kRescanInterval) return state_;
+        // 拿着重扫锁的人才发布快照，锁内取到的一定是最新的那份。这次重扫要是什么都没发现，就沿用它的索引。
         previous = state_;
     }
 
@@ -366,6 +383,51 @@ std::shared_ptr<const LibraryState> Library::fresh(bool force) {
     state_ = state;
     scannedAt_ = std::chrono::steady_clock::now();
     return state;
+}
+
+bool Library::applyWritten(const DocumentData& old, std::string_view text,
+                           std::shared_ptr<const frontmatter::Parsed> parsed) {
+    // 缓存条目要记下文件现在的样子，下一次重扫照着它判断“没变”。
+    std::error_code ec;
+    platform::FileStat stat;
+    stat.modified = std::filesystem::last_write_time(absolutePath(old.path), ec);
+    if (ec) return false;
+    stat.size = std::filesystem::file_size(absolutePath(old.path), ec);
+    if (ec) return false;
+
+    // 全程拿着重扫锁：在它之前开始的重扫已经发布完，之后才开始的重扫看到的是新条目，快照不会倒回去。
+    std::lock_guard<std::mutex> scanLock(scanMutex_);
+    std::shared_ptr<const LibraryState> state;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        // 以现在的快照为准，不以这次保存开头取到的那份为准：中间可能有重扫发布过。
+        state = state_;
+    }
+    const auto found = state->skeleton->byId.find(old.id);
+    if (found == state->skeleton->byId.end() || state->docs[found->second]->path != old.path) return false;
+
+    PendingDoc pending;
+    pending.path = old.path;
+    pending.collection = old.collection;
+    pending.rev = hashContent(text);
+    pending.parsed = std::move(parsed);
+    std::shared_ptr<const DocumentData> doc = buildDocument(*state->skeleton, pending);
+    // 换进原来的位置。比较键只取决于文件名和配置，这次保存都没动它们，这里只是核对。
+    if (doc->sortKey != state->docs[found->second]->sortKey) return false;
+
+    auto next = std::make_shared<LibraryState>(*state);
+    next->docs[found->second] = doc;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        state_ = next;
+    }
+    CachedFile entry;
+    entry.stat = stat;
+    entry.rev = pending.rev;
+    entry.recent = isRecent(std::filesystem::file_time_type::clock::now(), stat.modified);
+    entry.parsed = doc->frontmatter;
+    cache_->files[old.path] = std::move(entry);
+    return true;
 }
 
 }  // namespace tickink

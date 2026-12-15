@@ -78,7 +78,7 @@ npm test -- src/lib/save/controller.test.ts               # 单个前端测试�
 
 - **一个知识库同一时间只有一个实例。** 对同一个库再起一次 `browser`，换了端口也不行，只会打印 `This library is already being served` 并以 0 退出。要并排起两个服务，就用两个库目录。
 - 进程被强杀会留下 `.tickink/instance.json`。下一次启动会核对那个进程还在不在，不在就接管。
-- 读请求最多每 2 秒重扫一次。手工改了文件想马上从接口看到，请求带 `refresh=1`；写请求总是强制重扫。
+- 读请求最多每 2 秒重扫一次。手工改了文件想马上从接口看到，请求带 `refresh=1`；新建和删除总是强制重扫，保存和读请求一样按节流。
 - 运行时用的插件是构建树里 exe 旁边暂存的那一份（`build/<预设>/src/host/plugins/`），不是 `plugins/tasks/web/`。改了前端要重新构建才会更新。
 
 手工起服务做探针，用非默认端口并带上 `--no-open`，别占着 7465：

@@ -88,7 +88,7 @@ Linux 换成 `linux-release` / `linux-debug`，不用包一层。前端检查不
 - 发布包的 `licenses/` 是随包发布的依赖的许可原文，构建时取自已装好的依赖，不要手抄。引擎新增依赖时把端口名加进 `CMakeLists.txt` 的 `TICKINK_VCPKG_DEPENDENCIES`；有新的包编进 `web/` 时加进 `tickink_stage_plugin` 的 `BUNDLED`，核对办法见 `plugins/tasks/README.md`。
 - 一个知识库同一时间只有一个实例，换了端口也起不了第二个。手工起服务做探针时用非默认端口并带上 `--no-open`；要停一个在跑的实例，先看它在服务哪个库、哪个端口，确认是上一轮留下的探针服务再停，停了之后在原端口起回来。链接报 `LNK1104` 就是有实例占着构建目录下的 exe。
 - 改前端时用 `npm run dev`（在 `plugins/tasks/frontend` 下，地址 http://127.0.0.1:5173/tasks/）。它把 `/api` 和 `/raw` 代理到固定的 127.0.0.1:7465，所以这时引擎要监听在 7465 上：不带 `--port`，而且 7465 没被别的实例占用。
-- 读请求最多每 2 秒重扫一次。手工改了文件想马上从接口看到，请求带 `refresh=1`；写请求总是强制重扫。
+- 读请求最多每 2 秒重扫一次。手工改了文件想马上从接口看到，请求带 `refresh=1`；新建和删除总是强制重扫，保存和读请求一样按节流。
 - 筛选用例优先用 `ctest -R`。直接执行测试 exe 时名字怎么写，见 `docs/dev_manual.md` 第 2 节。
 - 量性能之前先预热，并确认杀毒软件的引擎进程是闲的，否则数字不能作数；量法见 `docs/dev_manual.md` 第 6 节。`tools/make-bench-library.py` 生成的库要和种子保持一致，种子改了类型或集合，脚本的 `TYPE_YAML`、`COLLECTION_YAML` 和文档内容要跟着改。
 - 正文按二级标题分栏的切分在前端 `plugins/tasks/frontend/src/lib/markdown/sections.ts`，引擎不解析正文。改规则先改那里的测试：`assemble(splitBody(x)) === x` 要一直成立，否则没动过的文档在保存时也会被改写。
