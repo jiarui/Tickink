@@ -1,3 +1,7 @@
 # 批处理文件检出时一律用 CRLF：cmd.exe 读 LF 结尾的批处理，在标签和 goto 上会出错。
 # 仓库里存 LF，和别的文本一致。
 *.cmd text eol=crlf
+
+# Scoop 的 checkver.ps1 在 Windows 上会把清单整个重写成 CRLF。这里让它入库和检出都是 LF，
+# 提交时的 diff 才只剩真正改动的行。
+bucket/*.json text eol=lf

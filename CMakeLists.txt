@@ -82,9 +82,10 @@ endif()
 
 # 交付物是一个压缩包：tickink.exe、LICENSE、licenses/ 加 plugins/，解压即用。构建之后在构建目录里执行
 #   cpack --config CPackConfig.cmake
-# zip 落在这个构建目录里，名字是 tickink-<版本>-<平台>.zip。在构建目录里执行是为了让 CPack 的临时目录
-# _CPack_Packages 也落在那里。不用 package 预设：它要预设文件的格式版本 6，也就是 CMake 3.25 起，
-# 这里不想为一个打包命令抬高对 CMake 的要求。
+# zip 落在这个构建目录里，名字是 tickink-<版本>-<平台>.zip，里面带一层同名的顶层目录。Scoop 的清单
+# （bucket/tickink.json）按这两样写：名字进了 url 和 extract_dir，多打进来的东西会原样装进用户的目录，
+# 改名字要连清单一起改。在构建目录里执行是为了让 CPack 的临时目录 _CPack_Packages 也落在那里。
+# 不用 package 预设：它要预设文件的格式版本 6，也就是 CMake 3.25 起，这里不想为一个打包命令抬高对 CMake 的要求。
 set(CPACK_GENERATOR "ZIP")
 set(CPACK_PACKAGE_NAME "TickInk")
 string(TOLOWER "${CMAKE_SYSTEM_NAME}" TICKINK_SYSTEM_NAME)

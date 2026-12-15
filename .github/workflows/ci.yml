@@ -1,4 +1,5 @@
 # 构建与测试：Linux 和 Windows 各一个任务，跑完各自打一个发布用的压缩包。
+# 推送 tag 时再多一个任务：两个平台都通过之后，把两个压缩包连同 sha256 挂成 GitHub Release。
 # 仓库没有 remote 时工作流不会执行；第一次 push 之后到 Actions 页看结果。
 
 name: CI
@@ -119,3 +120,41 @@ jobs:
           name: tickink-windows
           path: build/windows-release/*.zip
           if-no-files-found: error
+
+  # 只有推送 tag 才跑。tag 必须是 v 加 project() 里的版本：压缩包的名字来自 project()，对不上就在这里失败，
+  # 不会挂出一个名字对不上的 Release。等两个构建任务都通过才发布，挂出去的就是这一轮测过的那两个包。
+  release:
+    needs: [linux, windows]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tickink-*
+          path: dist
+          merge-multiple: true
+
+      # 每个包旁边放一份 sha256，格式能用 sha256sum -c 核对；Scoop 的清单（bucket/tickink.json）也从它取哈希。
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # 这个任务不检出仓库，gh 没法从 git 推断是哪个仓库，用环境变量指明，下面的命令都认它。
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          for platform in linux windows; do
+            zip="tickink-$version-$platform.zip"
+            if [ ! -f "dist/$zip" ]; then
+              echo "::error::tag $GITHUB_REF_NAME does not match the version in project(): dist/$zip was not built"
+              exit 1
+            fi
+            (cd dist && sha256sum "$zip" > "$zip.sha256")
+          done
+          # 这个任务重跑时 Release 可能已经建了一半，这时只补传文件。
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "TickInk $version" --generate-notes dist/*
+          fi

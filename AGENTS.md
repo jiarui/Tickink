@@ -8,7 +8,7 @@
 |---|---|
 | 改行为、加功能 | `docs/design.md` 的对应章节，它是活的设计文档 |
 | 想知道为什么这么做、一个取值能不能改 | `docs/adr/`，按 `ADR-编号` 引用 |
-| 构建、测试、调试、WSL、性能测量 | `docs/dev_manual.md` |
+| 构建、测试、调试、WSL、性能测量、发布 | `docs/dev_manual.md` |
 | 改任务追踪插件的前端、种子，或者给已有的库补配置 | `plugins/tasks/README.md` |
 
 ## 文档
@@ -32,6 +32,7 @@
 | `plugins/tasks/` | 呈现插件：`manifest.json`、`seed/`、`frontend/`（源码）。`web/` 是构建产物，不入库，不要手改 |
 | `tests/` | Catch2，一个测试可执行文件，按主题分文件 |
 | `tools/` | `msvc-env.cmd`；性能脚本 `make-bench-library.py`、`measure-bench.ps1`，入库的结果是 `bench-results.json` |
+| `bucket/` | Scoop 的清单 `tickink.json`，本仓库当桶用。版本、地址和哈希在 Release 发出来之后更新，做法见 `docs/dev_manual.md` 第 9 节；压缩包的名字或顶层目录改了要连它一起改 |
 | `docs/` | `design.md`、`dev_manual.md`，决策记录在 `adr/` 下 |
 
 ## 构建与测试
