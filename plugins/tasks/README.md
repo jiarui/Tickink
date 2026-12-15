@@ -95,7 +95,7 @@ npm run dev        # 打开 http://127.0.0.1:5173/tasks/
 
 M6 之前建的库没有这两样。要补的有三处，都在文件里改：
 
-1. `types/milestone.yaml`，照 `seed/types/milestone.yaml` 抄一份（标题、目标日期、两个托管时间）。
+1. `types/milestone.yaml`，照 `seed/types/milestone.yaml` 抄一份（标题、目标日期和创建时间）。
 2. 一个放里程碑的集合，比如 `milestones/collection.yaml`，照 `seed/milestones/collection.yaml` 抄。
    `idPrefix` 要是全库没用过的，种子里是 `M`。
 3. `types/task.yaml` 的 `fields:` 下面加两个字段，`of` 写明指向哪个类型：
