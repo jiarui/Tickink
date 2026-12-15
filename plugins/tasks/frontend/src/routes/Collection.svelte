@@ -36,7 +36,7 @@
     type ConditionState,
     type ListState,
   } from '../lib/state/listState';
-  import { parseViews, pickView } from '../lib/views/config';
+  import { parseViews, pickView, tableViewOf } from '../lib/views/config';
   import { focusFieldOf, formFields, needsForm, placeholderFields } from '../lib/state/create';
 
   let {
@@ -80,6 +80,8 @@
   const parsed = $derived(parseViews(collection?.views ?? null, type, implemented, i18n.lang));
   const view = $derived(pickView(parsed.views, collection?.defaultView ?? '', list.view));
   const board = $derived(view !== undefined && view.type === 'kanban' ? view : null);
+  // 看板的“在表格中查看”落到配置里的第一个表格视图。看板只拿到自己这一个视图，别的视图叫什么得由这里给。
+  const tableView = $derived(tableViewOf(parsed.views));
   // 看板的列就是这个维度：进入看板后不再按它筛，页码也只对表格有意义。
   const base = $derived(board === null ? list : toBoardState(list, board.groupBy));
   // 真正发出去的排序：地址栏里有就用它，没有就用视图配置里的默认排序。
@@ -422,6 +424,7 @@
           {facets}
           version={dataVersion}
           resolve={resolveTitle}
+          tableId={tableView?.id}
           canCreate={!configError && !createBusy}
           onOpen={openDoc}
           onCreate={createIn}

@@ -1423,16 +1423,22 @@ a:focus-visible {
   margin: auto;
 }
 
+/* 栏尾的“还有 N 篇 · 在表格中查看”。没有表格视图时只有前半句，是一句普通的说明。 */
 .board-more {
   display: block;
+  margin: 0;
   padding: 8px 12px 10px;
   border-top: 1px solid var(--border);
-  color: var(--accent);
+  color: var(--muted);
   font-size: 12px;
+}
+
+.board-more a {
+  color: var(--accent);
   text-decoration: none;
 }
 
-.board-more:hover {
+.board-more a:hover {
   text-decoration: underline;
 }
 

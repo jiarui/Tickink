@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TypeDef } from '../api/types';
-import { parseViews, pickView, type ViewConfig } from './config';
+import { parseViews, pickView, tableViewOf, type ViewConfig } from './config';
 
 const type: TypeDef = {
   name: 'task',
@@ -122,6 +122,27 @@ describe('view configuration', () => {
     expect(pickView(views, 'nope')?.id).toBe('list');
     expect(pickView(views, 'other')?.id).toBe('other');
     expect(pickView(views, 'other', 'list')?.id).toBe('list');
+  });
+
+  it('links the board to the first table view, whatever its id', () => {
+    const table = (id: string): ViewConfig => ({ id, type: 'table', name: id, columns: ['id'], sort: [] });
+    const board: ViewConfig = {
+      id: 'board',
+      type: 'kanban',
+      name: 'Board',
+      groupBy: 'state',
+      order: [null],
+      show: [],
+      colors: {},
+      lanes: {},
+      other: {},
+      sort: [],
+    };
+
+    // 表格视图不叫 list 时，写死的 view=list 会落到默认视图或者第一个视图，那可能还是看板。
+    expect(tableViewOf([board, table('grid'), table('list')])?.id).toBe('grid');
+    expect(tableViewOf([board])).toBeUndefined();
+    expect(tableViewOf([])).toBeUndefined();
   });
 });
 

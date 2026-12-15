@@ -841,6 +841,17 @@ TEST_CASE("concurrent uploads of the same name all get their own file") {
     }
 }
 
+TEST_CASE("uploading to a document the snapshot has not seen yet rescans first") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    Library library(dir.path);
+
+    // 外部刚建的文档。重扫有节流，上传按节流取快照，里面还没有 T-0001：找不到才强制重扫。
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    CHECK(library.uploadAttachment("T-0001", "a.png", "png") == "/files/a.png");
+    CHECK(dir.read("files/a.png") == "png");
+}
+
 TEST_CASE("deleting a field removes the key and does not refill its default") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);

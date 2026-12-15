@@ -362,3 +362,9 @@ export function pickView(views: ViewConfig[], defaultView: string, requested?: s
     views[0]
   );
 }
+
+// 看板的“在表格中查看”落到哪个视图：配置顺序里的第一个表格视图，不假设它叫什么名字。
+// 没有表格视图时返回 undefined，这个链接不画。
+export function tableViewOf(views: ViewConfig[]): TableView | undefined {
+  return views.find((view): view is TableView => view.type === 'table');
+}

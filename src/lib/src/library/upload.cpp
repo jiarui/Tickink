@@ -137,10 +137,12 @@ std::string tempName() {
 }  // namespace
 
 std::string Library::uploadAttachment(const DocId& id, std::string_view name, std::string_view data) {
-    // 写请求一律强制重扫：这样外部刚改过的东西不会被旧索引遮住。
     std::lock_guard<std::mutex> writeLock(writeMutex_);
 
-    const std::shared_ptr<const LibraryState> state = fresh(true);
+    // 快照按节流取，最多是两秒前的。上传不分配编号、不带 rev，要从索引里读的只有这篇属于哪个集合、哪个类型；
+    // 写出去的又不是 .md，上传前后都不需要新快照。外部刚建出来或者挪过来的文档可能还不在快照里，找不到再强制重扫。
+    std::shared_ptr<const LibraryState> state = fresh(false);
+    if (!state->skeleton->byId.contains(id)) state = fresh(true);
     const auto found = state->skeleton->byId.find(id);
     if (found == state->skeleton->byId.end()) {
         throwError(errors::kDocNotFound, "document does not exist: " + id, {{"id", id}});

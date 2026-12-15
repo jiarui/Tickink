@@ -37,6 +37,7 @@
     facets,
     version,
     resolve,
+    tableId,
     canCreate,
     onOpen,
     onCreate,
@@ -51,6 +52,8 @@
     version: number;
     // 单个 ref 字段的“编号 → 标题”，拿不到就显示编号。
     resolve?: TitleResolver;
+    // “在表格中查看”落到哪个视图：配置里第一个表格视图的 id，由集合页给出。没有表格视图时不出这个链接。
+    tableId?: string;
     canCreate: boolean;
     onOpen: (id: string) => void;
     // 在某一栏里新建，带上这一栏的取值；兜底的“其他”栏是 null。
@@ -192,8 +195,9 @@
   }
 
   // “还有 N 篇 · 在表格中查看”：列出这一栏的条件，切到表格视图。
+  // 表格视图的 id 不写死：看板只拿到自己这一个视图，落在哪个表格上由集合页给（tableId）。
   function tableHref(column: ColumnView): string {
-    return collectionHref(buildSearch(withView(columnState(base, view.groupBy, column.value), 'list')));
+    return collectionHref(buildSearch(withView(columnState(base, view.groupBy, column.value), tableId)));
   }
 
   function openTable(event: MouseEvent, href: string): void {
@@ -229,7 +233,9 @@
 {#each tucked as column (column.key)}
   <p class="board-tucked">
     {messages.board.hiddenLane(column.title, column.total)}
-    <a href={tableHref(column)} onclick={(event) => openTable(event, tableHref(column))}>{messages.board.showInTable}</a>
+    {#if tableId !== undefined}
+      <a href={tableHref(column)} onclick={(event) => openTable(event, tableHref(column))}>{messages.board.showInTable}</a>
+    {/if}
   </p>
 {/each}
 
@@ -316,9 +322,12 @@
       </div>
 
       {#if column.more}
-        <a class="board-more" href={tableHref(column)} onclick={(event) => openTable(event, tableHref(column))}>
-          {messages.board.more(formatCount(column.total - columnLimit, i18n.lang))} · {messages.board.showInTable}
-        </a>
+        <p class="board-more">
+          {messages.board.more(formatCount(column.total - columnLimit, i18n.lang))}
+          {#if tableId !== undefined}
+            · <a href={tableHref(column)} onclick={(event) => openTable(event, tableHref(column))}>{messages.board.showInTable}</a>
+          {/if}
+        </p>
       {/if}
 
       {#if canCreateIn(column)}
