@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Collection, Facets, FieldValue, LibraryInfo, PageResult, TypeDef } from '../lib/api/types';
+  import type { Collection, Facets, FieldDef, FieldValue, LibraryInfo, PageResult, TypeDef } from '../lib/api/types';
   import { fetchCollection, fetchDocs, fetchFacets, fetchTypes, createDoc } from '../lib/api/queries';
   import { isAbort } from '../lib/api/client';
   import Banner from '../components/Banner.svelte';
@@ -37,7 +37,7 @@
     type ListState,
   } from '../lib/state/listState';
   import { parseViews, pickView } from '../lib/views/config';
-  import { needsPrompt, placeholderFields } from '../lib/state/create';
+  import { focusFieldOf, formFields, needsForm, placeholderFields } from '../lib/state/create';
 
   let {
     library,
@@ -54,10 +54,11 @@
   let error = $state<unknown>(null);
   let listError = $state<unknown>(null);
   let loading = $state(true);
-  let creating = $state(false);
-  // 不弹小窗直接新建时请求在途：挡住重复点击，免得点两下建出两篇。
+  // 新建之前要问的字段。不为空时弹表单，问齐再建；规则在 lib/state/create.ts 的 formFields。
+  let form = $state<FieldDef[] | null>(null);
+  // 不弹表单直接新建时请求在途：挡住重复点击，免得点两下建出两篇。
   let createBusy = $state(false);
-  // 刚新建的文档打开后把焦点放到哪个字段上。用完就清，下次再打开这篇不该又跳过去。
+  // 新建后把焦点放到哪个字段上：类型里声明了 focus 的那一个。用完就清，下次再打开这篇不该又跳过去。
   let focusField = $state<string | null>(null);
   // 从看板的某一列新建时，先把这一列的取值填上，新建出来的文档就落在这列里。
   let createInitial = $state<Record<string, FieldValue>>({});
@@ -269,24 +270,23 @@
   }
 
   function startCreate(): void {
-    createInitial = {};
-    openCreate(createInitial);
+    openCreate({});
   }
 
   function createIn(value: string | null): void {
-    createInitial = board !== null && value !== null ? { [board.groupBy]: value } : {};
-    openCreate(createInitial);
+    openCreate(board !== null && value !== null ? { [board.groupBy]: value } : {});
   }
 
-  // 只缺字符串（多半就一个标题）就点了直接建，缺的用占位值；有别的必填字段缺值才弹小窗问齐。规则在 lib/state/create.ts。
+  // 还缺值的必填字段都有占位值或默认值，就点了直接建；有缺了值的才弹表单问齐。规则在 lib/state/create.ts。
   function openCreate(initial: Record<string, FieldValue>): void {
-    if (needsPrompt(type, initial)) {
-      creating = true;
+    createInitial = initial;
+    if (needsForm(type, initial)) {
+      form = formFields(type, initial);
       return;
     }
     createBusy = true;
-    // 标题是占位值：建好之后把焦点放上去并全选，打字就替换掉。
-    create(initial, true)
+    // 建好之后把焦点放到类型里声明的那个字段上并全选，打字就替换掉占位值。
+    create({}, true)
       .catch((problem: unknown) => {
         // 这条路没有小窗，错误显示在页面顶上。
         error = problem;
@@ -296,19 +296,20 @@
       });
   }
 
-  // focusTitle：直接新建的把焦点交给占位的标题。经过小窗的标题是用户刚填的，不动它。
-  async function create(initial: Record<string, FieldValue>, focusTitle = false): Promise<void> {
+  // values 是表单里填的，连同看板那一列带过来的取值。focus：直接新建的才把焦点交给声明的字段；
+  // 经过表单的值是用户刚填的，不动它。
+  async function create(values: Record<string, FieldValue>, focus = false): Promise<void> {
     const created = await createDoc(
       collectionName,
       list.folder ?? '',
-      { ...placeholderFields(type, initial, messages.doc.noTitle), ...initial },
+      { ...placeholderFields(type, createInitial), ...createInitial, ...values },
       i18n.lang,
     );
-    creating = false;
+    form = null;
     dataChanged();
     await router.navigate(collectionHref(withDoc(search, { id: created.id, anchor: '' })));
     // 导航之后才记：早一步的话弹窗里还是上一篇，属性面板会在那一篇的标题上全选，新文档一载入全选就没了。
-    if (focusTitle) focusField = 'title';
+    if (focus) focusField = focusFieldOf(type);
   }
 </script>
 
@@ -446,4 +447,12 @@
   {/if}
 </section>
 
-<CreateDialog open={creating} {type} initial={createInitial} onClose={() => (creating = false)} onCreate={create} />
+{#if form !== null && type !== null}
+  <CreateDialog
+    fields={form}
+    title={messages.create.title(type.label)}
+    initial={createInitial}
+    onClose={() => (form = null)}
+    onCreate={create}
+  />
+{/if}

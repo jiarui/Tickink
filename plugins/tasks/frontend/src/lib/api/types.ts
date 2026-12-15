@@ -23,6 +23,13 @@ export interface FieldDef {
   managed?: 'created' | 'updated';
   // ref / refs 指向的类型。选值时从这个类型的各个集合里找候选。
   of?: string;
+  // 新建的三个提示，写在类型文件的字段上。引擎只校验形状，怎么用在这里定；没读到就是不问、不占位、不聚焦。
+  // 新建的表单里问这个字段。
+  ask?: boolean;
+  // 还缺值时先填上的占位值，按界面语言解析过。只有必填的 string 字段能有它。
+  placeholder?: string;
+  // 直接新建之后焦点落在这一栏并全选。一个类型里最多一个字段有它。
+  focus?: boolean;
 }
 
 export interface TypeDef {

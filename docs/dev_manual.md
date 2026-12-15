@@ -62,7 +62,7 @@ npm test -- src/lib/save/controller.test.ts               # 单个前端测试�
 - `-DTICKINK_BUILD_WEB=OFF`：只改引擎时跳过前端构建。运行时宿主会跳过那个呈现并给一条警告。
 - `-DBUILD_TESTING=OFF`：临时关掉测试。默认开着。
 
-**提交之前**，Windows 的 Debug 和 Release、Linux 的 `linux-release` 都要绿。这台机器上 Linux 在 WSL 里跑，见第 4 节。CI（`.github/workflows/ci.yml`）在两个平台上各跑一遍构建、CTest、前端检查和打包，但仓库没有 remote，它一次也没有执行过。
+**提交之前**，Windows 的 Debug 和 Release、Linux 的 `linux-release` 都要绿。这台机器上 Linux 在 WSL 里跑，见第 4 节。CI（`.github/workflows/ci.yml`）在两个平台上各跑一遍构建、CTest、前端检查和打包。
 
 **打包**：在构建目录里执行 `cpack --config CPackConfig.cmake`，得到 `tickink-<版本>-<平台>.zip`。在别处执行会把临时目录 `_CPack_Packages` 留在当前目录。Linux 上解压要用 `unzip` 这类会还原可执行位的工具，Python 的 `zipfile` 不还原。
 

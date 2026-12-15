@@ -429,6 +429,14 @@ TEST_CASE("documents and configuration are serialized to the shape the front-end
     CHECK(typeJson["fields"][2]["label"] == "priority");  // 没有显示名就回到字段名
     CHECK(typeJson["bodyTemplate"] == "## 描述\n");
     CHECK(typeJson["sections"] == std::vector<std::string>{"描述", "验收标准"});
+    // 新建的三个提示只送写了的；占位值按界面语言解析。
+    CHECK(typeJson["fields"][0]["ask"] == true);
+    CHECK(typeJson["fields"][0]["focus"] == true);
+    CHECK(typeJson["fields"][0]["placeholder"] == "Untitled");
+    CHECK(typeJson["fields"][1].count("ask") == 0);
+    CHECK(typeJson["fields"][1].count("focus") == 0);
+    CHECK(typeJson["fields"][1].count("placeholder") == 0);
+    CHECK(toJson(*type, "zh-CN")["fields"][0]["placeholder"] == "无标题");
 
     const nlohmann::json collectionJson = toJson(library.collection("tasks", false), "zh-CN");
     CHECK(collectionJson["name"] == "tasks");

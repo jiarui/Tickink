@@ -28,6 +28,8 @@ fields:
     type: string
     required: true
     label: { zh-CN: 标题, en: Title }
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
   state:
     type: enum
     values: [todo, doing, done]
@@ -59,9 +61,13 @@ fields:
     type: string
     required: true
     label: { zh-CN: 标题, en: Title }
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+    ask: true
   due:
     type: date
     label: { zh-CN: 目标日期, en: Target date }
+    ask: true
   created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }
 """
 

@@ -26,7 +26,8 @@ bool isYaml11Literal(std::string_view text) {
 
 // 本地化文本：要么是一个字符串，要么是“语言 → 文本”的表。
 std::optional<LocalizedText> readLocalized(const ConfigValue& value, std::string_view file,
-                                           std::string_view code, std::vector<Issue>& issues) {
+                                           std::string_view code, std::vector<Issue>& issues,
+                                           Issue::Severity severity = Issue::Severity::Error) {
     if (value.kind == ConfigValue::Kind::Scalar) {
         LocalizedText text;
         text.plain = value.text;
@@ -44,8 +45,12 @@ std::optional<LocalizedText> readLocalized(const ConfigValue& value, std::string
         }
         if (usable) return text;
     }
-    issues.push_back(Issue::error(code, std::string(file), Issue::toLine(value.line),
-                                  "expected a string or a {language: text} mapping"));
+    const int line = Issue::toLine(value.line);
+    issues.push_back(severity == Issue::Severity::Warning
+                         ? Issue::warning(code, std::string(file), line,
+                                          "expected a string or a {language: text} mapping")
+                         : Issue::error(code, std::string(file), line,
+                                        "expected a string or a {language: text} mapping"));
     return std::nullopt;
 }
 
@@ -200,6 +205,70 @@ void parseField(TypeDef& type, const std::string& name, const ConfigValue& def,
 
     if (const ConfigValue* value = def.find("label"); value && !value->isNullish()) {
         out.label = readLocalized(*value, file, issue_code::kTypeLabelInvalid, issues);
+    }
+
+    // 新建的三个提示只影响界面，所以写错了只是警告、当作没写，字段照常可用。
+    const bool managedField = out.managed != Managed::None;
+
+    if (const ConfigValue* value = def.find("ask"); value && !value->isNullish()) {
+        const std::optional<bool> parsed = value->isScalar() ? parseBoolean(value->text) : std::nullopt;
+        // 托管字段由引擎在写入时填，界面上只读，问不出东西来。
+        if (!parsed || (managedField && *parsed)) {
+            issues.push_back(Issue::warning(issue_code::kTypeFieldAskInvalid, file, Issue::toLine(value->line),
+                                            managedField && parsed ? "'ask' cannot be used on a managed field"
+                                                                   : "'ask' must be true or false")
+                                 .with("field", name));
+        } else {
+            out.ask = *parsed;
+        }
+    }
+
+    if (const ConfigValue* value = def.find("placeholder"); value && !value->isNullish()) {
+        // 占位值只属于字符串：它就是新建时写进文件的那个值，别的类型的初值用 default。
+        std::optional<LocalizedText> text;
+        // 占位值是给还缺值的必填字段垫一下的，可选字段缺值就留着不写，用不上它。托管字段只能是 datetime，
+        // 所以“不是字符串”已经把“托管”算在里面。
+        if (out.type == FieldType::String && out.required) {
+            text = readLocalized(*value, file, issue_code::kTypeFieldPlaceholderInvalid, issues,
+                                 Issue::Severity::Warning);
+        } else {
+            issues.push_back(Issue::warning(issue_code::kTypeFieldPlaceholderInvalid, file,
+                                            Issue::toLine(value->line),
+                                            "'placeholder' only belongs on a required string field")
+                                 .with("field", name));
+        }
+        if (text) {
+            // 和 string 的值一样得是非空的单行文字，否则建出来的文档自己就不合法。
+            const auto printable = [](std::string_view item) { return !item.empty() && !hasUnprintableChar(item); };
+            const bool plainOk = !text->plain || printable(*text->plain);
+            const bool entriesOk = std::all_of(text->entries.begin(), text->entries.end(),
+                                               [&](const auto& entry) { return printable(entry.second); });
+            if (!text->empty() && plainOk && entriesOk) {
+                out.placeholder = std::move(*text);
+            } else {
+                issues.push_back(Issue::warning(issue_code::kTypeFieldPlaceholderInvalid, file,
+                                                Issue::toLine(value->line),
+                                                "'placeholder' must be a non-empty single-line text")
+                                     .with("field", name));
+            }
+        }
+    }
+
+    if (const ConfigValue* value = def.find("focus"); value && !value->isNullish()) {
+        const std::optional<bool> parsed = value->isScalar() ? parseBoolean(value->text) : std::nullopt;
+        // out 是 fields 的最后一项，它前面的都是已经读过的字段。
+        const bool taken = parsed && *parsed && std::any_of(type.fields.begin(), type.fields.end() - 1,
+                                                            [](const FieldDef& earlier) { return earlier.focus; });
+        if (!parsed || (managedField && *parsed) || taken) {
+            std::string detail = "'focus' must be true or false";
+            if (taken) detail = "only one field can have 'focus'; this one is ignored";
+            else if (parsed && managedField) detail = "'focus' cannot be used on a managed field";
+            issues.push_back(Issue::warning(issue_code::kTypeFieldFocusInvalid, file, Issue::toLine(value->line),
+                                            std::move(detail))
+                                 .with("field", name));
+        } else {
+            out.focus = *parsed;
+        }
     }
 }
 

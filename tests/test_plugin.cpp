@@ -100,9 +100,20 @@ TEST_CASE("the tasks plugin's manifest and seed load cleanly") {
     REQUIRE(depends != nullptr);
     CHECK(depends->type == FieldType::Refs);
     CHECK(depends->of == std::optional<std::string>("task"));
+    // 新建的提示写在字段上：任务的标题缺值时先占位，建好之后焦点落在它上面。
+    REQUIRE(type->field("title")->placeholder.has_value());
+    CHECK(type->field("title")->placeholder->resolve("en") == std::optional<std::string>("Untitled"));
+    CHECK(type->field("title")->focus);
+    CHECK_FALSE(type->field("title")->ask);
 
     const std::optional<TypeDef> milestoneType = library.type("milestone", false);
     REQUIRE(milestoneType.has_value());
     CHECK(milestoneType->valid());
     CHECK(milestoneType->field("updated") == nullptr);
+    CHECK(milestoneType->issues.empty());
+    // 里程碑多半是在任务里就地新建的：标题和目标日期都要问。
+    CHECK(milestoneType->field("title")->ask);
+    CHECK(milestoneType->field("title")->focus);
+    REQUIRE(milestoneType->field("title")->placeholder.has_value());
+    CHECK(milestoneType->field("due")->ask);
 }

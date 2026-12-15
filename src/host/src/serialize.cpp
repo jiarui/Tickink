@@ -110,6 +110,13 @@ nlohmann::json toJson(const TypeDef& type, std::string_view lang) {
             case Managed::Updated: entry["managed"] = "updated"; break;
             case Managed::None: break;
         }
+        // 新建的三个提示只送写了的：前端没读到，就是不问、不占位、不聚焦。占位值按界面语言解析，
+        // 这个语言没有文本时干脆不送，让新建的表单去问，而不是送去一个空值。
+        if (field.ask) entry["ask"] = true;
+        if (field.focus) entry["focus"] = true;
+        if (field.placeholder) {
+            if (const std::optional<std::string> text = field.placeholder->resolve(lang)) entry["placeholder"] = *text;
+        }
         fields.push_back(std::move(entry));
     }
 

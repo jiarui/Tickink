@@ -181,6 +181,49 @@ Get-ChildItem -Recurse -Filter *.md | Where-Object { $_.FullName -notmatch '\\\.
   if ($end -lt 0) { return }
   $front = $text.Substring(0, $end + 1)
   $next = [regex]::Replace($front, '(?m)^updated: [^\r\n]*\r?\n', '') + $text.Substring($end + 1)
-  if ($next -ne $text) { [IO.File]::WriteAllBytes($_.FullName, [Text.Encoding]::UTF8.GetBytes($next)) }
+    if ($next -ne $text) { [IO.File]::WriteAllBytes($_.FullName, [Text.Encoding]::UTF8.GetBytes($next)) }
 }
 ```
+
+## 已有知识库：新建的提示写在类型文件里
+
+新建时问什么、缺的值先填什么、建好之后焦点落在哪，原来是界面里的几条规则，现在是类型文件里字段上的三个属性
+（`placeholder`、`focus`、`ask`）。界面不再推断，所以已有的类型文件要手动补上。不补的话新建不会坏，只是退了一步：
+点“新建”先弹表单问标题；任务里里程碑下拉框底部的“新建…”不见了（它的表单里没有要问的字段）。
+
+`types/task.yaml` 的 `title` 下面加两行：
+
+```yaml
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+```
+
+`types/milestone.yaml` 的 `title` 下面加三行，`due` 下面加一行：
+
+```yaml
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+    ask: true
+  due:
+    type: date
+    label: { zh-CN: 目标日期, en: Target date }
+    ask: true
+```
+
+三个属性各管一件事，都只给新建用，规则在 `docs/design.md` 的 5.2 和 7.3：
+
+- `placeholder`：点“新建”时这个字段还缺值，就先填它，建好之后在文档里改。只能写在必填的 `string` 字段上。
+- `focus`：直接新建之后焦点落在这一栏并全选，打字就替换掉占位值。一个类型里只能有一个字段写它。
+- `ask`：新建的表单里问这个字段。集合页上先弹表单的场合和引用下拉框底部的“新建…”是同一个表单、同一份字段：
+  写了 `ask` 的，加上还缺值、又没有默认值和占位值的必填字段。
+
+写错了只是警告（`TYPE_FIELD_PLACEHOLDER_INVALID`、`TYPE_FIELD_FOCUS_INVALID`、`TYPE_FIELD_ASK_INVALID`），
+写错的那一个当作没写，类型照常可用。

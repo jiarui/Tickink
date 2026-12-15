@@ -19,6 +19,9 @@ fields:
   title:
     type: string
     required: true
+    ask: true
+    focus: true
+    placeholder: { zh-CN: 无标题, en: Untitled }
     label: { zh-CN: 标题, en: Title }
   state:
     type: enum

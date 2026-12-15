@@ -33,6 +33,11 @@ struct FieldDef {
     // ref / refs 指向的类型。不写时，界面上的补全只在文档自己所在的集合里找。
     std::optional<std::string> of;
     int ofLine = 0;  // 'of' 所在的行，从 1 数；报问题用
+    // 新建时的三个提示。引擎自己不读它们，只校验、按界面语言送到接口上；怎么用由界面决定，
+    // 所以写错了只是警告，不让类型失效。
+    bool ask = false;                          // 新建的表单里问这个字段
+    std::optional<LocalizedText> placeholder;  // 还缺值时先填上的占位值，string 字段才有
+    bool focus = false;                        // 直接新建之后焦点落在这一栏；一个类型里最多一个字段写它
 
     // 显示名。回退顺序：当前语言、英文、字段名。
     std::string labelFor(std::string_view lang) const;

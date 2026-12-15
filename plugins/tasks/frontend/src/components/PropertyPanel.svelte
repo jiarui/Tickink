@@ -6,7 +6,7 @@
   import { refOptions } from '../lib/refs/options.svelte';
   import { quickCreateTarget, type QuickTarget } from '../lib/refs/quickCreate';
   import FieldControl from './FieldControl.svelte';
-  import RefCreateDialog from './RefCreateDialog.svelte';
+  import CreateDialog from './CreateDialog.svelte';
   import TokenInput from './TokenInput.svelte';
 
   interface Suggestion {
@@ -147,7 +147,8 @@
     return quickCreateTarget(field, { collection, folder, type }, types, collections);
   }
 
-  async function createQuick(values: Record<string, FieldValue>): Promise<string> {
+  // 新建的表单交回来的就是它问的那些字段（lib/refs/quickCreate.ts 的 QuickTarget.fields）。
+  async function createQuick(values: Record<string, FieldValue>): Promise<void> {
     if (quick === null) throw new Error('no referenced document is being created');
     const { field, target } = quick;
     const created = await createDoc(target.collection, target.folder, values, i18n.lang);
@@ -156,7 +157,6 @@
     quick = null;
     onField(field.name, created.id);
     onRefCreated?.();
-    return created.id;
   }
 </script>
 
@@ -205,9 +205,9 @@
 </aside>
 
 {#if quick !== null}
-  <RefCreateDialog
-    type={quick.target.type}
+  <CreateDialog
     fields={quick.target.fields}
+    title={messages.create.title(quick.target.type.label)}
     onClose={() => (quick = null)}
     onCreate={createQuick}
   />

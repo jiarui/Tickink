@@ -7,6 +7,9 @@ fields:
     type: string
     required: true
     label: { zh-CN: 标题, en: Title }
+    # 点了就建：缺的标题先填这个占位值，建好之后焦点落在标题上并全选，打字就替换掉。
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
   state:
     type: enum
     values: [todo, doing, done]

@@ -1,41 +1,43 @@
 <script lang="ts">
-  import type { FieldValue, TypeDef } from '../lib/api/types';
   import { ApiError } from '../lib/api/client';
+  import type { FieldDef, FieldValue } from '../lib/api/types';
   import { errorText, i18n } from '../lib/i18n/index.svelte';
+  import FieldControl from './FieldControl.svelte';
   import IssueList from './IssueList.svelte';
-  import TokenInput from './TokenInput.svelte';
 
   let {
-    open,
-    type,
+    fields,
+    title,
     initial = {},
     onClose,
     onCreate,
   }: {
-    open: boolean;
-    type: TypeDef | null;
-    // 打开时已经填好的字段：从看板的某一列新建时带上这一列的取值。
+    // 表单里问的字段，按类型里的顺序。集合页的“新建”和引用字段下拉框底部的“新建…”共用这一份规则，
+    // 见 lib/state/create.ts 的 formFields。
+    fields: FieldDef[];
+    // 小窗的标题，“新建”加目标类型的标签。
+    title: string;
+    // 打开时已经填好的字段：从看板的某一列新建时带上这一列的取值。它们原样交给 onCreate，不一定出现在表单里。
     initial?: Record<string, FieldValue>;
     onClose: () => void;
-    onCreate: (fields: Record<string, FieldValue>) => Promise<void>;
+    // 建成了调用方会把这个小窗收掉，所以只有失败时才把 busy 放下来。
+    onCreate: (values: Record<string, FieldValue>) => Promise<void>;
   } = $props();
 
   const messages = $derived(i18n.messages);
-  const required = $derived((type?.fields ?? []).filter((field) => field.required && field.managed === undefined));
   let values = $state<Record<string, FieldValue>>({});
   let error = $state<unknown>(null);
   let busy = $state(false);
   let dialog = $state<HTMLDialogElement | null>(null);
 
+  // 挂上来就打开（调用方只在要用的时候才画它），带着初值，第一个输入框直接拿到焦点。
   $effect(() => {
-    if (dialog === null) return;
-    if (open && !dialog.open) {
-      values = { ...initial };
-      error = null;
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
-    }
+    const element = dialog;
+    if (element === null || element.open) return;
+    values = { ...initial };
+    error = null;
+    element.showModal();
+    element.querySelector<HTMLElement>('input, select, textarea')?.focus();
   });
 
   function setValue(name: string, value: FieldValue): void {
@@ -45,10 +47,13 @@
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     error = null;
-    const missing = required.some((field) => {
+    const missing = fields.some((field) => {
       const value = values[field.name];
       // 列表字段清空了也算没填。
-      return value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
+      return (
+        field.required &&
+        (value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0))
+      );
     });
     if (missing) {
       error = messages.create.required;
@@ -59,7 +64,6 @@
       await onCreate(values);
     } catch (problem) {
       error = problem;
-    } finally {
       busy = false;
     }
   }
@@ -67,49 +71,18 @@
 
 <dialog bind:this={dialog} class="dialog" onclose={onClose}>
   <form class="dialog-form" onsubmit={submit}>
-    <h2 class="dialog-title">{messages.create.title}</h2>
+    <h2 class="dialog-title">{title}</h2>
 
-    {#if required.length === 0}
-      <p class="muted">{messages.create.noRequired}</p>
-    {/if}
-
-    {#each required as field (field.name)}
+    {#each fields as field (field.name)}
       <label class="field">
         <span class="field-label">{field.label}{#if field.required}<span class="required" aria-hidden="true">*</span>{/if}</span>
-        {#if field.type === 'enum'}
-          <select
-            value={typeof values[field.name] === 'string' ? (values[field.name] as string) : ''}
-            onchange={(event) => setValue(field.name, event.currentTarget.value === '' ? null : event.currentTarget.value)}
-          >
-            <option value="">—</option>
-            {#each field.values ?? [] as value (value)}
-              <option value={value}>{field.labels?.[value] ?? value}</option>
-            {/each}
-          </select>
-        {:else if field.type === 'date'}
-          <input type="date" value={typeof values[field.name] === 'string' ? (values[field.name] as string) : ''} oninput={(event) => setValue(field.name, event.currentTarget.value)} />
-        {:else if field.type === 'number'}
-          <input type="number" step="any" value={typeof values[field.name] === 'number' ? String(values[field.name]) : ''} oninput={(event) => setValue(field.name, event.currentTarget.value === '' ? null : Number(event.currentTarget.value))} />
-        {:else if field.type === 'boolean'}
-          <select value={values[field.name] === true ? 'true' : values[field.name] === false ? 'false' : ''} onchange={(event) => setValue(field.name, event.currentTarget.value === '' ? null : event.currentTarget.value === 'true')}>
-            <option value="">—</option>
-            <option value="true">✓</option>
-            <option value="false">—</option>
-          </select>
-        {:else if field.type === 'strings' || field.type === 'refs'}
-          <TokenInput
-            name={field.name}
-            value={Array.isArray(values[field.name]) ? (values[field.name] as string[]) : []}
-            onChange={(next) => setValue(field.name, next)}
-          />
-        {:else}
-          <input
-            type="text"
-            required={field.required}
-            value={typeof values[field.name] === 'string' ? (values[field.name] as string) : ''}
-            oninput={(event) => setValue(field.name, event.currentTarget.value)}
-          />
-        {/if}
+        <FieldControl
+          {field}
+          value={values[field.name] ?? null}
+          disabled={busy}
+          idPrefix="create-form"
+          onChange={(value) => setValue(field.name, value)}
+        />
       </label>
     {/each}
 

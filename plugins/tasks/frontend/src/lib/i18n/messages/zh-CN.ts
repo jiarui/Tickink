@@ -192,14 +192,12 @@ export const zhCN = {
     },
   },
   create: {
-    title: '新建文档',
+    title: (label: string) => `新建${label}`,
     submit: '创建',
     cancel: '取消',
     failed: '新建失败',
     required: '请填写必填的字段',
-    noRequired: '没有必填字段，直接创建即可。',
     refOption: (label: string) => `新建${label}…`,
-    refTitle: (label: string) => `新建${label}`,
   },
   upload: {
     hint: '粘贴图片、拖入文件，或点这里选择',
@@ -244,6 +242,12 @@ export const zhCN = {
     TYPE_FIELD_DEFAULT_INVALID: (p) => `字段 ${p.field ?? ''} 的默认值和类型不符`,
     TYPE_FIELD_OF_INVALID: (p) =>
       `字段 ${p.field ?? ''} 的 of 不可用（${p.of ?? ''}）：它只能写在 ref 和 refs 字段上，并且要是一个存在的类型名。只影响选值时的补全。`,
+    TYPE_FIELD_ASK_INVALID: (p) =>
+      `字段 ${p.field ?? ''} 的 ask 不可用：它只能是 true 或 false，不能写在托管字段上。只影响新建的表单。`,
+    TYPE_FIELD_PLACEHOLDER_INVALID: (p) =>
+      `字段 ${p.field ?? ''} 的 placeholder 不可用：占位值只能写在必填的 string 字段上，是一段非空的单行文字。只影响直接新建。`,
+    TYPE_FIELD_FOCUS_INVALID: (p) =>
+      `字段 ${p.field ?? ''} 的 focus 不可用：它只能是 true 或 false，不能写在托管字段上，一个类型里只能有一个字段写它。只影响新建后的焦点。`,
     TYPE_ENUM_NO_VALUES: (p) => `枚举字段 ${p.field ?? ''} 没有取值`,
     TYPE_ENUM_VALUE_INVALID: (p) => `枚举取值不合法：${p.value ?? ''}`,
     TYPE_ENUM_VALUE_AMBIGUOUS: (p) => `枚举取值 ${p.value ?? ''} 会和布尔或空值混淆`,

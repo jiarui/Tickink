@@ -258,6 +258,100 @@ TEST_CASE("declared sections are single-line titles, and bad ones only warn") {
     CHECK(reported == 1);
 }
 
+TEST_CASE("the creation hints sit on the field, and bad ones only warn") {
+    const TypeDef type = loadType(
+        "x",
+        "fields:\n"  // 1
+        "  title: { type: string, required: true, ask: true, focus: true, placeholder: { zh-CN: 无标题, en: Untitled } }\n"  // 2
+        "  due: { type: date, ask: true }\n"                        // 3
+        "  plain: { type: string, required: true, placeholder: 草稿 }\n"  // 4
+        "  created: { type: datetime, managed: created }\n",        // 5
+        "types/x.yaml");
+    REQUIRE(type.issues.empty());
+    REQUIRE(type.fields.size() == 4);
+    CHECK(type.fields[0].ask);
+    CHECK(type.fields[0].focus);
+    REQUIRE(type.fields[0].placeholder.has_value());
+    CHECK(type.fields[0].placeholder->resolve("zh-CN") == std::optional<std::string>("无标题"));
+    CHECK(type.fields[0].placeholder->resolve("en") == std::optional<std::string>("Untitled"));
+    CHECK(type.fields[1].ask);
+    CHECK_FALSE(type.fields[1].focus);
+    // 字符串写法对所有语言都一样。
+    REQUIRE(type.fields[2].placeholder.has_value());
+    CHECK(type.fields[2].placeholder->resolve("en") == std::optional<std::string>("草稿"));
+    CHECK_FALSE(type.fields[2].ask);
+
+    struct Case {
+        const char* name;
+        std::string definition;
+        std::string_view code;
+    };
+    const Case cases[] = {
+        {"ask is not a boolean", "{ type: string, ask: sure }", issue_code::kTypeFieldAskInvalid},
+        {"ask on a managed field", "{ type: datetime, managed: created, ask: true }",
+         issue_code::kTypeFieldAskInvalid},
+        {"placeholder is not text", "{ type: string, required: true, placeholder: [a, b] }",
+         issue_code::kTypeFieldPlaceholderInvalid},
+        {"placeholder is empty", "{ type: string, required: true, placeholder: '' }",
+         issue_code::kTypeFieldPlaceholderInvalid},
+        {"placeholder on an enum", "{ type: enum, values: [a], required: true, placeholder: a }",
+         issue_code::kTypeFieldPlaceholderInvalid},
+        {"placeholder on a managed field", "{ type: datetime, managed: created, placeholder: sometime }",
+         issue_code::kTypeFieldPlaceholderInvalid},
+        {"placeholder on an optional field", "{ type: string, placeholder: 草稿 }",
+         issue_code::kTypeFieldPlaceholderInvalid},
+        {"focus is not a boolean", "{ type: string, focus: nope }", issue_code::kTypeFieldFocusInvalid},
+        {"focus on a managed field", "{ type: datetime, managed: created, focus: true }",
+         issue_code::kTypeFieldFocusInvalid},
+    };
+    for (const Case& item : cases) {
+        INFO(item.name);
+        const TypeDef bad = field(item.definition);
+        REQUIRE(bad.issues.size() == 1);
+        // fields: 在第 1 行，字段定义在第 2 行。
+        CHECK(bad.issues[0].code == item.code);
+        CHECK(bad.issues[0].severity == Issue::Severity::Warning);
+        CHECK(bad.issues[0].line == 2);
+        // 只是警告：类型照常可用，写错的提示当作没写。
+        CHECK(bad.valid());
+        CHECK_FALSE(bad.fields[0].ask);
+        CHECK_FALSE(bad.fields[0].placeholder.has_value());
+        CHECK_FALSE(bad.fields[0].focus);
+    }
+
+    // 占位值是新建时写进文件的那个值，得是一段单行文字。
+    const TypeDef lines = loadType(
+        "x", "fields:\n  f:\n    type: string\n    required: true\n    placeholder: |\n      两\n      行\n", "types/x.yaml");
+    CHECK(lines.valid());
+    REQUIRE(lines.issues.size() == 1);
+    CHECK(lines.issues[0].code == issue_code::kTypeFieldPlaceholderInvalid);
+    CHECK(lines.issues[0].line == 5);
+    CHECK_FALSE(lines.fields[0].placeholder.has_value());
+
+    // 焦点只能落在一栏上：第一个字段留着，多出来的那个不生效。
+    const TypeDef twice = loadType("x",
+                                   "fields:\n"                            // 1
+                                   "  a: { type: string, focus: true }\n"   // 2
+                                   "  b: { type: string, focus: true }\n",  // 3
+                                   "types/x.yaml");
+    CHECK(twice.valid());
+    REQUIRE(twice.issues.size() == 1);
+    CHECK(twice.issues[0].code == issue_code::kTypeFieldFocusInvalid);
+    CHECK(twice.issues[0].line == 3);
+    CHECK(twice.fields[0].focus);
+    CHECK_FALSE(twice.fields[1].focus);
+
+    // 警告也进配置问题的汇总，tickink check 和设置页靠它。
+    test::TempDir dir;
+    dir.write("types/x.yaml", "label: 名字\nfields:\n  f: { type: string, focus: sure }\n");
+    Library library(dir.path);
+    std::size_t reported = 0;
+    for (const Issue& issue : library.info(true).issues) {
+        if (issue.code == issue_code::kTypeFieldFocusInvalid) ++reported;
+    }
+    CHECK(reported == 1);
+}
+
 TEST_CASE("attachment directories are validated") {
     const auto attachments = [](const std::string& path) {
         return loadType("x", "attachments: " + path + "\nfields: {}\n", "types/x.yaml");
