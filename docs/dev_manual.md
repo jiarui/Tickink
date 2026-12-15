@@ -1,6 +1,6 @@
 # TickInk 开发手册
 
-给改代码的人和代理：环境、构建、测试、调试，以及踩过的坑。设计在 `design.md`，决定和它们的理由在 `docs/adr/`，代理必须遵守的规则在根目录的 `AGENTS.md`。
+给改代码的人和代理：环境、构建、测试、调试、发布，以及踩过的坑。设计在 `design.md`，决定和它们的理由在 `docs/adr/`，代理必须遵守的规则在根目录的 `AGENTS.md`。
 
 ## 1. 环境
 
@@ -62,7 +62,7 @@ npm test -- src/lib/save/controller.test.ts               # 单个前端测试�
 - `-DTICKINK_BUILD_WEB=OFF`：只改引擎时跳过前端构建。运行时宿主会跳过那个呈现并给一条警告。
 - `-DBUILD_TESTING=OFF`：临时关掉测试。默认开着。
 
-**提交之前**，Windows 的 Debug 和 Release、Linux 的 `linux-release` 都要绿。这台机器上 Linux 在 WSL 里跑，见第 4 节。CI（`.github/workflows/ci.yml`）在两个平台上各跑一遍构建、CTest、前端检查和打包。
+**提交之前**，Windows 的 Debug 和 Release、Linux 的 `linux-release` 都要绿。这台机器上 Linux 在 WSL 里跑，见第 4 节。CI（`.github/workflows/ci.yml`）在两个平台上各跑一遍构建、CTest、前端检查和打包，推送 tag 时接着发布，见第 9 节。
 
 **打包**：在构建目录里执行 `cpack --config CPackConfig.cmake`，得到 `tickink-<版本>-<平台>.zip`。在别处执行会把临时目录 `_CPack_Packages` 留在当前目录。Linux 上解压要用 `unzip` 这类会还原可执行位的工具，Python 的 `zipfile` 不还原。
 
@@ -178,3 +178,37 @@ powershell -ExecutionPolicy Bypass -File tools/measure-bench.ps1 `
 - 文件名不是合法 UTF-8 的文件和目录在扫描时跳过，不会出现在界面里。别的工具从 Windows 带过来的文件可能带着这种名字。
 
 实机记录：2026-12-12 在 WSL2 的 Ubuntu 26.04 上从零构建并跑通了全部测试（GCC 15、CMake 4.2），第一次构建暴露的四处编译错误都是 MSVC 放过而 GCC 不放过的，见 `AGENTS.md` 的编码约定。之后的每一轮都在同一个环境里复测过。
+
+## 9. 发布
+
+发布包由 CI 打：两个平台的 zip 挂在 GitHub Release 上，旁边各有一份 `.sha256`。Windows 另有一条 Scoop 的安装路径，清单是仓库里的 `bucket/tickink.json`，本仓库当桶用。
+
+**发一个版本：**
+
+1. 改根目录 `CMakeLists.txt` 里 `project()` 的版本号，提交。清单先不动。
+2. 打 tag 并推送，tag 是 `v` 加版本号，比如 `v0.1.0`。CI 照常构建和测试，两个平台都通过之后多跑一个 `release` 任务：tag 和 `project()` 的版本对不上就失败；给每个 zip 配一份 `.sha256`；建 Release 并上传四个文件。Release 不要标成 pre-release，否则 `releases/latest` 不指向它，清单里的 `checkver` 取不到版本。
+3. Release 出来之后更新清单，在仓库根目录运行：
+
+    ```powershell
+    powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\scoop\apps\scoop\current\bin\checkver.ps1" tickink -Update -Dir bucket
+    ```
+
+    它按清单里的 `checkver` 和 `autoupdate` 改版本、地址和哈希，哈希取自 Release 里的 `.sha256`。然后提交推送。清单里的版本已经等于新版本时它不会动文件（第一次发布就是这样），这时加 `-ForceUpdate`。
+4. 用户那边 `scoop update tickink` 就能升上来。
+
+哈希只能在 Release 发出来之后填：zip 里带着文件的修改时间，每次构建的哈希都不一样。清单里没填哈希时是 64 个 0，这时安装报 `Hash check failed`。是故意的：哈希留空的话 Scoop 只警告一句就跳过校验照装。
+
+**Scoop 的布局和 TickInk 的交界处。** 2026-12-15 在 Scoop v0.6.0 上实测过，本机装的就是这个版本：
+
+- Scoop 把应用装在 `apps\tickink\<版本>\`，`current` 是指向它的连接点，`tickink` 命令是 `shims\` 里的转发程序。宿主用 `GetModuleFileName` 找到的是 `...\current\tickink.exe`，`plugins/` 就在它旁边，引擎不用为此改任何东西。
+- 引擎不往 exe 旁边写东西，本机状态都在知识库的 `.tickink\` 里，清单不需要 `persist`。起服务、`init` 前后，应用目录里的文件没有增减和改动。
+- `tickink.exe` 在运行时 `scoop update tickink` 会被跳过，提示先关掉：Scoop 按进程路径判断应用在不在运行。升级也不删旧版本的目录，要 `scoop cleanup tickink`。
+- 实例记录里写的是解析过连接点的真实路径（`apps\tickink\<版本>\tickink.exe`），和别处解压的另一份 TickInk 分得开。
+- 清单只声明 64 位，因为三元组是 `x64-windows-static`。
+- 压缩包的名字和里面那层顶层目录的名字进了清单的 `url` 和 `extract_dir`，改它们要连清单一起改。
+
+**改了清单之后**可以先在本地装一遍再卸掉（`scoop uninstall tickink`）：把清单复制一份，`url` 指向本地能下载到的 zip（比如起一个只监听 127.0.0.1 的 HTTP 服务），`hash` 填它的 sha256，然后 `scoop install <这份清单的路径>`。想在隔离的根目录里做（`SCOOP` 指向一个临时目录），有三处要留意：
+
+- Scoop 每次建 shim 都会把那个根目录的 `shims` 加进用户的 PATH（注册表里的用户级 PATH），实测完要去掉；卸载和 `cleanup` 不碰 PATH。
+- 隔离的根目录里没有 Scoop 自己和 7-Zip。要建一个空的 `buckets\`，`apps\7zip` 用连接点指向已装的那份，再把 shim 的源文件（`apps\scoop\current\supporting\shims\kiennq\shim.exe`）拷一份进去。缺最后一项时安装会报告成功，却没有 `tickink.exe` 这个 shim。
+- `scoop update <应用>` 在配置里的 `last_update` 超过三小时时会先升级 Scoop 自己和所有的桶。隔离时把 `XDG_CONFIG_HOME` 也指到临时目录，里面放一份 `scoop\config.json`，`last_update` 写当前时间。

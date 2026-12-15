@@ -11,7 +11,14 @@
 
 ## 快速开始
 
-`tickink` 从发布包里解压得到，目前还没有挂出来的发布包，先按下面「从源码构建」自己打一个。然后在解压出来的目录里：
+Windows 上用 Scoop 装：
+
+```sh
+scoop bucket add tickink https://github.com/jiarui/Tickink
+scoop install tickink
+```
+
+也可以从 [Releases](https://github.com/jiarui/Tickink/releases) 下载压缩包解压，或者按下面「从源码构建」自己打一个。然后：
 
 ```sh
 tickink init my-library        # 生成知识库骨架，只补缺失的文件
@@ -29,6 +36,8 @@ tickink browser my-library     # 起服务并打开浏览器，默认地址 http
 | `tickink --version`、`--help` | 版本与帮助 |
 
 同一个知识库同一时间只能有一个实例。手工改了文件之后，界面要等到下一次跳转或手动刷新才看到。
+
+用 Scoop 装的，升级前先停掉在跑的服务（Ctrl+C）：`tickink.exe` 在运行时 `scoop update tickink` 会被跳过。升级后 `scoop cleanup tickink` 清掉旧版本。
 
 ## 知识库长什么样
 
@@ -102,7 +111,7 @@ ctest --preset linux-release --output-on-failure
 |---|---|
 | [docs/design.md](docs/design.md) | 设计文档：文件格式、类型系统、引擎、接口、安全、前端 |
 | [docs/adr/](docs/adr/part-1.md) | 技术决策记录，分四个文件：为什么这么做，代价是什么，哪些决定被推翻过 |
-| [docs/dev_manual.md](docs/dev_manual.md) | 开发手册：环境、构建、测试、调试、性能测量 |
+| [docs/dev_manual.md](docs/dev_manual.md) | 开发手册：环境、构建、测试、调试、性能测量、发布 |
 | [AGENTS.md](AGENTS.md) | 给代理的工作说明：必须遵守的规则 |
 | [plugins/tasks/README.md](plugins/tasks/README.md) | 任务追踪插件：构建、开发，以及已有的库怎么跟上种子的变化 |
 

@@ -1199,6 +1199,7 @@ TickInk/
 │     ├─ web/                 构建产物（npm run build 输出，不入库）
 │     └─ seed/                tickink init 拷进知识库的文件
 ├─ tests/                     Catch2 测试
+├─ bucket/                    Scoop 的清单 tickink.json，本仓库当桶用
 └─ docs/
 ```
 
@@ -1227,7 +1228,9 @@ yaml-cpp 用两套接口：frontmatter 走事件流（4.3），配置文件用 `
 
 Node 只在开发和构建机器上需要。用户拿到的是一个压缩包，解压即用。
 
-测试接进 CTest：根 `CMakeLists.txt` 用 `include(CTest)`，`tests/CMakeLists.txt` 用 `catch_discover_tests` 注册每个 Catch2 用例，`ctest --preset windows-debug` 和 `ctest --preset linux-release` 都能直接跑；耗时用例继续带 `[.]` 标签不进默认集合。CI 是 `.github/workflows/ci.yml`，Linux（ubuntu-latest）和 Windows（windows-latest）各一个任务，Node 22 加 vcpkg，都跑构建、CTest 和前端 `npm run check` / `npm test`，最后打包并把 zip 作为 artifact 上传；同一个分支上来了新提交就取消旧的那一轮。仓库没有 remote 时工作流不会执行。Linux 上的做法和结果见 `dev_manual.md` 第 4 节和第 8 节。
+测试接进 CTest：根 `CMakeLists.txt` 用 `include(CTest)`，`tests/CMakeLists.txt` 用 `catch_discover_tests` 注册每个 Catch2 用例，`ctest --preset windows-debug` 和 `ctest --preset linux-release` 都能直接跑；耗时用例继续带 `[.]` 标签不进默认集合。CI 是 `.github/workflows/ci.yml`，Linux（ubuntu-latest）和 Windows（windows-latest）各一个任务，Node 22 加 vcpkg，都跑构建、CTest 和前端 `npm run check` / `npm test`，最后打包并把 zip 作为 artifact 上传；同一个分支上了新提交就取消旧的那一轮。仓库没有 remote 时工作流不会执行。推送 tag（`v` 加 `project()` 里的版本）时，同一个工作流在两个任务都通过之后多跑一个发布任务：tag 和版本对不上就失败；给每个 zip 配一份 `.sha256`；把它们挂成 GitHub Release，Release 里就是这一轮测过的那两个包。Linux 上的做法和结果见 `dev_manual.md` 第 4 节和第 8 节。
+
+**发布包怎么到用户手里。** 压缩包挂在 GitHub Release 上，解压即用。Windows 上还可以用 Scoop 装：清单是仓库里的 `bucket/tickink.json`，本仓库当桶用（`scoop bucket add tickink https://github.com/jiarui/Tickink`）。Scoop 装出来的是同一种布局，`tickink.exe` 加旁边的 `plugins/`，只是放在 `apps\tickink\<版本>\` 里，由一个叫 `current` 的连接点指过去，`tickink` 命令是 `shims\` 里的转发程序。宿主按 `GetModuleFileName` 找自己，拿到的是 `current\tickink.exe`，引擎不为此改任何东西；清单也不需要 `persist`，本机状态都在知识库的 `.tickink\` 里。清单里的哈希取自 Release 里的 `.sha256`，只能在 Release 发出来之后填进清单。步骤和实测记录见 `dev_manual.md` 第 9 节。
 
 实现时在构建上踩到的三件事：
 
