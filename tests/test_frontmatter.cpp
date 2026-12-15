@@ -33,6 +33,20 @@ std::string param(const Issue& issue, std::string_view key) {
     return std::string("<missing>");
 }
 
+// 一串层层引用的锚点：a0 是 10 个元素，之后每一层都是 10 个指向上一点的别名。每嵌套一层，展开的节点数乘 10。
+std::string aliasChain(int levels) {
+    std::string text = "a0: &a0 [x,x,x,x,x,x,x,x,x,x]\n";
+    std::string previous = "a0";
+    for (int level = 1; level <= levels; ++level) {
+        const std::string name = "a" + std::to_string(level);
+        text += name + ": &" + name + " [";
+        for (int i = 0; i < 10; ++i) text += i == 0 ? "*" + previous : ", *" + previous;
+        text += "]\n";
+        previous = name;
+    }
+    return text;
+}
+
 }  // namespace
 
 TEST_CASE("splitFile cuts a file into frontmatter and body") {
@@ -223,6 +237,64 @@ TEST_CASE("anchors and aliases resolve to the anchored value") {
     CHECK((parsed.find("d")->value.stringList().value() == std::vector<std::string>{"1", "2"}));
 }
 
+TEST_CASE("aliases that expand too much are cut off and make the document read-only") {
+    // 12 层就是不封顶时的一万亿个节点：这个用例跑得完，全靠别名拷贝出来的节点数有上限。
+    const frontmatter::Parsed parsed = frontmatter::parseFrontmatter("---\n" + aliasChain(12) + "---\nbody\n", "a.md");
+    CHECK(parsed.broken());
+
+    // 只报一条，报在第一个超限的别名上：a3 的第 8 个别名，在文件的第 5 行。
+    std::vector<const Issue*> reported;
+    for (const Issue& issue : parsed.issues) {
+        if (issue.code == issue_code::kDocFrontmatterBroken) reported.push_back(&issue);
+    }
+    REQUIRE(reported.size() == 1);
+    CHECK(reported[0]->line == 5);
+    CHECK(reported[0]->detail.find("aliases") != std::string::npos);
+}
+
+TEST_CASE("a configuration file whose aliases expand too much is reported like a syntax error") {
+    std::vector<Issue> issues;
+    frontmatter::parseConfig(aliasChain(12), "types/x.yaml", issue_code::kTypeYamlSyntax, issue_code::kTypeEncoding, issues);
+    REQUIRE(issues.size() == 1);
+    CHECK(issues[0].code == issue_code::kTypeYamlSyntax);
+    CHECK(issues[0].detail.find("nodes") != std::string::npos);
+
+    // 上限以内的照常解析。
+    std::vector<Issue> none;
+    const ConfigValue root = frontmatter::parseConfig("a: &a [1, 2]\nb: *a\n", "c.yaml", "x", "enc", none);
+    CHECK(none.empty());
+    REQUIRE(root.find("b") != nullptr);
+    CHECK((root.find("b")->stringList().value() == std::vector<std::string>{"1", "2"}));
+}
+
+TEST_CASE("a configuration file that is not UTF-8 is reported on the offending line") {
+    // yaml-cpp 不检查编码：“任务”存成 GBK，非法字节会原样留在显示名里，一路带到接口的 JSON 里。
+    std::vector<Issue> issues;
+    frontmatter::parseConfig("# \xC8\xCE\xCE\xF1\nlabel: \xC8\xCE\xCE\xF1\nfields: {}\n", "types/x.yaml", "syntax",
+                             "encoding", issues);
+    REQUIRE(issues.size() == 1);
+    CHECK(issues[0].code == "encoding");
+    CHECK(issues[0].line == 2);  // 注释里的不算，报的是标量所在的那一行
+    CHECK(issues[0].detail == "file is not valid UTF-8");
+
+    // 键里的也一样。
+    std::vector<Issue> keyIssues;
+    frontmatter::parseConfig("\xC8\xCE\xCE\xF1: 1\n", "types/x.yaml", "syntax", "encoding", keyIssues);
+    REQUIRE(keyIssues.size() == 1);
+    CHECK(keyIssues[0].code == "encoding");
+    CHECK(keyIssues[0].line == 1);
+
+    // 带 BOM 的 UTF-16 由 yaml-cpp 自己转码，一直读得出来：不算编码错误。
+    static const char wide[] = "\xFF\xFE"
+                               "l\0a\0b\0e\0l\0:\0 \0\x0D\x54\x57\x5B\n\0";
+    std::vector<Issue> none;
+    const ConfigValue utf16 = frontmatter::parseConfig(std::string(wide, sizeof(wide) - 1), "types/x.yaml", "syntax",
+                                                        "encoding", none);
+    CHECK(none.empty());
+    REQUIRE(utf16.find("label") != nullptr);
+    CHECK(utf16.find("label")->text == "\xE5\x90\x8D\xE5\xAD\x97");
+}
+
 TEST_CASE("structure problems make a document read-only") {
     struct Case {
         const char* name;
@@ -276,7 +348,7 @@ TEST_CASE("configuration files parse with line numbers and quote information") {
     std::vector<Issue> issues;
     const ConfigValue root =
         frontmatter::parseConfig("type: task\nviews:\n  - view: table\n    order: [todo, done, null]\n", "c.yaml",
-                                 issue_code::kCollectionYamlSyntax, issues);
+                                 issue_code::kCollectionYamlSyntax, "encoding", issues);
     REQUIRE(issues.empty());
     REQUIRE(root.isMapping());
     CHECK(root.find("type")->line == 0);
@@ -288,12 +360,12 @@ TEST_CASE("configuration files parse with line numbers and quote information") {
     CHECK(order->sequence[0].text == "todo");
     CHECK(order->sequence[2].kind == ConfigValue::Kind::Null);
     // 引号里的值和没加引号的值，原文的写法不一样。
-    const ConfigValue quoted = frontmatter::parseConfig("a: 0012\nb: \"0012\"\n", "c.yaml", "x", issues);
+    const ConfigValue quoted = frontmatter::parseConfig("a: 0012\nb: \"0012\"\n", "c.yaml", "x", "encoding", issues);
     CHECK(quoted.find("a")->style == ScalarStyle::Plain);
     CHECK(quoted.find("b")->style == ScalarStyle::DoubleQuoted);
 
     std::vector<Issue> broken;
-    frontmatter::parseConfig("a: 1\n b: 2\n", "c.yaml", issue_code::kCollectionYamlSyntax, broken);
+    frontmatter::parseConfig("a: 1\n b: 2\n", "c.yaml", issue_code::kCollectionYamlSyntax, "encoding", broken);
     REQUIRE(broken.size() == 1);
     CHECK(broken[0].code == issue_code::kCollectionYamlSyntax);
     CHECK(broken[0].line == 2);

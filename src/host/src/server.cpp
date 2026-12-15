@@ -20,9 +20,11 @@ namespace tickink::host {
 const char* const kTickinkVersion = TICKINK_VERSION;
 
 // 附件和 /api/* 同源，SVG 里的脚本能读写所有文档，所以静态资源带 CSP：脚本只能来自本站，页面不能被嵌进别人的框架。
+// base-uri 和 form-action 不受 default-src 约束，要单独关掉：这个应用不用 <base>，也不靠表单提交，关掉没有代价，
+// 却堵住了用 <base> 改写相对地址、用表单往站外送数据这两条路。
 const char* const kContentSecurityPolicy =
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-    "connect-src 'self'; frame-ancestors 'none'";
+    "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 namespace {
 

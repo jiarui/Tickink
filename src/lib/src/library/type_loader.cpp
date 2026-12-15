@@ -208,8 +208,9 @@ void parseField(TypeDef& type, const std::string& name, const ConfigValue& def,
 bool conformsToType(const ConfigValue& value, FieldType type, const FieldDef& field) {
     if (value.isNullish()) return false;
     switch (type) {
+        // 字符串和引用都是一段单行文字。多出来的字符引擎写不进 YAML（见 hasUnprintableChar），所以读取时就不认。
         case FieldType::String:
-            return value.isScalar() && value.text.find_first_of("\r\n") == std::string::npos;
+        case FieldType::Ref: return value.isScalar() && !hasUnprintableChar(value.text);
         case FieldType::Strings: return value.stringItems().has_value();
         case FieldType::Number: return value.isScalar() && parseNumber(value.text).has_value();
         case FieldType::Boolean: return value.isScalar() && parseBoolean(value.text).has_value();
@@ -217,8 +218,14 @@ bool conformsToType(const ConfigValue& value, FieldType type, const FieldDef& fi
         case FieldType::Datetime: return value.isScalar() && isDatetime(value.text);
         case FieldType::Enum:
             return value.isScalar() && field.valueIndex(value.text) >= 0;
-        case FieldType::Ref: return value.isScalar();
-        case FieldType::Refs: return value.stringList().has_value();
+        case FieldType::Refs: {
+            const std::optional<std::vector<std::string>> list = value.stringList();
+            if (!list) return false;
+            for (const std::string& item : *list) {
+                if (hasUnprintableChar(item)) return false;
+            }
+            return true;
+        }
     }
     return false;
 }
@@ -234,7 +241,8 @@ TypeDef loadType(std::string_view name, std::string_view text, std::string_view 
                                       "type name must be a lowercase identifier; it comes from the file name")
                              .with("name", type.name));
     }
-    const ConfigValue root = frontmatter::parseConfig(text, type.file, issue_code::kTypeYamlSyntax, issues);
+    const ConfigValue root =
+        frontmatter::parseConfig(text, type.file, issue_code::kTypeYamlSyntax, issue_code::kTypeEncoding, issues);
     if (!root.isMapping()) {
         // 语法错误已经由 parseConfig 记下，这里只补“不是映射”这一种。
         if (issues.empty()) {

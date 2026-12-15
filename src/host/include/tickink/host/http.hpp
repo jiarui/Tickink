@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include <httplib.h>
+#include <nlohmann/json.hpp>
 
 #include "tickink/host/plugin.hpp"
 #include "tickink/library/library.hpp"
@@ -24,7 +25,8 @@ int httpStatusFor(std::string_view errorCode);
 void sendError(httplib::Response& res, const tickink::Error& error);
 void sendError(httplib::Response& res, int status, std::string_view code, std::string message);
 
-void sendJson(httplib::Response& res, int status, std::string body);
+// 发一个 JSON 响应。放不进 JSON 的字节换成替换字符：请求已经做完了，不能让序列化的异常把它报成失败。
+void sendJson(httplib::Response& res, int status, const nlohmann::json& body);
 
 // 库的接口：/api/*。path 是 req.path，方法已经由路由分好了。
 void handleApi(const httplib::Request& req, httplib::Response& res, Library& library);

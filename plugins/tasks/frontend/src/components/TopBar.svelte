@@ -22,16 +22,23 @@
     void router.navigate(settingsHref());
   }
 
-  function pickCollection(event: Event): void {
-    const name = (event.currentTarget as HTMLSelectElement).value;
-    if (name === '') void router.navigate(homeHref());
-    else void router.navigate(collectionHref('?col=' + encodeURIComponent(name)));
+  async function pickCollection(event: Event): Promise<void> {
+    const select = event.currentTarget as HTMLSelectElement;
+    const name = select.value;
+    const target = name === '' ? homeHref() : collectionHref('?col=' + encodeURIComponent(name));
+    // 离开守卫拒绝时地址不变，下拉框得拨回去，不然显示的不是当前页面。
+    if (!(await router.navigate(target))) select.value = current;
   }
 
   async function pickLanguage(event: Event): Promise<void> {
-    const lang = (event.currentTarget as HTMLSelectElement).value as Lang;
+    const select = event.currentTarget as HTMLSelectElement;
+    const lang = select.value as Lang;
     // 先把正在编辑的内容落盘，切换语言会重新取数，不能把没保存的正文冲掉。
-    if (!(await flushActive())) return;
+    if (!(await flushActive())) {
+      // 没存成就不切换：下拉框拨回当前的语言。
+      select.value = i18n.lang;
+      return;
+    }
     i18n.set(lang);
     refresh.bump();
   }

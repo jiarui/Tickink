@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include "tickink/model/utf8.hpp"
+
 namespace tickink {
 
 // 标量在文件里的写法。改写一个键时沿用原来的引号风格，免得每改一次值就产生一次风格 diff。
@@ -42,7 +44,7 @@ struct ConfigValue {
     // 取“每一项都是标量”的序列的原文；其余情况返回空。
     std::optional<std::vector<std::string>> stringList() const;
 
-    // 字符串列表字段（strings）的取值：每一项都是单行的非空字符串。写成单个值时算一项，
+    // 字符串列表字段（strings）的取值：每一项都是非空的单行字符串，里面没有 YAML 写不出来的字符。写成单个值时算一项，
     // 和 tags 一样，所以这种字段从 string 改过来时老文件不用动。值不合这些规则时返回空。
     std::optional<std::vector<std::string>> stringItems() const;
 
@@ -51,7 +53,7 @@ struct ConfigValue {
     template <typename Fn>
     bool forEachStringItem(Fn&& fn) const {
         const auto usable = [](const ConfigValue& item) {
-            return item.isScalar() && !item.text.empty() && item.text.find_first_of("\r\n") == std::string::npos;
+            return item.isScalar() && !item.text.empty() && !hasUnprintableChar(item.text);
         };
         if (isScalar()) {
             if (!usable(*this)) return false;

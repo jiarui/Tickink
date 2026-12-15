@@ -38,12 +38,6 @@ std::size_t utf8SequenceLength(unsigned char lead) {
     return 0;
 }
 
-void trimSpaces(std::string& text) {
-    const auto space = [](char c) { return c == ' ' || c == '\t'; };
-    while (!text.empty() && space(text.front())) text.erase(text.begin());
-    while (!text.empty() && space(text.back())) text.pop_back();
-}
-
 // 文件名会原样进 Markdown 链接，所以只保留不会破坏链接语法的字符：
 // 字母数字、-、_、.，以及合法的 UTF-8 序列。路径分隔符、冒号和控制字符直接去掉
 // （目录按文档所属类型定，名字里的路径没有意义）；其余会破坏链接的字符（空格、括号、# 等）换成 -。
@@ -94,11 +88,9 @@ std::string sanitizeName(std::string_view raw) {
         if (end != dot) out.erase(end, dot - end);
     }
 
-    trimSpaces(out);
     // 开头的点和替换出来的 - 都去掉：../../etc.png 变成 etc.png。
     while (!out.empty() && (out.front() == '.' || out.front() == '-')) out.erase(out.begin());
     while (!out.empty() && (out.back() == '.' || out.back() == '-')) out.pop_back();
-    trimSpaces(out);
     return out;
 }
 
@@ -183,7 +175,7 @@ std::string Library::uploadAttachment(const DocId& id, std::string_view name, st
     std::error_code ec;
     std::filesystem::create_directories(absolutePath(dir), ec);
     if (ec) {
-        throwError(errors::kWriteFailed, "cannot create the attachment directory: " + ec.message(),
+        throwError(errors::kWriteFailed, "cannot create the attachment directory: " + errorText(ec),
                    {{"path", dir}});
     }
 
@@ -200,7 +192,7 @@ std::string Library::uploadAttachment(const DocId& id, std::string_view name, st
         const std::filesystem::path temp = absolutePath(dir) / platform::utf8ToPath(tempName());
         if (std::error_code write = platform::createNewFile(temp, data); write) {
             if (platform::isFileExistsError(write)) continue;  // 临时文件名撞了，换一个重来
-            throwError(errors::kWriteFailed, "cannot write the attachment: " + write.message(),
+            throwError(errors::kWriteFailed, "cannot write the attachment: " + errorText(write),
                        {{"path", dir}});
         }
 
@@ -209,7 +201,7 @@ std::string Library::uploadAttachment(const DocId& id, std::string_view name, st
 
         platform::removeFile(temp);
         if (!platform::isFileExistsError(renamed)) {
-            throwError(errors::kWriteFailed, "cannot write the attachment: " + renamed.message(),
+            throwError(errors::kWriteFailed, "cannot write the attachment: " + errorText(renamed),
                        {{"path", dir}});
         }
     }

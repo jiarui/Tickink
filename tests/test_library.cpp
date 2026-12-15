@@ -318,6 +318,76 @@ TEST_CASE("a type file with errors makes the collections that use it read-only")
     CHECK(doc->configError);
 }
 
+TEST_CASE("configuration files that are not UTF-8 are reported by line and make what uses them read-only") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    // “任务”两个字的 GBK 编码：中文 Windows 上的编辑器存成 ANSI 就是这个样子。yaml-cpp 不检查编码。
+    dir.write("types/task.yaml", std::string("label: \xC8\xCE\xCE\xF1\nfields:\n  title: { type: string }\n"));
+    dir.write("notes/collection.yaml", "type: task\nidPrefix: \xD6\xD0\n");
+    dir.write("notes/T-0009.md", test::task("T-0009"));
+    // 带 BOM 的 UTF-16（Windows PowerShell 5.1 重定向写出来的就是它）一直读得出来：解析器自己转码。
+    static const char wide[] = "\xFF\xFE"
+                               "t\0y\0p\0e\0:\0 \0t\0a\0s\0k\0\n\0i\0d\0P\0r\0e\0f\0i\0x\0:\0 \0L\0\n\0";
+    dir.write("logs/collection.yaml", std::string(wide, sizeof(wide) - 1));
+
+    Library library(dir.path);
+    const LibraryInfo info = library.info(false);
+    const Issue* type = find(info.issues, issue_code::kTypeEncoding);
+    REQUIRE(type != nullptr);
+    CHECK(type->file == "types/task.yaml");
+    CHECK(type->line == 1);
+    CHECK(type->detail == "file is not valid UTF-8");
+    const Issue* collection = find(info.issues, issue_code::kCollectionEncoding);
+    REQUIRE(collection != nullptr);
+    CHECK(collection->file == "notes/collection.yaml");
+
+    // 和别的配置错误一样：类型不可用，引用它的集合只读；文件不动。
+    CHECK_FALSE(library.type("task", false)->valid());
+    std::size_t flagged = 0;
+    for (const CollectionDef& def : info.collections) {
+        if (def.name == "logs") continue;
+        CHECK(def.configError);
+        ++flagged;
+    }
+    CHECK(flagged == 2);
+    CHECK_FALSE(library.document("T-0001", false)->editable);
+    CHECK(dir.read("types/task.yaml") == std::string("label: \xC8\xCE\xCE\xF1\nfields:\n  title: { type: string }\n"));
+
+    // UTF-16 的那份照常读出来。
+    const CollectionDef logs = library.collection("logs", false);
+    CHECK(logs.idPrefix == "L");
+    CHECK(find(logs.issues, issue_code::kCollectionEncoding) == nullptr);
+}
+
+TEST_CASE("a tag that is written twice in one document counts once") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001", "tags: [frontend, auth, frontend]\n"));
+    dir.write("tasks/T-0002.md", test::task("T-0002", "tags: [frontend]\n"));
+    Library library(dir.path);
+
+    const auto doc = library.document("T-0001", true);
+    CHECK((doc->tags == std::vector<std::string>{"frontend", "auth"}));
+    CHECK(doc->issues.empty());
+
+    // 聚合里的数字和筛出来的篇数对得上：两篇都有 frontend。
+    Query query;
+    query.collection = "tasks";
+    query.tags = {"frontend"};
+    CHECK(library.query(query, true).total == 2);
+    const Facets facets = library.facets(query, true);
+    REQUIRE(facets.tags.size() == 2);
+    CHECK(facets.tags[0].value == "auth");
+    CHECK(facets.tags[0].count == 1);
+    CHECK(facets.tags[1].value == "frontend");
+    CHECK(facets.tags[1].count == 2);
+
+    // 带控制字符的标签是错的。
+    dir.write("tasks/T-0003.md", test::task("T-0003", "tags: [ok, \"bad\x01\"]\n"));
+    CHECK(library.document("T-0003", true)->hasErrors());
+}
+
 TEST_CASE("nested collections take their folder out of the parent") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);

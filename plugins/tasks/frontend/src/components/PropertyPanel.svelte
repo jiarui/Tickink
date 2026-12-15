@@ -26,6 +26,7 @@
     focusField = null,
     disabled,
     onField,
+    onFieldInput,
     onTags,
     onRefCreated,
     onFocused,
@@ -46,6 +47,8 @@
     focusField?: string | null;
     disabled: boolean;
     onField: (name: string, value: FieldValue) => void;
+    // 键入的文字每变一次调一次，由文档弹窗防抖保存；onField 是改完就保存的那一条。
+    onFieldInput?: (name: string, value: FieldValue) => void;
     onTags: (tags: string[]) => void;
     // 就地新建了一篇被引用的文档：后面的列表和候选值要马上重取。
     onRefCreated?: () => void;
@@ -184,6 +187,7 @@
         onCreate={target === null ? undefined : () => (quick = { field, target })}
         suggestions={field.type === 'strings' ? stringSuggestions(field) : suggesting.field === field.name ? suggesting.items : []}
         onChange={(value) => onField(field.name, value)}
+        onInput={onFieldInput === undefined ? undefined : (value) => onFieldInput(field.name, value)}
         onSuggest={(text) => suggest(field, text)}
       />
     </div>

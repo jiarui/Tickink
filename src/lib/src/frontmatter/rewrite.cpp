@@ -22,6 +22,11 @@ bool hasControlChar(std::string_view text) {
     return std::any_of(text.begin(), text.end(), isControlChar);
 }
 
+// 字面块里放不下的字符：换行以外的控制字符。YAML 不让它们原样出现在文字里，行首的制表符还会被当成缩进。
+bool hasControlCharExceptNewline(std::string_view text) {
+    return std::any_of(text.begin(), text.end(), [](char c) { return c != '\n' && isControlChar(c); });
+}
+
 bool equalsIgnoreCase(std::string_view text, std::string_view word) {
     if (text.size() != word.size()) return false;
     for (std::size_t i = 0; i < text.size(); ++i) {
@@ -231,8 +236,12 @@ std::string encodeValue(const ConfigValue& value, ScalarStyle preferred) {
     }
 
     // 多行写成字面块；结尾的换行有多少就留多少，写出来再读回来是同一个值。
+    // 带控制字符的值不行：原样写进字面块，引擎自己读得回来，严格的解析器会拒绝整个文件。这时退回单行的写法，
+    // 控制字符写成转义。
     const std::string_view text = value.text;
-    if (text.find('\n') == std::string_view::npos) return encodeScalar(text, preferred);
+    if (text.find('\n') == std::string_view::npos || hasControlCharExceptNewline(text)) {
+        return encodeScalar(text, preferred);
+    }
     return literalBlock(text);
 }
 

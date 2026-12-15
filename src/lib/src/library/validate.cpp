@@ -49,7 +49,8 @@ int lineOf(const frontmatter::Parsed& parsed, const frontmatter::KeyBlock& block
     return parsed.split.contentFirstLine + block.keyLine + 1;
 }
 
-// 标签：不含空白和逗号的非空字符串，保留大小写。写成单个值时算一个标签，不按逗号拆分。
+// 标签：不含空白、逗号和控制字符的非空字符串，保留大小写。写成单个值时算一个标签，不按逗号拆分。
+// 同一篇里重复写的只算第一个：筛选片上的数字要和筛出来的篇数对得上。
 std::vector<std::string> readTags(DocumentData& doc, std::vector<Issue>& issues) {
     const frontmatter::KeyBlock* block = doc.find("tags");
     if (block == nullptr) return {};
@@ -68,14 +69,20 @@ std::vector<std::string> readTags(DocumentData& doc, std::vector<Issue>& issues)
         return {};
     }
     for (const std::string& tag : tags) {
-        if (tag.empty() || tag.find_first_of(" \t\r\n\f\v,") != std::string::npos) {
+        // 空格、制表符和逗号会让标签在别的工具里拆开；其余的空白和控制字符是 YAML 写不出来的字符。
+        if (tag.empty() || tag.find_first_of(" \t,") != std::string::npos || hasUnprintableChar(tag)) {
             issues.push_back(Issue::error(issue_code::kDocFieldInvalid, doc.path, lineOf(*doc.frontmatter, *block),
-                                          "tags must be non-empty and contain no whitespace or commas")
+                                          "tags must be non-empty and contain no whitespace, commas or control characters")
                                  .with("field", "tags")
                                  .with("value", tag));
         }
     }
-    return tags;
+
+    std::vector<std::string> unique;
+    for (std::string& tag : tags) {
+        if (std::find(unique.begin(), unique.end(), tag) == unique.end()) unique.push_back(std::move(tag));
+    }
+    return unique;
 }
 
 // 按类型校验字段。调用处已经保证类型有效、文档的结构没有问题。

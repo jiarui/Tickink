@@ -1,7 +1,13 @@
 #include "tickink/model/error.hpp"
 #include "tickink/model/issue.hpp"
+#include "tickink/model/utf8.hpp"
 
 namespace tickink {
+
+std::string errorText(const std::error_code& ec) {
+    std::string text = ec.message();
+    return isValidUtf8(text) ? text : "system error " + std::to_string(ec.value());
+}
 
 Error::Error(std::string code_, std::string message_, std::vector<Issue::Param> params_,
              std::vector<Issue> details_)

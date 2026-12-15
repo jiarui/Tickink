@@ -69,6 +69,9 @@ Query parseQuery(const httplib::Request& req) {
 
     // 同一个参数可以出现多次。
     for (const auto& [key, value] : req.params) {
+        // 键和值都要放得进 JSON：字段名取自键，下面的错误对象也会原样带上它们。值不对报 400；
+        // 键里带着非法字节的话，错误对象自己就序列化不出来，所以先查键。
+        if (!isValidUtf8(key)) throwError(errors::kBadRequest, "a query parameter name is not valid UTF-8");
         requireUtf8(value, key);
         const auto add = [&](Condition::Op op, std::string_view field) {
             // 同一个字段的同一种条件出现多次时，值累加：in.state=todo&in.state=doing 是“二选一”。
@@ -202,10 +205,12 @@ std::vector<std::pair<std::string, std::optional<ConfigValue>>> parseFields(cons
     return out;
 }
 
-// 一篇文档的完整形状，GET /api/doc 和三个写端点的响应共用。
-nlohmann::json documentToJson(const Library::DocumentContent& content, std::string_view lang) {
+// 一篇文档的形状。GET /api/doc 带正文和原始文件；新建和保存的响应不带（withText 为假）：
+// 前端只从里面取 rev、issues 和托管字段，正文是它自己刚发出去的，不必每次保存再传一遍。
+nlohmann::json documentToJson(const Library::DocumentContent& content, std::string_view lang, bool withText) {
     // 类型随内容一起带回来。再调 library.type(...) 会在 patch 刚清掉扫描时间之后再扫一遍全库。
     nlohmann::json out = toJson(*content.data, content.type ? &*content.type : nullptr, lang);
+    if (!withText) return out;
     // 文件不是合法的 UTF-8 时放不进 JSON，这两项就给空值；问题已经在 issues 里报了。
     const bool encodable = isValidUtf8(content.raw);
     out["body"] = encodable ? nlohmann::json(content.body) : nlohmann::json(nullptr);
@@ -227,7 +232,7 @@ void handleCreate(const httplib::Request& req, httplib::Response& res, Library& 
     if (!folder.empty()) requireUtf8(folder, "folder");
 
     const Library::DocumentContent created = library.create(requireParam(req, "name"), folder, fields);
-    sendJson(res, 201, documentToJson(created, normalizeLanguage(req.get_param_value("lang"))).dump());
+    sendJson(res, 201, documentToJson(created, normalizeLanguage(req.get_param_value("lang")), false));
 }
 
 void handlePatch(const httplib::Request& req, httplib::Response& res, Library& library) {
@@ -254,7 +259,7 @@ void handlePatch(const httplib::Request& req, httplib::Response& res, Library& l
     }
 
     const Library::DocumentContent saved = library.patch(id, edit, rev->get<std::string>());
-    sendJson(res, 200, documentToJson(saved, normalizeLanguage(req.get_param_value("lang"))).dump());
+    sendJson(res, 200, documentToJson(saved, normalizeLanguage(req.get_param_value("lang")), false));
 }
 
 void handleDelete(const httplib::Request& req, httplib::Response& res, Library& library) {
@@ -269,7 +274,7 @@ void handleUpload(const httplib::Request& req, httplib::Response& res, Library& 
     const std::string name = requireParam(req, "name");
     if (req.body.empty()) throwError(errors::kBadRequest, "the request body is empty", {{"param", "body"}});
     const std::string path = library.uploadAttachment(doc, name, req.body);
-    sendJson(res, 201, nlohmann::json({{"path", path}}).dump());
+    sendJson(res, 201, nlohmann::json({{"path", path}}));
 }
 
 // 呈现清单是宿主的信息：插件在启动时扫描一次，运行期间不变，所以不需要 refresh。
@@ -316,14 +321,14 @@ void handleRender(const httplib::Request& req, httplib::Response& res, Library& 
     for (const RenderWarning& warning : rendered.warnings) {
         warnings.push_back({{"code", warning.code}, {"target", warning.target}});
     }
-    sendJson(res, 200, nlohmann::json({{"html", rendered.html}, {"warnings", std::move(warnings)}}).dump());
+    sendJson(res, 200, nlohmann::json({{"html", rendered.html}, {"warnings", std::move(warnings)}}));
 }
 
 }  // namespace
 
 void handlePresentations(const httplib::Request& req, httplib::Response& res, const PluginSet& plugins) {
     const std::string lang = normalizeLanguage(req.get_param_value("lang"));
-    sendJson(res, 200, presentationsToJson(plugins, lang).dump());
+    sendJson(res, 200, presentationsToJson(plugins, lang));
 }
 
 int httpStatusFor(std::string_view errorCode) {
@@ -345,17 +350,19 @@ int httpStatusFor(std::string_view errorCode) {
     return 400;
 }
 
-void sendJson(httplib::Response& res, int status, std::string body) {
+void sendJson(httplib::Response& res, int status, const nlohmann::json& body) {
     res.status = status;
     res.set_header("Cache-Control", "no-store");
-    res.set_content(std::move(body), "application/json; charset=utf-8");
+    // 文件和请求里的字节在进 JSON 之前各自校验过，这里只是兜底：真漏了一个放不进 JSON 的字符，
+    // 把请求报成失败比换成替换字符糟得多。
+    res.set_content(body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace),
+                    "application/json; charset=utf-8");
 }
 
 void sendError(httplib::Response& res, int status, std::string_view code, std::string message) {
     sendJson(res, status,
              nlohmann::json({{"code", code}, {"message", std::move(message)}, {"params", nlohmann::json::object()},
-                             {"details", nlohmann::json::array()}})
-                 .dump());
+                             {"details", nlohmann::json::array()}}));
 }
 
 void sendError(httplib::Response& res, const tickink::Error& error) {
@@ -371,8 +378,7 @@ void sendError(httplib::Response& res, const tickink::Error& error) {
                      {"message", error.message},
                      {"params", std::move(params)},
                      {"details", std::move(details)},
-                 })
-                 .dump());
+                 }));
 }
 
 void handleApi(const httplib::Request& req, httplib::Response& res, Library& library) {
@@ -407,38 +413,40 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
                                    {"api", kApiVersion},
                                    {"version", kTickinkVersion},
                                    {"pid", platform::currentProcess().pid},
-                               }).dump());
+                               }));
         } else if (path == "/api/library") {
-            sendJson(res, 200, toJson(library.info(refresh), lang).dump());
+            sendJson(res, 200, toJson(library.info(refresh), lang));
         } else if (path == "/api/types") {
             nlohmann::json out = nlohmann::json::array();
             for (const TypeDef& type : library.types(refresh)) out.push_back(toJson(type, lang));
-            sendJson(res, 200, out.dump());
+            sendJson(res, 200, out);
         } else if (path == "/api/collection") {
-            sendJson(res, 200, toJson(library.collection(requireParam(req, "name"), refresh), lang).dump());
+            sendJson(res, 200, toJson(library.collection(requireParam(req, "name"), refresh), lang));
         } else if (path == "/api/collection/docs" || path == "/api/collection/facets") {
             const Query query = parseQuery(req);
             // 重扫最多一次：集合找不到时它来报错。之后的两步都走节流，沿用刚扫出来的那份快照。
             const std::optional<TypeDef> type = library.type(library.collection(query.collection, refresh).typeName, false);
             if (path == "/api/collection/docs") {
-                sendJson(res, 200, pageToJson(library.query(query, false), type ? &*type : nullptr, lang).dump());
+                sendJson(res, 200, pageToJson(library.query(query, false), type ? &*type : nullptr, lang));
             } else {
-                sendJson(res, 200, facetsToJson(library.facets(query, false)).dump());
+                sendJson(res, 200, facetsToJson(library.facets(query, false)));
             }
         } else if (path == "/api/doc") {
             const Library::DocumentContent content = library.readDocument(requireParam(req, "id"), refresh);
-            sendJson(res, 200, documentToJson(content, lang).dump());
+            sendJson(res, 200, documentToJson(content, lang, true));
         } else if (path == "/api/doc/backlinks") {
             nlohmann::json out = nlohmann::json::array();
             for (const auto& doc : library.backlinks(requireParam(req, "id"))) out.push_back(toJson(*doc, nullptr, lang));
-            sendJson(res, 200, out.dump());
+            sendJson(res, 200, out);
         } else {
             throwError(errors::kNotFound, "there is no such endpoint: " + path);
         }
     } catch (const tickink::Error& e) {
         sendError(res, e);
     } catch (const nlohmann::json::exception& e) {
-        sendError(res, 400, errors::kBadRequest, std::string("invalid JSON: ") + e.what());
+        // 请求体的 JSON 解析出错，在各处理函数里就报成 BAD_REQUEST 了。走到这里的 json 异常只能出在
+        // 构造响应的时候，是引擎的问题，不能说成请求不合法。
+        sendError(res, 500, errors::kInternal, e.what());
     } catch (const std::exception& e) {
         // 库不该抛别的异常；真抛了就按内部错误报，别让进程倒在一次请求上。
         sendError(res, 500, errors::kInternal, e.what());

@@ -668,6 +668,8 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK(ping->get_header_value("X-Content-Type-Options") == "nosniff");
         CHECK(ping->get_header_value("Cross-Origin-Resource-Policy") == "same-origin");
         CHECK(contains(ping->get_header_value("Content-Security-Policy"), "frame-ancestors 'none'"));
+        CHECK(contains(ping->get_header_value("Content-Security-Policy"), "base-uri 'none'"));
+        CHECK(contains(ping->get_header_value("Content-Security-Policy"), "form-action 'none'"));
         CHECK(ping->get_header_value("Cache-Control") == "no-store");
 
         const httplib::Result info = get("/api/library");
@@ -737,6 +739,47 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK(code(badMarkdown) == errors::kBadRequest);
     }
 
+    SECTION("a configuration file that is not UTF-8 is reported instead of breaking the api") {
+        // “任务”的 GBK 编码。yaml-cpp 不检查编码：不拦的话，非法字节会跟着显示名走进响应，
+        // 序列化抛异常，类型表发不出去，所有集合页都打不开。
+        dir.write("types/task.yaml", std::string("label: \xC8\xCE\xCE\xF1\nfields:\n  title: { type: string }\n"));
+
+        const httplib::Result types = get("/api/types?refresh=1");
+        REQUIRE(types);
+        CHECK(types->status == 200);
+        const nlohmann::json parsed = nlohmann::json::parse(types->body);
+        REQUIRE(parsed.size() == 1);
+        CHECK(parsed[0]["valid"] == false);
+        REQUIRE(parsed[0]["issues"].size() == 1);
+        CHECK(parsed[0]["issues"][0]["code"] == "TYPE_ENCODING");
+        CHECK(parsed[0]["issues"][0]["file"] == "types/task.yaml");
+        CHECK(parsed[0]["issues"][0]["line"] == 1);
+
+        // 文档照常列得出来。
+        const httplib::Result docs = get("/api/collection/docs?name=tasks");
+        REQUIRE(docs);
+        CHECK(docs->status == 200);
+        CHECK(json(docs)["total"] == 2);
+        CHECK(json(get("/api/library"))["collections"][0]["configError"] == true);
+    }
+
+    SECTION("a query parameter name that is not UTF-8 is a bad request") {
+        // 字段名取自参数的键，错误对象也会原样带上它。不先查的话，错误对象自己序列化不出来，请求以 500 结束。
+        for (const char* path : {"/api/collection/docs?name=tasks&in.%FF=abc", "/api/collection/docs?name=tasks&%FF=%FF",
+                                 "/api/collection/facets?name=tasks&has.%FE=1"}) {
+            INFO(path);
+            const httplib::Result res = get(path);
+            REQUIRE(res);
+            CHECK(res->status == 400);
+            CHECK(code(res) == errors::kBadRequest);
+        }
+        // 值不合法的也是 400，报的是值所属的那个参数。
+        const httplib::Result badValue = get("/api/collection/docs?name=tasks&in.state=%FF");
+        REQUIRE(badValue);
+        CHECK(badValue->status == 400);
+        CHECK(json(badValue)["params"]["param"] == "in.state");
+    }
+
     SECTION("the presentation manifest api") {
         const httplib::Result result = get("/api/presentations?lang=en");
         REQUIRE(result);
@@ -772,7 +815,10 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK(json(created)["rev"].get<std::string>().size() == 16);
         CHECK(json(created)["fields"]["state"] == "todo");
         CHECK(json(created)["fields"]["title"] == "新任务");
-        CHECK(json(created)["body"] == "## 描述\n");
+        // 写端点的响应不带正文和原始文件：前端只从里面取 rev、issues 和托管字段，正文是它自己刚发出去的。
+        CHECK_FALSE(json(created).contains("body"));
+        CHECK_FALSE(json(created).contains("raw"));
+        CHECK(get("/api/doc?id=T-0003")->status == 200);
 
         // folder 也要是合法的 UTF-8。
         const httplib::Result badFolder =
@@ -786,12 +832,14 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
             return client.Patch("/api/doc?id=T-0003", payload.dump(), "application/json");
         };
 
-        // 改一个字段：响应就是刷新整页需要的全部内容。
+        // 改一个字段：响应带着新的 rev 和字段，不带正文。
         const httplib::Result saved = patch({{"rev", rev}, {"fields", {{"state", "done"}}}});
         REQUIRE(saved);
         CHECK(saved->status == 200);
         CHECK(json(saved)["fields"]["state"] == "done");
         CHECK(json(saved)["rev"] != rev);
+        CHECK_FALSE(json(saved).contains("body"));
+        CHECK_FALSE(json(saved).contains("raw"));
         CHECK(contains(dir.read("tasks/T-0003.md"), "state: done\n"));
 
         // 旧 rev 是冲突，响应里带当前的 rev。

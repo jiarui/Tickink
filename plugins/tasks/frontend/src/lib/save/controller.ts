@@ -59,19 +59,18 @@ export class SaveController {
     this.pendingBody = text;
     // 冲突时用户还能继续改，改动留着，等他在“重新载入”和“覆盖保存”之间选。
     if (this.status !== 'conflict') this.setStatus('dirty');
-    this.clearTimer();
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      void this.flush();
-    }, this.debounceMs);
+    this.schedule();
   }
 
-  // 属性面板改完立即保存。
-  fieldsChanged(fields: Record<string, FieldValue>): void {
+  // 属性面板改了字段。选完就定的（下拉、日期）改完立即保存。键入的文字（标题、数字、手输的编号）加 debounce：
+  // 每敲一个字就保存一次的话，引擎那边跟着一次强制重扫和落盘，输入法组字的中间状态也会落盘。
+  // 它和正文共用一个计时器，停输之后一起写。
+  fieldsChanged(fields: Record<string, FieldValue>, options: { debounce?: boolean } = {}): void {
     if (this.disposed) return;
     Object.assign(this.pendingFields, fields);
     if (this.status !== 'conflict') this.setStatus('dirty');
-    void this.flush();
+    if (options.debounce) this.schedule();
+    else void this.flush();
   }
 
   // 返回的 promise 在这一次以及排队的改动都写完之后才落定。
@@ -197,6 +196,15 @@ export class SaveController {
     this.status = status;
     // 组件已经卸载时不再回调，避免往一个不存在的页面写状态。
     if (!this.disposed) this.options.onChange(status, detail);
+  }
+
+  // 停止输入这么久之后保存。正文和键入的属性共用这一个计时器。
+  private schedule(): void {
+    this.clearTimer();
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      void this.flush();
+    }, this.debounceMs);
   }
 
   private clearTimer(): void {

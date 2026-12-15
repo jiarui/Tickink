@@ -2,6 +2,7 @@ import { buildQuery as queryString, deleteJson, getJson, patchJson, postBinary, 
 import type {
   Collection,
   Doc,
+  DocSummary,
   Facets,
   FieldValue,
   LibraryInfo,
@@ -57,13 +58,15 @@ export function fetchDoc(id: string, lang: string, refresh: boolean, signal?: Ab
   return getJson<Doc>('/api/doc' + queryString({ id, lang, refresh: refresh ? '1' : undefined }), { signal });
 }
 
+// 新建和保存的响应不带正文和原始文件（DocSummary）：这里只用到新的 rev、issues 和托管字段，
+// 正文是刚发出去的那一份。要看全文走 fetchDoc。
 export function createDoc(
   collection: string,
   folder: string,
   fields: Record<string, FieldValue>,
   lang: string,
-): Promise<Doc> {
-  return postJson<Doc>('/api/collection/docs' + queryString({ name: collection, folder, lang }), { fields });
+): Promise<DocSummary> {
+  return postJson<DocSummary>('/api/collection/docs' + queryString({ name: collection, folder, lang }), { fields });
 }
 
 export interface SaveRequest {
@@ -82,8 +85,8 @@ export function saveDoc(
   lang: string,
   body: SaveRequest,
   options: { signal?: AbortSignal; keepalive?: boolean } = {},
-): Promise<Doc> {
-  return patchJson<Doc>('/api/doc' + queryString({ id, lang }), body, options);
+): Promise<DocSummary> {
+  return patchJson<DocSummary>('/api/doc' + queryString({ id, lang }), body, options);
 }
 
 export function deleteDoc(id: string, rev: string): Promise<void> {

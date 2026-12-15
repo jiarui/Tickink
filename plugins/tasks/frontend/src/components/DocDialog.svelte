@@ -258,6 +258,12 @@
     controller?.fieldsChanged({ [name]: value });
   }
 
+  // 键入的文字：停下再存，不然每敲一个字都是一次保存。离开守卫和“立即保存”照常把等着的改动发出去。
+  function onFieldInput(name: string, value: FieldValue): void {
+    fields = { ...fields, [name]: value };
+    controller?.fieldsChanged({ [name]: value }, { debounce: true });
+  }
+
   function onTags(next: string[]): void {
     tags = next;
     controller?.fieldsChanged({ tags: next.length === 0 ? null : next });
@@ -472,6 +478,7 @@
           focusField={focusFor}
           disabled={!editable}
           onField={onField}
+          onFieldInput={onFieldInput}
           onTags={onTags}
           onRefCreated={refCreated}
           {onFocused}

@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #include "support/temp_dir.hpp"
@@ -13,6 +14,7 @@
 #include "tickink/library/loader.hpp"
 #include "tickink/library/paths.hpp"
 #include "tickink/model/document.hpp"
+#include "tickink/model/error.hpp"
 #include "tickink/model/issue.hpp"
 #include "tickink/model/lang.hpp"
 #include "tickink/model/scalar.hpp"
@@ -297,10 +299,19 @@ TEST_CASE("values are checked against field types") {
     CHECK_FALSE(conformsToType(ConfigValue::makeScalar("a\nb", ScalarStyle::Plain, 0), FieldType::String, text));
     CHECK_FALSE(conformsToType(ConfigValue::makeScalar("", ScalarStyle::Plain, 0), FieldType::String, text));
     CHECK(conformsToType(ConfigValue::makeScalar("", ScalarStyle::DoubleQuoted, 0), FieldType::String, text));
+    // 制表符能写进 YAML，别的控制字符不能。
+    CHECK(conformsToType(ConfigValue::makeScalar("a\tb", ScalarStyle::Plain, 0), FieldType::String, text));
+    CHECK_FALSE(conformsToType(ConfigValue::makeScalar("a\x01" "b", ScalarStyle::Plain, 0), FieldType::String, text));
 
     const TypeDef enums = field("{ type: enum, values: [a, b] }");
     CHECK(conformsToType(ConfigValue::makeScalar("a", ScalarStyle::Plain, 0), FieldType::Enum, enums.fields[0]));
     CHECK_FALSE(conformsToType(ConfigValue::makeScalar("c", ScalarStyle::Plain, 0), FieldType::Enum, enums.fields[0]));
+
+    // 引用和引用列表的每一项都是一段单行文字，和字符串同一条规则。
+    const TypeDef ref = field("{ type: ref }");
+    CHECK(conformsToType(ConfigValue::makeScalar("T-0001", ScalarStyle::Plain, 0), FieldType::Ref, ref.fields[0]));
+    CHECK_FALSE(conformsToType(ConfigValue::makeScalar("T-0001\n\n\n", ScalarStyle::Plain, 0), FieldType::Ref, ref.fields[0]));
+    CHECK_FALSE(conformsToType(ConfigValue::makeScalar("T-0001\x7F", ScalarStyle::Plain, 0), FieldType::Ref, ref.fields[0]));
 
     const TypeDef refs = field("{ type: refs }");
     ConfigValue list;
@@ -308,6 +319,8 @@ TEST_CASE("values are checked against field types") {
     list.sequence.push_back(ConfigValue::makeScalar("T-0001", ScalarStyle::Plain, 0));
     CHECK(conformsToType(list, FieldType::Refs, refs.fields[0]));
     CHECK_FALSE(conformsToType(ConfigValue::makeScalar("T-0001", ScalarStyle::Plain, 0), FieldType::Refs, refs.fields[0]));
+    list.sequence.push_back(ConfigValue::makeScalar("T-0002\n", ScalarStyle::Plain, 0));
+    CHECK_FALSE(conformsToType(list, FieldType::Refs, refs.fields[0]));
 }
 
 TEST_CASE("strings is a list of single-line non-empty values, and a single value counts as one item") {
@@ -340,9 +353,10 @@ TEST_CASE("strings is a list of single-line non-empty values, and a single value
     CHECK(ConfigValue::makeScalar("Zhang San", ScalarStyle::Plain, 0).stringItems() ==
           Items(std::vector<std::string>{"Zhang San"}));
 
-    // 空项、跨行的项、嵌套的列表和没有值都不行。
+    // 空项、跨行的项、带控制字符的项、嵌套的列表和没有值都不行。
     CHECK_FALSE(conformsToType(sequence({"a", ""}), FieldType::Strings, list));
     CHECK_FALSE(conformsToType(sequence({"a\nb"}), FieldType::Strings, list));
+    CHECK_FALSE(conformsToType(sequence({"a", "b\x01"}), FieldType::Strings, list));
     ConfigValue nested = sequence({});
     nested.sequence.push_back(sequence({"a"}));
     CHECK_FALSE(conformsToType(nested, FieldType::Strings, list));
@@ -486,6 +500,39 @@ TEST_CASE("utf-8 validation is strict") {
     CHECK_FALSE(asciiContainsIgnoreCase("Hello", "world"));
     CHECK(asciiContainsIgnoreCase("任务 T-0001", "t-000"));
     CHECK(asciiEqualIgnoreCase("LocalHost", "localhost"));
+}
+
+TEST_CASE("characters yaml cannot hold are told apart from printable text") {
+    CHECK_FALSE(hasUnprintableChar(""));
+    CHECK_FALSE(hasUnprintableChar("plain ascii，中文，emoji \xF0\x9F\x98\x80，制表符\t也行"));
+    CHECK_FALSE(hasUnprintableChar("\xC2\x85"));         // U+0085
+    CHECK_FALSE(hasUnprintableChar("\xC2\xA0"));         // U+00A0，不换行空格
+    CHECK_FALSE(hasUnprintableChar("\xEF\xBF\xBD"));     // U+FFFD，替换字符
+
+    // 换行也在其中：单行的字段不要它。
+    CHECK(hasUnprintableChar("a\nb"));
+    CHECK(hasUnprintableChar("a\rb"));
+    CHECK(hasUnprintableChar("a\x01" "b"));
+    CHECK(hasUnprintableChar("a\x1F" "b"));
+    CHECK(hasUnprintableChar("a\x7F" "b"));
+    CHECK(hasUnprintableChar("\xC2\x80"));  // U+0080，C1 控制字符
+    CHECK(hasUnprintableChar("\xC2\x9F"));  // U+009F
+    CHECK(hasUnprintableChar("\xEF\xBF\xBE"));  // U+FFFE
+    CHECK(hasUnprintableChar("\xEF\xBF\xBF"));  // U+FFFF
+}
+
+TEST_CASE("system error text that is not UTF-8 falls back to the error code") {
+    // 造一个说明文字不是 UTF-8 的错误类别，像中文 Windows 上按 GBK 给出来的系统提示。
+    struct Gbk final : std::error_category {
+        const char* name() const noexcept override { return "test.gbk"; }
+        std::string message(int) const override { return "\xC3\xEC\xB2\xBB\xB3\xF6\xC0\xB4"; }
+    };
+    const Gbk category;
+    CHECK(errorText(std::error_code(5, category)) == "system error 5");
+
+    const std::error_code plain(2, std::generic_category());
+    CHECK_FALSE(plain.message().empty());
+    CHECK(errorText(plain) == plain.message());
 }
 
 TEST_CASE("the revision hash is stable and prints as sixteen hex digits") {

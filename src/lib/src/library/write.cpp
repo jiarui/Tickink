@@ -341,7 +341,7 @@ Library::DocumentContent Library::create(
                 forget(path);
                 continue;
             }
-            throwError(errors::kWriteFailed, "cannot create the document: " + ec.message(), {{"path", path}});
+            throwError(errors::kWriteFailed, "cannot create the document: " + errorText(ec), {{"path", path}});
         }
 
         const std::shared_ptr<const LibraryState> after = fresh(true);
@@ -384,7 +384,7 @@ Library::DocumentContent Library::patch(const DocId& id, const DocEdit& edit, co
     // 改写基于磁盘上刚读到的内容，不基于内存里的缓存。
     std::string text;
     if (std::error_code ec = platform::readFile(absolutePath(doc->path), text); ec) {
-        throwError(errors::kDocNotFound, "cannot read document: " + ec.message(), {{"id", id}});
+        throwError(errors::kDocNotFound, "cannot read document: " + errorText(ec), {{"id", id}});
     }
     const std::string currentRev = revToString(hashContent(text));
     if (currentRev != rev) {
@@ -469,7 +469,7 @@ Library::DocumentContent Library::patch(const DocId& id, const DocEdit& edit, co
 
     backupBeforeChange(doc->path, text, false);
     if (std::error_code ec = platform::writeFileAtomic(absolutePath(doc->path), edited.text); ec) {
-        throwError(errors::kWriteFailed, "cannot write the document: " + ec.message(), {{"id", id}});
+        throwError(errors::kWriteFailed, "cannot write the document: " + errorText(ec), {{"id", id}});
     }
 
     // 落盘之后不重扫：返回值用刚校验过的候选，下一次请求再重扫。
@@ -507,7 +507,7 @@ void Library::remove(const DocId& id, const std::string& rev) {
 
     std::string text;
     if (std::error_code ec = platform::readFile(absolutePath(doc->path), text); ec) {
-        throwError(errors::kDocNotFound, "cannot read document: " + ec.message(), {{"id", id}});
+        throwError(errors::kDocNotFound, "cannot read document: " + errorText(ec), {{"id", id}});
     }
     const std::string currentRev = revToString(hashContent(text));
     if (currentRev != rev) {
@@ -517,7 +517,7 @@ void Library::remove(const DocId& id, const std::string& rev) {
     backupBeforeChange(doc->path, text, true);
     const std::error_code ec = platform::removeFile(absolutePath(doc->path));
     if (ec && ec != std::errc::no_such_file_or_directory) {
-        throwError(errors::kWriteFailed, "cannot delete the document: " + ec.message(), {{"id", id}});
+        throwError(errors::kWriteFailed, "cannot delete the document: " + errorText(ec), {{"id", id}});
     }
     forget(doc->path);
     fresh(true);
@@ -536,7 +536,7 @@ void Library::backupBeforeChange(const std::string& relPath, std::string_view co
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     if (ec) {
-        if (logger_) logger_("tickink: cannot create the backup directory: " + ec.message());
+        if (logger_) logger_("tickink: cannot create the backup directory: " + errorText(ec));
         return;
     }
 
@@ -545,7 +545,7 @@ void Library::backupBeforeChange(const std::string& relPath, std::string_view co
         dir / platform::utf8ToPath(stemOfPath(relPath) + "." + hash + ".md");
     if (!std::filesystem::exists(target, ec)) {
         if (std::error_code write = platform::writeFileAtomic(target, content); write) {
-            if (logger_) logger_("tickink: cannot back up " + relPath + ": " + write.message());
+            if (logger_) logger_("tickink: cannot back up " + relPath + ": " + errorText(write));
             return;
         }
     }

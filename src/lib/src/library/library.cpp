@@ -196,7 +196,7 @@ Library::DocumentContent Library::readDocument(const DocId& id, bool refresh) {
 
         DocumentContent out;
         if (std::error_code ec = platform::readFile(root_ / platform::utf8ToPath(data->path), out.raw); ec) {
-            throwError(errors::kDocNotFound, "cannot read document: " + ec.message(), {{"id", id}});
+            throwError(errors::kDocNotFound, "cannot read document: " + errorText(ec), {{"id", id}});
         }
         if (revToString(hashContent(out.raw)) != data->rev) continue;  // 读的时候它又被改了：重扫一次再读
 

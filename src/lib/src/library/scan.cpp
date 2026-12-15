@@ -8,6 +8,7 @@
 
 #include "tickink/library/loader.hpp"
 #include "tickink/library/validate.hpp"
+#include "tickink/model/error.hpp"
 #include "tickink/model/issue.hpp"
 #include "tickink/model/utf8.hpp"
 #include "tickink/platform/file.hpp"
@@ -139,7 +140,7 @@ CachedFile parseType(ScanContext& ctx, const std::string& rel, const std::string
         TypeDef type;
         type.name = name;
         type.file = rel;
-        type.issues.push_back(Issue::error(issue_code::kTypeUnreadable, rel, 0, "cannot read file: " + ec.message()));
+        type.issues.push_back(Issue::error(issue_code::kTypeUnreadable, rel, 0, "cannot read file: " + errorText(ec)));
         file.type = std::move(type);
     } else {
         file.type = loadType(name, bytes, rel);
@@ -155,7 +156,7 @@ CachedFile parseCollection(ScanContext& ctx, const std::string& rel) {
     if (ec) {
         CollectionConfig config;
         config.issues.push_back(
-            Issue::error(issue_code::kCollectionUnreadable, rel, 0, "cannot read file: " + ec.message()));
+            Issue::error(issue_code::kCollectionUnreadable, rel, 0, "cannot read file: " + errorText(ec)));
         file.collection = std::move(config);
     } else {
         file.collection = loadCollection(bytes, rel);

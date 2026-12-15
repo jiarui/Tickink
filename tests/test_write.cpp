@@ -586,24 +586,56 @@ TEST_CASE("create refuses a folder inside another collection") {
     CHECK_FALSE(std::filesystem::exists(dir.file("tasks/sub/T-0001.md")));
 }
 
-TEST_CASE("a field value ending in newlines can be saved twice") {
+TEST_CASE("a field is a single line of printable text, and anything else is refused without touching the file") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);
     dir.write("tasks/T-0001.md", kDoc);
     Library library(dir.path);
+    const std::string before = dir.read("tasks/T-0001.md");
+    const auto fieldOf = [](const Issue& issue) {
+        for (const Issue::Param& param : issue.params) {
+            if (param.first == "field") return param.second;
+        }
+        return std::string("<missing>");
+    };
 
-    const std::string value = "T-0002\n\n\n";
-    const auto first = library.patch("T-0001", fields({{"parent", text(value)}}),
-                                     library.document("T-0001", true)->rev);
-    const std::string raw = dir.read("tasks/T-0001.md");
-    CHECK(raw.find("parent: |+") != std::string::npos);
-    CHECK(first.data->find("parent") != nullptr);
-    CHECK(first.data->find("parent")->value.text == value);
+    struct Case {
+        const char* field;
+        std::string value;
+    };
+    // 引用以前接受任意标量：带控制字符的多行值会被写成不合规范的 YAML，别的解析器读不回来。
+    const Case cases[] = {
+        {"parent", "T-0002\n\n\n"},
+        {"parent", "T-0002\nT-0003"},
+        {"parent", "T-0002\x01"},
+        {"title", "a\x01" "b"},
+        {"title", "a\x7F" "b"},
+        {"assignee", "a\x01" "b"},
+    };
+    for (const Case& item : cases) {
+        INFO(item.field << " = [" << item.value << ']');
+        const auto error = catchError([&] {
+            library.patch("T-0001", fields({{item.field, text(item.value)}}), library.document("T-0001", true)->rev);
+        });
+        REQUIRE(error.has_value());
+        CHECK(error->code == errors::kDocInvalid);
+        REQUIRE_FALSE(error->details.empty());
+        CHECK(error->details[0].code == issue_code::kDocFieldInvalid);
+        CHECK(fieldOf(error->details[0]) == item.field);
+        CHECK(dir.read("tasks/T-0001.md") == before);
+    }
 
-    // 同一个值再存一次：判为没变，不写盘，updated 也不动。
-    const auto second = library.patch("T-0001", fields({{"parent", text(value)}}), first.data->rev);
-    CHECK(second.data->rev == first.data->rev);
-    CHECK(dir.read("tasks/T-0001.md") == raw);
+    // 引用列表里的每一项也是。
+    const auto list = catchError([&] {
+        library.patch("T-0001", fields({{"depends", strings({"T-0002", "T-0003\n"})}}), library.document("T-0001", true)->rev);
+    });
+    REQUIRE(list.has_value());
+    CHECK(list->code == errors::kDocInvalid);
+    CHECK(dir.read("tasks/T-0001.md") == before);
+
+    // 制表符没问题：它能原样写进 YAML。
+    const auto tabbed = library.patch("T-0001", fields({{"title", text("a\tb")}}), library.document("T-0001", true)->rev);
+    CHECK(tabbed.data->find("title")->value.text == "a\tb");
 }
 
 TEST_CASE("an empty tags value means no tags") {

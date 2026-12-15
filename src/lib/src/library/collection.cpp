@@ -25,8 +25,8 @@ CollectionConfig loadCollection(std::string_view text, std::string_view file) {
     CollectionConfig config;
 
     std::vector<Issue> issues;
-    const ConfigValue root =
-        frontmatter::parseConfig(text, std::string(file), issue_code::kCollectionYamlSyntax, issues);
+    const ConfigValue root = frontmatter::parseConfig(text, std::string(file), issue_code::kCollectionYamlSyntax,
+                                                      issue_code::kCollectionEncoding, issues);
     if (!root.isMapping()) {
         if (issues.empty()) {
             issues.push_back(

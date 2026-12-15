@@ -3,12 +3,17 @@
 #include <exception>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 #include "tickink/model/issue.hpp"
 
 namespace tickink {
+
+// 系统错误码的说明文字，可以直接放进错误对象和问题里。系统给的文字用的是系统的语言和代码页，
+// 不一定是 UTF-8；放不进 JSON 的话只报错误码，总比整个响应序列化不出来强。
+std::string errorText(const std::error_code& ec);
 
 namespace errors {
 inline constexpr std::string_view kBadRequest = "BAD_REQUEST";

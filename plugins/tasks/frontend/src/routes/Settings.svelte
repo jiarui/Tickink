@@ -61,8 +61,13 @@
   );
 
   async function pickLanguage(event: Event): Promise<void> {
-    const lang = (event.currentTarget as HTMLSelectElement).value as Lang;
-    if (!(await flushActive())) return;
+    const select = event.currentTarget as HTMLSelectElement;
+    const lang = select.value as Lang;
+    if (!(await flushActive())) {
+      // 没存成就不切换：下拉框拨回当前的语言。
+      select.value = i18n.lang;
+      return;
+    }
     i18n.set(lang);
     refresh.bump();
   }

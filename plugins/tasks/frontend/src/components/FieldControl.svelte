@@ -15,6 +15,7 @@
     createLabel,
     onCreate,
     onChange,
+    onInput,
     onSuggest,
   }: {
     field: FieldDef;
@@ -29,6 +30,9 @@
     createLabel?: string;
     onCreate?: () => void;
     onChange: (value: FieldValue) => void;
+    // 键入的文字（字符串、数字、手输的编号）每变一次调一次。给了它，键入的值就交给它去防抖保存；
+    // 不给就每次变化立即保存，和选完就定的控件（下拉、日期）一样。
+    onInput?: (value: FieldValue) => void;
     onSuggest?: (text: string) => void;
   } = $props();
 
@@ -38,6 +42,11 @@
 
   function asText(value: FieldValue): string {
     return typeof value === 'string' ? value : '';
+  }
+
+  function typed(value: FieldValue): void {
+    if (onInput !== undefined) onInput(value);
+    else onChange(value);
   }
 </script>
 
@@ -84,7 +93,7 @@
     value={typeof value === 'number' ? String(value) : asText(value)}
     oninput={(event) => {
       const raw = event.currentTarget.value;
-      onChange(raw === '' ? null : Number(raw));
+      typed(raw === '' ? null : Number(raw));
     }}
   />
 {:else if field.type === 'refs'}
@@ -136,7 +145,7 @@
     value={text}
     list={suggestions.length > 0 ? listId : undefined}
     oninput={(event) => {
-      onChange(event.currentTarget.value === '' ? null : event.currentTarget.value);
+      typed(event.currentTarget.value === '' ? null : event.currentTarget.value);
       onSuggest?.(event.currentTarget.value);
     }}
   />
@@ -153,6 +162,6 @@
     id={inputId}
     {disabled}
     value={asText(value)}
-    oninput={(event) => onChange(event.currentTarget.value === '' ? null : event.currentTarget.value)}
+    oninput={(event) => typed(event.currentTarget.value === '' ? null : event.currentTarget.value)}
   />
 {/if}

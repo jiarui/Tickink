@@ -175,6 +175,19 @@ TEST_CASE("a multi-line value becomes a literal block") {
     CHECK(valueOf(blank.text, "description") == "a\n\nb");
 }
 
+TEST_CASE("control characters are escaped instead of written as they are") {
+    // 单行的值：控制字符写成转义。
+    const Edited single = apply("---\nnote: x\n---\n", {{"note", scalar("a\x01" "b\nc")}});
+    CHECK(single.text == "---\nnote: \"a\\x01b\\nc\"\n---\n");
+    CHECK(valueOf(single.text, "note") == "a\x01" "b\nc");
+
+    // 带控制字符的多行值不写字面块：原样写进去，严格的解析器会拒绝整个文件。换行也一起转义，写成一行。
+    const Edited tab = apply("---\nnote: x\n---\n", {{"note", scalar("a\tb\nc")}});
+    CHECK(tab.text.find("|") == std::string::npos);
+    CHECK(tab.text == "---\nnote: \"a\\tb\\nc\"\n---\n");
+    CHECK(valueOf(tab.text, "note") == "a\tb\nc");
+}
+
 TEST_CASE("unknown keys are preserved byte for byte") {
     const std::string text = "---\ntype: task\nx-custom: keep me\nstate: doing\ntags:\n  - a\n---\n";
     const Edited edited = apply(text, {{"state", scalar("done")}});

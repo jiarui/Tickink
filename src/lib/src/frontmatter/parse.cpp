@@ -22,6 +22,10 @@ namespace {
 
 constexpr std::string_view kBom = "\xEF\xBB\xBF";
 
+// 别名拷贝出来的节点总数上限。别名是被引用节点的一份拷贝，别名每嵌套一层，拷贝出来的节点数乘一次，
+// 不封顶的话一个十几行的文件就能让一次解析占满内存。正常的 frontmatter 里别名至多引用一两次，离这个数很远。
+constexpr std::size_t kMaxAliasNodes = 10000;
+
 bool isOnlySpaces(std::string_view text) {
     return std::all_of(text.begin(), text.end(), [](char c) { return c == ' ' || c == '\t'; });
 }
@@ -60,23 +64,37 @@ public:
         ConfigValue value;
         value.kind = ConfigValue::Kind::Null;
         value.line = mark.line;
-        attach(std::move(value));
+        attach(std::move(value), 1);
     }
 
     void OnAlias(const YAML::Mark& mark, YAML::anchor_t anchor) override {
+        const auto anchored = anchors_.find(anchor);
+        const std::size_t count = anchored != anchors_.end() ? anchored->second.nodes : 1;
+        const bool over = aliasNodes_ + count > kMaxAliasNodes;
+        if (over && !aliasOverflow_) {
+            issues_.push_back(Issue::error(issue_code::kDocFrontmatterBroken, file_,
+                                           Issue::toLine(mark.line + firstLine_),
+                                           "aliases expand to more than " + std::to_string(kMaxAliasNodes) + " nodes"));
+            aliasOverflow_ = true;
+        }
+
+        // 认不出的锚点（比如指向自己所在的节点）和超限的一样当没有值。
+        const bool copy = anchored != anchors_.end() && !over;
         ConfigValue value;
-        const auto it = anchors_.find(anchor);
-        if (it != anchors_.end()) value = it->second;
+        if (copy) {
+            aliasNodes_ += count;
+            value = anchored->second.value;
+        }
         value.line = mark.line;
-        attach(std::move(value));
+        attach(std::move(value), copy ? count : 1);
     }
 
     void OnScalar(const YAML::Mark& mark, const std::string& tag, YAML::anchor_t anchor,
                   const std::string& value) override {
         checkTag(tag, mark.line);
         ConfigValue node = ConfigValue::makeScalar(value, styleAt(mark.pos, tag), mark.line);
-        if (anchor != 0) anchors_[anchor] = node;
-        attach(std::move(node));
+        if (anchor != 0) anchors_[anchor] = Anchored{node, 1};
+        attach(std::move(node), 1);
     }
 
     void OnSequenceStart(const YAML::Mark& mark, const std::string& tag, YAML::anchor_t anchor,
@@ -107,9 +125,17 @@ private:
         ConfigValue node;
         bool isMap = false;
         YAML::anchor_t anchor = 0;
+        // 这个节点连它的子节点一共多少个，别名拷贝出来的也算。带锚点的节点被别名引用时，要拷贝的就是这么多。
+        std::size_t nodes = 1;
         std::string pendingKey;
         int pendingKeyLine = 0;
         bool hasPendingKey = false;
+    };
+
+    // 一个带锚点的节点，和它连子节点一共多少个。
+    struct Anchored {
+        ConfigValue value;
+        std::size_t nodes = 1;
     };
 
     void open(const YAML::Mark& mark, YAML::anchor_t anchor, YAML::EmitterStyle::value style,
@@ -130,14 +156,15 @@ private:
         if (stack_.empty()) return;
         Frame frame = std::move(stack_.back());
         stack_.pop_back();
-        if (frame.anchor != 0) anchors_[frame.anchor] = frame.node;
-        attach(std::move(frame.node));
+        if (frame.anchor != 0) anchors_[frame.anchor] = Anchored{frame.node, frame.nodes};
+        attach(std::move(frame.node), frame.nodes);
     }
 
-    // 一个完整的节点装到它的父节点里；在映射里，键和值一前一后成对到来。
-    void attach(ConfigValue&& node) {
+    // 一个完整的节点装到它的父节点里；在映射里，键和值一前一后成对到来。nodes 是它连子节点的个数。
+    void attach(ConfigValue&& node, std::size_t nodes) {
         if (stack_.empty()) return;
         Frame& top = stack_.back();
+        top.nodes += nodes;
         if (!top.isMap) {
             top.node.sequence.push_back(std::move(node));
             return;
@@ -202,7 +229,9 @@ private:
 
     std::vector<Frame> stack_;
     std::vector<Entry> entries_;
-    std::unordered_map<YAML::anchor_t, ConfigValue> anchors_;
+    std::unordered_map<YAML::anchor_t, Anchored> anchors_;
+    std::size_t aliasNodes_ = 0;   // 到目前为止别名一共拷贝了多少个节点
+    bool aliasOverflow_ = false;   // 超限已经报过一次，后面的别名不再各报一条
     bool sawDocument_ = false;
     bool rootIsMap_ = false;
     bool rootIsBlock_ = true;

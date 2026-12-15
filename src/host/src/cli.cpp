@@ -282,15 +282,11 @@ int runBrowser(const std::filesystem::path& exeDir, const std::vector<std::strin
 
         const auto stopper = std::make_shared<Stopper>();
         platform::setInterruptHandler([stopper] {
-            std::function<void()> dispose;
-            std::function<void()> stop;
-            {
-                std::lock_guard<std::mutex> lock(stopper->mutex);
-                dispose = stopper->dispose;
-                stop = stopper->stop;
-            }
-            if (dispose) dispose();
-            if (stop) stop();
+            // 拿着锁调用，调用完才放开：主线程从 listen 返回之后要拿同一把锁才能清掉回调、离开这个作用域，
+            // 所以回调跑着的时候 server 和 guard 一定还活着。
+            std::lock_guard<std::mutex> lock(stopper->mutex);
+            if (stopper->dispose) stopper->dispose();
+            if (stopper->stop) stopper->stop();
         });
         {
             std::lock_guard<std::mutex> lock(stopper->mutex);
@@ -305,7 +301,7 @@ int runBrowser(const std::filesystem::path& exeDir, const std::vector<std::strin
 
         server.raw().listen_after_bind();
 
-        // 监听结束之后，收尾的回调不能再碰这些对象。
+        // 监听结束之后，收尾的回调不能再碰这些对象。这里拿锁会等到收尾回调跑完。
         std::lock_guard<std::mutex> lock(stopper->mutex);
         stopper->dispose = nullptr;
         stopper->stop = nullptr;

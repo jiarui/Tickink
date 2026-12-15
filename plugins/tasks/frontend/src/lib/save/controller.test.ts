@@ -60,6 +60,60 @@ describe('the autosave controller', () => {
     expect(calls).toEqual([{ rev: 'rev-1', fields: { state: 'done' } }]);
   });
 
+  it('debounces typed field changes like the body and keeps the last value', async () => {
+    vi.useFakeTimers();
+    const calls: SaveRequest[] = [];
+    const { controller } = makeController(async (request) => {
+      calls.push(request);
+      return { rev: 'rev-2', fields: {} };
+    });
+
+    controller.fieldsChanged({ title: 'm' }, { debounce: true });
+    controller.fieldsChanged({ title: 'ma' }, { debounce: true });
+    expect(calls).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(799);
+    expect(calls).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls).toEqual([{ rev: 'rev-1', fields: { title: 'ma' } }]);
+    vi.useRealTimers();
+  });
+
+  it('shares one timer between the body and typed fields', async () => {
+    vi.useFakeTimers();
+    const calls: SaveRequest[] = [];
+    const { controller } = makeController(async (request) => {
+      calls.push(request);
+      return { rev: 'rev-2', fields: {} };
+    });
+
+    controller.bodyChanged('body');
+    await vi.advanceTimersByTimeAsync(400);
+    controller.fieldsChanged({ title: 'typed' }, { debounce: true });
+    await vi.advanceTimersByTimeAsync(799);
+    expect(calls).toHaveLength(0); // 后一次输入重新计时
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls).toEqual([{ rev: 'rev-1', body: 'body', fields: { title: 'typed' } }]);
+    vi.useRealTimers();
+  });
+
+  it('saves at once when a picked field changes while a typed one is still waiting', async () => {
+    vi.useFakeTimers();
+    const calls: SaveRequest[] = [];
+    const { controller } = makeController(async (request) => {
+      calls.push(request);
+      return { rev: 'rev-2', fields: {} };
+    });
+
+    controller.fieldsChanged({ title: 'typed' }, { debounce: true });
+    controller.fieldsChanged({ state: 'done' });
+    await controller.flush();
+    expect(calls).toEqual([{ rev: 'rev-1', fields: { title: 'typed', state: 'done' } }]);
+    // 等着的那个计时器已经取消，不会再发第二次。
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(calls).toHaveLength(1);
+    vi.useRealTimers();
+  });
+
   it('keeps one request in flight and merges what arrives meanwhile', async () => {
     const first = deferred();
     const second = deferred();
