@@ -671,6 +671,16 @@ a:focus-visible {
   font-weight: 400;
 }
 
+/* 子项的上级：行上多的一行小字。放在编号格子里时也用正文字体，那一格是等宽的。 */
+.cell-parent {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
 .row-flag {
   display: inline-block;
   margin-left: 6px;
@@ -905,11 +915,14 @@ a:focus-visible {
   min-height: 0;
 }
 
-/* 被引用：正文下方，按组列出引用这一篇的文档。自己滚动，最多占正文区的一半。 */
-.referrers {
+/* 正文下方的面板：子项、被引用。合在一个容器里自己滚动，最多占正文区的一半。 */
+.doc-panels {
   flex: none;
   max-height: 50%;
   overflow-y: auto;
+}
+
+.referrers {
   margin-top: 12px;
   padding-top: 10px;
   border-top: 1px solid var(--border);
@@ -1839,6 +1852,20 @@ a.tree-title:hover {
 .popup-item:disabled {
   color: var(--muted);
   cursor: default;
+}
+
+/* 子项的上级：卡片上编号和标题之间的一行小字。 */
+.board-card-parent {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.board-card-parent:hover {
+  text-decoration: underline;
 }
 
 .board-card-title {

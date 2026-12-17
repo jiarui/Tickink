@@ -8,6 +8,8 @@
   import { fieldText, type TitleResolver } from '../lib/format/fieldValue';
   import { docHref } from '../lib/router/route';
   import { cardFocus } from '../lib/state/focus.svelte';
+  import { parentOf } from '../lib/tree/children';
+  import type { Numbering } from '../lib/tree/tree';
 
   let {
     type,
@@ -15,6 +17,7 @@
     page,
     list,
     resolve,
+    numbering,
     onSort,
     onOpen,
   }: {
@@ -24,6 +27,8 @@
     list: ListState;
     // 单个 ref 字段的“编号 → 标题”，拿不到就显示编号。
     resolve?: TitleResolver;
+    // 集合的编号方式：文档所在的文件夹是本集合的一个编号时，它就是那一篇的子项，行上标出上级。
+    numbering: Numbering;
     onSort: (field: string) => void;
     onOpen: (id: string) => void;
   } = $props();
@@ -67,6 +72,10 @@
   }
 </script>
 
+{#snippet parentLink(id: string)}
+  <a class="cell-parent" href={docHref(id)} onclick={(event) => open(event, id)}>{messages.list.childOf(id)}</a>
+{/snippet}
+
 <div class="table-wrap">
   <table class="table">
     <thead>
@@ -102,17 +111,24 @@
         <tr><td class="table-loading" colspan={view.columns.length}>{messages.list.loading}</td></tr>
       {:else}
         {#each page.items as doc (doc.id)}
+          {@const parent = parentOf(doc, numbering)}
           <tr class:has-errors={doc.hasErrors} data-id={doc.id}>
             {#each view.columns as column (column)}
               <td class={column === 'id' ? 'cell-id' : ''}>
                 {#if column === 'id'}
                   <a href={docHref(doc.id)} onclick={(event) => open(event, doc.id)}>{doc.id}</a>
+                  {#if parent !== null && !view.columns.includes('title')}
+                    {@render parentLink(parent)}
+                  {/if}
                 {:else if column === 'title'}
                   <a class="cell-title" href={docHref(doc.id)} onclick={(event) => open(event, doc.id)}>
                     {textOf(doc, column) || messages.doc.noTitle}
                   </a>
                   {#if doc.hasErrors}
                     <span class="row-flag" title={messages.list.errorRow} aria-label={messages.list.errorRow}>!</span>
+                  {/if}
+                  {#if parent !== null}
+                    {@render parentLink(parent)}
                   {/if}
                 {:else if column === 'tags'}
                   <span class="tags">

@@ -26,6 +26,8 @@
     type Snapshot,
   } from '../lib/board/board';
   import { CardMover, type MoverState } from '../lib/board/mover';
+  import { parentOf } from '../lib/tree/children';
+  import type { Numbering } from '../lib/tree/tree';
   import BoardCard from '../components/BoardCard.svelte';
   import Banner from '../components/Banner.svelte';
   import PopupMenu from '../components/PopupMenu.svelte';
@@ -37,6 +39,7 @@
     facets,
     version,
     resolve,
+    numbering,
     tableId,
     canCreate,
     onOpen,
@@ -52,6 +55,8 @@
     version: number;
     // 单个 ref 字段的“编号 → 标题”，拿不到就显示编号。
     resolve?: TitleResolver;
+    // 集合的编号方式：文档所在的文件夹是本集合的一个编号时，它就是那一篇的子项，卡片上标出上级。
+    numbering: Numbering;
     // “在表格中查看”落到哪个视图：配置里第一个表格视图的 id，由集合页给出。没有表格视图时不出这个链接。
     tableId?: string;
     canCreate: boolean;
@@ -294,6 +299,7 @@
             {view}
             {type}
             {resolve}
+            parent={parentOf(doc, numbering)}
             currentKey={column.key}
             {targets}
             busy={moverState.busy.has(doc.id)}

@@ -13,6 +13,7 @@
   import { isAbort } from '../lib/api/client';
   import type { Collection, Doc, Facets, FieldValue, TypeDef } from '../lib/api/types';
   import Banner from './Banner.svelte';
+  import Children from './Children.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import Editor from './Editor.svelte';
   import IssueList from './IssueList.svelte';
@@ -29,6 +30,7 @@
   import { formatCount } from '../lib/format/format';
   import { cardFocus } from '../lib/state/focus.svelte';
   import { refresh } from '../lib/state/refresh.svelte';
+  import { canHaveChildren } from '../lib/tree/children';
   import { childFolderOf, findFolder, subtreeDocCount } from '../lib/tree/tree';
   import { loadRefOptions } from '../lib/refs/options.svelte';
   import type { CreateTarget } from '../lib/refs/referrers';
@@ -75,7 +77,7 @@
     onFocused?: () => void;
     // 草稿建成了：后面的列表重取，地址换成新文档。
     onDraftSaved?: (id: string) => Promise<void> | void;
-    // “被引用”面板的“新建”：换成一篇引用当前文档的草稿。
+    // 面板里的“新建”（被引用、子项）：换成一篇草稿。
     onDraft?: (target: CreateTarget) => void;
   } = $props();
 
@@ -709,18 +711,33 @@
           <Preview id={doc.id} markdown={body} anchor={anchor} onOpenDoc={onOpenDoc} />
         {/if}
 
-        <!-- 被引用：正文下面列出引用这一篇的文档。它是正文栏的第二个孩子，正文栏是纵向弹性布局，
-             正文让出多高它就占多高。看原始文件时不画，草稿还没有文件，也没有谁引用它。 -->
+        <!-- 正文下面的面板：子项（放在这篇同名文件夹里的文档）和被引用（引用这一篇的文档）。
+             两块合在一个容器里，它是正文栏的第二个孩子：正文栏是纵向弹性布局，正文让出多高它就占多高。
+             看原始文件时不画；草稿还没有文件，既没有子项，也没有谁引用它。
+             子项只给带编号的文档：路径型 id 的文档没有可以拿来命名文件夹的编号。 -->
         {#if !showRaw && !showingDraft}
-          <Referrers
-            {doc}
-            {types}
-            {collections}
-            version={changedVersion}
-            canCreate={editable}
-            onOpenDoc={onOpenDoc}
-            onDraft={onDraft}
-          />
+          <div class="doc-panels">
+            {#if type !== null && canHaveChildren(doc)}
+              <Children
+                {doc}
+                {type}
+                {collections}
+                version={changedVersion}
+                canCreate={editable}
+                onOpenDoc={onOpenDoc}
+                onDraft={onDraft}
+              />
+            {/if}
+            <Referrers
+              {doc}
+              {types}
+              {collections}
+              version={changedVersion}
+              canCreate={editable}
+              onOpenDoc={onOpenDoc}
+              onDraft={onDraft}
+            />
+          </div>
         {/if}
       </div>
 

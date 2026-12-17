@@ -56,6 +56,8 @@ export interface CreateTarget {
   folder: string;
   // 草稿一打开就带着的那个引用。
   initial: Record<string, FieldValue>;
+  // 文件夹还不存在、保存时才建：子项面板的“新建”用，它的文件夹以当前文档的编号命名。
+  mkdir?: boolean;
 }
 
 // 面板里的“新建”：开一篇引用当前文档的草稿，保存才建。建在哪里沿用引用字段下拉框底部那条路的规则：

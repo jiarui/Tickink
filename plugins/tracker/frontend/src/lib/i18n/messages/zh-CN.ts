@@ -69,6 +69,8 @@ export const zhCN = {
       updated: '更新时间',
     },
     errorRow: '这篇文档有问题',
+    // 子项所在的文件夹以另一篇的编号命名：行上和卡片上这样标出它的上级。
+    childOf: (id: string) => `${id} 的子项`,
     sort: (name: string) => `按${name}排序`,
     from: '从',
     to: '到',
@@ -113,6 +115,12 @@ export const zhCN = {
       group: (type: string, field: string) => `${type} · ${field}`,
       none: (type: string) => `还没有${type}指向这一篇。`,
       create: (type: string) => `新建${type}`,
+    },
+    // 子项：正文下面列出放在这篇同名文件夹里的文档，树里“新建子项”建出来的就是它们。
+    children: {
+      title: '子项',
+      none: '还没有子项。',
+      create: '新建子项',
     },
     confirmDelete: '删除',
     cancel: '取消',

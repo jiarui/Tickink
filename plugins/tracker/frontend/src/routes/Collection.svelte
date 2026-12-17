@@ -318,9 +318,15 @@
     openDraft(groupBy !== undefined && value !== null ? { [groupBy]: value } : {});
   }
 
-  // “被引用”面板的“新建”：换成一篇带着那个引用的草稿。目标多半是别的集合，带着初值到那个集合的页面上开。
+  // 面板里的“新建”（被引用、子项）：换成一篇草稿。被引用的目标多半是别的集合，带着初值到那个集合的页面上开；
+  // 子项的文件夹以当前文档的编号命名，多半还没有，保存时才建。
   function draftFromReferrers(target: CreateTarget): void {
-    requestDraft({ collection: target.collection, folder: target.folder, initial: target.initial, mkdir: false });
+    requestDraft({
+      collection: target.collection,
+      folder: target.folder,
+      initial: target.initial,
+      mkdir: target.mkdir ?? false,
+    });
     // 焦点按目标类型的声明给：页面换到那个集合之后，草稿拼出来才交给属性面板。
     focusField = focusFieldOf(target.type);
     void router.navigate(
@@ -414,7 +420,7 @@
     {#if view === undefined}
       <p class="muted">{messages.list.viewMissing}</p>
     {:else if view.type === 'table'}
-      <TableView {type} {view} {page} list={queryState} resolve={resolveTitle} onSort={sortBy} onOpen={openDoc} />
+      <TableView {type} {view} {page} list={queryState} resolve={resolveTitle} numbering={collection} onSort={sortBy} onOpen={openDoc} />
 
       {#if page !== null && page.items.length === 0}
         <div class="empty">
@@ -465,6 +471,7 @@
             {facets}
             version={dataVersion}
             resolve={resolveTitle}
+            numbering={collection}
             tableId={tableView?.id}
             canCreate={!configError}
             onOpen={openDoc}

@@ -20,3 +20,10 @@ views:
     colors: { todo: neutral, doing: warn, done: ok }
     show: [priority, due, assignee, milestone]
     sort: { by: priority, dir: desc }
+  # 子任务放在和任务同名的文件夹里（T-0001.md 旁边是 T-0001/），在树里点“新建子项”。
+  # 子任务拿自己的编号，和别的任务排在同一个序号里；列表和看板上会标出它是谁的子项。
+  - view: tree
+    id: tree
+    name: { zh-CN: 树, en: Tree }
+    show: [state, priority]
+    sort: { by: id, dir: asc }

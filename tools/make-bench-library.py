@@ -122,7 +122,7 @@ views:
 """
 
 COLLECTION_YAML = """\
-# 性能核对用的集合，带表格和看板两个视图。
+# 性能核对用的集合，带表格、看板和树三个视图。
 type: task
 idPrefix: T
 defaultView: list
@@ -139,6 +139,11 @@ views:
     order: [todo, doing, done]
     colors: { todo: neutral, doing: warn, done: ok }
     show: [priority, due, assignee, milestone]
+  - view: tree
+    id: tree
+    name: { zh-CN: 树, en: Tree }
+    show: [state, priority]
+    sort: { by: id, dir: asc }
 """
 
 REQUIREMENT_COLLECTION_YAML = """\

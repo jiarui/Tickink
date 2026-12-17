@@ -13,6 +13,7 @@
     type,
     currentKey,
     targets,
+    parent,
     busy,
     conflict,
     resolve,
@@ -25,6 +26,8 @@
     type: TypeDef | null;
     currentKey: string;
     targets: { key: string; title: string; value: string | null }[];
+    // 这一张是哪一篇的子项：null 表示不是，卡片上不标。
+    parent: string | null;
     busy: boolean;
     conflict: boolean;
     // 单个 ref 字段的“编号 → 标题”，拿不到就显示编号。
@@ -76,6 +79,12 @@
       onPick={(key) => onMove(targets.find((target) => target.key === key)?.value ?? null)}
     />
   </div>
+
+  {#if parent !== null}
+    <a class="board-card-parent" href={docHref(parent)} draggable="false" onclick={(event) => { event.preventDefault(); onOpen(parent); }}>
+      {messages.list.childOf(parent)}
+    </a>
+  {/if}
 
   <a class="board-card-title" href={docHref(doc.id)} draggable="false" onclick={(event) => { event.preventDefault(); onOpen(doc.id); }}>
     {fieldText(doc, 'title', type, i18n.lang) || messages.doc.noTitle}
