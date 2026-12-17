@@ -1,6 +1,6 @@
 # TickInk
 
-本地优先的 Markdown 知识库引擎。数据是文件夹里的 `.md` 加 YAML frontmatter，任何编辑器、备份、同步或版本管理工具都能直接用。TickInk 自己只是一个解压即用的可执行文件：启动后在浏览器里使用，只监听本机。第一个呈现是任务追踪，有表格、看板、树形视图和文档弹窗；需求、里程碑和任务用引用字段连起来。
+本地优先的 Markdown 知识库引擎。数据是文件夹里的 `.md` 加 YAML frontmatter，任何编辑器、备份、同步或版本管理工具都能直接用。TickInk 自己只是一个解压即用的可执行文件：启动后在浏览器里使用，只监听本机。第一个呈现叫追踪（`tracker`），有表格、看板、树形视图和文档弹窗；任务、需求、里程碑只是它带的种子，用引用字段连起来，类型、编号和视图都由 YAML 定义。
 
 ## 特点
 
@@ -113,7 +113,7 @@ cmake --preset linux-release && cmake --build --preset linux-release
 ctest --preset linux-release --output-on-failure
 ```
 
-前端的检查和测试不依赖 CMake，在 `plugins/tasks/frontend` 下跑 `npm run check && npm test`。打包：在构建目录里执行 `cpack --config CPackConfig.cmake`。
+前端的检查和测试不依赖 CMake，在 `plugins/tracker/frontend` 下跑 `npm run check && npm test`。打包：在构建目录里执行 `cpack --config CPackConfig.cmake`。
 
 依赖、WSL 的做法、调试和性能测量见 [docs/dev_manual.md](docs/dev_manual.md)。
 
@@ -125,7 +125,7 @@ ctest --preset linux-release --output-on-failure
 | [docs/adr/](docs/adr/part-1.md) | 技术决策记录，分四个文件：为什么这么做，代价是什么，哪些决定被推翻过 |
 | [docs/dev_manual.md](docs/dev_manual.md) | 开发手册：环境、构建、测试、调试、性能测量、发布 |
 | [AGENTS.md](AGENTS.md) | 给代理的工作说明：必须遵守的规则 |
-| [plugins/tasks/README.md](plugins/tasks/README.md) | 任务追踪插件：构建、开发，以及已有的库怎么跟上种子的变化 |
+| [plugins/tracker/README.md](plugins/tracker/README.md) | 追踪插件（`tracker`）：构建、开发，以及已有的库怎么跟上种子的变化 |
 
 ## 许可证
 

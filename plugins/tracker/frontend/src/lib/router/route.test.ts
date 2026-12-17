@@ -1,41 +1,41 @@
 import { describe, expect, it } from 'vitest';
 import { collectionHref, docHref, docOf, homeHref, parseRoute, settingsHref, withDoc } from './route';
 
-const base = '/tasks';
+const base = '/tracker';
 
 describe('routes', () => {
   it('parses the entry and the home page', () => {
-    expect(parseRoute('/tasks/', '', base)).toEqual({ kind: 'entry' });
-    expect(parseRoute('/tasks', '', base)).toEqual({ kind: 'entry' });
-    expect(parseRoute('/tasks/home', '', base)).toEqual({ kind: 'home' });
-    expect(parseRoute('/tasks/settings', '', base)).toEqual({ kind: 'settings' });
+    expect(parseRoute('/tracker/', '', base)).toEqual({ kind: 'entry' });
+    expect(parseRoute('/tracker', '', base)).toEqual({ kind: 'entry' });
+    expect(parseRoute('/tracker/home', '', base)).toEqual({ kind: 'home' });
+    expect(parseRoute('/tracker/settings', '', base)).toEqual({ kind: 'settings' });
   });
 
   it('parses a collection page with its search', () => {
-    const route = parseRoute('/tasks/c', '?col=tasks&page=2', base);
+    const route = parseRoute('/tracker/c', '?col=tasks&page=2', base);
     expect(route).toEqual({ kind: 'collection', collection: 'tasks', search: '?col=tasks&page=2' });
   });
 
   it('decodes the document id from the query string', () => {
-    const route = parseRoute('/tasks/d', '?id=' + encodeURIComponent('~tasks/会议记录.md'), base);
+    const route = parseRoute('/tracker/d', '?id=' + encodeURIComponent('~tasks/会议记录.md'), base);
     expect(route).toEqual({ kind: 'doc', id: '~tasks/会议记录.md', anchor: '' });
-    expect(parseRoute('/tasks/d', '?id=T-0001&anchor=intro', base)).toMatchObject({ anchor: 'intro' });
+    expect(parseRoute('/tracker/d', '?id=T-0001&anchor=intro', base)).toMatchObject({ anchor: 'intro' });
   });
 
   it('reports missing parameters and unknown paths', () => {
-    expect(parseRoute('/tasks/c', '', base).kind).toBe('notFound');
-    expect(parseRoute('/tasks/d', '', base).kind).toBe('notFound');
-    expect(parseRoute('/tasks/nope', '', base).kind).toBe('notFound');
+    expect(parseRoute('/tracker/c', '', base).kind).toBe('notFound');
+    expect(parseRoute('/tracker/d', '', base).kind).toBe('notFound');
+    expect(parseRoute('/tracker/nope', '', base).kind).toBe('notFound');
     expect(parseRoute('/other', '', base).kind).toBe('notFound');
   });
 
   it('builds prefixed urls', () => {
-    expect(homeHref(base)).toBe('/tasks/home');
-    expect(settingsHref(base)).toBe('/tasks/settings');
-    expect(collectionHref('?col=tasks', base)).toBe('/tasks/c?col=tasks');
-    expect(docHref('T-0001', '', base)).toBe('/tasks/d?id=T-0001');
+    expect(homeHref(base)).toBe('/tracker/home');
+    expect(settingsHref(base)).toBe('/tracker/settings');
+    expect(collectionHref('?col=tasks', base)).toBe('/tracker/c?col=tasks');
+    expect(docHref('T-0001', '', base)).toBe('/tracker/d?id=T-0001');
     expect(docHref('~tasks/会议记录.md', '', base)).toContain('tasks%2F');
-    expect(docHref('T-0001', 'intro', base)).toBe('/tasks/d?id=T-0001&anchor=intro');
+    expect(docHref('T-0001', 'intro', base)).toBe('/tracker/d?id=T-0001&anchor=intro');
   });
 
   it('reads and replaces the document opened over a collection', () => {

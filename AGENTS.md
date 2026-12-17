@@ -1,6 +1,6 @@
 # TickInk：给代理的工作说明
 
-本地优先的 Markdown 知识库引擎。数据是文件夹里的 `.md` 加 YAML frontmatter，引擎只读写文件，不做版本管理。一个 C++20 可执行文件（库加宿主）加目录式插件，第一个呈现是任务追踪（Svelte 5 前端）。
+本地优先的 Markdown 知识库引擎。数据是文件夹里的 `.md` 加 YAML frontmatter，引擎只读写文件，不做版本管理。一个 C++20 可执行文件（库加宿主）加目录式插件，第一个呈现是追踪（`tracker`，Svelte 5 前端），不绑定某一种业务：任务、需求、里程碑都只是它的种子。
 
 ## 先读什么
 
@@ -9,7 +9,7 @@
 | 改行为、加功能 | `docs/design.md` 的对应章节，它是活的设计文档 |
 | 想知道为什么这么做、一个取值能不能改 | `docs/adr/`，按 `ADR-编号` 引用 |
 | 构建、测试、调试、WSL、性能测量、发布 | `docs/dev_manual.md` |
-| 改任务追踪插件的前端、种子，或者给已有的库补配置 | `plugins/tasks/README.md` |
+| 改追踪插件的前端、种子，或者给已有的库补配置 | `plugins/tracker/README.md` |
 
 ## 文档
 
@@ -29,7 +29,7 @@
 | `src/platform/` | 平台适配层，`*_posix.cpp` 和 `*_win.cpp` 成对出现。Win32 只允许出现在这里 |
 | `src/lib/` | 引擎：`frontmatter/`（按键块解析与改写）、`library/`（扫描、索引、校验、查询、写入、附件）、`model/`、`render/`（md4c）。不含 HTTP |
 | `src/host/` | 命令行、HTTP 服务、插件加载、JSON 序列化 |
-| `plugins/tasks/` | 呈现插件：`manifest.json`、`seed/`、`frontend/`（源码）。`web/` 是构建产物，不入库，不要手改 |
+| `plugins/tracker/` | 呈现插件：`manifest.json`、`seed/`、`frontend/`（源码）。`web/` 是构建产物，不入库，不要手改 |
 | `tests/` | Catch2，一个测试可执行文件，按主题分文件 |
 | `tools/` | `msvc-env.cmd`；性能脚本 `make-bench-library.py`、`measure-bench.ps1`，入库的结果是 `bench-results.json` |
 | `bucket/` | Scoop 的清单 `tickink.json`，本仓库当桶用。版本、地址和哈希在 Release 发出来之后更新，做法见 `docs/dev_manual.md` 第 9 节；压缩包的名字或顶层目录改了要连它一起改 |
@@ -43,7 +43,7 @@ tools\msvc-env.cmd cmake --build --preset windows-release
 ctest --preset windows-release --output-on-failure
 ```
 
-Linux 换成 `linux-release` / `linux-debug`，不用包一层。前端检查不依赖 CMake：在 `plugins/tasks/frontend` 下跑 `npm run check && npm test`。
+Linux 换成 `linux-release` / `linux-debug`，不用包一层。前端检查不依赖 CMake：在 `plugins/tracker/frontend` 下跑 `npm run check && npm test`。
 
 提交之前 Windows 的 Debug 和 Release、Linux 的 `linux-release` 都要绿。只跑一部分用例、在 WSL 里构建、Git Bash 下的写法见 `docs/dev_manual.md`。在 Git Bash 里调上面第一条要写成 `cmd //c "tools\\msvc-env.cmd …"`。
 
@@ -84,13 +84,13 @@ Linux 换成 `linux-release` / `linux-debug`，不用包一层。前端检查不
 
 ## 容易踩的
 
-- `plugins/tasks/web/` 由 CMake 生成。构建树里 exe 旁边还有一份暂存的插件（`build/<预设>/src/host/plugins/`），运行时用的是那一份，改了前端要重新构建才更新。
-- 版本号只在 `CMakeLists.txt` 的 `project()` 里改。`plugins/tasks/manifest.json` 写的是占位符 `@TICKINK_VERSION@`，暂存插件时由 CMake 替换；`vcpkg.json` 和前端的 `package.json` 不带版本，不要加回去。
-- 发布包的 `licenses/` 是随包发布的依赖的许可原文，构建时取自已装好的依赖，不要手抄。引擎新增依赖时把端口名加进 `CMakeLists.txt` 的 `TICKINK_VCPKG_DEPENDENCIES`；有新的包编进 `web/` 时加进 `tickink_stage_plugin` 的 `BUNDLED`，核对办法见 `plugins/tasks/README.md`。
+- `plugins/tracker/web/` 由 CMake 生成。构建树里 exe 旁边还有一份暂存的插件（`build/<预设>/src/host/plugins/`），运行时用的是那一份，改了前端要重新构建才更新。
+- 版本号只在 `CMakeLists.txt` 的 `project()` 里改。`plugins/tracker/manifest.json` 写的是占位符 `@TICKINK_VERSION@`，暂存插件时由 CMake 替换；`vcpkg.json` 和前端的 `package.json` 不带版本，不要加回去。
+- 发布包的 `licenses/` 是随包发布的依赖的许可原文，构建时取自已装好的依赖，不要手抄。引擎新增依赖时把端口名加进 `CMakeLists.txt` 的 `TICKINK_VCPKG_DEPENDENCIES`；有新的包编进 `web/` 时加进 `tickink_stage_plugin` 的 `BUNDLED`，核对办法见 `plugins/tracker/README.md`。
 - 一个知识库同一时间只有一个实例，换了端口也起不了第二个。手工起服务做探针时用非默认端口并带上 `--no-open`；要停一个在跑的实例，先看它在服务哪个库、哪个端口，确认是上一轮留下的探针服务再停，停了之后在原端口起回来。链接报 `LNK1104` 就是有实例占着构建目录下的 exe。
-- 改前端时用 `npm run dev`（在 `plugins/tasks/frontend` 下，地址 http://127.0.0.1:5173/tasks/）。它把 `/api` 和 `/raw` 代理到固定的 127.0.0.1:7465，所以这时引擎要监听在 7465 上：不带 `--port`，而且 7465 没被别的实例占用。
+- 改前端时用 `npm run dev`（在 `plugins/tracker/frontend` 下，地址 http://127.0.0.1:5173/tracker/）。它把 `/api` 和 `/raw` 代理到固定的 127.0.0.1:7465，所以这时引擎要监听在 7465 上：不带 `--port`，而且 7465 没被别的实例占用。
 - 读请求最多每 2 秒重扫一次。手工改了文件想马上从接口看到，请求带 `refresh=1`；新建和删除总是强制重扫，保存和读请求一样按节流。
 - 筛选用例优先用 `ctest -R`。直接执行测试 exe 时名字怎么写，见 `docs/dev_manual.md` 第 2 节。
 - 量性能之前先预热，并确认杀毒软件的引擎进程是闲的，否则数字不能作数；量法见 `docs/dev_manual.md` 第 6 节。`tools/make-bench-library.py` 生成的库要和种子保持一致，种子改了类型或集合，脚本的 `TYPE_YAML`、`COLLECTION_YAML` 和文档内容要跟着改。
-- 正文按二级标题分栏的切分在前端 `plugins/tasks/frontend/src/lib/markdown/sections.ts`，引擎不解析正文。改规则先改那里的测试：`assemble(splitBody(x)) === x` 要一直成立，否则没动过的文档在保存时也会被改写。
-- 种子的类型文件变了不会进已有的库，`tickink init` 只补缺失的文件。种子一改，就在 `plugins/tasks/README.md` 的“已有知识库”几节里写上怎么手动跟上。
+- 正文按二级标题分栏的切分在前端 `plugins/tracker/frontend/src/lib/markdown/sections.ts`，引擎不解析正文。改规则先改那里的测试：`assemble(splitBody(x)) === x` 要一直成立，否则没动过的文档在保存时也会被改写。
+- 种子的类型文件变了不会进已有的库，`tickink init` 只补缺失的文件。种子一改，就在 `plugins/tracker/README.md` 的“已有知识库”几节里写上怎么手动跟上。

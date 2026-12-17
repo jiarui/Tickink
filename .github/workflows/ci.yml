@@ -33,7 +33,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: plugins/tasks/frontend/package-lock.json
+          cache-dependency-path: plugins/tracker/frontend/package-lock.json
 
       - name: Set up vcpkg
         uses: lukka/run-vcpkg@v11
@@ -51,7 +51,7 @@ jobs:
         run: ctest --preset linux-release --output-on-failure
 
       - name: Front-end checks
-        working-directory: plugins/tasks/frontend
+        working-directory: plugins/tracker/frontend
         run: |
           npm ci --no-audit --no-fund
           npm run check
@@ -83,7 +83,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: plugins/tasks/frontend/package-lock.json
+          cache-dependency-path: plugins/tracker/frontend/package-lock.json
 
       - name: Set up vcpkg
         uses: lukka/run-vcpkg@v11
@@ -105,7 +105,7 @@ jobs:
         run: ctest --preset windows-release --output-on-failure
 
       - name: Front-end checks
-        working-directory: plugins/tasks/frontend
+        working-directory: plugins/tracker/frontend
         run: |
           npm ci --no-audit --no-fund
           npm run check

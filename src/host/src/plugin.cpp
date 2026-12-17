@@ -72,7 +72,7 @@ bool isPrefix(std::string_view prefix) {
     return true;
 }
 
-// a 按路径段是 b 的前缀（/tasks 是 /tasks/extra 的前缀，/tasks 不是 /tasks2 的前缀）。
+// a 按路径段是 b 的前缀（/tracker 是 /tracker/extra 的前缀，/tracker 不是 /tracker2 的前缀）。
 bool isUnderPrefix(std::string_view a, std::string_view b) {
     return b.size() > a.size() && b.compare(0, a.size(), a) == 0 && b[a.size()] == '/';
 }
@@ -246,7 +246,7 @@ PluginSet loadPlugins(const std::filesystem::path& dir, std::vector<std::string>
                 errors.push_back("presentations '" + out.plugins[j].name + "' and '" + plugin.name +
                                  "' use the same prefix '" + plugin.prefix + "'");
             } else if (isUnderPrefix(other, plugin.prefix) || isUnderPrefix(plugin.prefix, other)) {
-                // 前缀按注册顺序匹配，/tasks 会把 /tasks/extra 的请求也接走。
+                // 前缀按注册顺序匹配，/tracker 会把 /tracker/extra 的请求也接走。
                 errors.push_back("the prefix of presentation '" + plugin.name + "' ('" + plugin.prefix +
                                  "') overlaps the prefix of '" + out.plugins[j].name + "' ('" + other + "')");
             }

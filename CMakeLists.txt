@@ -47,7 +47,7 @@ add_subdirectory(src/lib)
 add_subdirectory(src/host)
 
 if(TICKINK_BUILD_WEB)
-  tickink_add_web_plugin(tasks)
+  tickink_add_web_plugin(tracker)
 endif()
 
 include(CTest)

@@ -1,14 +1,16 @@
-# 任务追踪呈现
+# 追踪呈现
 
-TickInk 的第一个呈现插件：首页、表格视图、看板视图、树形视图、文档弹窗和附件上传。
+TickInk 的第一个呈现插件，名字是 `tracker`：首页、表格视图、看板视图、树形视图、文档弹窗和附件上传。
+它不绑定某一种业务：类型由 `types/*.yaml` 定义，编号和视图由各集合的 `collection.yaml` 定义，呈现只管按配置
+画出来。种子带的是一套任务追踪的起手式：任务、需求、里程碑。
 
 ## 目录
 
 ```
-plugins/tasks/
+plugins/tracker/
 ├─ manifest.json          宿主唯一会读的文件
 ├─ frontend/              前端源码（Svelte 5 + Vite + TypeScript）
-├─ web/                   构建产物，宿主挂在 /tasks/ 下（不进版本库）
+├─ web/                   构建产物，宿主挂在 /tracker/ 下（不进版本库）
 ├─ seed/                  tickink init 拷进知识库的文件
 └─ README.md
 ```
@@ -19,7 +21,7 @@ plugins/tasks/
 版本只在根目录的 `CMakeLists.txt` 里改，不要手写进清单。
 
 编进 `web/` 的第三方包，许可文本随发布包分发，在包的 `licenses/` 里：现在是 Svelte 的运行时、它带进来的
-clsx 和 DOMPurify。包名在 `src/host/CMakeLists.txt` 的 `tickink_stage_plugin(tasks BUNDLED …)` 里列着。
+clsx 和 DOMPurify。包名在 `src/host/CMakeLists.txt` 的 `tickink_stage_plugin(tracker BUNDLED …)` 里列着。
 前端换了依赖之后要核对这份名单：编进产物的有哪些包只有构建知道。临时开 sourcemap 构建到别处，
 看 `.map` 的 `sources` 里有 `node_modules/` 下的哪些包，例如 `npx vite build --outDir <临时目录> --sourcemap`。
 
@@ -32,7 +34,7 @@ clsx 和 DOMPurify。包名在 `src/host/CMakeLists.txt` 的 `tickink_stage_plug
 手动构建：
 
 ```sh
-cd plugins/tasks/frontend
+cd plugins/tracker/frontend
 npm ci
 npm run build      # 产物写进 ../web
 npm run check      # svelte-check，0 错误 0 警告
@@ -46,14 +48,14 @@ npm test           # Vitest，纯逻辑测试
 tickink browser <知识库> --no-open
 
 # 终端 2：Vite 开发服务器，/api 和 /raw 代理到 127.0.0.1:7465
-cd plugins/tasks/frontend
-npm run dev        # 打开 http://127.0.0.1:5173/tasks/
+cd plugins/tracker/frontend
+npm run dev        # 打开 http://127.0.0.1:5173/tracker/
 ```
 
 ## 范围
 
 表格（`list`）、看板（`board`）和树（`tree`）三种视图，文档弹窗对每个集合都有：点卡片、行或表格里的标题，
-文档开在集合页上，地址是 `/tasks/c?col=…&doc=<编号>`，后退就关。文档弹窗的正文下面有“被引用”：哪些文档的
+文档开在集合页上，地址是 `/tracker/c?col=…&doc=<编号>`，后退就关。文档弹窗的正文下面有“被引用”：哪些文档的
 引用字段指向这一篇，带状态分布。`manifest.json` 的 `views` 声明这个呈现能渲染的视图类型，
 种子在 `seed/` 里给出三个集合（`tasks`、`milestones`、`requirements`）、三个类型（`task`、`milestone`、`requirement`）
 和各集合视图的默认配置。需求管理没有另做呈现：需求是一个类型加一个集合，任务用引用字段指向它。

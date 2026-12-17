@@ -3,7 +3,7 @@ import { router, setNavigationGuard } from './router.svelte';
 
 // node 测试环境没有 location 和 history，手工立起最小的一套：
 // pushState / replaceState 真的去改地址，popstate 监听抓在手里手动触发。
-// vitest 里 BASE_URL 是 /，路由地址不带 /tasks 前缀。
+// vitest 里 BASE_URL 是 /，路由地址不带 /tracker 前缀。
 let fakeLocation = { pathname: '/', search: '' };
 let pushState: ReturnType<typeof vi.fn>;
 let popHandlers: (() => void)[] = [];

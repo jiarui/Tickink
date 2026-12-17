@@ -1,4 +1,4 @@
-# 任务追踪呈现的种子文件。tickink init 会把它拷进知识库，已有文件不覆盖。
+# 追踪呈现的种子文件。tickink init 会把它拷进知识库，已有文件不覆盖。
 # 不带 bodyTemplate，小节改由 sections 声明：编辑器里各有一栏，写了内容才写进正文，空的不占地方。
 label: { zh-CN: 任务, en: Task }
 sections: [描述, 验收标准]

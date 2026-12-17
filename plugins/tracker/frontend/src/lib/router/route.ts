@@ -6,7 +6,7 @@ export type Route =
   | { kind: 'doc'; id: string; anchor: string }
   | { kind: 'notFound'; path: string };
 
-// 前缀来自构建时的 base（/tasks/）。宿主把整个 web/ 挂在它下面，路由都在前缀之内。
+// 前缀来自构建时的 base（/tracker/）。宿主把整个 web/ 挂在它下面，路由都在前缀之内。
 export function basePath(): string {
   const base = import.meta.env.BASE_URL;
   return base.endsWith('/') ? base.slice(0, -1) : base;

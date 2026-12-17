@@ -22,7 +22,7 @@ if(TICKINK_BUILD_WEB)
   # BUNDLED 列的是编进 web/ 的第三方包，它们的许可文本随发布包分发：Svelte 的运行时和它带进来的 clsx，
   # 还有 DOMPurify。前端换了依赖之后要核对这份名单：临时开着 sourcemap 构建到别处，看 .map 的 sources 里
   # 有 node_modules/ 下的哪些包，比如 npx vite build --outDir <临时目录> --sourcemap。
-  tickink_stage_plugin(tasks BUNDLED svelte clsx dompurify)
+  tickink_stage_plugin(tracker BUNDLED svelte clsx dompurify)
 endif()
 
 # 交付物是解压即用的目录：exe 加上它旁边的 plugins/。插件文件由 tickink_stage_plugin 在构建时放好，

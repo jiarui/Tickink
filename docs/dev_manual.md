@@ -44,7 +44,7 @@ ctest --preset linux-release --output-on-failure
 前端的检查不依赖 CMake：
 
 ```sh
-cd plugins/tasks/frontend && npm run check && npm test
+cd plugins/tracker/frontend && npm run check && npm test
 ```
 
 **只跑一部分：**
@@ -79,7 +79,7 @@ npm test -- src/lib/save/controller.test.ts               # 单个前端测试�
 - **一个知识库同一时间只有一个实例。** 对同一个库再起一次 `browser`，换了端口也不行，只会打印 `This library is already being served` 并以 0 退出。要并排起两个服务，就用两个库目录。
 - 进程被强杀会留下 `.tickink/instance.json`。下一次启动会核对那个进程还在不在，不在就接管。
 - 读请求最多每 2 秒重扫一次。手工改了文件想马上从接口看到，请求带 `refresh=1`；新建和删除总是强制重扫，保存和读请求一样按节流。
-- 运行时用的插件是构建树里 exe 旁边暂存的那一份（`build/<预设>/src/host/plugins/`），不是 `plugins/tasks/web/`。改了前端要重新构建才会更新。
+- 运行时用的插件是构建树里 exe 旁边暂存的那一份（`build/<预设>/src/host/plugins/`），不是 `plugins/tracker/web/`。改了前端要重新构建才会更新。
 
 手工起服务做探针，用非默认端口并带上 `--no-open`，别占着 7465：
 
@@ -95,7 +95,7 @@ Get-CimInstance Win32_Process -Filter "name='tickink.exe'" | Select-Object Comma
 
 确认是上一轮留下的探针服务再停；停了之后记得在原端口起回来。链接时报 `LNK1104: cannot open file 'src\host\tickink.exe'`，也是有实例在运行，占着构建目录下的 exe。
 
-**改前端**用 `npm run dev`（在 `plugins/tasks/frontend` 下，地址是 http://127.0.0.1:5173/tasks/）。它把 `/api` 和 `/raw` 代理到固定的 127.0.0.1:7465，所以这时引擎要监听在 7465 上：不带 `--port`，而且 7465 没被别的实例占用。换端口要改 `vite.config.ts`。
+**改前端**用 `npm run dev`（在 `plugins/tracker/frontend` 下，地址是 http://127.0.0.1:5173/tracker/）。它把 `/api` 和 `/raw` 代理到固定的 127.0.0.1:7465，所以这时引擎要监听在 7465 上：不带 `--port`，而且 7465 没被别的实例占用。换端口要改 `vite.config.ts`。
 
 ## 4. 在 WSL 里构建 Linux
 

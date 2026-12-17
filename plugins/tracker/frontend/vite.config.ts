@@ -1,9 +1,9 @@
 import { defineConfig } from 'vitest/config';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 
-// 构建产物直接写进 ../web：宿主把 plugins/tasks/web 整个目录挂在 /tasks/ 下。
+// 构建产物直接写进 ../web：宿主把 plugins/tracker/web 整个目录挂在 /tracker/ 下。
 export default defineConfig({
-  base: '/tasks/',
+  base: '/tracker/',
   plugins: [svelte()],
   build: {
     outDir: '../web',

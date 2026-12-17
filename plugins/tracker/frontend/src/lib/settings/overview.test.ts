@@ -41,10 +41,10 @@ const presentations: Presentations = {
   engine: { version: '0.1.0', apiVersion: 1 },
   presentations: [
     {
-      name: 'tasks',
+      name: 'tracker',
       version: '0.1.0',
-      label: '任务追踪',
-      prefix: '/tasks',
+      label: '追踪',
+      prefix: '/tracker',
       views: ['table', 'kanban'],
       default: true,
     },

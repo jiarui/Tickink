@@ -23,8 +23,8 @@ using namespace tickink::host;
 
 namespace {
 
-const char* const kTasksManifest =
-    R"({"name":"tasks","version":"0.1.0","requiresApi":1,"label":{"zh-CN":"任务追踪","en":"Tasks"},"prefix":"/tasks","views":["table","kanban"],"default":true,"seed":"seed"})";
+const char* const kTrackerManifest =
+    R"({"name":"tracker","version":"0.1.0","requiresApi":1,"label":{"zh-CN":"追踪","en":"Tracker"},"prefix":"/tracker","views":["table","kanban"],"default":true,"seed":"seed"})";
 // 非默认呈现要写带前缀的视图类型名，就是它出现在集合配置里的那个名字。
 const char* const kNotesManifest =
     R"({"name":"notes","version":"0.2.0","requiresApi":1,"label":"Notes","prefix":"/notes","views":["notes.graph"]})";
@@ -50,9 +50,9 @@ bool contains(std::string_view text, std::string_view part) {
 
 TEST_CASE("presentations are loaded from the plugins directory") {
     test::TempDir dir;
-    makePlugin(dir, "tasks", kTasksManifest);
+    makePlugin(dir, "tracker", kTrackerManifest);
     makePlugin(dir, "notes", kNotesManifest);
-    dir.write("plugins/tasks/README.md", "not read by the host");
+    dir.write("plugins/tracker/README.md", "not read by the host");
 
     std::vector<std::string> errors;
     const PluginSet plugins = loadPlugins(dir.path / "plugins", errors);
@@ -60,23 +60,23 @@ TEST_CASE("presentations are loaded from the plugins directory") {
     CHECK(plugins.warnings.empty());
     REQUIRE(plugins.plugins.size() == 2);
 
-    const Plugin* tasks = plugins.byName("tasks");
-    REQUIRE(tasks != nullptr);
-    CHECK(tasks->version == "0.1.0");
-    CHECK(tasks->prefix == "/tasks");
-    CHECK((tasks->views == std::vector<std::string>{"table", "kanban"}));
-    CHECK(tasks->isDefault);
-    CHECK(tasks->label.resolve("zh-CN") == std::optional<std::string>("任务追踪"));
-    CHECK(tasks->label.resolve("en") == std::optional<std::string>("Tasks"));
-    CHECK(std::filesystem::is_directory(tasks->web));
-    CHECK(tasks->seed == dir.file("plugins/tasks/seed"));
+    const Plugin* tracker = plugins.byName("tracker");
+    REQUIRE(tracker != nullptr);
+    CHECK(tracker->version == "0.1.0");
+    CHECK(tracker->prefix == "/tracker");
+    CHECK((tracker->views == std::vector<std::string>{"table", "kanban"}));
+    CHECK(tracker->isDefault);
+    CHECK(tracker->label.resolve("zh-CN") == std::optional<std::string>("追踪"));
+    CHECK(tracker->label.resolve("en") == std::optional<std::string>("Tracker"));
+    CHECK(std::filesystem::is_directory(tracker->web));
+    CHECK(tracker->seed == dir.file("plugins/tracker/seed"));
 
     // 视图类型认领：不带前缀的归默认呈现，带前缀的归指定呈现。
-    CHECK(plugins.defaultPlugin() == tasks);
+    CHECK(plugins.defaultPlugin() == tracker);
     CHECK(plugins.byPrefix("/notes") == plugins.byName("notes"));
-    CHECK(plugins.viewOwner.at("tasks.table") == "tasks");
-    CHECK(plugins.viewOwner.at("tasks.kanban") == "tasks");
-    CHECK(plugins.viewOwner.at("table") == "tasks");
+    CHECK(plugins.viewOwner.at("tracker.table") == "tracker");
+    CHECK(plugins.viewOwner.at("tracker.kanban") == "tracker");
+    CHECK(plugins.viewOwner.at("table") == "tracker");
     CHECK(plugins.viewOwner.at("notes.graph") == "notes");
     CHECK(plugins.byName("nope") == nullptr);
 }
@@ -97,19 +97,19 @@ TEST_CASE("a presentation with a broken manifest is skipped with a warning") {
         const char* reason;
         bool withWeb = true;
     };
-    const std::string good = kTasksManifest;
+    const std::string good = kTrackerManifest;
     const Case cases[] = {
         {"missing manifest", "", "no manifest.json"},
         {"invalid json", "{ not json", "not valid JSON"},
         {"not an object", "[1, 2]", "must be a JSON object"},
         {"api mismatch", replaceAll(good, "\"requiresApi\":1", "\"requiresApi\":2"), "requiresApi is 2"},
-        {"name differs from the directory", replaceAll(good, "\"name\":\"tasks\"", "\"name\":\"other\""),
+        {"name differs from the directory", replaceAll(good, "\"name\":\"tracker\"", "\"name\":\"other\""),
          "must match the directory name"},
-        {"prefix without slash", replaceAll(good, "\"prefix\":\"/tasks\"", "\"prefix\":\"tasks\""), "'prefix' must be"},
-        {"prefix is /api", replaceAll(good, "\"prefix\":\"/tasks\"", "\"prefix\":\"/api\""), "'prefix' must be"},
-        {"prefix is /raw", replaceAll(good, "\"prefix\":\"/tasks\"", "\"prefix\":\"/raw/x\""), "'prefix' must be"},
-        {"prefix is the root", replaceAll(good, "\"prefix\":\"/tasks\"", "\"prefix\":\"/\""), "'prefix' must be"},
-        {"label is not text", replaceAll(good, "\"label\":{\"zh-CN\":\"任务追踪\",\"en\":\"Tasks\"}", "\"label\":[1]"),
+        {"prefix without slash", replaceAll(good, "\"prefix\":\"/tracker\"", "\"prefix\":\"tasks\""), "'prefix' must be"},
+        {"prefix is /api", replaceAll(good, "\"prefix\":\"/tracker\"", "\"prefix\":\"/api\""), "'prefix' must be"},
+        {"prefix is /raw", replaceAll(good, "\"prefix\":\"/tracker\"", "\"prefix\":\"/raw/x\""), "'prefix' must be"},
+        {"prefix is the root", replaceAll(good, "\"prefix\":\"/tracker\"", "\"prefix\":\"/\""), "'prefix' must be"},
+        {"label is not text", replaceAll(good, "\"label\":{\"zh-CN\":\"追踪\",\"en\":\"Tracker\"}", "\"label\":[1]"),
          "'label' must be"},
         {"views is not an array", replaceAll(good, "\"views\":[\"table\",\"kanban\"]", "\"views\":\"table\""),
          "'views' must be an array"},
@@ -118,19 +118,19 @@ TEST_CASE("a presentation with a broken manifest is skipped with a warning") {
     for (const Case& item : cases) {
         INFO(item.name);
         test::TempDir dir;
-        makePlugin(dir, "tasks", item.manifest, item.withWeb);
+        makePlugin(dir, "tracker", item.manifest, item.withWeb);
         std::vector<std::string> errors;
         const PluginSet plugins = loadPlugins(dir.path / "plugins", errors);
         CHECK(plugins.plugins.empty());
         CHECK(errors.empty());
         REQUIRE(plugins.warnings.size() == 1);
-        CHECK(contains(plugins.warnings[0], "'tasks'"));
+        CHECK(contains(plugins.warnings[0], "'tracker'"));
         CHECK(contains(plugins.warnings[0], item.reason));
     }
 
     // 一个插件有问题，不影响其他插件。
     test::TempDir dir;
-    makePlugin(dir, "tasks", kTasksManifest);
+    makePlugin(dir, "tracker", kTrackerManifest);
     makePlugin(dir, "broken", "{");
     std::vector<std::string> errors;
     const PluginSet plugins = loadPlugins(dir.path / "plugins", errors);
@@ -140,9 +140,9 @@ TEST_CASE("a presentation with a broken manifest is skipped with a warning") {
 }
 
 TEST_CASE("conflicts between presentations are load-time errors") {
-    const auto load = [&](const std::string& tasks, const std::string& notes) {
+    const auto load = [&](const std::string& tracker, const std::string& notes) {
         test::TempDir dir;
-        makePlugin(dir, "tasks", tasks);
+        makePlugin(dir, "tracker", tracker);
         makePlugin(dir, "notes", notes);
         std::vector<std::string> errors;
         loadPlugins(dir.path / "plugins", errors);
@@ -154,34 +154,34 @@ TEST_CASE("conflicts between presentations are load-time errors") {
         for (std::size_t i = 0; i < errors.size(); ++i) INFO("error " << i << ": " << errors[i]);
     };
 
-    std::vector<std::string> errors = load(kTasksManifest, replaceAll(kNotesManifest, "\"prefix\":\"/notes\"", "\"prefix\":\"/tasks\""));
+    std::vector<std::string> errors = load(kTrackerManifest, replaceAll(kNotesManifest, "\"prefix\":\"/notes\"", "\"prefix\":\"/tracker\""));
     show(errors);
     REQUIRE(errors.size() == 1);
-    CHECK(contains(errors[0], "same prefix '/tasks'"));
+    CHECK(contains(errors[0], "same prefix '/tracker'"));
 
-    // 前缀嵌套：/tasks 会把 /tasks/extra 的请求也接走。
-    errors = load(kTasksManifest, replaceAll(kNotesManifest, "\"prefix\":\"/notes\"", "\"prefix\":\"/tasks/extra\""));
+    // 前缀嵌套：/tracker 会把 /tracker/extra 的请求也接走。
+    errors = load(kTrackerManifest, replaceAll(kNotesManifest, "\"prefix\":\"/notes\"", "\"prefix\":\"/tracker/extra\""));
     show(errors);
     REQUIRE(errors.size() == 1);
     CHECK(contains(errors[0], "overlaps"));
 
     // 两个呈现声明同一个带前缀的视图类型。
-    errors = load(kTasksManifest, replaceAll(kNotesManifest, "\"views\":[\"notes.graph\"]", "\"views\":[\"tasks.graph\"]"));
+    errors = load(kTrackerManifest, replaceAll(kNotesManifest, "\"views\":[\"notes.graph\"]", "\"views\":[\"tracker.graph\"]"));
     show(errors);
     REQUIRE(errors.size() == 1);
-    CHECK(contains(errors[0], "belongs to presentation 'tasks'"));
+    CHECK(contains(errors[0], "belongs to presentation 'tracker'"));
 
     // 不带前缀的类型名归默认呈现。
-    errors = load(kTasksManifest, replaceAll(kNotesManifest, "\"views\":[\"notes.graph\"]", "\"views\":[\"table\"]"));
+    errors = load(kTrackerManifest, replaceAll(kNotesManifest, "\"views\":[\"notes.graph\"]", "\"views\":[\"table\"]"));
     show(errors);
     REQUIRE(errors.size() == 1);
     CHECK(contains(errors[0], "unprefixed view type 'table'"));
 
     // default: true 的呈现不是一个。
-    errors = load(kTasksManifest, replaceAll(kNotesManifest, R"(,"prefix":"/notes")", R"(,"default":true,"prefix":"/notes")"));
+    errors = load(kTrackerManifest, replaceAll(kNotesManifest, R"(,"prefix":"/notes")", R"(,"default":true,"prefix":"/notes")"));
     REQUIRE_FALSE(errors.empty());
     CHECK(contains(errors.back(), "exactly one presentation"));
-    errors = load(replaceAll(kTasksManifest, "\"default\":true,", ""), kNotesManifest);
+    errors = load(replaceAll(kTrackerManifest, "\"default\":true,", ""), kNotesManifest);
     REQUIRE_FALSE(errors.empty());
     CHECK(contains(errors.back(), "exactly one presentation"));
 }
@@ -528,7 +528,7 @@ TEST_CASE("the api takes and gives a strings field as an array and filters it by
               "  title: { type: string, required: true }\n"
               "  assignee: { type: strings }\n");
     dir.write("tasks/T-0001.md", test::task("T-0001", "assignee: [alice, bob]\n", ""));
-    makePlugin(dir, "tasks", kTasksManifest);
+    makePlugin(dir, "tracker", kTrackerManifest);
     Library library(dir.path);
     std::vector<std::string> errors;
     HttpServer server(library, loadPlugins(dir.path / "plugins", errors));
@@ -646,10 +646,10 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
     dir.write("files/a.png", "png");
     dir.write("files/doc.svg", "<svg onload=\"alert(1)\"></svg>");
     dir.write("secret.txt", "secret");
-    makePlugin(dir, "tasks", kTasksManifest);
-    dir.write("plugins/tasks/web/app.js", "console.log(1)");
-    dir.write("plugins/tasks/web/logo.svg", "<svg/>");
-    dir.write("plugins/tasks/secret.txt", "only the web directory is served");
+    makePlugin(dir, "tracker", kTrackerManifest);
+    dir.write("plugins/tracker/web/app.js", "console.log(1)");
+    dir.write("plugins/tracker/web/logo.svg", "<svg/>");
+    dir.write("plugins/tracker/secret.txt", "only the web directory is served");
 
     Library library(dir.path);
     std::vector<std::string> errors;
@@ -809,10 +809,10 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK(json(result)["engine"]["version"] == kTickinkVersion);
         CHECK(json(result)["engine"]["apiVersion"] == kApiVersion);
         REQUIRE(json(result)["presentations"].size() == 1);
-        CHECK(json(result)["presentations"][0]["name"] == "tasks");
+        CHECK(json(result)["presentations"][0]["name"] == "tracker");
         CHECK(json(result)["presentations"][0]["version"] == "0.1.0");
-        CHECK(json(result)["presentations"][0]["label"] == "Tasks");
-        CHECK(json(result)["presentations"][0]["prefix"] == "/tasks");
+        CHECK(json(result)["presentations"][0]["label"] == "Tracker");
+        CHECK(json(result)["presentations"][0]["prefix"] == "/tracker");
         CHECK((json(result)["presentations"][0]["views"] == std::vector<std::string>{"table", "kanban"}));
         CHECK(json(result)["presentations"][0]["default"] == true);
         CHECK(json(result)["warnings"].is_array());
@@ -821,7 +821,7 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         // 和 /api/types 一样按 lang 解析 label；空参数归 en。
         const httplib::Result zh = get("/api/presentations?lang=zh-CN");
         REQUIRE(zh);
-        CHECK(json(zh)["presentations"][0]["label"] == "任务追踪");
+        CHECK(json(zh)["presentations"][0]["label"] == "追踪");
     }
 
     SECTION("the write api") {
@@ -1100,7 +1100,7 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
     }
 
     SECTION("a presentation's web directory is served under its prefix") {
-        const httplib::Result index = get("/tasks/");
+        const httplib::Result index = get("/tracker/");
         REQUIRE(index);
         CHECK(index->status == 200);
         CHECK(index->get_header_value("Content-Type") == "text/html; charset=utf-8");
@@ -1108,33 +1108,33 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK(index->get_header_value("Cache-Control") == "no-cache");
 
         // 插件的 web/ 是可信内容，html 和 svg 都内联提供。
-        const httplib::Result logo = get("/tasks/logo.svg");
+        const httplib::Result logo = get("/tracker/logo.svg");
         REQUIRE(logo);
         CHECK(logo->status == 200);
         CHECK(logo->get_header_value("Content-Type") == "image/svg+xml");
-        CHECK(get("/tasks/app.js")->get_header_value("Content-Type") == "text/javascript; charset=utf-8");
+        CHECK(get("/tracker/app.js")->get_header_value("Content-Type") == "text/javascript; charset=utf-8");
 
         // 单页应用的回退：没有扩展名的路径交给 index.html。
-        const httplib::Result route = get("/tasks/d?id=T-0001");
+        const httplib::Result route = get("/tracker/d?id=T-0001");
         REQUIRE(route);
         CHECK(route->status == 200);
         CHECK(route->body == "<!doctype html><title>app</title>");
         // 带扩展名的找不到就是真没有。
-        CHECK(get("/tasks/missing.js")->status == 404);
-        CHECK(get("/tasks/missing.css")->status == 404);
+        CHECK(get("/tracker/missing.js")->status == 404);
+        CHECK(get("/tracker/missing.css")->status == 404);
 
         // 只提供 web/，插件目录里的其他文件拿不到；也不能穿出去。
-        CHECK(get("/tasks/../secret.txt")->status == 404);
-        CHECK(get("/tasks/..%2Fsecret.txt")->status == 404);
-        CHECK(get("/tasks/%2e%2e/manifest.json")->status == 404);
+        CHECK(get("/tracker/../secret.txt")->status == 404);
+        CHECK(get("/tracker/..%2Fsecret.txt")->status == 404);
+        CHECK(get("/tracker/%2e%2e/manifest.json")->status == 404);
 
         // 根路径重定向到默认呈现的入口，没有扩展名也没有斜杠的入口补上斜杠。
         const httplib::Result root = get("/");
         REQUIRE(root);
         CHECK(root->status == 302);
-        CHECK(root->get_header_value("Location") == "/tasks/");
-        CHECK(get("/tasks")->status == 302);
-        CHECK(server.entryUrl() == "/tasks/");
+        CHECK(root->get_header_value("Location") == "/tracker/");
+        CHECK(get("/tracker")->status == 302);
+        CHECK(server.entryUrl() == "/tracker/");
     }
 
     server.raw().stop();

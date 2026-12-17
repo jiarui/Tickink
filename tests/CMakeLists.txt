@@ -14,7 +14,7 @@ add_executable(tickink_tests
 target_link_libraries(tickink_tests PRIVATE tickink::host Catch2::Catch2WithMain)
 target_include_directories(tickink_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 # 种子回归测试直接读源码里的插件目录，保证 manifest 和 seed 不漂。
-target_compile_definitions(tickink_tests PRIVATE TICKINK_SOURCE_PLUGINS_DIR="${CMAKE_SOURCE_DIR}/plugins/tasks")
+target_compile_definitions(tickink_tests PRIVATE TICKINK_SOURCE_PLUGINS_DIR="${CMAKE_SOURCE_DIR}/plugins/tracker")
 
 include(Catch)
 catch_discover_tests(tickink_tests)

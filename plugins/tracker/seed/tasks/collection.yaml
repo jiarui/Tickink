@@ -1,4 +1,4 @@
-# tasks 集合：任务追踪呈现的默认视图。
+# tasks 集合：追踪呈现的默认视图。
 type: task
 idPrefix: T
 defaultView: list

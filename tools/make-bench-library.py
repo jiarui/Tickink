@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 TYPE_YAML = """\
-# 性能核对用的任务类型，和 plugins/tasks/seed/types/task.yaml 一致。
+# 性能核对用的任务类型，和 plugins/tracker/seed/types/task.yaml 一致。
 label: { zh-CN: 任务, en: Task }
 sections: [描述, 验收标准]
 fields:
@@ -60,7 +60,7 @@ fields:
 """
 
 REQUIREMENT_TYPE_YAML = """\
-# 性能核对用的需求类型，和 plugins/tasks/seed/types/requirement.yaml 一致（省略了枚举的 labels 和注释）。
+# 性能核对用的需求类型，和 plugins/tracker/seed/types/requirement.yaml 一致（省略了枚举的 labels 和注释）。
 label: { zh-CN: 需求, en: Requirement }
 sections: [背景与目标, 验收标准, 评审记录]
 fields:
@@ -91,7 +91,7 @@ fields:
 """
 
 MILESTONE_TYPE_YAML = """\
-# 性能核对用的里程碑类型，和 plugins/tasks/seed/types/milestone.yaml 一致。
+# 性能核对用的里程碑类型，和 plugins/tracker/seed/types/milestone.yaml 一致。
 label: { zh-CN: 里程碑, en: Milestone }
 fields:
   title:
@@ -109,7 +109,7 @@ fields:
 """
 
 MILESTONE_COLLECTION_YAML = """\
-# 性能核对用的里程碑集合，和 plugins/tasks/seed/milestones/collection.yaml 一致。
+# 性能核对用的里程碑集合，和 plugins/tracker/seed/milestones/collection.yaml 一致。
 type: milestone
 idPrefix: M
 defaultView: list
@@ -142,7 +142,7 @@ views:
 """
 
 REQUIREMENT_COLLECTION_YAML = """\
-# 性能核对用的需求集合，和 plugins/tasks/seed/requirements/collection.yaml 一致（省略了注释）。
+# 性能核对用的需求集合，和 plugins/tracker/seed/requirements/collection.yaml 一致（省略了注释）。
 type: requirement
 idPrefix: REQ
 idFormat: "{prefix}-{folder}-{number}"

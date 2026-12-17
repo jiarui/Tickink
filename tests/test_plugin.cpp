@@ -22,36 +22,36 @@ std::filesystem::path sourcePlugin() {
 
 }  // namespace
 
-TEST_CASE("the tasks plugin's manifest and seed load cleanly") {
+TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     const std::filesystem::path source = sourcePlugin();
     REQUIRE(std::filesystem::is_directory(source));
 
     test::TempDir dir;
     // 用真实的 manifest 和种子；web/ 只补一个占位文件，加载时要求它存在。
-    std::filesystem::create_directories(dir.file("plugins/tasks/web"));
-    std::filesystem::copy_file(source / "manifest.json", dir.file("plugins/tasks/manifest.json"));
-    std::filesystem::copy(source / "seed", dir.file("plugins/tasks/seed"), std::filesystem::copy_options::recursive);
-    dir.write("plugins/tasks/web/index.html", "<!doctype html>");
+    std::filesystem::create_directories(dir.file("plugins/tracker/web"));
+    std::filesystem::copy_file(source / "manifest.json", dir.file("plugins/tracker/manifest.json"));
+    std::filesystem::copy(source / "seed", dir.file("plugins/tracker/seed"), std::filesystem::copy_options::recursive);
+    dir.write("plugins/tracker/web/index.html", "<!doctype html>");
     // 版本不在源码的清单里：暂存插件时 CMake 把 @TICKINK_VERSION@ 换成 project() 的版本，这里照做。
-    std::string manifest = dir.read("plugins/tasks/manifest.json");
+    std::string manifest = dir.read("plugins/tracker/manifest.json");
     const std::string placeholder = "@TICKINK_VERSION@";
     const std::size_t at = manifest.find(placeholder);
     REQUIRE(at != std::string::npos);
     manifest.replace(at, placeholder.size(), host::kTickinkVersion);
-    dir.write("plugins/tasks/manifest.json", manifest);
+    dir.write("plugins/tracker/manifest.json", manifest);
 
     std::vector<std::string> errors;
     const host::PluginSet plugins = host::loadPlugins(dir.file("plugins"), errors);
     CHECK(errors.empty());
     REQUIRE(plugins.plugins.size() == 1);
 
-    const host::Plugin* tasks = plugins.byName("tasks");
-    REQUIRE(tasks != nullptr);
-    CHECK(tasks->version == host::kTickinkVersion);
-    CHECK(tasks->prefix == "/tasks");
-    CHECK(tasks->isDefault);
-    CHECK(tasks->views == std::vector<std::string>{"table", "kanban", "tree"});
-    CHECK(tasks->seed == dir.file("plugins/tasks/seed"));
+    const host::Plugin* tracker = plugins.byName("tracker");
+    REQUIRE(tracker != nullptr);
+    CHECK(tracker->version == host::kTickinkVersion);
+    CHECK(tracker->prefix == "/tracker");
+    CHECK(tracker->isDefault);
+    CHECK(tracker->views == std::vector<std::string>{"table", "kanban", "tree"});
+    CHECK(tracker->seed == dir.file("plugins/tracker/seed"));
 
     // 种子拷进知识库，和 tickink init 一样是整棵目录：类型和集合都要没有错误。
     std::filesystem::create_directories(dir.file("lib"));

@@ -1,4 +1,4 @@
-# milestones 集合：任务追踪呈现的里程碑。任务用 milestone 字段指向这里。
+# milestones 集合：追踪呈现的里程碑。任务用 milestone 字段指向这里。
 type: milestone
 idPrefix: M
 defaultView: list
