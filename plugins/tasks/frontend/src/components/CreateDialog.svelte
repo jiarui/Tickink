@@ -5,6 +5,8 @@
   import FieldControl from './FieldControl.svelte';
   import IssueList from './IssueList.svelte';
 
+  let dialogCount = 0;
+
   let {
     fields,
     title,
@@ -12,12 +14,12 @@
     onClose,
     onCreate,
   }: {
-    // 表单里问的字段，按类型里的顺序。集合页的“新建”和引用字段下拉框底部的“新建…”共用这一份规则，
-    // 见 lib/state/create.ts 的 formFields。
+    // 表单里问的字段，按类型里的顺序（lib/state/create.ts 的 formFields）。只有引用字段下拉框底部的
+    // “新建…”用这个表单：建好之后不打开它，所以点“创建”才建。建好要打开的新建开的是草稿。
     fields: FieldDef[];
     // 小窗的标题，“新建”加目标类型的标签。
     title: string;
-    // 打开时已经填好的字段：从看板的某一列新建时带上这一列的取值。它们原样交给 onCreate，不一定出现在表单里。
+    // 打开时已经填好的字段。它们原样交给 onCreate，不一定出现在表单里。
     initial?: Record<string, FieldValue>;
     onClose: () => void;
     // 建成了调用方会把这个小窗收掉，所以只有失败时才把 busy 放下来。
@@ -25,6 +27,8 @@
   } = $props();
 
   const messages = $derived(i18n.messages);
+  // 标题的 id，给小窗的 aria-labelledby 用。同一时刻可能叠着两个这样的小窗，所以每个一个号。
+  const titleId = `create-dialog-title-${++dialogCount}`;
   let values = $state<Record<string, FieldValue>>({});
   let error = $state<unknown>(null);
   let busy = $state(false);
@@ -69,9 +73,9 @@
   }
 </script>
 
-<dialog bind:this={dialog} class="dialog" onclose={onClose}>
+<dialog bind:this={dialog} class="dialog" aria-labelledby={titleId} onclose={onClose}>
   <form class="dialog-form" onsubmit={submit}>
-    <h2 class="dialog-title">{title}</h2>
+    <h2 class="dialog-title" id={titleId}>{title}</h2>
 
     {#each fields as field (field.name)}
       <label class="field">

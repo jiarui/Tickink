@@ -19,3 +19,18 @@ export function titleOf(options: RefOption[]): (id: string) => string | undefine
   const titles = new Map(options.map((item) => [item.value, item.label]));
   return (id) => titles.get(id);
 }
+
+// 先搜再选：取值太多、筛选条上出不了一行筛选片的单个引用字段用。编号或标题里含关键字就算命中，
+// 不分大小写；关键字为空时给最前面几条。最多给 limit 条。
+export function searchTitles(options: RefOption[], keyword: string, limit: number): RefOption[] {
+  const needle = keyword.trim().toLowerCase();
+  const out: RefOption[] = [];
+  for (const option of options) {
+    if (needle !== '' && !option.value.toLowerCase().includes(needle) && !option.label.toLowerCase().includes(needle)) {
+      continue;
+    }
+    out.push(option);
+    if (out.length >= limit) break;
+  }
+  return out;
+}

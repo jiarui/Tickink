@@ -33,6 +33,8 @@ const collection = (name: string, type: string): Collection => ({
   name,
   type,
   idPrefix: '',
+  idWidth: 4,
+  idFormat: ['prefix', 'number'],
   storage: '',
   defaultView: 'list',
   views: [],
@@ -93,6 +95,31 @@ describe('creating a referenced document in place', () => {
     expect(quickCreateTarget({ ...field('milestone'), of: 'milestone' }, inside, [task, milestone], split)?.collection).toBe(
       'drafts/milestones',
     );
+  });
+
+  it('carries the placeholders of the required fields the form does not ask', () => {
+    // 需求的类型：标题有占位值但不问，优先级问。表单里只填了优先级，标题得靠占位值，否则引擎拒绝这篇文档。
+    const requirement: TypeDef = {
+      name: 'requirement',
+      label: 'Requirement',
+      valid: true,
+      issues: [],
+      fields: [
+        { name: 'title', type: 'string', required: true, label: 'Title', placeholder: 'Untitled', focus: true },
+        { name: 'priority', type: 'enum', required: false, label: 'Priority', values: ['low', 'high'], default: 'low', ask: true },
+        { name: 'owner', type: 'string', required: true, label: 'Owner' },
+      ],
+    };
+    const reference = { name: 'requirement', type: 'ref' as const, required: false, label: 'Requirement', of: 'requirement' };
+    const own = [collection('tasks', 'task'), collection('requirements', 'requirement')];
+    const target = quickCreateTarget(reference, doc, [task, requirement], own);
+    // 标题不问（有占位值）；负责人必填又没有占位值，要问，不然建不出来。
+    expect(asked(target)).toEqual(['priority', 'owner']);
+    expect(target?.placeholders).toEqual({ title: 'Untitled' });
+
+    // 里程碑的标题既问又有占位值：占位值照样给，表单里填的值盖过它。
+    const milestoneTarget = quickCreateTarget(field('milestone'), doc, [task, milestone], collections);
+    expect(milestoneTarget?.placeholders).toEqual({ title: 'Untitled' });
   });
 
   it('offers nothing when the form has nothing to ask', () => {

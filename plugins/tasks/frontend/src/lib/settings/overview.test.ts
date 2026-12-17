@@ -19,6 +19,8 @@ function collection(overrides: Partial<Collection> = {}): Collection {
     name: 'tasks',
     type: 'task',
     idPrefix: 'T',
+    idWidth: 4,
+    idFormat: ['prefix', 'number'],
     storage: 'files',
     defaultView: 'table',
     views: [{ view: 'table', id: 'table', columns: ['id', 'title'] }],

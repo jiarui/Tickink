@@ -1,23 +1,25 @@
 <script lang="ts">
-  import type { Collection, Facets, FieldDef, FieldValue, LibraryInfo, PageResult, TypeDef } from '../lib/api/types';
-  import { fetchCollection, fetchDocs, fetchFacets, fetchTypes, createDoc } from '../lib/api/queries';
+  import { untrack } from 'svelte';
+  import type { Collection, Facets, FieldValue, LibraryInfo, PageResult, TypeDef } from '../lib/api/types';
+  import { fetchCollection, fetchDocs, fetchFacets, fetchTypes } from '../lib/api/queries';
   import { isAbort } from '../lib/api/client';
   import Banner from '../components/Banner.svelte';
-  import CreateDialog from '../components/CreateDialog.svelte';
   import DocDialog from '../components/DocDialog.svelte';
   import FilterBar from '../components/FilterBar.svelte';
   import IssueList from '../components/IssueList.svelte';
   import Pagination from '../components/Pagination.svelte';
   import TableView from '../views/TableView.svelte';
   import BoardView from '../views/BoardView.svelte';
+  import TreeView from '../views/TreeView.svelte';
   import ViewTabs from '../components/ViewTabs.svelte';
   import { errorText, i18n, viewIssueText } from '../lib/i18n/index.svelte';
-  import { collectionHref, docOf, withDoc } from '../lib/router/route';
+  import { collectionHref, docOf, draftId, withDoc } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
   import { rememberCollection } from '../lib/state/prefs';
   import { refresh } from '../lib/state/refresh.svelte';
   import { loadRefOptions, refOptions } from '../lib/refs/options.svelte';
   import { titleOf } from '../lib/refs/titles';
+  import type { CreateTarget } from '../lib/refs/referrers';
   import {
     buildSearch,
     clearFilters,
@@ -27,6 +29,7 @@
     removeFilter,
     setCondition,
     toBoardState,
+    toTreeState,
     toggleValue,
     withDefaultSort,
     withPage,
@@ -36,16 +39,15 @@
     type ConditionState,
     type ListState,
   } from '../lib/state/listState';
-  import { parseViews, pickView, tableViewOf } from '../lib/views/config';
-  import { focusFieldOf, formFields, needsForm, placeholderFields } from '../lib/state/create';
+  import { implementedViews, parseViews, pickView, tableViewOf } from '../lib/views/config';
+  import { focusFieldOf } from '../lib/state/create';
+  import { requestDraft } from '../lib/state/draftRequest';
 
   let {
     library,
     collection: collectionName,
     search,
   }: { library: LibraryInfo | null; collection: string; search: string } = $props();
-
-  const implemented = new Set(['table', 'kanban']);
 
   let collection = $state<Collection | null>(null);
   let types = $state<TypeDef[]>([]);
@@ -54,14 +56,8 @@
   let error = $state<unknown>(null);
   let listError = $state<unknown>(null);
   let loading = $state(true);
-  // 新建之前要问的字段。不为空时弹表单，问齐再建；规则在 lib/state/create.ts 的 formFields。
-  let form = $state<FieldDef[] | null>(null);
-  // 不弹表单直接新建时请求在途：挡住重复点击，免得点两下建出两篇。
-  let createBusy = $state(false);
-  // 新建后把焦点放到哪个字段上：类型里声明了 focus 的那一个。用完就清，下次再打开这篇不该又跳过去。
+  // 草稿打开之后把焦点放到哪个字段上：类型里声明了 focus 的那一个。用完就清，下次再打开一篇不该又跳过去。
   let focusField = $state<string | null>(null);
-  // 从看板的某一列新建时，先把这一列的取值填上，新建出来的文档就落在这列里。
-  let createInitial = $state<Record<string, FieldValue>>({});
   // 文档弹窗里改过、删过、新建过东西就加一：聚合、表格和各列跟着重新取一遍。
   let dataVersion = $state(0);
   let lastMetaRefresh = 0;
@@ -77,13 +73,15 @@
   const listSearch = $derived(withDoc(search, null));
   const list = $derived(parseListState(listSearch, listCollection));
   const type = $derived(types.find((item) => item.name === collection?.type) ?? null);
-  const parsed = $derived(parseViews(collection?.views ?? null, type, implemented, i18n.lang));
+  const parsed = $derived(parseViews(collection?.views ?? null, type, implementedViews, i18n.lang));
   const view = $derived(pickView(parsed.views, collection?.defaultView ?? '', list.view));
   const board = $derived(view !== undefined && view.type === 'kanban' ? view : null);
+  const tree = $derived(view !== undefined && view.type === 'tree' ? view : null);
   // 看板的“在表格中查看”落到配置里的第一个表格视图。看板只拿到自己这一个视图，别的视图叫什么得由这里给。
   const tableView = $derived(tableViewOf(parsed.views));
   // 看板的列就是这个维度：进入看板后不再按它筛，页码也只对表格有意义。
-  const base = $derived(board === null ? list : toBoardState(list, board.groupBy));
+  // 树按文件夹分层，进入树后不按文件夹筛。
+  const base = $derived(board !== null ? toBoardState(list, board.groupBy) : tree !== null ? toTreeState(list) : list);
   // 真正发出去的排序：地址栏里有就用它，没有就用视图配置里的默认排序。
   const queryState = $derived(withDefaultSort(base, view?.sort ?? []));
   const configError = $derived(collection?.configError ?? false);
@@ -170,6 +168,23 @@
     return () => controller.abort();
   });
 
+  // 文档弹窗里改过东西之后重取集合信息：树里新建了子文件夹、子项被删光了，文件夹树要跟上。
+  // 只重取集合，不重取类型；取失败就沿用手里那一份。
+  $effect(() => {
+    void dataVersion;
+    const name = listCollection;
+    if (untrack(() => collection) === null) return;
+    const controller = new AbortController();
+    fetchCollection(name, false, controller.signal)
+      .then((loaded) => {
+        if (!controller.signal.aborted) collection = loaded;
+      })
+      .catch(() => {
+        // 取失败就沿用手里那一份。
+      });
+    return () => controller.abort();
+  });
+
   // 候选值跟着类型走：of 写的类型各有各的集合，集合、“重新读取”和这个集合里的改动都会让它重取。
   $effect(() => {
     void dataVersion;
@@ -181,16 +196,25 @@
 
   const resolveTitle = $derived(titleOf(refTargets.flatMap((target) => refOptions.get(target))));
 
-  // 直接打开带 sort / page / groupBy 条件的看板地址时，把这几样从地址栏去掉（replaceState）。
+  // 直接打开带 sort / page / groupBy / folder 条件的看板或树的地址时，把这几样从地址栏去掉（replaceState）。
   // 地址栏里不能留着看不见的条件，否则分享出去的链接和看到的不是一回事。
   $effect(() => {
-    if (board === null) return;
-    const normalized = toBoardState(list, board.groupBy);
-    if (buildSearch(normalized) !== buildSearch(list)) apply(normalized, true);
+    if (board !== null) {
+      const normalized = toBoardState(list, board.groupBy);
+      if (buildSearch(normalized) !== buildSearch(list)) apply(normalized, true);
+    } else if (tree !== null) {
+      const normalized = toTreeState(list);
+      if (buildSearch(normalized) !== buildSearch(list)) apply(normalized, true);
+    }
   });
 
   $effect(() => {
     if (library !== null && collection !== null) rememberCollection(library.path, collection.name);
+  });
+
+  // 没有弹窗开着的时候不留焦点的请求：一篇没动过的草稿关掉了，请求没人用，不能留给下一篇。
+  $effect(() => {
+    if (opened === null) focusField = null;
   });
 
   function apply(next: ListState, replace = false): void {
@@ -244,11 +268,13 @@
     apply(withoutSort(list));
   }
 
-  // 切视图：目标要是看板，就把只对表格有意义的状态一起去掉。
+  // 切视图：目标要是看板或树，就把只对表格有意义的状态一起去掉。
   function viewState(id: string): ListState {
     const target = parsed.views.find((item) => item.id === id);
     const next = withView(list, id);
-    return target?.type === 'kanban' ? toBoardState(next, target.groupBy) : next;
+    if (target?.type === 'kanban') return toBoardState(next, target.groupBy);
+    if (target?.type === 'tree') return toTreeState(next);
+    return next;
   }
 
   function viewHref(id: string): string {
@@ -271,47 +297,41 @@
     if (collection !== null) refOptions.invalidate(collection.type);
   }
 
-  function startCreate(): void {
-    openCreate({});
+  // 新建先开一篇草稿：什么都不写盘，在弹窗里填，点“保存”才建文件（lib/state/draft.ts）。
+  // initial 是一打开就带着的字段值：从看板的某一列新建时是这一列的取值。
+  // target 不写就放进正在浏览的子文件夹；写了就是指定的文件夹，mkdir 表示它还不存在、保存时先建（给一篇文档新建子项）。
+  function openDraft(initial: Record<string, FieldValue>, target?: { folder: string; mkdir: boolean }): void {
+    requestDraft({
+      collection: listCollection,
+      folder: target?.folder ?? list.folder ?? '',
+      initial,
+      mkdir: target?.mkdir ?? false,
+    });
+    // 草稿打开之后把焦点交给类型里声明的那个字段。这时弹窗里可能还是上一篇，弹窗自己会等草稿拼出来。
+    focusField = focusFieldOf(type);
+    void router.navigate(collectionHref(withDoc(search, { id: draftId, anchor: '' })));
   }
 
+  // 看板的“在这一列新建”：草稿一打开就带着这一列的取值，保存出来的文档落在这列里。“其他”列不带。
   function createIn(value: string | null): void {
-    openCreate(board !== null && value !== null ? { [board.groupBy]: value } : {});
+    const groupBy = board?.groupBy;
+    openDraft(groupBy !== undefined && value !== null ? { [groupBy]: value } : {});
   }
 
-  // 还缺值的必填字段都有占位值或默认值，就点了直接建；有缺了值的才弹表单问齐。规则在 lib/state/create.ts。
-  function openCreate(initial: Record<string, FieldValue>): void {
-    createInitial = initial;
-    if (needsForm(type, initial)) {
-      form = formFields(type, initial);
-      return;
-    }
-    createBusy = true;
-    // 建好之后把焦点放到类型里声明的那个字段上并全选，打字就替换掉占位值。
-    create({}, true)
-      .catch((problem: unknown) => {
-        // 这条路没有小窗，错误显示在页面顶上。
-        error = problem;
-      })
-      .finally(() => {
-        createBusy = false;
-      });
-  }
-
-  // values 是表单里填的，连同看板那一列带过来的取值。focus：直接新建的才把焦点交给声明的字段；
-  // 经过表单的值是用户刚填的，不动它。
-  async function create(values: Record<string, FieldValue>, focus = false): Promise<void> {
-    const created = await createDoc(
-      collectionName,
-      list.folder ?? '',
-      { ...placeholderFields(type, createInitial), ...createInitial, ...values },
-      i18n.lang,
+  // “被引用”面板的“新建”：换成一篇带着那个引用的草稿。目标多半是别的集合，带着初值到那个集合的页面上开。
+  function draftFromReferrers(target: CreateTarget): void {
+    requestDraft({ collection: target.collection, folder: target.folder, initial: target.initial, mkdir: false });
+    // 焦点按目标类型的声明给：页面换到那个集合之后，草稿拼出来才交给属性面板。
+    focusField = focusFieldOf(target.type);
+    void router.navigate(
+      collectionHref(withDoc(buildSearch(parseListState('', target.collection)), { id: draftId, anchor: '' })),
     );
-    form = null;
+  }
+
+  // 草稿保存成了：后面的列表和候选值重取，地址换成新文档。用 replace：关掉之后按后退不该又回到草稿。
+  async function draftSaved(id: string): Promise<void> {
     dataChanged();
-    await router.navigate(collectionHref(withDoc(search, { id: created.id, anchor: '' })));
-    // 导航之后才记：早一步的话弹窗里还是上一篇，属性面板会在那一篇的标题上全选，新文档一载入全选就没了。
-    if (focus) focusField = focusFieldOf(type);
+    await router.navigate(collectionHref(withDoc(search, { id, anchor: '' })), { replace: true });
   }
 </script>
 
@@ -327,7 +347,7 @@
       {/if}
     </div>
     <div class="actions">
-      <button type="button" class="button primary" disabled={configError || collection === null || createBusy} onclick={startCreate}>
+      <button type="button" class="button primary" disabled={configError || collection === null} onclick={() => openDraft({})}>
         {messages.list.newDoc}
       </button>
     </div>
@@ -373,6 +393,7 @@
         {collection}
         list={base}
         hiddenField={board?.groupBy}
+        hideFolder={tree !== null}
         resolve={resolveTitle}
         onQuery={setQuery}
         onToggleTag={toggleTag}
@@ -403,7 +424,7 @@
           {:else}
             <p>{messages.list.emptyCollection}</p>
             {#if !configError}
-              <button type="button" class="button primary" disabled={createBusy} onclick={startCreate}>{messages.list.createFirst}</button>
+              <button type="button" class="button primary" onclick={() => openDraft({})}>{messages.list.createFirst}</button>
             {/if}
           {/if}
         </div>
@@ -416,27 +437,52 @@
         />
       {/if}
     {:else if type !== null}
-      {#key view.id}
-        <BoardView
-          {type}
-          view={view}
-          base={queryState}
-          {facets}
-          version={dataVersion}
-          resolve={resolveTitle}
-          tableId={tableView?.id}
-          canCreate={!configError && !createBusy}
-          onOpen={openDoc}
-          onCreate={createIn}
-          onSort={sortBy}
-          onResetSort={resetSort}
-        />
-      {/key}
+      {#if view.type === 'tree'}
+        {#key view.id}
+          <TreeView
+            {type}
+            {view}
+            base={queryState}
+            {collection}
+            version={dataVersion}
+            resolve={resolveTitle}
+            tableId={tableView?.id}
+            current={opened?.id ?? null}
+            canCreate={!configError}
+            onOpen={openDoc}
+            onCreateChild={(folder) => openDraft({}, { folder, mkdir: true })}
+            onCreateIn={(folder, mkdir) => openDraft({}, { folder, mkdir })}
+            onSort={sortBy}
+            onResetSort={resetSort}
+          />
+        {/key}
+      {:else}
+        {#key view.id}
+          <BoardView
+            {type}
+            {view}
+            base={queryState}
+            {facets}
+            version={dataVersion}
+            resolve={resolveTitle}
+            tableId={tableView?.id}
+            canCreate={!configError}
+            onOpen={openDoc}
+            onCreate={createIn}
+            onSort={sortBy}
+            onResetSort={resetSort}
+          />
+        {/key}
+      {/if}
     {/if}
 
     {#if opened !== null}
       <DocDialog
         id={opened.id}
+        draft={opened.id === draftId}
+        draftCollection={collection.name}
+        draftType={collection.type}
+        draftFolder={list.folder ?? ''}
         anchor={opened.anchor}
         collections={library?.collections ?? []}
         {facets}
@@ -445,17 +491,9 @@
         onOpenDoc={openDoc}
         onChanged={dataChanged}
         onFocused={() => (focusField = null)}
+        onDraftSaved={draftSaved}
+        onDraft={draftFromReferrers}
       />
     {/if}
   {/if}
 </section>
-
-{#if form !== null && type !== null}
-  <CreateDialog
-    fields={form}
-    title={messages.create.title(type.label)}
-    initial={createInitial}
-    onClose={() => (form = null)}
-    onCreate={create}
-  />
-{/if}

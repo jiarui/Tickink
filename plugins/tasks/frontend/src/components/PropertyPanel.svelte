@@ -3,7 +3,7 @@
   import { createDoc, fetchDocs } from '../lib/api/queries';
   import { i18n } from '../lib/i18n/index.svelte';
   import { collectionsOfType } from '../lib/refs/titles';
-  import { refOptions } from '../lib/refs/options.svelte';
+  import { dropdownLimit, refOptions } from '../lib/refs/options.svelte';
   import { quickCreateTarget, type QuickTarget } from '../lib/refs/quickCreate';
   import FieldControl from './FieldControl.svelte';
   import CreateDialog from './CreateDialog.svelte';
@@ -117,11 +117,12 @@
     }, 120);
   }
 
-  // 目标类型的文档不多、一次取全了，单个引用字段就用下拉框选，不用手敲编号。
+  // 候选值不超过 dropdownLimit 篇时，单个引用字段用下拉框选，不用手敲编号；更多就是输入框加补全。
   // 标题重复时带上编号，不然在下拉框里分不清。
   function optionsFor(field: FieldDef): Suggestion[] | undefined {
-    if (field.type !== 'ref' || field.of === undefined || !refOptions.complete(field.of)) return undefined;
+    if (field.type !== 'ref' || field.of === undefined) return undefined;
     const all = refOptions.get(field.of);
+    if (all.length > dropdownLimit) return undefined;
     const seen = new Set<string>();
     const repeated = new Set<string>();
     for (const option of all) {
@@ -138,12 +139,12 @@
     if (timer !== null) clearTimeout(timer);
   });
 
-  // 引用字段下拉框底部的“新建…”：记着是哪个字段、要建到哪个类型去。
+  // 引用字段的“新建…”：记着是哪个字段、要建到哪个类型去。
   let quick = $state<{ field: FieldDef; target: QuickTarget } | null>(null);
 
-  // 候选值取全、画成了下拉框的引用字段才给“新建…”：输入框加补全的那种没有下拉框的底。
+  // 下拉框的底部一项是它；候选值太多、画成了输入框加补全时，它是输入框旁边的一个按钮。两种控件都有。
   function quickTargetFor(field: FieldDef): QuickTarget | null {
-    if (disabled || field.of === undefined || !refOptions.complete(field.of)) return null;
+    if (disabled || field.of === undefined) return null;
     return quickCreateTarget(field, { collection, folder, type }, types, collections);
   }
 
@@ -151,7 +152,8 @@
   async function createQuick(values: Record<string, FieldValue>): Promise<void> {
     if (quick === null) throw new Error('no referenced document is being created');
     const { field, target } = quick;
-    const created = await createDoc(target.collection, target.folder, values, i18n.lang);
+    // 表单没问、但还缺值的必填字段带上占位值；引擎不接受缺必填字段的文档。
+    const created = await createDoc(target.collection, target.folder, { ...target.placeholders, ...values }, i18n.lang);
     // 新文档要进候选值；字段当场设成新编号并保存；后面的列表也重取一遍。
     refOptions.invalidate(target.type.name);
     quick = null;

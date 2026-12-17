@@ -586,6 +586,19 @@ a:focus-visible {
   gap: 6px;
 }
 
+/* 取值太多的引用字段筛不成片：先搜再选 */
+.ref-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-width: 220px;
+}
+
+.ref-picker input {
+  max-width: 320px;
+}
+
 /* 表格 */
 
 .table-wrap {
@@ -878,16 +891,99 @@ a:focus-visible {
 }
 
 .doc-dialog .doc-main {
+  display: flex;
+  flex-direction: column;
   min-height: 0;
-  overflow-y: auto;
 }
 
-/* 弹窗里正文区的高度是定下来的：编辑器和预览撑满它，在各自里面滚动，不再拿视口高度当最小高度。 */
+/* 弹窗里正文区的高度是定下来的：编辑器和预览撑满它，在各自里面滚动，不再拿视口高度当最小高度。
+   正文下面的“被引用”要占多高，编辑器和预览就让出多高。 */
 .doc-dialog .editor,
 .doc-dialog .preview,
 .doc-dialog .raw {
+  flex: 1 1 auto;
   min-height: 0;
-  height: 100%;
+}
+
+/* 被引用：正文下方，按组列出引用这一篇的文档。自己滚动，最多占正文区的一半。 */
+.referrers {
+  flex: none;
+  max-height: 50%;
+  overflow-y: auto;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.referrers-title {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.referrer-group {
+  margin-bottom: 10px;
+}
+
+.referrer-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.referrer-head a {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.referrer-space {
+  flex: 1;
+}
+
+.referrer-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.referrer-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 13px;
+}
+
+.referrer-list li.has-errors {
+  background: color-mix(in srgb, var(--danger-surface) 55%, transparent);
+}
+
+.referrer-list a {
+  color: var(--text);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.referrer-list a:hover {
+  text-decoration: underline;
+}
+
+.referrer-id {
+  flex: none;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.referrer-none {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .doc-dialog .properties {
@@ -1054,6 +1150,18 @@ a:focus-visible {
 .property input,
 .property select {
   width: 100%;
+}
+
+/* 候选值太多的引用字段：输入框加补全，“新建…”在旁边 */
+.ref-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ref-input input {
+  flex: 1;
+  min-width: 0;
 }
 
 .readonly-value {
@@ -1505,6 +1613,149 @@ a:focus-visible {
 
 .board-card-id:hover {
   color: var(--text);
+}
+
+/* 树形视图：一行一篇或一个文件夹，层级用缩进表示。缩进的宽度写在行的 --depth 上。 */
+.tree-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  margin-bottom: 6px;
+}
+
+/* 弹出菜单默认贴着按钮的右缘往左展开（给看板列头那种靠右的按钮用）。这里的按钮在行的最左边，改往右展开。 */
+.tree-bar .popup-list {
+  right: auto;
+  left: 0;
+}
+
+.tree-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px calc(var(--depth) * 20px + 8px);
+  border-bottom: 1px solid var(--border);
+}
+
+.tree-rows > .tree-row:last-child {
+  border-bottom: none;
+}
+
+.tree-row:hover {
+  background: var(--surface-2);
+}
+
+.tree-row.has-errors {
+  background: color-mix(in srgb, var(--danger-surface) 55%, transparent);
+}
+
+/* 地址栏里开着的那一篇。 */
+.tree-row.current {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+/* 带筛选时补出来的祖先：它自己不命中，不铺底色，字变淡。 */
+.tree-row.context {
+  background: none;
+  color: var(--muted);
+}
+
+.tree-toggle {
+  flex: 0 0 18px;
+  text-align: center;
+}
+
+.tree-toggle-button {
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.tree-toggle-button:hover {
+  color: var(--text);
+}
+
+.tree-id {
+  flex: none;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.tree-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+a.tree-title:hover {
+  text-decoration: underline;
+}
+
+.tree-row.context .tree-title {
+  color: var(--muted);
+}
+
+.tree-field {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* 子树里的篇数。 */
+.tree-count {
+  flex: none;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* “新建子项”：鼠标移到行上或键盘聚焦时才出现，平时不占注意力。 */
+.tree-add {
+  flex: none;
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.tree-row:hover .tree-add,
+.tree-add:focus-visible {
+  opacity: 1;
+}
+
+.tree-orphan {
+  margin-left: 8px;
+}
+
+.tree-more,
+.tree-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.tree-empty {
+  padding: 18px 12px;
+  color: var(--muted);
 }
 
 /* 弹出菜单：卡片的“移到…”和列头的排序共用。 */

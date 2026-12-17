@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FieldDef, TypeDef } from '../api/types';
-import { focusFieldOf, formFields, needsForm, placeholderFields } from './create';
+import { focusFieldOf, formFields, placeholderFields } from './create';
 
 const field = (name: string, extra: Partial<FieldDef> = {}): FieldDef => ({
   name,
@@ -10,7 +10,7 @@ const field = (name: string, extra: Partial<FieldDef> = {}): FieldDef => ({
   ...extra,
 });
 
-// 种子里的任务：标题缺值时先占位，建好之后焦点落在标题上。
+// 种子里的任务：标题有占位值，新建的草稿打开之后焦点落在标题上。
 const task: TypeDef = {
   name: 'task',
   label: 'Task',
@@ -40,39 +40,19 @@ const milestone: TypeDef = {
 
 const names = (fields: FieldDef[]) => fields.map((item) => item.name);
 
-describe('creating without the form', () => {
-  it('creates directly when every missing required field has a placeholder', () => {
-    expect(needsForm(task, {})).toBe(false);
+describe('values filled without asking', () => {
+  it('fills the declared placeholder of a required field the form does not ask', () => {
     expect(placeholderFields(task, {})).toEqual({ title: '无标题' });
   });
 
   it('leaves values it was given alone', () => {
-    const fromColumn = { state: 'doing' };
-    expect(needsForm(task, fromColumn)).toBe(false);
-    expect(placeholderFields(task, fromColumn)).toEqual({ title: '无标题' });
+    expect(placeholderFields(task, { state: 'doing' })).toEqual({ title: '无标题' });
     expect(placeholderFields(task, { title: '写好了' })).toEqual({});
-  });
-
-  it('asks when a required field has neither a value, a default nor a placeholder', () => {
-    const picky: TypeDef = {
-      ...task,
-      fields: [...task.fields, field('size', { type: 'enum', values: ['s', 'l'], required: true })],
-    };
-    expect(needsForm(picky, {})).toBe(true);
-    expect(names(formFields(picky, {}))).toEqual(['size']);
-    expect(needsForm(picky, { size: 'l' })).toBe(false);
-
-    // 字符串不例外：没有占位值的必填字符串和别的种类一样要问。
-    const customer: TypeDef = { ...task, fields: [...task.fields, field('customer', { required: true })] };
-    expect(needsForm(customer, {})).toBe(true);
-    expect(names(formFields(customer, {}))).toEqual(['customer']);
-    expect(placeholderFields(customer, {})).toEqual({ title: '无标题' });
   });
 
   it('never invents a placeholder', () => {
     const bare: TypeDef = { ...task, fields: [field('title', { required: true })] };
     expect(placeholderFields(bare, {})).toEqual({});
-    expect(needsForm(bare, {})).toBe(true);
     expect(names(formFields(bare, {}))).toEqual(['title']);
   });
 
@@ -81,16 +61,13 @@ describe('creating without the form', () => {
       ...task,
       fields: [field('size', { type: 'enum', values: ['s', 'l'], required: true, default: 's' })],
     };
-    expect(needsForm(defaulted, {})).toBe(false);
     expect(formFields(defaulted, {})).toEqual([]);
 
     const managed: TypeDef = { ...task, fields: [{ ...task.fields[5], required: true }] };
-    expect(needsForm(managed, {})).toBe(false);
     expect(formFields(managed, {})).toEqual([]);
   });
 
   it('does nothing when the type is unknown', () => {
-    expect(needsForm(null, {})).toBe(false);
     expect(placeholderFields(null, {})).toEqual({});
     expect(formFields(null, {})).toEqual([]);
     expect(focusFieldOf(null)).toBeNull();
@@ -115,7 +92,7 @@ describe('the form for new documents', () => {
   });
 });
 
-describe('the focus after creating', () => {
+describe('the focus when a draft opens', () => {
   it('goes to the one field that declared focus', () => {
     expect(focusFieldOf(task)).toBe('title');
     expect(focusFieldOf(milestone)).toBe('title');

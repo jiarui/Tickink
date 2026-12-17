@@ -54,6 +54,10 @@ export interface Collection {
   name: string;
   type: string;
   idPrefix: string;
+  // 序号至少几位，新建时也补到这么多位。
+  idWidth: number;
+  // 编号由哪几块拼成，按顺序：prefix、folder、number。带 folder 的集合，编号里接着所在的文件夹。
+  idFormat: string[];
   storage: string;
   defaultView: string;
   views: unknown;

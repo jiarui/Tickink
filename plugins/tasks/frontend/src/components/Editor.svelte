@@ -21,6 +21,7 @@
     disabled,
     onChange,
     onUpload,
+    hint,
   }: {
     // 正文分成的栏，第 0 栏是第一个二级标题之前的内容。规则在 lib/markdown/sections.ts。
     sections: Section[];
@@ -28,7 +29,10 @@
     declared?: readonly string[];
     disabled: boolean;
     onChange: (sections: Section[]) => void;
-    onUpload: (file: File) => Promise<string | null>;
+    // 不给就是这一篇还不能插附件（还没有文件的草稿）：选择、粘贴和拖放都不收。
+    onUpload?: (file: File) => Promise<string | null>;
+    // 工具栏左侧的提示文字，不写是附件的那一句。
+    hint?: string;
   } = $props();
 
   const messages = $derived(i18n.messages);
@@ -103,7 +107,7 @@
   }
 
   async function upload(files: File[]): Promise<void> {
-    if (files.length === 0 || root === null) return;
+    if (onUpload === undefined || files.length === 0 || root === null) return;
     const snippets: string[] = [];
     for (const file of files) {
       const snippet = await onUpload(file);
@@ -168,11 +172,13 @@
   onpaste={onPaste}
 >
   <div class="editor-toolbar">
-    <span class="editor-hint">{messages.upload.hint}</span>
-    <button type="button" class="button ghost small" disabled={disabled} onclick={() => input?.click()}>
-      {messages.doc.attach}
-    </button>
-    <input bind:this={input} class="visually-hidden" type="file" multiple onchange={onPick} />
+    <span class="editor-hint">{hint ?? messages.upload.hint}</span>
+    {#if onUpload !== undefined}
+      <button type="button" class="button ghost small" disabled={disabled} onclick={() => input?.click()}>
+        {messages.doc.attach}
+      </button>
+      <input bind:this={input} class="visually-hidden" type="file" multiple onchange={onPick} />
+    {/if}
   </div>
 
   <div class="editor-sections">

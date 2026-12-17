@@ -9,6 +9,8 @@ import {
   removeFilter,
   setCondition,
   toBoardState,
+  toTreeState,
+  folderState,
   toggleValue,
   withDefaultSort,
   withPage,
@@ -180,6 +182,36 @@ describe('view switching', () => {
     expect(board.sort).toEqual([{ field: 'due', descending: true }]);
     expect(board.page).toBe(1);
     expect(board.view).toBe('board');
+  });
+
+  it('clears the folder and the page when entering a tree, and keeps the rest', () => {
+    const state = parseListState('?col=tasks&view=tree&q=x&in.state=todo&folder=a&page=3');
+    const tree = toTreeState(state);
+    expect(tree.folder).toBeUndefined();
+    expect(tree.conditions).toEqual([{ field: 'state', values: ['todo'], unset: false, other: false, from: '', to: '' }]);
+    expect(tree.q).toBe('x');
+    expect(tree.page).toBe(1);
+    expect(tree.view).toBe('tree');
+  });
+
+  it('asks for one level of the tree at a time', () => {
+    const base = parseListState('?col=tasks&q=x&in.state=todo&folder=stale');
+    const nested = folderState(base, 'R-0002/R-0005');
+    expect(nested.folder).toBe('R-0002/R-0005');
+    expect(buildQuery(nested).get('folder')).toBe('R-0002/R-0005');
+    expect(buildQuery(nested).has('unset.folder')).toBe(false);
+
+    // 集合根：没有子文件夹的文档。关键字和其余条件都带着。
+    const root = folderState(base, null);
+    expect(root.folder).toBeUndefined();
+    const query = buildQuery(root);
+    expect(query.get('unset.folder')).toBe('1');
+    expect(query.has('folder')).toBe(false);
+    expect(query.get('q')).toBe('x');
+    expect(query.get('in.state')).toBe('todo');
+
+    // 换一层时，上一层的根条件不留着。
+    expect(folderState(root, 'R-0002').conditions.map((item) => item.field)).toEqual(['state']);
   });
 
   it('sets the requested view without touching anything else', () => {

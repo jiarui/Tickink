@@ -146,6 +146,11 @@ nlohmann::json toJson(const CollectionDef& collection, std::string_view /*lang*/
         {"name", collection.name},
         {"type", collection.typeName},
         {"idPrefix", collection.idPrefix},
+        {"idWidth", collection.idWidth},
+        // 编号由哪几块拼成。库只记“带不带文件夹”，这里按配置里的写法回出去。
+        {"idFormat",
+         collection.idFromFolder ? nlohmann::json::array({"prefix", "folder", "number"})
+                                 : nlohmann::json::array({"prefix", "number"})},
         {"storage", collection.storage},
         {"defaultView", collection.defaultView},
         {"views", toJson(collection.views)},

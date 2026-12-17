@@ -12,9 +12,16 @@ import type {
   TypeDef,
 } from './types';
 import { buildQuery as listQuery, type ListState } from '../state/listState';
+import type { CollectionSpec } from '../collections/defaults';
 
 export function fetchLibrary(refresh: boolean, signal?: AbortSignal): Promise<LibraryInfo> {
   return getJson<LibraryInfo>('/api/library' + (refresh ? '?refresh=1' : ''), { signal });
+}
+
+// GET /api/collection/titles 的一项：引用字段候选值的全部内容。
+export interface TitleEntry {
+  id: string;
+  title: string;
 }
 
 export function fetchTypes(lang: string, refresh: boolean, signal?: AbortSignal): Promise<TypeDef[]> {
@@ -33,6 +40,18 @@ export function fetchCollection(name: string, refresh: boolean, signal?: AbortSi
   );
 }
 
+// 查询参数由调用方给好的两个通用形。列表状态里没有 has.<字段> 这种条件，被引用面板直接拼参数走这里。
+export function fetchDocsWith(params: URLSearchParams, lang: string, refresh: boolean, signal?: AbortSignal): Promise<PageResult> {
+  params.set('lang', lang);
+  if (refresh) params.set('refresh', '1');
+  return getJson<PageResult>('/api/collection/docs?' + params.toString(), { signal });
+}
+
+export function fetchFacetsWith(params: URLSearchParams, refresh: boolean, signal?: AbortSignal): Promise<Facets> {
+  if (refresh) params.set('refresh', '1');
+  return getJson<Facets>('/api/collection/facets?' + params.toString(), { signal });
+}
+
 export function fetchDocs(
   state: ListState,
   lang: string,
@@ -41,17 +60,31 @@ export function fetchDocs(
   pageSize?: number,
 ): Promise<PageResult> {
   const params = listQuery(state);
-  params.set('lang', lang);
-  if (refresh) params.set('refresh', '1');
   // 看板每列只要 50 张，但要知道“还有多少”，所以 size 可调。
   if (pageSize !== undefined) params.set('pageSize', String(pageSize));
-  return getJson<PageResult>('/api/collection/docs?' + params.toString(), { signal });
+  return fetchDocsWith(params, lang, refresh, signal);
 }
 
 export function fetchFacets(state: ListState, refresh: boolean, signal?: AbortSignal): Promise<Facets> {
-  const params = listQuery(state);
-  if (refresh) params.set('refresh', '1');
-  return getJson<Facets>('/api/collection/facets?' + params.toString(), { signal });
+  return fetchFacetsWith(listQuery(state), refresh, signal);
+}
+
+// 引用字段的候选值：一个集合里编号正常的文档，只有编号和标题，一次取全。
+export function fetchTitles(collection: string, refresh: boolean, signal?: AbortSignal): Promise<TitleEntry[]> {
+  return getJson<TitleEntry[]>(
+    '/api/collection/titles' + queryString({ name: collection, refresh: refresh ? '1' : undefined }),
+    { signal },
+  );
+}
+
+// 新建一层子文件夹。已经在了的文件夹也按成功返回。返回相对集合根的路径。
+export function createFolder(collection: string, folder: string): Promise<{ path: string }> {
+  return postJson<{ path: string }>('/api/collection/folders' + queryString({ name: collection, folder }), {});
+}
+
+// 新建一个集合：建文件夹、写 collection.yaml。views 由呈现给，引擎原样写进去。
+export function createCollection(spec: CollectionSpec): Promise<{ name: string }> {
+  return postJson<{ name: string }>('/api/collections', spec);
 }
 
 export function fetchDoc(id: string, lang: string, refresh: boolean, signal?: AbortSignal): Promise<Doc> {
@@ -60,13 +93,16 @@ export function fetchDoc(id: string, lang: string, refresh: boolean, signal?: Ab
 
 // 新建和保存的响应不带正文和原始文件（DocSummary）：这里只用到新的 rev、issues 和托管字段，
 // 正文是刚发出去的那一份。要看全文走 fetchDoc。
+// body 是草稿里写下的正文；不写时引擎取类型的 bodyTemplate。
 export function createDoc(
   collection: string,
   folder: string,
   fields: Record<string, FieldValue>,
   lang: string,
+  body?: string,
 ): Promise<DocSummary> {
-  return postJson<DocSummary>('/api/collection/docs' + queryString({ name: collection, folder, lang }), { fields });
+  const payload = body === undefined ? { fields } : { fields, body };
+  return postJson<DocSummary>('/api/collection/docs' + queryString({ name: collection, folder, lang }), payload);
 }
 
 export interface SaveRequest {

@@ -1,12 +1,13 @@
 # TickInk
 
-本地优先的 Markdown 知识库引擎。数据是文件夹里的 `.md` 加 YAML frontmatter，任何编辑器、备份、同步或版本管理工具都能直接用。TickInk 自己只是一个解压即用的可执行文件：启动后在浏览器里使用，只监听本机。第一个呈现是任务追踪，有表格、看板和文档弹窗。
+本地优先的 Markdown 知识库引擎。数据是文件夹里的 `.md` 加 YAML frontmatter，任何编辑器、备份、同步或版本管理工具都能直接用。TickInk 自己只是一个解压即用的可执行文件：启动后在浏览器里使用，只监听本机。第一个呈现是任务追踪，有表格、看板、树形视图和文档弹窗；需求、里程碑和任务用引用字段连起来。
 
 ## 特点
 
 - **文件归用户。** 保存时只改被改的键和正文，其余字节不动；不认识的键原样保留。引擎不做版本管理，也不假设数据在 git 上。
 - **解压即用。** 一个 `tickink` 加旁边的 `plugins/` 目录，不依赖运行时，不需要 Node。
 - **类型驱动。** 有哪些字段、怎么显示，写在 `types/*.yaml` 里；一个集合用哪些视图，写在它自己的 `collection.yaml` 里。界面按类型自动生成，中英双语。
+- **编号和视图都由 YAML 定义。** 一个集合的编号长什么样，写在它自己的 `collection.yaml` 里：任务和里程碑是 `T-0001`，需求按文件夹分层，是 `REQ-SYS-SW-SECURITY-001`。层级靠文件夹搭，在树形视图里新建文件夹、新建文档就行；也可以在首页直接新建一个集合。
 - **可以扩展。** 一种新的界面是 exe 旁边的一个插件目录，引擎不用改。
 
 ## 快速开始
@@ -45,13 +46,23 @@ tickink browser my-library     # 起服务并打开浏览器，默认地址 http
 my-library/
 ├─ types/
 │  ├─ task.yaml             任务类型：字段、取值、显示名
-│  └─ milestone.yaml        里程碑类型
+│  ├─ milestone.yaml        里程碑类型
+│  └─ requirement.yaml      需求类型
 ├─ tasks/                   任务集合
 │  ├─ collection.yaml       编号前缀，列表和看板两种视图
 │  └─ T-0001.md             一篇文档，文件名就是编号
 ├─ milestones/              里程碑集合
 │  ├─ collection.yaml
 │  └─ M-0001.md
+├─ requirements/            需求集合：树、列表和看板
+│  ├─ collection.yaml       编号方式写在配置里：REQ 加各级文件夹加三位序号
+│  ├─ REQ-001.md
+│  ├─ SYS/
+│  │  └─ SW/
+│  │     └─ SECURITY/
+│  │        └─ REQ-SYS-SW-SECURITY-001.md
+│  └─ REQ-001/              REQ-001 的子需求放在和它同名的文件夹里
+│     └─ REQ-001-002.md
 ├─ files/                   附件
 └─ .tickink/                引擎的本机状态：实例记录，覆盖和删除前的副本。不要同步或提交
 ```
@@ -65,9 +76,10 @@ title: 实现登录页
 state: doing
 priority: high
 due: 2026-12-20
-assignee: [zhangsan]
+assignee: [jiaren, zhangsan]
 tags: [frontend, auth]
 milestone: M-0001
+requirement: REQ-001
 created: 2026-12-09T05:00:00Z
 ---
 

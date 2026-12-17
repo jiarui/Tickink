@@ -114,6 +114,35 @@ describe('view configuration', () => {
     expect(parsed.views[0].sort).toEqual([{ field: 'title', descending: true }]);
   });
 
+  it('accepts a tree view with nothing but an id, and shares the show rules with the board', () => {
+    const withTree = new Set([...implemented, 'tree']);
+    const bare = parseViews([{ view: 'tree', id: 'tree' }], type, withTree, 'en');
+    expect(bare.issues).toEqual([]);
+    expect(bare.views[0]).toEqual({ type: 'tree', id: 'tree', name: 'tree', sort: [], show: [] });
+
+    const parsed = parseViews(
+      [{ view: 'tree', id: 'tree', name: { 'zh-CN': '树', en: 'Tree' }, show: ['state', 'nope', 'state'], sort: { by: 'id', dir: 'asc' } }],
+      type,
+      withTree,
+      'zh-CN',
+    );
+    // 认得的留下，认不得的只报不丢视图。
+    expect(parsed.views[0]).toEqual({
+      type: 'tree',
+      id: 'tree',
+      name: '树',
+      sort: [{ field: 'id', descending: false }],
+      show: ['state'],
+    });
+    expect(parsed.issues).toEqual([{ code: 'VIEW_SHOW_UNKNOWN', params: { id: 'tree', field: 'nope' } }]);
+
+    expect(parseViews([{ view: 'tree', id: 'tree', show: 'state' }], type, withTree, 'en').issues[0].code).toBe(
+      'VIEW_SHOW_INVALID',
+    );
+    // 没有实现树形视图的呈现不认它。
+    expect(parseViews([{ view: 'tree', id: 'tree' }], type, implemented, 'en').issues[0].code).toBe('VIEW_UNKNOWN_TYPE');
+  });
+
   it('falls back to the first view when defaultView is missing', () => {
     const views: ViewConfig[] = [
       { id: 'list', type: 'table', name: 'List', columns: ['id'], sort: [] },

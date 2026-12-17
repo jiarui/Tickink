@@ -4,6 +4,8 @@
   import { formatCount } from '../lib/format/format';
   import type { TitleResolver } from '../lib/format/fieldValue';
   import { otherCount } from '../lib/board/board';
+  import { refOptions } from '../lib/refs/options.svelte';
+  import { searchTitles } from '../lib/refs/titles';
   import {
     activeFilters,
     hasFilters,
@@ -18,6 +20,7 @@
     collection,
     list,
     hiddenField,
+    hideFolder,
     resolve,
     onQuery,
     onToggleTag,
@@ -32,6 +35,8 @@
     collection: Collection;
     list: ListState;
     hiddenField?: string;
+    // 树形视图里展开就是选文件夹，筛选条上不再给文件夹的下拉。
+    hideFolder?: boolean;
     // 单个 ref 字段的“编号 → 标题”，拿不到就显示编号。
     resolve?: TitleResolver;
     onQuery: (value: string) => void;
@@ -94,6 +99,20 @@
   );
   const dateFields = $derived((type?.fields ?? []).filter((field) => field.type === 'date'));
 
+  // 单个引用字段的取值超过引擎聚合的上限时，聚合结果里没有它这一项（没人设置过时它在，只是取值为空）。
+  // 这时不出一行筛选片，改成一个先搜再选的入口，不让这个字段悄悄从筛选条上消失。
+  const pickFields = $derived(
+    (type?.fields ?? []).filter(
+      (field) =>
+        field.name !== hiddenField &&
+        field.type === 'ref' &&
+        field.of !== undefined &&
+        facets !== null &&
+        facetOf(field.name) === null,
+    ),
+  );
+  let pickText = $state<Record<string, string>>({});
+
   function fieldOf(name: string): FieldDef | undefined {
     return type?.fields.find((field) => field.name === name);
   }
@@ -120,8 +139,9 @@
           : messages.list.rangeTo(field, to),
   });
   const active = $derived(activeFilters(list, naming));
+  // 面板里有没有东西可筛：标签、取值片、日期或先搜再选的入口，一样都没有就不画筛选片。
   const showTags = $derived(
-    list.tags.length > 0 || (facets !== null && facets.tags.length > 0) || valueFields.length > 0 || dateFields.length > 0,
+    list.tags.length > 0 || (facets !== null && facets.tags.length > 0) || valueFields.length > 0 || dateFields.length > 0 || pickFields.length > 0,
   );
 
   interface FolderRow {
@@ -275,7 +295,35 @@
       </div>
     {/each}
 
-    {#if folders.length > 0}
+    {#each pickFields as field (field.name)}
+      <div class="filter-row" role="group" aria-label={field.label}>
+        <span class="filter-label">{field.label}</span>
+        <div class="ref-picker">
+          <input
+            type="search"
+            value={pickText[field.name] ?? ''}
+            placeholder={messages.list.searchRef(field.label)}
+            aria-label={messages.list.searchRef(field.label)}
+            oninput={(event) => (pickText = { ...pickText, [field.name]: event.currentTarget.value })}
+          />
+          <div class="chips">
+            {#each searchTitles(refOptions.get(field.of ?? ''), pickText[field.name] ?? '', 8) as option (option.value)}
+              <button
+                type="button"
+                class="chip"
+                class:on={conditionOf(field.name).values.includes(option.value)}
+                aria-pressed={conditionOf(field.name).values.includes(option.value)}
+                onclick={() => onToggleValue(field.name, option.value)}
+              >
+                {option.label}
+              </button>
+            {/each}
+          </div>
+        </div>
+      </div>
+    {/each}
+
+    {#if folders.length > 0 && !hideFolder}
       <div class="filter-row">
         <span class="filter-label">{messages.list.folder}</span>
         <select

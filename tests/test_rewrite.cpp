@@ -6,6 +6,8 @@
 
 #include "tickink/frontmatter/document.hpp"
 #include "tickink/frontmatter/rewrite.hpp"
+#include "tickink/frontmatter/yaml.hpp"
+#include "tickink/model/issue.hpp"
 #include "tickink/model/value.hpp"
 
 using namespace tickink;
@@ -234,4 +236,77 @@ TEST_CASE("a literal block whose first line starts with a space can be read back
     // 缩进由指示符明确写出，不再靠首个非空行猜。
     CHECK(edited.text.find("|-2\n") != std::string::npos);
     CHECK(valueOf(edited.text, "note") == text);
+}
+
+TEST_CASE("a configuration value is written in block style and reads back as the same value") {
+    // 一份集合配置的样子：顶层逐行，views 是映射列表，行上的列表和映射写在行内。
+    const auto mapping = [](std::vector<std::pair<std::string, ConfigValue>> entries) {
+        ConfigValue value;
+        value.kind = ConfigValue::Kind::Mapping;
+        value.mapping = std::move(entries);
+        return value;
+    };
+    ConfigValue order = list({"todo", "done"});
+    order.sequence.emplace_back();  // 空值：兜底条目“其他”
+    const ConfigValue config = mapping({
+        {"type", scalar("task")},
+        {"idPrefix", scalar("T")},
+        {"views",
+         [&] {
+             ConfigValue views;
+             views.kind = ConfigValue::Kind::Sequence;
+             views.sequence.push_back(mapping({
+                 {"view", scalar("table")},
+                 {"id", scalar("list")},
+                 {"name", mapping({{"zh-CN", scalar("列表")}, {"en", scalar("List")}})},
+                 {"columns", list({"id", "title", "tags"})},
+                 {"sort", mapping({{"by", scalar("id")}, {"dir", scalar("desc")}})},
+             }));
+             views.sequence.push_back(mapping({{"view", scalar("kanban")}, {"order", std::move(order)}}));
+             return views;
+         }()},
+    });
+
+    const std::string text = encodeBlock(config, 0);
+    CHECK(text ==
+          "type: task\n"
+          "idPrefix: T\n"
+          "views:\n"
+          "  - view: table\n"
+          "    id: list\n"
+          "    name: {zh-CN: 列表, en: List}\n"
+          "    columns: [id, title, tags]\n"
+          "    sort: {by: id, dir: desc}\n"
+          "  - view: kanban\n"
+          "    order: [todo, done, null]\n");
+
+    std::vector<Issue> issues;
+    const ConfigValue back = parseConfig(text, "c.yaml", "SYNTAX", "ENCODING", issues);
+    CHECK(issues.empty());
+    CHECK(sameValue(back, config));
+
+    // 多行文字写字面块，缩进跟着所在的层数走。
+    const ConfigValue notes = mapping({
+        {"views",
+         [&] {
+             ConfigValue views;
+             views.kind = ConfigValue::Kind::Sequence;
+             views.sequence.push_back(mapping({{"view", scalar("table")}, {"text", scalar("第一行\n第二行")}}));
+             return views;
+         }()},
+        {"note", scalar("说明\n两行")},
+    });
+    const std::string indented = encodeBlock(notes, 0);
+    CHECK(indented ==
+          "views:\n"
+          "  - view: table\n"
+          "    text: |-\n"
+          "      第一行\n"
+          "      第二行\n"
+          "note: |-\n"
+          "  说明\n"
+          "  两行\n");
+    issues.clear();
+    CHECK(sameValue(parseConfig(indented, "c.yaml", "SYNTAX", "ENCODING", issues), notes));
+    CHECK(issues.empty());
 }

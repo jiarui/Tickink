@@ -1,0 +1,32 @@
+# requirements 集合：需求。任务用 requirement 字段指向这里的一篇。
+# 编号由下面三行定义：REQ 加所在的各级文件夹加三位序号，在集合根上是 REQ-001，在 SYS/SW/SECURITY 里是
+# REQ-SYS-SW-SECURITY-001。层级靠文件夹搭：在树里“新建文件夹”，每一级是一个分组；进了编号的文件夹只能用
+# 大写字母和数字。任务和里程碑不带文件夹，编号就是前缀加序号。
+# 一篇需求的子项照旧放在和它同名的文件夹里（REQ-001.md 旁边是 REQ-001/），子项的编号接在上级后面：REQ-001-001。
+type: requirement
+idPrefix: REQ
+idFormat: "{prefix}-{folder}-{number}"
+idWidth: 3
+defaultView: tree
+views:
+  - view: tree
+    id: tree
+    name: { zh-CN: 树, en: Tree }
+    # 和文档同名的文件夹是它的子项，树把它折叠进那一篇的行；别的文件夹照常是分组节点。
+    # show 是行上除编号、标题之外显示的字段。
+    show: [state, priority, milestone]
+    sort: { by: id, dir: asc }
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, state, priority, milestone, tags]
+    sort: { by: id, dir: desc }
+  - view: kanban
+    id: board
+    name: { zh-CN: 看板, en: Board }
+    groupBy: state
+    order: [draft, reviewing, accepted, released, rejected]
+    # colors 给取值配色，用在列头的计数上。色调只能是 neutral、accent、ok、warn、danger。
+    colors: { draft: neutral, reviewing: warn, accepted: accent, released: ok, rejected: danger }
+    show: [priority, milestone, requester]
+    sort: { by: priority, dir: desc }

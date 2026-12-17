@@ -4,9 +4,11 @@
 用法：
     python tools/make-bench-library.py --path /tmp/tickink-10k --docs 10000 --folders 20
 
-生成的文件和种子一致：task 和 milestone 两个类型，tasks 和 milestones 两个集合，任务分在若干子文件夹里。
-state / priority / due / assignee / tags / milestone / depends 按比例分配，留出 2% 没有 state 的文档，
-让看板的“其他”一栏有内容。已有文件不覆盖；重复运行会跳过它们。
+生成的文件和种子一致：task、milestone、requirement 三个类型，tasks、milestones、requirements 三个集合。
+任务分在若干子文件夹里，state / priority / due / assignee / tags / milestone / depends / requirement
+按比例分配，留出 2% 没有 state 的文档，让看板的“其他”一栏有内容。
+需求按种子约定的层级放：前一百篇在集合根，其余的放在各自主页的同名文件夹里（子项的编号接在上级后面，
+放在 REQ-xxxxx/ 里），树形视图、候选值和被引用面板都有东西可量。已有文件不覆盖；重复运行会跳过它们。
 
 生成之后先跑一次 `tickink check <path>` 预热（Windows 上第一次读刚写出来的文件
 会被杀毒软件逐个扫描），再量冷启动。
@@ -46,10 +48,45 @@ fields:
     type: ref
     of: milestone
     label: { zh-CN: 里程碑, en: Milestone }
+  requirement:
+    type: ref
+    of: requirement
+    label: { zh-CN: 需求, en: Requirement }
   depends:
     type: refs
     of: task
     label: { zh-CN: 依赖, en: Depends on }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }
+"""
+
+REQUIREMENT_TYPE_YAML = """\
+# 性能核对用的需求类型，和 plugins/tasks/seed/types/requirement.yaml 一致（省略了枚举的 labels 和注释）。
+label: { zh-CN: 需求, en: Requirement }
+sections: [背景与目标, 验收标准, 评审记录]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+  state:
+    type: enum
+    values: [draft, reviewing, accepted, released, rejected]
+    default: draft
+    label: { zh-CN: 状态, en: State }
+  priority:
+    type: enum
+    values: [low, medium, high, urgent]
+    default: medium
+    ask: true
+    label: { zh-CN: 优先级, en: Priority }
+  source: { type: strings, label: { zh-CN: 来源, en: Source } }
+  requester: { type: strings, label: { zh-CN: 提出人, en: Requested by } }
+  milestone:
+    type: ref
+    of: milestone
+    label: { zh-CN: 目标版本, en: Target }
   created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }
 """
 
@@ -93,7 +130,7 @@ views:
   - view: table
     id: list
     name: { zh-CN: 列表, en: List }
-    columns: [id, title, state, priority, due, milestone, tags]
+    columns: [id, title, state, priority, due, milestone, requirement, tags]
     sort: { by: id, dir: desc }
   - view: kanban
     id: board
@@ -104,13 +141,73 @@ views:
     show: [priority, due, assignee, milestone]
 """
 
+REQUIREMENT_COLLECTION_YAML = """\
+# 性能核对用的需求集合，和 plugins/tasks/seed/requirements/collection.yaml 一致（省略了注释）。
+type: requirement
+idPrefix: REQ
+idFormat: "{prefix}-{folder}-{number}"
+idWidth: 3
+defaultView: tree
+views:
+  - view: tree
+    id: tree
+    name: { zh-CN: 树, en: Tree }
+    show: [state, priority, milestone]
+    sort: { by: id, dir: asc }
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, state, priority, milestone, tags]
+    sort: { by: id, dir: desc }
+  - view: kanban
+    id: board
+    name: { zh-CN: 看板, en: Board }
+    groupBy: state
+    order: [draft, reviewing, accepted, released, rejected]
+    colors: { draft: neutral, reviewing: warn, accepted: accent, released: ok, rejected: danger }
+    show: [priority, milestone, requester]
+    sort: { by: priority, dir: desc }
+"""
+
 STATES = ("todo", "doing", "done")
 PRIORITIES = ("low", "medium", "high", "urgent")
 ASSIGNEES = ("alice", "bob", "carol", "dave", "")
 MILESTONES = 12
+REQUIREMENT_STATES = ("draft", "reviewing", "accepted", "released", "rejected")
+# 需求的层级：前 REQUIREMENT_ROOTS 篇在集合根，其余的各挂在一篇根需求下面，放进它同名的文件夹。
+REQUIREMENT_ROOTS = 100
 
 
-def document_text(number: int, index: int, folders: int, docs: int) -> str:
+def requirement_folder(number: int) -> str:
+    """一篇需求放在哪个文件夹：根需求在集合根，子需求在父需求的同名文件夹里。"""
+    if number <= REQUIREMENT_ROOTS:
+        return ""
+    parent = (number - REQUIREMENT_ROOTS - 1) % REQUIREMENT_ROOTS + 1
+    return f"REQ-{parent:05d}"
+
+
+def requirement_id(number: int) -> str:
+    """一篇需求的编号。集合的编号带文件夹：子需求的编号接在父需求的后面。"""
+    if number <= REQUIREMENT_ROOTS:
+        return f"REQ-{number:05d}"
+    return f"{requirement_folder(number)}-{number:05d}"
+
+
+def requirement_text(number: int) -> str:
+    """生成一篇需求，字段分布稳定、可重现。"""
+    digest = hashlib.sha256(f"tickink-bench-requirement-{number}".encode("utf-8")).digest()
+    state = REQUIREMENT_STATES[digest[0] % len(REQUIREMENT_STATES)]
+    priority = PRIORITIES[digest[1] % len(PRIORITIES)]
+    milestone = f"M-{digest[2] % MILESTONES + 1:04d}" if digest[3] % 2 == 0 else None
+
+    lines = ["---", "type: requirement", f"title: 性能核对需求 {number:05d}", f"state: {state}", f"priority: {priority}"]
+    if milestone:
+        lines.append(f"milestone: {milestone}")
+    lines += ["---", "## 背景与目标", "", "这是一篇用于性能核对的需求，内容重复但合法。" * 3, ""]
+    return "\n".join(lines) + "\n"
+
+
+def document_text(number: int, index: int, folders: int, docs: int, requirements: int) -> str:
     """生成一篇约 700 字节的任务，字段分布稳定、可重现。"""
     digest = hashlib.sha256(f"tickink-bench-{index}".encode("utf-8")).digest()
     folder = f"g{index % max(folders, 1):03d}" if folders > 0 else ""
@@ -128,9 +225,10 @@ def document_text(number: int, index: int, folders: int, docs: int) -> str:
     # 让 tags 有时为空、有时多个，覆盖筛选和 facets。
     tag_count = digest[6] % 4
     tags = [f"tag-{index % 17:02d}", f"team-{digest[7] % 5}"] if tag_count >= 2 else (["tag-%02d" % (index % 17)] if tag_count == 1 else [])
-    # 七成任务挂里程碑，一成依赖下一篇：单个引用字段和引用列表都要有东西可查。
+    # 七成任务挂里程碑，一成依赖下一篇，七成任务挂需求：单个引用字段和引用列表都要有东西可查。挂的都是根需求。
     milestone = f"M-{digest[8] % MILESTONES + 1:04d}" if digest[9] % 10 < 7 else None
     depends = [f"T-{index + 2:05d}"] if digest[9] % 10 == 0 and index + 1 < docs else []
+    requirement = f"REQ-{digest[12] % min(requirements, REQUIREMENT_ROOTS) + 1:05d}" if requirements > 0 and digest[13] % 10 < 7 else None
 
     lines = ["---", "type: task", f"title: 性能核对任务 {number:05d}"]
     if state is not None:
@@ -141,6 +239,8 @@ def document_text(number: int, index: int, folders: int, docs: int) -> str:
         lines.append("assignee: [" + ", ".join(assignees) + "]")
     if milestone:
         lines.append(f"milestone: {milestone}")
+    if requirement:
+        lines.append(f"requirement: {requirement}")
     if depends:
         lines.append("depends: [" + ", ".join(depends) + "]")
     if tags:
@@ -162,22 +262,28 @@ def main() -> int:
     parser.add_argument("--path", required=True, type=Path, help="目标知识库目录")
     parser.add_argument("--docs", type=int, default=10000, help="文档数（默认 10000）")
     parser.add_argument("--folders", type=int, default=20, help="子文件夹数（默认 20）")
+    parser.add_argument("--requirements", type=int, default=1000, help="需求数（默认 1000，至少要有一百篇根需求）")
     args = parser.parse_args()
 
     if args.docs < 1:
         parser.error("--docs must be at least 1")
     if args.folders < 0:
         parser.error("--folders must not be negative")
+    if args.requirements < REQUIREMENT_ROOTS:
+        parser.error(f"--requirements must be at least {REQUIREMENT_ROOTS}")
 
     root: Path = args.path
     (root / "types").mkdir(parents=True, exist_ok=True)
     (root / "tasks").mkdir(parents=True, exist_ok=True)
     (root / "milestones").mkdir(parents=True, exist_ok=True)
+    (root / "requirements").mkdir(parents=True, exist_ok=True)
     for relative, content in (
         ("types/task.yaml", TYPE_YAML),
         ("types/milestone.yaml", MILESTONE_TYPE_YAML),
+        ("types/requirement.yaml", REQUIREMENT_TYPE_YAML),
         ("tasks/collection.yaml", COLLECTION_YAML),
         ("milestones/collection.yaml", MILESTONE_COLLECTION_YAML),
+        ("requirements/collection.yaml", REQUIREMENT_COLLECTION_YAML),
     ):
         target = root / relative
         if not target.exists():
@@ -194,6 +300,14 @@ def main() -> int:
             newline="\n",
         )
 
+    for number in range(1, args.requirements + 1):
+        relative = Path("requirements") / requirement_folder(number) / f"{requirement_id(number)}.md"
+        target = root / relative
+        if target.exists():
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(requirement_text(number), encoding="utf-8", newline="\n")
+
     written = 0
     for index in range(args.docs):
         number = index + 1
@@ -203,12 +317,17 @@ def main() -> int:
         if target.exists():
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(document_text(number, index, args.folders, args.docs), encoding="utf-8", newline="\n")
+        target.write_text(
+            document_text(number, index, args.folders, args.docs, args.requirements), encoding="utf-8", newline="\n"
+        )
         written += 1
         if (index + 1) % 2000 == 0:
             print(f"  {index + 1}/{args.docs}", file=sys.stderr)
 
-    print(f"library at {root}: {written} written, {args.docs} tasks, {MILESTONES} milestones, {args.folders} folders")
+    print(
+        f"library at {root}: {written} written, {args.docs} tasks, {MILESTONES} milestones, "
+        f"{args.requirements} requirements, {args.folders} folders"
+    )
     return 0
 
 

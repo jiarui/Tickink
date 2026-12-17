@@ -10,6 +10,7 @@
 
 #include "support/temp_dir.hpp"
 #include "tickink/library/attachments.hpp"
+#include "tickink/library/collection.hpp"
 #include "tickink/library/library.hpp"
 #include "tickink/library/loader.hpp"
 #include "tickink/library/paths.hpp"
@@ -503,20 +504,39 @@ TEST_CASE("scalars are typed by the yaml 1.2 core schema") {
 TEST_CASE("document numbers are parsed and compared by their numeric part") {
     REQUIRE(parseDocNumber("T-0001").has_value());
     REQUIRE(parseDocNumber("AB12-0001").has_value());
-    REQUIRE(parseDocNumber("TOOL-0001").has_value());  // 前缀最多 4 个字符
+    REQUIRE(parseDocNumber("TOOLONG-0001").has_value());  // 前缀可以很长
     CHECK(parseDocNumber("T-00001")->digits == "00001");
 
-    for (const char* bad : {"t-0001", "T-123", "T-0001.md", "TOOLONG-0001", "TOOL5-0001", "T0001", "T-", "-0001", "T-000a",
-                            "1T-0001"}) {
+    // 前缀里带连字符：最后一个连字符之后是序号，之前的全是前缀。
+    const std::optional<DocNumber> withFolders = parseDocNumber("REQ-SYS-SW-SECURITY-001");
+    REQUIRE(withFolders.has_value());
+    CHECK(withFolders->prefix == "REQ-SYS-SW-SECURITY");
+    CHECK(withFolders->digits == "001");
+    // 子项的编号：前缀本身就是上级的编号。
+    CHECK(parseDocNumber("REQ-0001-001")->prefix == "REQ-0001");
+    // 序号够不够位数由集合的 idWidth 定，这里只看形状。
+    CHECK(parseDocNumber("T-123").has_value());
+
+    for (const char* bad : {"t-0001", "T-0001.md", "TOOLONG-0001.md", "T0001", "T-", "-0001", "T-000a", "1T-0001",
+                            "REQ--0001", "REQ--SW-0001", "REQ-SW--0001", "-REQ-0001", "REQ-SW-0001-", "T-0001-x"}) {
         INFO(bad);
         CHECK_FALSE(parseDocNumber(bad).has_value());
     }
+
+    // 去掉前导零才是数：位数不同的补零写法是同一个编号。
+    CHECK(significantDigits(*parseDocNumber("REQ-001")) == "1");
+    CHECK(significantDigits(*parseDocNumber("REQ-0001")) == "1");
+    CHECK(significantDigits(*parseDocNumber("REQ-000")) == "0");
+    CHECK(numberKey(*parseDocNumber("REQ-001")) == numberKey(*parseDocNumber("REQ-0001")));
+    CHECK(numberKey(*parseDocNumber("REQ-SYS-001")) != numberKey(*parseDocNumber("REQ-001")));
 
     // 不按字符串比较，否则 T-10000 会排在 T-9999 前面。
     CHECK(compareDocIds("T-9999", "T-10000") < 0);
     CHECK(compareDocIds("T-0002", "T-00010") < 0);
     CHECK(compareDocIds("T-0002", "T-0002") == 0);
     CHECK(compareDocIds("AB12-0001", "T-0001") < 0);  // 前缀按码位比
+    CHECK(compareDocIds("REQ-001", "REQ-SYS-001") < 0);  // 前缀按码位比，短的在前
+    CHECK(compareDocIds("REQ-SYS-001", "REQ-SYS-010") < 0);  // 同一个前缀按数值比
     // 编号在路径型 id 之前，路径型 id 之间按码位比较。
     CHECK(compareDocIds("T-0001", "~tasks/x.md") < 0);
     CHECK(compareDocIds("~tasks/a.md", "~tasks/b.md") < 0);
@@ -524,6 +544,22 @@ TEST_CASE("document numbers are parsed and compared by their numeric part") {
     CHECK(isPathDocId("~tasks/会议记录.md"));
     CHECK_FALSE(isPathDocId("T-0001"));
     CHECK(pathDocId("tasks/会议记录.md") == "~tasks/会议记录.md");
+}
+
+TEST_CASE("a collection prefix is a prefix part of at most 32 characters") {
+    CHECK(isIdPrefix("T"));
+    CHECK(isIdPrefix("AB12"));
+    CHECK(isIdPrefix("REQ-SYS-SW-SECURITY"));
+    CHECK(isIdPrefix("REQ-2026"));
+    CHECK_FALSE(isIdPrefix(""));
+    CHECK_FALSE(isIdPrefix("t"));
+    CHECK_FALSE(isIdPrefix("1T"));
+    CHECK_FALSE(isIdPrefix("REQ-"));
+    CHECK_FALSE(isIdPrefix("-REQ"));
+    CHECK_FALSE(isIdPrefix("REQ--SYS"));
+    CHECK_FALSE(isIdPrefix("REQ_SYS"));
+    CHECK_FALSE(isIdPrefix("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"));  // 33 个字符
+    CHECK(isIdPrefix("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"));         // 32 个
 }
 
 TEST_CASE("relative paths are normalized without touching the file system") {

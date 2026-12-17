@@ -6,7 +6,7 @@ views:
   - view: table
     id: list
     name: { zh-CN: 列表, en: List }
-    columns: [id, title, state, priority, due, milestone, tags]
+    columns: [id, title, state, priority, due, milestone, requirement, tags]
     sort: { by: id, dir: desc }
   - view: kanban
     id: board

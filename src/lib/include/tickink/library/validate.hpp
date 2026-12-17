@@ -23,8 +23,10 @@ struct LibrarySkeleton {
     std::vector<Issue> configIssues;  // 类型和集合配置的问题
     std::unordered_map<std::string, std::size_t> byId;      // id → docs 的下标
     std::unordered_map<std::string, std::size_t> byPath;    // 相对路径 → docs 的下标
-    // 每个编号在全库出现了几次。校验 ref 和判断撞号都用它；写路径校验候选文档时也读它。
+    // 能当 id 用的编号在全库出现了几次（前缀属于所在集合、序号够位数）：按原文查。校验 ref 用它，id 是不透明字符串。
     std::unordered_map<std::string, int> numberCount;
+    // 同一批编号按“前缀加去掉前导零的序号”再数一遍：判撞号和“缺上级”用它，位数不同的补零写法算同一个编号。
+    std::unordered_map<std::string, int> numberKeys;
 
     const CollectionDef* collection(const std::string& name) const;
     const TypeDef* type(const std::string& name) const;

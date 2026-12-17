@@ -250,6 +250,69 @@ TEST_CASE("the id falls back to the path when the file name is not a usable numb
     CHECK(library.document("T-0001", false) != nullptr);
 }
 
+TEST_CASE("titles list the documents a reference can point at, in number order") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/子目录/T-0002.md", test::task("T-0002"));
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    dir.write("tasks/会议记录.md", test::task("会议记录"));
+    dir.write("tasks/X-0003.md", test::task("X-0003"));
+
+    Library library(dir.path);
+
+    // 文件名不合规、前缀不对的文档引用不了，不在候选值里。
+    const auto titles = library.titles("tasks", false);
+    REQUIRE(titles.size() == 2);
+    CHECK(titles[0]->id == "T-0001");
+    CHECK(titles[0]->title == "任务 T-0001");
+    CHECK(titles[1]->id == "T-0002");
+    CHECK_THROWS_AS(library.titles("nope", false), tickink::Error);
+}
+
+TEST_CASE("a folder named after a missing document is a warning, not a lock") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0005/T-0001.md", test::task("T-0001"));
+    dir.write("tasks/分组/T-0002.md", test::task("T-0002"));
+    dir.write("tasks/M-0007/T-0003.md", test::task("T-0003"));
+    dir.write("tasks/T-0008.md", test::task("T-0008"));
+    dir.write("tasks/T-0008/T-0004.md", test::task("T-0004"));
+    Library library(dir.path);
+
+    const auto countWarnings = [](Library& lib) {
+        std::size_t count = 0;
+        for (const Issue& issue : lib.info(true).issues) {
+            if (issue.code == issue_code::kDocParentMissing) ++count;
+        }
+        return count;
+    };
+
+    // T-0005 这一篇不在了，它的文件夹里还有子项。普通名字和别的前缀的文件夹不是哪一篇的子项，不报；
+    // T-0008 的子项文件夹旁边有 T-0008.md，也不报。
+    const LibraryInfo info = library.info(true);
+    REQUIRE(info.collections.size() == 1);
+    const Issue* missing = find(info.issues, issue_code::kDocParentMissing);
+    REQUIRE(missing != nullptr);
+    CHECK_FALSE(missing->isError());
+    CHECK(missing->file == "tasks/T-0005");
+    CHECK(param(*missing, "folder") == "T-0005");
+    CHECK(param(*missing, "parent") == "T-0005");
+    CHECK(countWarnings(library) == 1);
+    // 挂在集合上，但只是警告：集合不因此只读，里面的文档照常能改。
+    CHECK_FALSE(info.collections[0].configError);
+    CHECK(find(info.collections[0].issues, issue_code::kDocParentMissing) != nullptr);
+    CHECK(library.document("T-0001", false)->editable);
+
+    // 编号重复也报：分不清这个文件夹是哪一篇的。
+    dir.write("tasks/elsewhere/T-0008.md", test::task("T-0008"));
+    CHECK(countWarnings(library) == 2);
+
+    // 那一篇回来了就不再报。
+    dir.remove("tasks/elsewhere/T-0008.md");
+    dir.write("tasks/T-0005.md", test::task("T-0005"));
+    CHECK(countWarnings(library) == 0);
+}
+
 TEST_CASE("collection configuration errors make the collection read-only") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);
@@ -299,6 +362,156 @@ TEST_CASE("collection configuration errors make the collection read-only") {
     CHECK_FALSE(library.document("D-0001", false)->editable);
     CHECK_FALSE(library.document("T-0001", false)->editable);
     CHECK(named(info, "logs")->docCount == 0);
+}
+
+namespace {
+
+const CollectionDef* collectionNamed(const LibraryInfo& info, const std::string& name) {
+    for (const CollectionDef& collection : info.collections) {
+        if (collection.name == name) return &collection;
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+TEST_CASE("how a collection numbers its documents is written in its yaml") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    // 不写新键：前缀加四位序号，和原来一样。
+    dir.write("plain/collection.yaml", "type: task\nidPrefix: REQ\n");
+    // 编号带上所在的文件夹，序号三位。
+    dir.write("design/collection.yaml",
+              "type: task\nidPrefix: REQ-SYS\nidFormat: \"{prefix}-{folder}-{number}\"\nidWidth: 3\n");
+    // 格式不是那两种写法，位数不是整数。
+    dir.write("odd/collection.yaml", "type: task\nidPrefix: O\nidFormat: \"{prefix}_{number}\"\nidWidth: three\n");
+    // 带引号的是字符串，不当数字用。
+    dir.write("quoted/collection.yaml", "type: task\nidPrefix: Q\nidWidth: \"3\"\n");
+    // 超出范围。
+    dir.write("wide/collection.yaml", "type: task\nidPrefix: W\nidWidth: 13\n");
+
+    Library library(dir.path);
+    const LibraryInfo info = library.info(false);
+
+    REQUIRE(collectionNamed(info, "plain") != nullptr);
+    CHECK(collectionNamed(info, "plain")->idWidth == 4);
+    CHECK_FALSE(collectionNamed(info, "plain")->idFromFolder);
+    CHECK_FALSE(collectionNamed(info, "plain")->configError);
+
+    REQUIRE(collectionNamed(info, "design") != nullptr);
+    CHECK(collectionNamed(info, "design")->idWidth == 3);
+    CHECK(collectionNamed(info, "design")->idFromFolder);
+    CHECK_FALSE(collectionNamed(info, "design")->configError);
+
+    REQUIRE(collectionNamed(info, "odd") != nullptr);
+    CHECK(collectionNamed(info, "odd")->configError);
+    const Issue* format = find(collectionNamed(info, "odd")->issues, issue_code::kCollectionFormatInvalid);
+    REQUIRE(format != nullptr);
+    CHECK(param(*format, "value") == "{prefix}_{number}");
+    const Issue* width = find(collectionNamed(info, "odd")->issues, issue_code::kCollectionWidthInvalid);
+    REQUIRE(width != nullptr);
+    CHECK(param(*width, "value") == "three");
+    for (const char* name : {"quoted", "wide"}) {
+        REQUIRE(collectionNamed(info, name) != nullptr);
+        CHECK(collectionNamed(info, name)->configError);
+        CHECK(find(collectionNamed(info, name)->issues, issue_code::kCollectionWidthInvalid) != nullptr);
+    }
+}
+
+TEST_CASE("a number belongs to the collection by its prefix and has at least idWidth digits") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    // 四位的集合里三位不够，不算编号。
+    dir.write("tasks/T-12.md", test::task("T-12"));
+    dir.write("requirements/collection.yaml",
+              "type: task\nidPrefix: REQ\nidFormat: \"{prefix}-{folder}-{number}\"\nidWidth: 3\n");
+    // 文件夹进了编号。编号在新建时定，之后挪动不改：放在别的文件夹里也照常认。
+    dir.write("requirements/SYS/SW/SECURITY/REQ-SYS-SW-SECURITY-001.md", test::task("REQ-SYS-SW-SECURITY-001"));
+    dir.write("requirements/REQ-002.md", test::task("REQ-002"));
+    dir.write("requirements/elsewhere/REQ-002-001.md", test::task("REQ-002-001"));  // 子项的编号
+    dir.write("requirements/REQ-0001.md", test::task("REQ-0001"));                  // 位数是下限，多了也合法
+    // 位数不够。
+    dir.write("requirements/REQ-01.md", test::task("REQ-01"));
+    // 前缀不是这个集合的。
+    dir.write("requirements/SYS/T-0007.md", test::task("T-0007"));
+    // 以编号命名、却没有那一篇的文件夹是“缺上级”；位数不够的名字只是分组文件夹。
+    dir.write("requirements/REQ-009/REQ-010.md", test::task("REQ-010"));
+    dir.write("requirements/REQ-02/REQ-011.md", test::task("REQ-011"));
+
+    Library library(dir.path);
+    const DocumentData& shortInTasks = *library.document("~tasks/T-12.md", false);
+    CHECK(shortInTasks.number.empty());
+    const Issue* tooShort = find(shortInTasks.issues, issue_code::kDocIdInvalid);
+    REQUIRE(tooShort != nullptr);
+    CHECK(param(*tooShort, "width") == "4");
+
+    CHECK(library.document("REQ-002", false) != nullptr);
+    CHECK(library.document("REQ-0001", false) != nullptr);
+    CHECK(library.document("REQ-SYS-SW-SECURITY-001", false)->folder == "SYS/SW/SECURITY");
+    CHECK(library.document("REQ-002-001", false)->folder == "elsewhere");
+    CHECK(find(library.document("~requirements/REQ-01.md", false)->issues, issue_code::kDocIdInvalid) != nullptr);
+    const Issue* mismatch =
+        find(library.document("~requirements/SYS/T-0007.md", false)->issues, issue_code::kDocPrefixMismatch);
+    REQUIRE(mismatch != nullptr);
+    CHECK(param(*mismatch, "expected") == "REQ");
+    CHECK(param(*mismatch, "actual") == "T");
+
+    const LibraryInfo info = library.info(false);
+    int missingParents = 0;
+    for (const Issue& issue : info.issues) {
+        if (issue.code == issue_code::kDocParentMissing) ++missingParents;
+    }
+    CHECK(missingParents == 1);
+    REQUIRE(collectionNamed(info, "requirements") != nullptr);
+    const Issue* parent = find(collectionNamed(info, "requirements")->issues, issue_code::kDocParentMissing);
+    REQUIRE(parent != nullptr);
+    CHECK(param(*parent, "parent") == "REQ-009");
+}
+
+TEST_CASE("the same number in two paddings is one number") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("requirements/collection.yaml", "type: task\nidPrefix: REQ\nidWidth: 3\n");
+    dir.write("requirements/REQ-001.md", test::task("REQ-001"));
+    dir.write("requirements/REQ-0001.md", test::task("REQ-0001"));
+
+    Library library(dir.path);
+    // 两篇都标成重复，各用各的路径型 id。
+    for (const char* path : {"~requirements/REQ-001.md", "~requirements/REQ-0001.md"}) {
+        const DocumentData& doc = *library.document(path, false);
+        CHECK(doc.number.empty());
+        CHECK(find(doc.issues, issue_code::kDocIdDuplicate) != nullptr);
+    }
+    CHECK_THROWS_AS(library.document("REQ-001", false), tickink::Error);
+}
+
+TEST_CASE("a collection whose numbers include folders cannot have another collection's prefix under its own") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("requirements/collection.yaml",
+              "type: task\nidPrefix: REQ\nidFormat: \"{prefix}-{folder}-{number}\"\n");
+    // 前缀落在 REQ 底下：两边会建出同一个编号，两个集合都报。
+    dir.write("design/collection.yaml", "type: task\nidPrefix: REQ-SYS\n");
+    // 只是开头相同、没在连字符上分开的不算。
+    dir.write("req2/collection.yaml", "type: task\nidPrefix: REQ2\n");
+
+    Library library(dir.path);
+    const LibraryInfo info = library.info(false);
+    for (const char* name : {"requirements", "design"}) {
+        REQUIRE(collectionNamed(info, name) != nullptr);
+        CHECK(collectionNamed(info, name)->configError);
+        CHECK(find(collectionNamed(info, name)->issues, issue_code::kCollectionPrefixOverlap) != nullptr);
+    }
+    const Issue* under =
+        find(collectionNamed(info, "requirements")->issues, issue_code::kCollectionPrefixOverlap);
+    REQUIRE(under != nullptr);
+    CHECK(param(*under, "other") == "design");
+    const Issue* above = find(collectionNamed(info, "design")->issues, issue_code::kCollectionPrefixOverlap);
+    REQUIRE(above != nullptr);
+    CHECK(param(*above, "other") == "requirements");
+    REQUIRE(collectionNamed(info, "req2") != nullptr);
+    CHECK_FALSE(collectionNamed(info, "req2")->configError);
 }
 
 TEST_CASE("a type file with errors makes the collections that use it read-only") {

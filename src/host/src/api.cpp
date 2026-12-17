@@ -5,6 +5,7 @@
 #include <string>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -228,11 +229,99 @@ void handleCreate(const httplib::Request& req, httplib::Response& res, Library& 
     }
     const auto fields = parseFields(fieldsJson != body.end() ? *fieldsJson : nlohmann::json::object(), false);
 
+    // 正文可以不带：不带时取类型的 bodyTemplate。带了就整篇用它，草稿保存下来的正文走这条路。
+    std::optional<std::string> text;
+    if (const auto given = body.find("body"); given != body.end() && !given->is_null()) {
+        if (!given->is_string()) throwError(errors::kBadRequest, "'body' must be a string", {{"param", "body"}});
+        text = given->get<std::string>();
+    }
+
     const std::string folder = req.get_param_value("folder");
     if (!folder.empty()) requireUtf8(folder, "folder");
 
-    const Library::DocumentContent created = library.create(requireParam(req, "name"), folder, fields);
+    const Library::DocumentContent created = library.create(requireParam(req, "name"), folder, fields, text);
     sendJson(res, 201, documentToJson(created, normalizeLanguage(req.get_param_value("lang")), false));
+}
+
+// 新建一层子文件夹。参数都在查询串里，请求体不读。已经在了的文件夹也返回 201。
+void handleCreateFolder(const httplib::Request& req, httplib::Response& res, Library& library) {
+    const std::string created = library.createFolder(requireParam(req, "name"), requireParam(req, "folder"));
+    sendJson(res, 201, nlohmann::json({{"path", created}}));
+}
+
+// JSON 递归转成配置值：views 这种嵌套的结构整段交给库。数字和布尔写出来就是它们的字面量。
+ConfigValue jsonToConfig(const nlohmann::ordered_json& value) {
+    if (value.is_object()) {
+        ConfigValue out;
+        out.kind = ConfigValue::Kind::Mapping;
+        for (auto entry = value.begin(); entry != value.end(); ++entry) {
+            out.mapping.emplace_back(entry.key(), jsonToConfig(entry.value()));
+        }
+        return out;
+    }
+    if (value.is_array()) {
+        ConfigValue out;
+        out.kind = ConfigValue::Kind::Sequence;
+        for (const nlohmann::ordered_json& item : value) out.sequence.push_back(jsonToConfig(item));
+        return out;
+    }
+    if (value.is_null()) return ConfigValue();
+    if (value.is_string()) return ConfigValue::makeScalar(value.get<std::string>(), ScalarStyle::Plain, -1);
+    return ConfigValue::makeScalar(value.dump(), ScalarStyle::Plain, -1);
+}
+
+// 新建集合。views 归呈现管，由请求原样带进来：这里用保序的 JSON 读，写出来的文件里键的顺序和请求一致。
+void handleCreateCollection(const httplib::Request& req, httplib::Response& res, Library& library) {
+    const nlohmann::ordered_json body = nlohmann::ordered_json::parse(req.body, nullptr, false);
+    if (body.is_discarded() || !body.is_object()) {
+        throwError(errors::kBadRequest, "the request body must be a JSON object");
+    }
+    const auto requiredString = [&](const char* key) {
+        const auto found = body.find(key);
+        if (found == body.end() || !found->is_string()) {
+            throwError(errors::kBadRequest, std::string("'") + key + "' must be a string", {{"param", key}});
+        }
+        return found->get<std::string>();
+    };
+    const auto optionalString = [&](const char* key) {
+        const auto found = body.find(key);
+        if (found == body.end() || found->is_null()) return std::string();
+        if (!found->is_string()) {
+            throwError(errors::kBadRequest, std::string("'") + key + "' must be a string", {{"param", key}});
+        }
+        return found->get<std::string>();
+    };
+
+    Library::NewCollection spec;
+    spec.name = requiredString("name");
+    spec.typeName = requiredString("type");
+    spec.idPrefix = requiredString("idPrefix");
+    spec.defaultView = optionalString("defaultView");
+    if (const auto width = body.find("idWidth"); width != body.end() && !width->is_null()) {
+        if (!width->is_number_integer()) throwError(errors::kBadRequest, "'idWidth' must be an integer", {{"param", "idWidth"}});
+        spec.idWidth = width->get<int>();
+    }
+    // 库只记编号带不带文件夹。格式在这里对一遍：写错了不让它悄悄变成不带。
+    if (const auto format = body.find("idFormat"); format != body.end() && !format->is_null()) {
+        std::vector<std::string> parts;
+        if (format->is_array()) {
+            for (const nlohmann::ordered_json& part : *format) {
+                if (!part.is_string()) throwError(errors::kBadRequest, "'idFormat' must be a list of strings", {{"param", "idFormat"}});
+                parts.push_back(part.get<std::string>());
+            }
+        }
+        if (parts == std::vector<std::string>{"prefix", "folder", "number"}) spec.idFromFolder = true;
+        else if (parts != std::vector<std::string>{"prefix", "number"}) {
+            throwError(errors::kBadRequest, "'idFormat' must be [prefix, number] or [prefix, folder, number]",
+                       {{"param", "idFormat"}});
+        }
+    }
+    const auto views = body.find("views");
+    if (views == body.end()) throwError(errors::kBadRequest, "'views' is required", {{"param", "views"}});
+    spec.views = jsonToConfig(*views);
+
+    const std::string name = library.createCollection(spec);
+    sendJson(res, 201, nlohmann::json({{"name", name}}));
 }
 
 void handlePatch(const httplib::Request& req, httplib::Response& res, Library& library) {
@@ -341,8 +430,9 @@ int httpStatusFor(std::string_view errorCode) {
     if (errorCode == kPayloadTooLarge) return 413;
     if (errorCode == kFileTypeNotAllowed) return 415;
     if (errorCode == kDocInvalid || errorCode == kEncodingError || errorCode == kRenderError) return 422;
-    // 配置有错误、文档只读、rev 不一致：请求本身没问题，是现在的状态不让写。
-    if (errorCode == kConfigInvalid || errorCode == kDocNotEditable || errorCode == kRevConflict) {
+    // 配置有错误、文档只读、rev 不一致、新建集合撞了别人的前缀：请求本身没问题，是现在的状态不让写。
+    if (errorCode == kConfigInvalid || errorCode == kCollectionPrefixTaken || errorCode == kDocNotEditable ||
+        errorCode == kRevConflict) {
         return 409;
     }
     if (errorCode == kInternal || errorCode == kWriteFailed) return 500;
@@ -391,6 +481,14 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
             handleCreate(req, res, library);
             return;
         }
+        if (req.method == "POST" && req.path == "/api/collection/folders") {
+            handleCreateFolder(req, res, library);
+            return;
+        }
+        if (req.method == "POST" && req.path == "/api/collections") {
+            handleCreateCollection(req, res, library);
+            return;
+        }
         if (req.method == "POST" && req.path == "/api/files") {
             handleUpload(req, res, library);
             return;
@@ -422,6 +520,13 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
             sendJson(res, 200, out);
         } else if (path == "/api/collection") {
             sendJson(res, 200, toJson(library.collection(requireParam(req, "name"), refresh), lang));
+        } else if (path == "/api/collection/titles") {
+            // 引用字段的候选值：只有编号和标题，一次取全。
+            nlohmann::json out = nlohmann::json::array();
+            for (const auto& doc : library.titles(requireParam(req, "name"), refresh)) {
+                out.push_back({{"id", doc->id}, {"title", doc->title}});
+            }
+            sendJson(res, 200, std::move(out));
         } else if (path == "/api/collection/docs" || path == "/api/collection/facets") {
             const Query query = parseQuery(req);
             // 重扫最多一次：集合找不到时它来报错。之后的两步都走节流，沿用刚扫出来的那份快照。

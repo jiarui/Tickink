@@ -4,7 +4,7 @@
   "requiresApi": 1,
   "label": { "zh-CN": "任务追踪", "en": "Tasks" },
   "prefix": "/tasks",
-  "views": ["table", "kanban"],
+  "views": ["table", "kanban", "tree"],
   "default": true,
   "seed": "seed"
 }

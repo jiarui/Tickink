@@ -1,0 +1,51 @@
+# 需求的种子文件。tickink init 会把它拷进知识库，已有文件不覆盖。
+# 不带 bodyTemplate，小节由 sections 声明：编辑器里各有一栏，写了内容才写进正文。
+label: { zh-CN: 需求, en: Requirement }
+sections: [背景与目标, 验收标准, 评审记录]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
+    # 引用字段下拉框底部“新建…”的表单不问标题，缺的标题先填这个占位值。
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+  # 状态只管需求自己的生命周期。做到哪一步从任务上看：任务用 requirement 字段指向需求，
+  # 打开一条需求，正文下面的“被引用”里列出它的任务和状态分布。
+  state:
+    type: enum
+    values: [draft, reviewing, accepted, released, rejected]
+    default: draft
+    labels:
+      draft: { zh-CN: 草稿, en: Draft }
+      reviewing: { zh-CN: 评审中, en: In review }
+      accepted: { zh-CN: 已确认, en: Accepted }
+      released: { zh-CN: 已上线, en: Released }
+      rejected: { zh-CN: 不做, en: Rejected }
+    label: { zh-CN: 状态, en: State }
+  priority:
+    type: enum
+    values: [low, medium, high, urgent]
+    default: medium
+    labels:
+      low: { zh-CN: 低, en: Low }
+      medium: { zh-CN: 中, en: Medium }
+      high: { zh-CN: 高, en: High }
+      urgent: { zh-CN: 紧急, en: Urgent }
+    label: { zh-CN: 优先级, en: Priority }
+    # 需求多半是在任务里就地新建的，建好之后不打开它：新建的表单里至少要问一项，任务里的“新建需求…”才出现。
+    ask: true
+  # 来源和提出人是字符串列表，文件里写成 [a, b]，单个值也算一项。
+  source:
+    type: strings
+    label: { zh-CN: 来源, en: Source }
+  requester:
+    type: strings
+    label: { zh-CN: 提出人, en: Requested by }
+  # 目标版本就是一个带日期的目标，用的是里程碑。
+  milestone:
+    type: ref
+    of: milestone
+    label: { zh-CN: 目标版本, en: Target }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

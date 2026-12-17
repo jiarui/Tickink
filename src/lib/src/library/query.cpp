@@ -463,4 +463,16 @@ Facets Library::facets(const Query& query, bool refresh) {
     return out;
 }
 
+std::vector<std::shared_ptr<const DocumentData>> Library::titles(const std::string& name, bool refresh) {
+    const std::shared_ptr<const LibraryState> state = fresh(refresh);
+    requireCollection(*state, name);
+
+    const auto [begin, end] = collectionRange(*state, name);
+    std::vector<std::shared_ptr<const DocumentData>> out;
+    for (std::size_t i = begin; i < end; ++i) {
+        if (!state->docs[i]->number.empty()) out.push_back(state->docs[i]);
+    }
+    return out;
+}
+
 }  // namespace tickink

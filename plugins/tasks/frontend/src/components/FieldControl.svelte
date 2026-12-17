@@ -138,17 +138,25 @@
     {#if createLabel !== undefined}<option value={createOptionValue}>{createLabel}</option>{/if}
   </select>
 {:else if field.type === 'ref'}
-  <input
-    type="text"
-    id={inputId}
-    {disabled}
-    value={text}
-    list={suggestions.length > 0 ? listId : undefined}
-    oninput={(event) => {
-      typed(event.currentTarget.value === '' ? null : event.currentTarget.value);
-      onSuggest?.(event.currentTarget.value);
-    }}
-  />
+  <!-- 候选值太多时没有下拉框，“新建…”是输入框旁边的一个按钮。 -->
+  <span class="ref-input">
+    <input
+      type="text"
+      id={inputId}
+      {disabled}
+      value={text}
+      list={suggestions.length > 0 ? listId : undefined}
+      oninput={(event) => {
+        typed(event.currentTarget.value === '' ? null : event.currentTarget.value);
+        onSuggest?.(event.currentTarget.value);
+      }}
+    />
+    {#if createLabel !== undefined}
+      <button type="button" class="button ghost small" disabled={disabled} onclick={() => onCreate?.()}>
+        {createLabel}
+      </button>
+    {/if}
+  </span>
   {#if suggestions.length > 0}
     <datalist id={listId}>
       {#each suggestions as suggestion (suggestion.value)}

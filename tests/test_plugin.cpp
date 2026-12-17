@@ -50,7 +50,7 @@ TEST_CASE("the tasks plugin's manifest and seed load cleanly") {
     CHECK(tasks->version == host::kTickinkVersion);
     CHECK(tasks->prefix == "/tasks");
     CHECK(tasks->isDefault);
-    CHECK(tasks->views == std::vector<std::string>{"table", "kanban"});
+    CHECK(tasks->views == std::vector<std::string>{"table", "kanban", "tree"});
     CHECK(tasks->seed == dir.file("plugins/tasks/seed"));
 
     // 种子拷进知识库，和 tickink init 一样是整棵目录：类型和集合都要没有错误。
@@ -60,12 +60,14 @@ TEST_CASE("the tasks plugin's manifest and seed load cleanly") {
     Library library(dir.file("lib"));
     const LibraryInfo info = library.info(true);
     CHECK(info.issues.empty());
-    REQUIRE(info.collections.size() == 2);
+    REQUIRE(info.collections.size() == 3);
     const CollectionDef* tasksInfo = nullptr;
     const CollectionDef* milestones = nullptr;
+    const CollectionDef* requirements = nullptr;
     for (const CollectionDef& collection : info.collections) {
         if (collection.name == "tasks") tasksInfo = &collection;
         if (collection.name == "milestones") milestones = &collection;
+        if (collection.name == "requirements") requirements = &collection;
     }
     REQUIRE(tasksInfo != nullptr);
     CHECK_FALSE(tasksInfo->configError);
@@ -73,6 +75,15 @@ TEST_CASE("the tasks plugin's manifest and seed load cleanly") {
     REQUIRE(milestones != nullptr);
     CHECK_FALSE(milestones->configError);
     CHECK(milestones->idPrefix == "M");
+    REQUIRE(requirements != nullptr);
+    CHECK_FALSE(requirements->configError);
+    // 种子的需求按文件夹分层编号：REQ 加各级文件夹加三位序号。任务和里程碑照旧是前缀加四位序号。
+    CHECK(requirements->idPrefix == "REQ");
+    CHECK(requirements->idWidth == 3);
+    CHECK(requirements->idFromFolder);
+    CHECK(tasksInfo->idWidth == 4);
+    CHECK_FALSE(tasksInfo->idFromFolder);
+    CHECK(requirements->defaultView == "tree");
 
     const std::optional<TypeDef> type = library.type("task", false);
     REQUIRE(type.has_value());
@@ -100,6 +111,11 @@ TEST_CASE("the tasks plugin's manifest and seed load cleanly") {
     REQUIRE(depends != nullptr);
     CHECK(depends->type == FieldType::Refs);
     CHECK(depends->of == std::optional<std::string>("task"));
+    // 任务用单个引用指向需求，和里程碑一样。
+    const FieldDef* requirement = type->field("requirement");
+    REQUIRE(requirement != nullptr);
+    CHECK(requirement->type == FieldType::Ref);
+    CHECK(requirement->of == std::optional<std::string>("requirement"));
     // 新建的提示写在字段上：任务的标题缺值时先占位，建好之后焦点落在它上面。
     REQUIRE(type->field("title")->placeholder.has_value());
     CHECK(type->field("title")->placeholder->resolve("en") == std::optional<std::string>("Untitled"));
@@ -116,4 +132,19 @@ TEST_CASE("the tasks plugin's manifest and seed load cleanly") {
     CHECK(milestoneType->field("title")->focus);
     REQUIRE(milestoneType->field("title")->placeholder.has_value());
     CHECK(milestoneType->field("due")->ask);
+
+    // 需求：状态只管需求自己的生命周期，五个取值；目标版本就是里程碑；优先级在新建的表单里问，
+    // 不然在任务里就地新建需求时没有要问的字段。
+    const std::optional<TypeDef> requirementType = library.type("requirement", false);
+    REQUIRE(requirementType.has_value());
+    CHECK(requirementType->valid());
+    CHECK(requirementType->issues.empty());
+    CHECK(requirementType->field("updated") == nullptr);
+    CHECK(requirementType->sections == std::vector<std::string>{"背景与目标", "验收标准", "评审记录"});
+    const FieldDef* state = requirementType->field("state");
+    REQUIRE(state != nullptr);
+    CHECK(state->values == std::vector<std::string>{"draft", "reviewing", "accepted", "released", "rejected"});
+    CHECK(requirementType->field("priority")->ask);
+    REQUIRE(requirementType->field("milestone") != nullptr);
+    CHECK(requirementType->field("milestone")->of == std::optional<std::string>("milestone"));
 }

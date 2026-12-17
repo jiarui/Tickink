@@ -23,15 +23,32 @@ export const zhCN = {
   },
   home: {
     title: '集合',
-    empty: '这个知识库还没有集合。先在命令行运行 tickink init。',
+    empty: '这个知识库还没有集合。运行 tickink init 拷入种子，或者点“新建集合”。',
     count: (n: number) => `${formatCount(n, 'zh-CN')} 篇文档`,
     configError: '配置错误',
     problems: '配置问题',
     missing: '知识库读不到。',
   },
+  newCollection: {
+    title: '新建集合',
+    name: '名字',
+    type: '类型',
+    prefix: '编号前缀',
+    format: '编号格式',
+    formatPlain: '前缀加序号（T-0001）',
+    formatFolder: '前缀加文件夹加序号（REQ-SYS-SW-SECURITY-001）',
+    width: '序号位数',
+    badName: '名字是知识库根目录下的一个文件夹名：不能以点开头、不能带斜杠，也不能叫 types 或 files。',
+    badType: '选一个类型。',
+    badPrefix: '前缀用大写字母开头，后面是大写字母、数字或连字符，最多 32 个字符。',
+    badWidth: '序号位数是 1 到 12 的整数。',
+    noTypes: '类型读不到，暂时不能新建集合。',
+  },
   list: {
     newDoc: '新建',
     search: '搜索标题或编号',
+    // 取值太多、出不了一行筛选片的引用字段：先在这里搜，再从结果里点选。
+    searchRef: (label: string) => `搜索${label}`,
     tags: '标签',
     folder: '子文件夹',
     allFolders: '全部',
@@ -87,6 +104,16 @@ export const zhCN = {
     delete: '删除',
     deleteTitle: '删除这篇文档？',
     deleteBody: '删除后应用里无法撤销。删除前的内容会在 .tickink/backup/ 里留一份，其余靠你自己的备份。',
+    // 这一篇还有子项（放在和它同名的文件夹里）时用这一句。
+    deleteBodyWithChildren: (n: string) =>
+      `它还有 ${n} 篇子项。删除后这些子项就没有上级了，树里会标成“缺上级”。删除后应用里无法撤销，删除前的内容会在 .tickink/backup/ 里留一份，其余靠你自己的备份。`,
+    // 被引用：正文下面按组列出引用这一篇的文档。
+    referrers: {
+      title: '被引用',
+      group: (type: string, field: string) => `${type} · ${field}`,
+      none: (type: string) => `还没有${type}指向这一篇。`,
+      create: (type: string) => `新建${type}`,
+    },
     confirmDelete: '删除',
     cancel: '取消',
     noTitle: '无标题',
@@ -94,6 +121,15 @@ export const zhCN = {
     body: '正文',
     emptyBody: '正文是空的',
     saveNow: '立即保存',
+    // 草稿：点“新建”先开一篇不落盘的文档，点“保存”才建文件。
+    draftOf: (label: string) => `新${label}`,
+    unsaved: '还没有保存',
+    save: '保存',
+    creating: '正在创建…',
+    discardTitle: '放弃这篇还没保存的文档？',
+    discardBody: '它还没有写进文件，离开之后填的内容就没了。',
+    discard: '放弃',
+    keepEditing: '继续编辑',
     attach: '添加文件',
     loading: '载入中…',
     missing: '这篇文档不存在，可能已经被删除了。',
@@ -131,6 +167,25 @@ export const zhCN = {
     sort: '排序',
     defaultOrder: '默认顺序',
     addHere: '在这一列新建',
+  },
+  tree: {
+    actions: '树的操作',
+    collapseAll: '全部收起',
+    expand: (title: string) => `展开 ${title}`,
+    collapse: (title: string) => `收起 ${title}`,
+    addChild: '新建子项',
+    // 树里新建文件夹：问完名字开一篇放进它的草稿，保存时才建文件夹。
+    newFolder: '新建文件夹',
+    folderName: '文件夹名',
+    folderNameEmpty: '填一个文件夹名',
+    folderNameReserved: '文件夹名不能以点开头，也不能带斜杠',
+    folderNamePlain: '这个集合的编号带文件夹名，文件夹只能用大写字母和数字，最多 32 个',
+    // 子树里的篇数。
+    children: (n: number) => `子树里有 ${formatCount(n, 'zh-CN')} 篇`,
+    orphan: '缺上级',
+    orphanHint: '这个文件夹以一篇文档的编号命名，旁边却没有那一篇；放在里面的文档没有上级。',
+    // 带筛选时命中的太多，树里只放进了前面一部分。
+    tooMany: (shown: string, total: string) => `命中的文档有 ${total} 篇，树里只放了前 ${shown} 篇。`,
   },
   settings: {
     title: '设置',
@@ -195,12 +250,13 @@ export const zhCN = {
     title: (label: string) => `新建${label}`,
     submit: '创建',
     cancel: '取消',
-    failed: '新建失败',
     required: '请填写必填的字段',
     refOption: (label: string) => `新建${label}…`,
   },
   upload: {
     hint: '粘贴图片、拖入文件，或点这里选择',
+    // 草稿还没有文件，附件没处放。
+    draftHint: '保存之后才能插入附件',
     failed: '上传失败',
     tooLarge: '文件超过 20 MB',
     unsupported: '这种文件不能上传',
@@ -212,6 +268,7 @@ export const zhCN = {
     COLLECTION_NOT_FOUND: (p) => `集合不存在：${p.collection ?? ''}`,
     DOC_NOT_FOUND: (p) => `文档不存在：${p.id ?? ''}`,
     CONFIG_INVALID: (p) => `${p.collection ?? p.type ?? '配置'}有错误，现在不能写入。`,
+    COLLECTION_PREFIX_TAKEN: (p) => `编号前缀 ${p.prefix ?? ''} 已经被集合 ${p.collection ?? '另一个集合'} 用了。`,
     DOC_INVALID: () => '文档校验不通过，文件没有写入。',
     DOC_NOT_EDITABLE: () => '这篇文档在应用里只读。',
     REV_CONFLICT: () => '文件已在别处被修改。',
@@ -271,6 +328,11 @@ export const zhCN = {
     COLLECTION_PREFIX_MISSING: () => '没有写 idPrefix',
     COLLECTION_PREFIX_INVALID: (p) => `编号前缀不合法：${p.prefix ?? ''}`,
     COLLECTION_PREFIX_DUPLICATE: (p) => `编号前缀和 ${p.other ?? '另一个集合'} 相同：${p.prefix ?? ''}`,
+    COLLECTION_PREFIX_OVERLAP: (p) =>
+      `编号前缀 ${p.prefix ?? ''} 和 ${p.other ?? '另一个集合'} 的前缀重叠：带文件夹的编号会把另一个集合的编号也认成自己的`,
+    COLLECTION_FORMAT_INVALID: (p) =>
+      `idFormat 不合法：${p.value ?? ''}。只能是 "{prefix}-{number}" 或 "{prefix}-{folder}-{number}"`,
+    COLLECTION_WIDTH_INVALID: (p) => `idWidth 不合法：${p.value ?? ''}，要是不写，默认 4`,
     COLLECTION_STORAGE_UNKNOWN: (p) => `存储后端没有注册：${p.storage ?? ''}`,
     COLLECTION_RENDER_INVALID: () => 'render.rawHtml 不是布尔值',
     DOC_READ_FAILED: () => '文件读不出来',
@@ -287,11 +349,17 @@ export const zhCN = {
     DOC_TYPE_MISMATCH: (p) => `type 和集合不一致：应为 ${p.expected ?? ''}，实际是 ${p.actual ?? ''}`,
     DOC_FIELD_REQUIRED: (p) => `缺少必填字段：${p.field ?? ''}`,
     DOC_FIELD_INVALID: (p) => `字段 ${p.field ?? ''} 的值不符合类型${p.type ? `（${p.type}）` : ''}`,
-    DOC_ID_INVALID: (p) => `文件名不是编号：${p.name ?? ''}，要到应用外改名`,
-    DOC_PREFIX_MISMATCH: (p) => `文件名前缀和集合不一致：应为 ${p.expected ?? ''}，实际是 ${p.actual ?? ''}`,
+    // 序号不够集合的 idWidth 位时带上 width。
+    DOC_ID_INVALID: (p) =>
+      p.width === undefined
+        ? `文件名不是编号：${p.name ?? ''}，要到应用外改名`
+        : `序号不够 ${p.width} 位：${p.name ?? ''}，要到应用外改名`,
+    DOC_PREFIX_MISMATCH: (p) => `文件名的前缀不属于这个集合：应以 ${p.expected ?? ''} 开头，实际是 ${p.actual ?? ''}`,
     DOC_ID_DUPLICATE: (p) => `编号重复：${p.id ?? ''}`,
     DOC_REF_NOT_FOUND: (p) => `字段 ${p.field ?? ''} 指向的编号不存在：${p.ref ?? ''}`,
     DOC_KEY_UNDECLARED: (p) => `类型没有声明这个键：${p.key ?? ''}`,
+    DOC_PARENT_MISSING: (p) =>
+      `文件夹 ${p.folder ?? ''} 以编号 ${p.parent ?? ''} 命名，但没有这个编号的文档；放在里面的文档没有上级。`,
     LINK_UNAVAILABLE: (p) => `链接指向的东西取不到：${p.target ?? ''}`,
   } satisfies Record<IssueCode, (p: CodeParams) => string>,
   views: {
@@ -309,8 +377,8 @@ export const zhCN = {
     VIEW_ORDER_INVALID: (p) => `看板 ${p.id ?? ''} 的 order 必须是取值列表`,
     VIEW_ORDER_UNKNOWN: (p) => `看板 ${p.id ?? ''} 的 order 里有未知取值：${p.value ?? ''}`,
     VIEW_ORDER_DUPLICATE: (p) => `看板 ${p.id ?? ''} 的 order 里有重复：${p.value ?? ''}`,
-    VIEW_SHOW_INVALID: (p) => `看板 ${p.id ?? ''} 的 show 必须是字段列表`,
-    VIEW_SHOW_UNKNOWN: (p) => `看板 ${p.id ?? ''} 的 show 里有未知字段：${p.field ?? ''}`,
+    VIEW_SHOW_INVALID: (p) => `视图 ${p.id ?? ''} 的 show 必须是字段列表`,
+    VIEW_SHOW_UNKNOWN: (p) => `视图 ${p.id ?? ''} 的 show 里有未知字段：${p.field ?? ''}`,
     VIEW_COLOR_INVALID: (p) =>
       `看板 ${p.id ?? ''} 的 colors 里有不认识的项：${p.entry ?? ''}。取值要在 groupBy 的取值表里，色调只能是 neutral、accent、ok、warn、danger。`,
     VIEW_LANE_INVALID: (p) =>

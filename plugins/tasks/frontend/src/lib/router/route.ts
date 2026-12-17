@@ -58,6 +58,10 @@ export interface OpenDoc {
   anchor: string;
 }
 
+// 一篇还没保存的草稿在地址上的记号：点“新建”先开草稿，保存才建文件（lib/state/draft.ts）。
+// 它撞不上任何真编号：编号一定带连字符，路径型 id 一定以 ~ 开头。
+export const draftId = 'new';
+
 export function docOf(search: string): OpenDoc | null {
   const params = new URLSearchParams(search);
   const id = params.get('doc');

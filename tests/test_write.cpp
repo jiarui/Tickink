@@ -149,6 +149,29 @@ TEST_CASE("create writes the first document with defaults and the body template"
     CHECK(raw.substr(updatedEnd) == "\n---\n## 描述\n");
 }
 
+TEST_CASE("create takes the body it is given instead of the type's template") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    Library library(dir.path);
+
+    // 正文给了就整篇用它，类型的模板不再出现；浏览器送来的 CRLF 按新文件的规矩写成 LF。
+    const Library::DocumentContent created =
+        library.create("tasks", "", {{"title", text("带正文")}}, std::string("## 描述\r\n\r\n第一行\r\n"));
+    CHECK(created.body == "## 描述\n\n第一行\n");
+    CHECK(dir.read("tasks/T-0001.md").ends_with("---\n## 描述\n\n第一行\n"));
+
+    // 空正文也算给了：文件到 frontmatter 的结尾为止。
+    CHECK(library.create("tasks", "", {{"title", text("空正文")}}, std::string()).data->path == "tasks/T-0002.md");
+    CHECK(dir.read("tasks/T-0002.md").ends_with("---\n"));
+
+    // 不是合法的 UTF-8 就不建，编号也不占。
+    const auto broken = catchError([&] { library.create("tasks", "", {{"title", text("坏")}}, std::string("a\xFF" "b")); });
+    REQUIRE(broken.has_value());
+    CHECK(broken->code == errors::kEncodingError);
+    CHECK_FALSE(std::filesystem::exists(dir.file("tasks/T-0003.md")));
+    CHECK(library.create("tasks", "", {{"title", text("好的")}}).data->id == "T-0003");
+}
+
 TEST_CASE("the next number is the largest existing one plus one") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);
@@ -236,6 +259,277 @@ TEST_CASE("create puts the document in the folder it was given") {
 
     CHECK(catchError([&] { library.create("tasks", "没有这个文件夹", {}); })->code == errors::kPathInvalid);
     CHECK(catchError([&] { library.create("tasks", "../escape", {}); })->code == errors::kPathInvalid);
+}
+
+TEST_CASE("a folder named after a document number keeps that number occupied") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    Library library(dir.path);
+
+    // 子项放在和父文档同名的文件夹里。父文档不在了，文件夹里的子项还在：这一号不能再分给别人，
+    // 否则新文档会认领这些子项。
+    dir.write("tasks/T-0003/T-0002.md", test::task("T-0002"));
+    CHECK(library.create("tasks", "", {{"title", text("新的")}}).data->id == "T-0004");
+
+    // 空文件夹不算：子项也删掉之后，文件夹树里没有它，编号回到“已有文档的最大号加一”。
+    dir.remove("tasks/T-0003/T-0002.md");
+    dir.write("tasks/T-0003/.keep", "");
+    library.remove("T-0004", library.document("T-0004", true)->rev);
+    CHECK(library.create("tasks", "", {{"title", text("再一个")}}).data->id == "T-0002");
+
+    // 别的前缀的文件夹不占号。
+    dir.write("tasks/M-0009/T-0005.md", test::task("T-0005"));
+    library.remove("T-0005", library.document("T-0005", true)->rev);
+    CHECK(library.create("tasks", "", {{"title", text("又一个")}}).data->id == "T-0003");
+}
+
+TEST_CASE("numbers are given under the prefix the folder adds") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("requirements/collection.yaml",
+              "type: task\nidPrefix: REQ\nidFormat: \"{prefix}-{folder}-{number}\"\nidWidth: 3\n");
+    Library library(dir.path);
+
+    // 集合根上只有前缀和序号，补到三位。
+    CHECK(library.create("requirements", "", {{"title", text("根")}}).data->id == "REQ-001");
+    CHECK(library.create("requirements", "", {{"title", text("根")}}).data->id == "REQ-002");
+
+    // 文件夹进了编号，每个前缀各数各的。
+    library.createFolder("requirements", "SYS");
+    library.createFolder("requirements", "SYS/SW");
+    library.createFolder("requirements", "SYS/SW/SECURITY");
+    library.createFolder("requirements", "SYS/HW");
+    CHECK(library.create("requirements", "SYS/SW/SECURITY", {{"title", text("安全")}}).data->id == "REQ-SYS-SW-SECURITY-001");
+    CHECK(library.create("requirements", "SYS/SW/SECURITY", {{"title", text("安全")}}).data->id == "REQ-SYS-SW-SECURITY-002");
+    CHECK(library.create("requirements", "SYS/HW", {{"title", text("硬件")}}).data->id == "REQ-SYS-HW-001");
+
+    // 子项接在上级的编号后面，子项的子项再接一级。
+    library.createFolder("requirements", "REQ-002");
+    CHECK(library.create("requirements", "REQ-002", {{"title", text("子")}}).data->id == "REQ-002-001");
+    library.createFolder("requirements", "REQ-002/REQ-002-001");
+    CHECK(library.create("requirements", "REQ-002/REQ-002-001", {{"title", text("孙")}}).data->id == "REQ-002-001-001");
+    // 子项文件夹里再分一组，从上级的编号接下去。
+    library.createFolder("requirements", "REQ-002/EXTRA");
+    CHECK(library.create("requirements", "REQ-002/EXTRA", {{"title", text("另一组")}}).data->id == "REQ-002-EXTRA-001");
+
+    // 进了编号的文件夹只能用大写字母和数字：中文不行，带连字符的也不行（那是子项文件夹的写法）。
+    library.createFolder("requirements", "官网改版");
+    const auto chinese = catchError([&] { library.create("requirements", "官网改版", {{"title", text("x")}}); });
+    REQUIRE(chinese.has_value());
+    CHECK(chinese->code == errors::kPathInvalid);
+    library.createFolder("requirements", "SW-UI");
+    const auto hyphen = catchError([&] { library.create("requirements", "SW-UI", {{"title", text("x")}}); });
+    REQUIRE(hyphen.has_value());
+    CHECK(hyphen->code == errors::kPathInvalid);
+    CHECK(std::filesystem::is_empty(dir.file("requirements/官网改版")));
+    CHECK(std::filesystem::is_empty(dir.file("requirements/SW-UI")));
+}
+
+TEST_CASE("idWidth is a floor, and a long fixed prefix works without folders") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("requirements/collection.yaml", "type: task\nidPrefix: REQ-SYS-SW-SECURITY\nidWidth: 3\n");
+    Library library(dir.path);
+
+    // 三位起步。
+    CHECK(library.create("requirements", "", {{"title", text("x")}}).data->id == "REQ-SYS-SW-SECURITY-001");
+    // 数过最大的三位数之后自然长一位。
+    dir.write("requirements/REQ-SYS-SW-SECURITY-999.md", test::task("REQ-SYS-SW-SECURITY-999"));
+    CHECK(library.create("requirements", "", {{"title", text("x")}}).data->id == "REQ-SYS-SW-SECURITY-1000");
+}
+
+TEST_CASE("a collection is created with a file the engine can read back") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    Library library(dir.path);
+
+    // 一份最小的视图配置，形状同种子：views 是映射的列表，行上的列表写在行内。
+    const auto views = [] {
+        ConfigValue table;
+        table.kind = ConfigValue::Kind::Mapping;
+        table.mapping.emplace_back("view", text("table"));
+        table.mapping.emplace_back("columns", strings({"id", "title"}));
+        ConfigValue list;
+        list.kind = ConfigValue::Kind::Sequence;
+        list.sequence.push_back(std::move(table));
+        return list;
+    };
+
+    Library::NewCollection spec;
+    spec.name = "requirements";
+    spec.typeName = "task";
+    spec.idPrefix = "REQ";
+    spec.idWidth = 3;
+    spec.idFromFolder = true;
+    spec.defaultView = "tree";
+    spec.views = views();
+
+    CHECK(library.createCollection(spec) == "requirements");
+    CHECK(dir.read("requirements/collection.yaml") ==
+          "type: task\n"
+          "idPrefix: REQ\n"
+          "idFormat: \"{prefix}-{folder}-{number}\"\n"
+          "idWidth: 3\n"
+          "defaultView: tree\n"
+          "views:\n"
+          "  - view: table\n"
+          "    columns: [id, title]\n");
+    // 新集合马上能用：编号按它的配置分配。
+    const CollectionDef created = library.collection("requirements", false);
+    CHECK_FALSE(created.configError);
+    CHECK(created.idFromFolder);
+    CHECK(created.defaultView == "tree");
+    CHECK(library.create("requirements", "", {{"title", text("x")}}).data->id == "REQ-001");
+
+    // 默认的编号方式照实写出来，位数是默认的、没有默认视图的就不写。单字母 N 在 YAML 1.1 里是布尔，所以带引号。
+    spec.name = "notes";
+    spec.idPrefix = "N";
+    spec.idWidth = 4;
+    spec.idFromFolder = false;
+    spec.defaultView = "";
+    CHECK(library.createCollection(spec) == "notes");
+    CHECK(dir.read("notes/collection.yaml") ==
+          "type: task\nidPrefix: \"N\"\nidFormat: \"{prefix}-{number}\"\nviews:\n  - view: table\n    columns: [id, title]\n");
+}
+
+TEST_CASE("creating a collection leaves nothing behind when it is refused") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    Library library(dir.path);
+
+    const auto views = [] {
+        ConfigValue table;
+        table.kind = ConfigValue::Kind::Mapping;
+        table.mapping.emplace_back("view", text("table"));
+        ConfigValue list;
+        list.kind = ConfigValue::Kind::Sequence;
+        list.sequence.push_back(std::move(table));
+        return list;
+    };
+    Library::NewCollection spec;
+    spec.typeName = "task";
+    spec.idPrefix = "REQ";
+    spec.views = views();
+
+    const auto refused = [&](std::string_view why, std::string_view code) {
+        const auto error = catchError([&] { library.createCollection(spec); });
+        INFO(why);
+        REQUIRE(error.has_value());
+        CHECK(error->code == code);
+    };
+
+    // 名字：已经有的、只差大小写的、引擎自己用的目录、点开头、带路径、上溯，都不行。
+    spec.name = "tasks";
+    refused("an existing collection", errors::kBadRequest);
+    spec.name = "TASKS";
+    refused("the same name in another case", errors::kBadRequest);
+    spec.name = "types";
+    refused("a directory the engine uses", errors::kBadRequest);
+    spec.name = "files";
+    refused("a directory the engine uses", errors::kBadRequest);
+    spec.name = ".hidden";
+    refused("a dotted name", errors::kBadRequest);
+    spec.name = "a/b";
+    refused("a path", errors::kBadRequest);
+    spec.name = "..";
+    refused("a parent reference", errors::kBadRequest);
+    // 类型、前缀、位数、视图。
+    spec.name = "misc";
+    spec.typeName = "ghost";
+    refused("an unknown type", errors::kTypeNotFound);
+    spec.typeName = "task";
+    spec.idPrefix = "T";
+    refused("a prefix that is taken", errors::kCollectionPrefixTaken);
+    spec.idPrefix = "REQ2";
+    spec.idWidth = 13;
+    refused("a width out of range", errors::kBadRequest);
+    spec.idWidth = 4;
+    spec.idPrefix = "r";
+    refused("a prefix that is not valid", errors::kBadRequest);
+    spec.idPrefix = "REQ3";
+    spec.views = ConfigValue();
+    refused("views that are not a list", errors::kBadRequest);
+    spec.views = views();
+
+    // 前缀重叠：已有的集合编号带文件夹，新集合的前缀落在它底下。
+    Library::NewCollection design;
+    design.name = "design";
+    design.typeName = "task";
+    design.idPrefix = "REQ";
+    design.idFromFolder = true;
+    design.views = views();
+    CHECK(library.createCollection(design) == "design");
+    spec.idPrefix = "REQ-SYS";
+    refused("a prefix under a collection whose numbers include folders", errors::kCollectionPrefixTaken);
+
+    // 被拒绝的那些一个都没留下，库里只有原来的 tasks 和建成的 design。
+    CHECK(std::filesystem::exists(dir.file("design/collection.yaml")));
+    for (const char* name : {"misc", ".hidden", "REQ3"}) {
+        INFO(name);
+        CHECK_FALSE(std::filesystem::exists(dir.file(name)));
+    }
+    CHECK(library.info(false).collections.size() == 2);
+}
+
+TEST_CASE("a sub-folder is created one level at a time") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/sub/collection.yaml", "type: task\nidPrefix: S\n");
+    Library library(dir.path);
+
+    CHECK(library.createFolder("tasks", "官网改版") == "官网改版");
+    CHECK(std::filesystem::is_directory(dir.file("tasks/官网改版")));
+    CHECK(library.createFolder("tasks", "官网改版/登录") == "官网改版/登录");
+    CHECK(std::filesystem::is_directory(dir.file("tasks/官网改版/登录")));
+
+    // 已经在了按成功返回：调用方不必先查再建，也不怕手里的文件夹树是两秒前的旧数据。
+    CHECK(library.createFolder("tasks", "官网改版") == "官网改版");
+    CHECK(library.createFolder("tasks", "官网改版/") == "官网改版");
+    CHECK(countFiles(dir.file("tasks")) == 1);
+
+    // 只建一层：父目录必须已经存在，并且过新建文档时的那套校验。
+    const auto refused = [&](std::string_view folder) {
+        const std::optional<Error> error = catchError([&] { library.createFolder("tasks", std::string(folder)); });
+        REQUIRE(error.has_value());
+        CHECK(error->code == errors::kPathInvalid);
+        CHECK(paramOf(*error, "folder") == folder);
+    };
+    refused("a/b");
+    refused("");
+    refused("../escape");
+    refused("sub/deep");
+    // 不可移植的名字：Windows 不认的字符、设备名、结尾的点。
+    refused("a:b");
+    refused("CON");
+    refused("trailing.");
+    CHECK(countFiles(dir.file("tasks")) == 1);
+    CHECK_FALSE(std::filesystem::exists(dir.file("tasks/a")));
+
+    CHECK(catchError([&] { library.createFolder("nope", "x"); })->code == errors::kCollectionNotFound);
+
+    // 建好之后可以带着它新建文档，路径和事先在资源管理器里建的一样。
+    CHECK(library.create("tasks", "官网改版/登录", {{"title", text("子文件夹里的")}}).data->path ==
+          "tasks/官网改版/登录/T-0001.md");
+}
+
+TEST_CASE("a folder that differs from an existing entry only by case is refused") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/website/.keep", "");
+    dir.write("tasks/plain", "not a folder");
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    Library library(dir.path);
+
+    // Windows 上文件系统不分大小写，引擎自己查：这样写出来的库挪到哪个平台都一样。
+    CHECK(catchError([&] { library.createFolder("tasks", "WebSite"); })->code == errors::kPathInvalid);
+    // 大小写完全一致才算已经在；同名的是文件也不行。
+    CHECK(library.createFolder("tasks", "website") == "website");
+    CHECK(catchError([&] { library.createFolder("tasks", "plain"); })->code == errors::kPathInvalid);
+    // 和文档同名的文件夹可以并排：一个文档的子项就放在和它同名的文件夹里。
+    CHECK(library.createFolder("tasks", "T-0001") == "T-0001");
+    CHECK(countFiles(dir.file("tasks")) == 3);
 }
 
 TEST_CASE("patch rewrites only the changed block and the updated stamp") {

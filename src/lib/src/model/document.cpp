@@ -23,26 +23,50 @@ int compareStrings(std::string_view a, std::string_view b) {
     return a == b ? 0 : (a < b ? -1 : 1);
 }
 
+bool isUpper(char c) { return c >= 'A' && c <= 'Z'; }
+bool isDigit(char c) { return c >= '0' && c <= '9'; }
+bool isUpperOrDigit(char c) { return isUpper(c) || isDigit(c); }
+
 }  // namespace
 
+bool isPrefixPart(std::string_view text) {
+    if (text.empty() || !isUpper(text.front())) return false;
+    bool afterHyphen = false;
+    for (std::size_t i = 1; i < text.size(); ++i) {
+        const char c = text[i];
+        if (c == '-') {
+            // 连字符不连续。结尾的连字符在这里也挡住了：循环走完它还挂着就不合法。
+            if (afterHyphen) return false;
+            afterHyphen = true;
+            continue;
+        }
+        if (!isUpperOrDigit(c)) return false;
+        afterHyphen = false;
+    }
+    return !afterHyphen;
+}
+
 std::optional<DocNumber> parseDocNumber(std::string_view text) {
-    const std::size_t dash = text.find('-');
+    // 最后一个连字符是前缀部分和序号的分界。前缀自己带连字符也没有歧义：它不许以连字符结尾。
+    const std::size_t dash = text.rfind('-');
     if (dash == std::string_view::npos) return std::nullopt;
 
     const std::string_view prefix = text.substr(0, dash);
     const std::string_view digits = text.substr(dash + 1);
-    if (prefix.empty() || prefix.size() > 4) return std::nullopt;
-    if (digits.size() < 4) return std::nullopt;
-
-    const auto isUpper = [](char c) { return c >= 'A' && c <= 'Z'; };
-    const auto isUpperOrDigit = [isUpper](char c) { return isUpper(c) || (c >= '0' && c <= '9'); };
-    const auto isDigit = [](char c) { return c >= '0' && c <= '9'; };
-
-    if (!isUpper(prefix.front())) return std::nullopt;
-    if (!std::all_of(prefix.begin(), prefix.end(), isUpperOrDigit)) return std::nullopt;
-    if (!std::all_of(digits.begin(), digits.end(), isDigit)) return std::nullopt;
+    if (digits.empty() || !std::all_of(digits.begin(), digits.end(), isDigit)) return std::nullopt;
+    if (!isPrefixPart(prefix)) return std::nullopt;
 
     return DocNumber{std::string(prefix), std::string(digits)};
+}
+
+std::string significantDigits(const DocNumber& number) {
+    const std::size_t first = number.digits.find_first_not_of('0');
+    return first == std::string::npos ? std::string("0") : number.digits.substr(first);
+}
+
+std::string numberKey(const DocNumber& number) {
+    // 前缀里不会有 #，拿它当分界。
+    return number.prefix + '#' + significantDigits(number);
 }
 
 bool isPathDocId(std::string_view id) {

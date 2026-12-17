@@ -441,6 +441,9 @@ TEST_CASE("documents and configuration are serialized to the shape the front-end
     const nlohmann::json collectionJson = toJson(library.collection("tasks", false), "zh-CN");
     CHECK(collectionJson["name"] == "tasks");
     CHECK(collectionJson["idPrefix"] == "T");
+    // 不写新键的集合：编号是前缀加序号，序号四位。
+    CHECK(collectionJson["idWidth"] == 4);
+    CHECK((collectionJson["idFormat"] == std::vector<std::string>{"prefix", "number"}));
     CHECK(collectionJson["configError"] == false);
     CHECK(collectionJson["docCount"] == 1);
     CHECK(collectionJson["views"][1]["groupBy"] == "state");
@@ -618,6 +621,7 @@ TEST_CASE("every error code maps to the status the design table gives it") {
         {errors::kCollectionNotFound, 404},
         {errors::kDocNotFound, 404},
         {errors::kConfigInvalid, 409},
+        {errors::kCollectionPrefixTaken, 409},
         {errors::kDocNotEditable, 409},
         {errors::kRevConflict, 409},
         {errors::kPayloadTooLarge, 413},
@@ -690,6 +694,16 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         REQUIRE(json(docs)["items"].size() == 1);
         CHECK(json(docs)["items"][0]["id"] == "T-0002");
         CHECK(json(docs)["total"] == 1);
+
+        // 引用字段的候选值：一个集合里编号正常的文档，只有编号和标题，不分页。
+        const httplib::Result titles = get("/api/collection/titles?name=tasks");
+        REQUIRE(titles);
+        CHECK(titles->status == 200);
+        REQUIRE(json(titles).size() == 2);
+        CHECK(json(titles)[0] == nlohmann::json({{"id", "T-0001"}, {"title", "任务 T-0001"}}));
+        CHECK(json(titles)[1]["id"] == "T-0002");
+        CHECK(get("/api/collection/titles")->status == 400);
+        CHECK(get("/api/collection/titles?name=nope")->status == 404);
 
         // 兜底条件 other.<字段>：两篇的状态都在取值表里，“其他”里一篇也没有。参数不被当成没看见：不认的话会列出两篇。
         const httplib::Result other = get("/api/collection/docs?name=tasks&other.state=1");
@@ -828,12 +842,73 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK_FALSE(json(created).contains("raw"));
         CHECK(get("/api/doc?id=T-0003")->status == 200);
 
+        // 正文可以随新建一起给，草稿保存下来的就是这一篇的全文；不是字符串就拒绝。
+        CHECK(client.Post("/api/collection/docs?name=tasks", R"({"fields":{"title":"x"},"body":1})", "application/json")->status == 400);
+        const httplib::Result withBody = client.Post(
+            "/api/collection/docs?name=tasks", R"({"fields":{"title":"带正文"},"body":"## 描述\n\n第一行\n"})", "application/json");
+        REQUIRE(withBody);
+        CHECK(withBody->status == 201);
+        const httplib::Result read = client.Get("/api/doc?id=" + json(withBody)["id"].get<std::string>());
+        REQUIRE(read);
+        CHECK(json(read)["body"] == "## 描述\n\n第一行\n");
+
         // folder 也要是合法的 UTF-8。
         const httplib::Result badFolder =
             client.Post("/api/collection/docs?name=tasks&folder=%FF", body.dump(), "application/json");
         REQUIRE(badFolder);
         CHECK(badFolder->status == 400);
         CHECK(code(badFolder) == errors::kBadRequest);
+
+        // 新建一层子文件夹：201，返回相对集合根的路径。已经在了也返回 201。请求体不读，给了什么都行。
+        const auto makeFolder = [&](const char* query) {
+            return client.Post(std::string("/api/collection/folders?") + query, "{}", "application/json");
+        };
+        const httplib::Result made = makeFolder("name=tasks&folder=%E5%AE%98%E7%BD%91");
+        REQUIRE(made);
+        CHECK(made->status == 201);
+        CHECK(json(made)["path"] == "官网");
+        CHECK(makeFolder("name=tasks&folder=%E5%AE%98%E7%BD%91")->status == 201);
+        CHECK(std::filesystem::is_directory(dir.file("tasks/官网")));
+        // 缺参数、父目录不存在、名字不是合法的 UTF-8 都是 400；集合不存在是 404。
+        CHECK(makeFolder("name=tasks")->status == 400);
+        CHECK(makeFolder("name=tasks&folder=a%2Fb")->status == 400);
+        CHECK(makeFolder("name=tasks&folder=%FF")->status == 400);
+        CHECK(makeFolder("name=nope&folder=x")->status == 404);
+        CHECK_FALSE(std::filesystem::exists(dir.file("tasks/a")));
+
+        // 新建集合：201，返回集合名。文件里键的顺序照请求里的写，views 里键的顺序也是。
+        const httplib::Result collection = client.Post(
+            "/api/collections",
+            R"({"name":"notes","type":"task","idPrefix":"N","idWidth":3,"idFormat":["prefix","folder","number"],"defaultView":"list",)"
+            R"("views":[{"view":"table","id":"list","columns":["id","title"],"sort":{"dir":"desc","by":"id"}}]})",
+            "application/json");
+        REQUIRE(collection);
+        CHECK(collection->status == 201);
+        CHECK(json(collection)["name"] == "notes");
+        // 单字母 N 在 YAML 1.1 里是布尔，所以写出来带引号。
+        CHECK(dir.read("notes/collection.yaml") ==
+              "type: task\nidPrefix: \"N\"\nidFormat: \"{prefix}-{folder}-{number}\"\nidWidth: 3\ndefaultView: list\n"
+              "views:\n  - view: table\n    id: list\n    columns: [id, title]\n    sort: {dir: desc, by: id}\n");
+        // 不带 refresh 也读得到：建完就重扫过。
+        const httplib::Result notedResult = get("/api/collection?name=notes");
+        REQUIRE(notedResult);
+        CHECK(notedResult->status == 200);
+        if (notedResult->status == 200) {
+            const nlohmann::json noted = json(notedResult);
+            CHECK(noted["idWidth"] == 3);
+            CHECK((noted["idFormat"] == std::vector<std::string>{"prefix", "folder", "number"}));
+        }
+
+        // 形状不对是 400，类型不存在是 404，前缀已被占用是 409。什么都没留下。
+        const auto makeCollection = [&](const std::string& payload) {
+            return client.Post("/api/collections", payload, "application/json");
+        };
+        CHECK(makeCollection(R"({"name":"a","type":"task"})")->status == 400);
+        CHECK(makeCollection(R"({"name":"a","type":"task","idPrefix":"X","idFormat":["prefix","date","number"],"views":[{"view":"table"}]})")->status == 400);
+        CHECK(makeCollection(R"({"name":"a","type":"task","idPrefix":"X","views":[]})")->status == 400);
+        CHECK(makeCollection(R"({"name":"a","type":"ghost","idPrefix":"X","views":[{"view":"table"}]})")->status == 404);
+        CHECK(makeCollection(R"({"name":"a","type":"task","idPrefix":"T","views":[{"view":"table"}]})")->status == 409);
+        CHECK_FALSE(std::filesystem::exists(dir.file("a")));
 
         const std::string rev = json(created)["rev"];
         const auto patch = [&](const nlohmann::json& payload) {

@@ -46,7 +46,18 @@ export interface KanbanView extends ViewBase {
   other: LaneConfig;
 }
 
-export type ViewConfig = TableView | KanbanView;
+// 树形视图按文件夹分层，不需要额外的配置：一篇文档的子项放在和它同名的文件夹里，
+// 普通的文件夹画成分组节点。show 是行上除编号、标题之外要显示的字段。
+export interface TreeView extends ViewBase {
+  type: 'tree';
+  show: string[];
+}
+
+export type ViewConfig = TableView | KanbanView | TreeView;
+
+// 这个呈现已经实现的视图类型。集合页解析视图配置、设置页检查配置、别处要在某个集合里找表格视图时都用它；
+// 清单里声明的也是这一份。
+export const implementedViews: ReadonlySet<string> = new Set(['table', 'kanban', 'tree']);
 
 export interface ViewIssue {
   code: string;
@@ -241,6 +252,29 @@ function parseLane(raw: unknown, id: string, lane: string, lang: string, issues:
   return config;
 }
 
+// show 是行或卡片上除编号、标题之外要显示的字段。认得的留下，认不得的只报不丢整个视图。
+function parseShow(item: Record<string, unknown>, head: ViewHead, type: TypeDef | null, issues: ViewIssue[]): string[] {
+  const show: string[] = [];
+  if (item.show !== undefined) {
+    if (!Array.isArray(item.show)) {
+      issues.push({ code: 'VIEW_SHOW_INVALID', params: { id: head.id } });
+    } else {
+      for (const entry of item.show) {
+        if (typeof entry !== 'string' || !isKnownColumn(entry, type)) {
+          issues.push({ code: 'VIEW_SHOW_UNKNOWN', params: { id: head.id, field: String(entry) } });
+          continue;
+        }
+        if (!show.includes(entry)) show.push(entry);
+      }
+    }
+  }
+  return show;
+}
+
+function parseTree(item: Record<string, unknown>, head: ViewHead, type: TypeDef | null, issues: ViewIssue[]): TreeView {
+  return { type: 'tree', ...head, show: parseShow(item, head, type, issues) };
+}
+
 function parseKanban(
   item: Record<string, unknown>,
   head: ViewHead,
@@ -262,20 +296,7 @@ function parseKanban(
   const order = parseOrder(item.order, head, { values: field.values ?? [] }, issues);
   if (order === null) return null;
 
-  const show: string[] = [];
-  if (item.show !== undefined) {
-    if (!Array.isArray(item.show)) {
-      issues.push({ code: 'VIEW_SHOW_INVALID', params: { id: head.id } });
-    } else {
-      for (const entry of item.show) {
-        if (typeof entry !== 'string' || !isKnownColumn(entry, type)) {
-          issues.push({ code: 'VIEW_SHOW_UNKNOWN', params: { id: head.id, field: String(entry) } });
-          continue;
-        }
-        if (!show.includes(entry)) show.push(entry);
-      }
-    }
-  }
+  const show = parseShow(item, head, type, issues);
 
   // 和 show 一样，认得的留着，认不得的只报不丢整个视图。
   const colors: Record<string, BoardTone> = {};
@@ -345,6 +366,8 @@ export function parseViews(
     if (viewType === 'kanban') {
       const kanban = parseKanban(item, head, type, lang, issues);
       if (kanban !== null) views.push(kanban);
+    } else if (viewType === 'tree') {
+      views.push(parseTree(item, head, type, issues));
     } else {
       const table = parseTable(item, head, type, issues);
       if (table !== null) views.push(table);

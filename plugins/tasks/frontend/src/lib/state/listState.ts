@@ -247,6 +247,28 @@ export function toBoardState(state: ListState, groupBy: string): ListState {
   return next;
 }
 
+// 切到树形视图时的状态：树按文件夹分层，展开就是选文件夹，页码也只对表格有意义。
+// 其余的筛选和排序照旧生效。地址栏里不能留着看不见的条件。
+export function toTreeState(state: ListState): ListState {
+  const next = clone(state);
+  next.folder = undefined;
+  next.conditions = next.conditions.filter((item) => item.field !== 'folder');
+  next.page = 1;
+  return next;
+}
+
+// 树里一层的查询状态：folder 是这一层的文件夹路径；null 是集合根，也就是没有子文件夹的文档。
+// 引擎用 folder= 指定一个文件夹、unset.folder 选出集合根上的文档，两者都只含这一层。
+export function folderState(base: ListState, folder: string | null): ListState {
+  const next = clone(withoutCondition(base, 'folder'));
+  next.folder = folder === null ? undefined : folder;
+  if (folder === null) {
+    next.conditions.push({ field: 'folder', values: [], unset: true, other: false, from: '', to: '' });
+  }
+  next.page = 1;
+  return next;
+}
+
 export function withView(state: ListState, view: string | undefined): ListState {
   const next = clone(state);
   next.view = view;

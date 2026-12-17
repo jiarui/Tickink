@@ -1,6 +1,7 @@
 #include "tickink/library/library.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstddef>
 #include <ctime>
@@ -12,6 +13,7 @@
 #include <vector>
 
 #include "tickink/frontmatter/rewrite.hpp"
+#include "tickink/library/collection.hpp"
 #include "tickink/library/paths.hpp"
 #include "tickink/library/validate.hpp"
 #include "tickink/model/document.hpp"
@@ -93,11 +95,6 @@ std::string normalizeEol(std::string_view text, bool crlf) {
     return out;
 }
 
-std::string stripLeadingZeros(std::string_view digits) {
-    const std::size_t first = digits.find_first_not_of('0');
-    return first == std::string_view::npos ? std::string("0") : std::string(digits.substr(first));
-}
-
 // 十进制字符串比较：先比位数，再逐位比。不转整数，序号再长也不会溢出。
 int compareDecimal(std::string_view a, std::string_view b) {
     if (a.size() != b.size()) return a.size() < b.size() ? -1 : 1;
@@ -117,20 +114,92 @@ std::string incrementDecimal(std::string digits) {
     return digits;
 }
 
-// 集合里的下一个编号：已有最大序号加一，至少补到四位。
-std::string nextNumber(const LibraryState& state, const CollectionDef& collection) {
+// 只折 ASCII 的大小写。非 ASCII 字母在各平台上等不等价没有定论，按原样比。
+std::string asciiLower(std::string_view text) {
+    std::string out(text);
+    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+
+// 按文件夹拼出来的前缀部分的上限。文件夹一层层接下去没有尽头，编号要进文件名和子项文件夹的名字。
+constexpr std::size_t kMaxFolderPrefix = 88;
+
+// 进了编号的文件夹只能叫普通的名字：1 到 32 个大写字母或数字，不带连字符。带连字符的名字留给子项文件夹。
+bool isPlainFolderName(std::string_view name) {
+    const auto allowed = [](char c) { return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'); };
+    return !name.empty() && name.size() <= kMaxIdPrefixLength && std::all_of(name.begin(), name.end(), allowed);
+}
+
+// 新文档编号的前缀部分。编号不带文件夹的集合就是 idPrefix。带文件夹的集合把各级文件夹接在 idPrefix 后面，
+// 序号按拼出来的前缀各自往下数。路径里最后一段本身是一个完整编号时（子项文件夹，名字就是上级的编号），
+// 从它接下去：上级的编号里已经带着集合的前缀，子项的编号就成了“上级的编号加一级序号”。
+std::string idPrefixFor(const CollectionDef& collection, std::string_view folder) {
+    std::string prefix = collection.idPrefix;
+    if (!collection.idFromFolder || folder.empty()) return prefix;
+
+    std::vector<std::string_view> segments;
+    std::size_t start = 0;
+    for (;;) {
+        const std::size_t slash = folder.find('/', start);
+        segments.push_back(folder.substr(start, slash == std::string_view::npos ? std::string_view::npos : slash - start));
+        if (slash == std::string_view::npos) break;
+        start = slash + 1;
+    }
+
+    std::size_t plain = 0;
+    for (std::size_t i = segments.size(); i > 0; --i) {
+        const std::optional<DocNumber> number = parseDocNumber(segments[i - 1]);
+        if (number && collection.ownsPrefix(number->prefix) &&
+            number->digits.size() >= static_cast<std::size_t>(collection.idWidth)) {
+            prefix.assign(segments[i - 1]);
+            plain = i;
+            break;
+        }
+    }
+    for (std::size_t i = plain; i < segments.size(); ++i) {
+        if (!isPlainFolderName(segments[i])) {
+            throwError(errors::kPathInvalid,
+                       "the folder name becomes part of the document number, so it may only use uppercase letters and digits",
+                       {{"folder", std::string(folder)}});
+        }
+        prefix += '-';
+        prefix += segments[i];
+    }
+    if (prefix.size() > kMaxFolderPrefix) {
+        throwError(errors::kPathInvalid, "the document number would be too long: the folders are nested too deeply",
+                   {{"folder", std::string(folder)}});
+    }
+    return prefix;
+}
+
+// 这个前缀下的下一个编号：已有最大序号加一，至少补到集合的 idWidth 位。
+// 名字是本集合编号的文件夹也算占着号：一篇文档的子项放在和它同名的文件夹里，文档删掉之后这一号
+// 不能再分给别人，否则新文档会认领旧文件夹里的子项。文件夹树只列有文档的文件夹，空的不算。
+std::string nextNumber(const LibraryState& state, const CollectionDef& collection, std::string_view prefix) {
     std::string largest;
+    const auto take = [&](std::string_view name) {
+        const std::optional<DocNumber> number = parseDocNumber(name);
+        if (!number || number->prefix != prefix) return;
+        const std::string normalized = significantDigits(*number);
+        if (largest.empty() || compareDecimal(normalized, largest) > 0) largest = normalized;
+    };
     for (const auto& doc : state.docs) {
         if (doc->collection != collection.name) continue;
-        const std::optional<DocNumber> number = parseDocNumber(stemOfPath(doc->path));
-        if (!number || number->prefix != collection.idPrefix) continue;
-        const std::string normalized = stripLeadingZeros(number->digits);
-        if (largest.empty() || compareDecimal(normalized, largest) > 0) largest = normalized;
+        take(stemOfPath(doc->path));
     }
-    const std::size_t width = (std::max)(std::size_t{4}, largest.size());
+    const auto takeFolders = [&](const auto& self, const std::vector<FolderInfo>& folders) -> void {
+        for (const FolderInfo& folder : folders) {
+            const std::size_t slash = folder.path.rfind('/');
+            take(slash == std::string::npos ? std::string_view(folder.path)
+                                            : std::string_view(folder.path).substr(slash + 1));
+            self(self, folder.children);
+        }
+    };
+    takeFolders(takeFolders, collection.folders);
+    const std::size_t width = (std::max)(static_cast<std::size_t>(collection.idWidth), largest.size());
     std::string next = incrementDecimal(largest);
     if (next.size() < width) next.insert(0, width - next.size(), '0');
-    return collection.idPrefix + "-" + next;
+    return std::string(prefix) + "-" + next;
 }
 
 ConfigValue textValue(std::string text) {
@@ -148,7 +217,7 @@ const ConfigValue* findValue(const std::vector<std::pair<std::string, std::optio
 // 新建文档的全文：type 第一，其余按类型里的声明顺序，最后是 tags。
 std::string composeNewDocument(const CollectionDef& collection, const TypeDef& type,
                                const std::vector<std::pair<std::string, std::optional<ConfigValue>>>& fields,
-                               const std::string& now) {
+                               const std::string& now, const std::optional<std::string>& body) {
     std::string out = "---\n";
     out += "type: ";
     out += frontmatter::encodeScalar(collection.typeName);
@@ -184,7 +253,9 @@ std::string composeNewDocument(const CollectionDef& collection, const TypeDef& t
     }
 
     out += "---\n";
-    if (type.bodyTemplate) out += *type.bodyTemplate;
+    // 正文给了就整篇用它：新文件一律 LF，浏览器却可能送来 CRLF。没给才用类型的模板。
+    if (body) out += normalizeEol(*body, false);
+    else if (type.bodyTemplate) out += *type.bodyTemplate;
     return out;
 }
 
@@ -244,7 +315,12 @@ std::shared_ptr<DocumentData> checkCandidate(const std::string& text, const std:
 
 Library::DocumentContent Library::create(
     const std::string& collectionName, const std::string& folder,
-    const std::vector<std::pair<std::string, std::optional<ConfigValue>>>& fields) {
+    const std::vector<std::pair<std::string, std::optional<ConfigValue>>>& fields,
+    const std::optional<std::string>& body) {
+    if (body && !isValidUtf8(*body)) {
+        throwError(errors::kEncodingError, "the body is not valid UTF-8");
+    }
+
     std::lock_guard<std::mutex> writeLock(writeMutex_);
 
     for (int attempt = 0; attempt < kCreateAttempts; ++attempt) {
@@ -265,47 +341,7 @@ Library::DocumentContent Library::create(
                        {{"collection", collectionName}, {"type", collection->typeName}});
         }
 
-        std::string dir = collection->name;
-        if (!folder.empty()) {
-            const std::optional<std::string> relative = normalizeConfigPath(folder);
-            if (!relative || relative->empty()) {
-                throwError(errors::kPathInvalid, "invalid folder", {{"folder", folder}});
-            }
-            const std::string target = collection->name + "/" + *relative;
-            std::error_code ec;
-            if (!std::filesystem::is_directory(absolutePath(target), ec) || ec) {
-                throwError(errors::kPathInvalid, "the folder does not exist", {{"folder", folder}});
-            }
-
-            // 沿途任何一级子目录本身是集合，都不行：编号按外层集合分配，文件却会落进里层集合的地盘。
-            std::string prefix = collection->name;
-            std::size_t start = 0;
-            while (start < relative->size()) {
-                const std::size_t slash = relative->find('/', start);
-                prefix.push_back('/');
-                prefix.append(*relative, start, slash == std::string::npos ? std::string::npos : slash - start);
-                std::error_code existsEc;
-                if (std::filesystem::exists(absolutePath(prefix) / "collection.yaml", existsEc) && !existsEc) {
-                    throwError(errors::kPathInvalid, "the folder is inside another collection", {{"folder", folder}});
-                }
-                if (slash == std::string::npos) break;
-                start = slash + 1;
-            }
-
-            // 目录联接和符号链接可能把目标指到集合外面：按真实路径再确认一次。
-            const std::filesystem::path realTarget = platform::canonicalPath(absolutePath(target), ec);
-            if (ec) throwError(errors::kPathInvalid, "the folder does not exist", {{"folder", folder}});
-            const std::filesystem::path realCollection = platform::canonicalPath(absolutePath(collection->name), ec);
-            if (ec) {
-                throwError(errors::kPathInvalid, "the collection directory is not accessible",
-                           {{"collection", collection->name}});
-            }
-            const std::filesystem::path inside = realTarget.lexically_relative(realCollection);
-            if (inside.empty() || *inside.begin() == "..") {
-                throwError(errors::kPathInvalid, "the folder resolves outside the collection", {{"folder", folder}});
-            }
-            dir = target;
-        }
+        const std::string dir = resolveFolder(*collection, folder);
         for (const std::string& attachments : allAttachmentDirectories(*state)) {
             if (isUnderDirectory(dir, attachments)) {
                 throwError(errors::kPathInvalid, "documents cannot be created in an attachment directory",
@@ -326,9 +362,12 @@ Library::DocumentContent Library::create(
             throwError(errors::kBadRequest, "unknown field: " + entry.first, {{"field", entry.first}});
         }
 
-        const std::string number = nextNumber(*state, *collection);
+        // 编号的前缀按目标文件夹算：编号带文件夹的集合，前缀里接着各级文件夹，子项从上级的编号往下接。
+        const std::string relative =
+            dir.size() > collection->name.size() + 1 ? dir.substr(collection->name.size() + 1) : std::string();
+        const std::string number = nextNumber(*state, *collection, idPrefixFor(*collection, relative));
         const std::string path = dir + "/" + number + ".md";
-        const std::string text = composeNewDocument(*collection, *type, fields, utcNow());
+        const std::string text = composeNewDocument(*collection, *type, fields, utcNow(), body);
 
         const std::shared_ptr<DocumentData> candidate = checkCandidate(text, path, *collection, type, *state);
         if (!errorKeys(candidate->issues).empty()) {
@@ -354,6 +393,225 @@ Library::DocumentContent Library::create(
 
     throwError(errors::kInternal, "cannot allocate a free document number after " + std::to_string(kCreateAttempts) +
                                       " attempts");
+}
+
+std::string Library::resolveFolder(const CollectionDef& collection, const std::string& folder,
+                                   const std::string& reported) const {
+    if (folder.empty()) return collection.name;
+    const std::string shown = reported.empty() ? folder : reported;
+    const std::optional<std::string> relative = normalizeConfigPath(folder);
+    if (!relative || relative->empty()) {
+        throwError(errors::kPathInvalid, "invalid folder", {{"folder", shown}});
+    }
+    const std::string target = collection.name + "/" + *relative;
+    std::error_code ec;
+    if (!std::filesystem::is_directory(absolutePath(target), ec) || ec) {
+        throwError(errors::kPathInvalid, "the folder does not exist", {{"folder", shown}});
+    }
+
+    // 沿途任何一级子目录本身是集合，都不行：编号按外层集合分配，文件却会落进里层集合的地盘。
+    std::string prefix = collection.name;
+    std::size_t start = 0;
+    while (start < relative->size()) {
+        const std::size_t slash = relative->find('/', start);
+        prefix.push_back('/');
+        prefix.append(*relative, start, slash == std::string::npos ? std::string::npos : slash - start);
+        std::error_code existsEc;
+        if (std::filesystem::exists(absolutePath(prefix) / "collection.yaml", existsEc) && !existsEc) {
+            throwError(errors::kPathInvalid, "the folder is inside another collection", {{"folder", shown}});
+        }
+        if (slash == std::string::npos) break;
+        start = slash + 1;
+    }
+
+    // 目录联接和符号链接可能把目标指到集合外面：按真实路径再确认一次。
+    const std::filesystem::path realTarget = platform::canonicalPath(absolutePath(target), ec);
+    if (ec) throwError(errors::kPathInvalid, "the folder does not exist", {{"folder", shown}});
+    const std::filesystem::path realCollection = platform::canonicalPath(absolutePath(collection.name), ec);
+    if (ec) {
+        throwError(errors::kPathInvalid, "the collection directory is not accessible",
+                   {{"collection", collection.name}});
+    }
+    const std::filesystem::path inside = realTarget.lexically_relative(realCollection);
+    if (inside.empty() || *inside.begin() == "..") {
+        throwError(errors::kPathInvalid, "the folder resolves outside the collection", {{"folder", shown}});
+    }
+    return target;
+}
+
+std::string Library::createFolder(const std::string& collectionName, const std::string& folder) {
+    std::lock_guard<std::mutex> writeLock(writeMutex_);
+    // 先重扫：集合的配置和目录都以磁盘上的现状为准。
+    const std::shared_ptr<const LibraryState> state = fresh(true);
+    const CollectionDef* collection = state->collection(collectionName);
+    if (collection == nullptr) {
+        throwError(errors::kCollectionNotFound, "collection does not exist: " + collectionName,
+                   {{"collection", collectionName}});
+    }
+    if (collection->configError) {
+        throwError(errors::kConfigInvalid, "the collection has configuration errors, it is read-only",
+                   {{"collection", collectionName}});
+    }
+
+    // 逐段过一遍：越出集合、不可移植的名字（Windows 不认的字符、设备名、结尾的点）在这里就拒掉。
+    const std::optional<std::string> relative = normalizeConfigPath(folder);
+    if (!relative || relative->empty()) {
+        throwError(errors::kPathInvalid, "invalid folder", {{"folder", folder}});
+    }
+    const std::size_t slash = relative->rfind('/');
+    const std::string name = slash == std::string::npos ? *relative : relative->substr(slash + 1);
+    const std::string parent = resolveFolder(
+        *collection, slash == std::string::npos ? std::string() : relative->substr(0, slash), folder);
+    const std::string target = parent + "/" + name;
+    for (const std::string& attachments : allAttachmentDirectories(*state)) {
+        if (isUnderDirectory(target, attachments)) {
+            throwError(errors::kPathInvalid, "folders cannot be created in an attachment directory",
+                       {{"folder", folder}});
+        }
+    }
+
+    // 父目录里挨个看一遍，不靠文件系统：Windows 上只差大小写的名字是同一个目录，Linux 上却能并存，
+    // 这样的库挪到 Windows 就乱套。目标已经在而且是目录，按成功返回：调用方不必先查再建，
+    // 也不怕手里的文件夹树是两秒前的旧数据。
+    std::error_code ec;
+    bool present = false;
+    for (std::filesystem::directory_iterator it(absolutePath(parent), ec), end; !ec && it != end; it.increment(ec)) {
+        const std::optional<std::string> existing = platform::tryPathToUtf8(it->path().filename());
+        if (!existing || asciiLower(*existing) != asciiLower(name)) continue;
+        if (*existing != name || !it->is_directory(ec) || ec) {
+            throwError(errors::kPathInvalid, "a file or folder of this name already exists, perhaps in another case",
+                       {{"folder", folder}});
+        }
+        present = true;
+    }
+    if (ec) throwError(errors::kWriteFailed, "cannot read the folder: " + errorText(ec), {{"path", parent}});
+    if (!present && !std::filesystem::create_directory(absolutePath(target), ec)) {
+        // 返回 false 而没有错误码，是别的进程刚刚建出了同一个目录：也算建成了。
+        if (ec) throwError(errors::kWriteFailed, "cannot create the folder: " + errorText(ec), {{"path", target}});
+    }
+    return *relative;
+}
+
+namespace {
+
+// 新建集合写出的 collection.yaml。键的顺序固定：库管的几项在前，呈现管的 views 在最后。
+// 库管的几项逐行手写：idWidth 要写成一个不加引号的整数，encodeScalar 会把长得像数字的文字加上引号。
+std::string composeCollectionYaml(const Library::NewCollection& spec) {
+    std::string out;
+    out += "type: ";
+    out += frontmatter::encodeScalar(spec.typeName);
+    out += "\nidPrefix: ";
+    out += frontmatter::encodeScalar(spec.idPrefix);
+    // 编号格式照实写出来，读的人一眼看得出编号长什么样。
+    out += "\nidFormat: ";
+    out += frontmatter::encodeScalar(spec.idFromFolder ? std::string(kIdFormatFolder) : std::string(kIdFormatPlain));
+    out.push_back('\n');
+    // 位数是默认的 4 时不写。
+    if (spec.idWidth != kDefaultIdWidth) {
+        out += "idWidth: ";
+        out += std::to_string(spec.idWidth);
+        out.push_back('\n');
+    }
+    if (!spec.defaultView.empty()) {
+        out += "defaultView: ";
+        out += frontmatter::encodeScalar(spec.defaultView);
+        out.push_back('\n');
+    }
+    // views 是映射的列表时逐项展开，别的形状（空列表、标量的列表）写在行内。
+    const bool records = !spec.views.sequence.empty() && std::all_of(spec.views.sequence.begin(), spec.views.sequence.end(),
+                                                                   [](const ConfigValue& item) { return item.isMapping(); });
+    if (records) {
+        out += "views:\n";
+        out += frontmatter::encodeBlock(spec.views, 2);
+    } else {
+        out += "views: ";
+        out += frontmatter::encodeValue(spec.views);
+        out.push_back('\n');
+    }
+    return out;
+}
+
+// 这个前缀能不能给新集合用：和现有的相同不行；新集合的编号带文件夹时，它的前缀底下不能挂着别的前缀，
+// 它自己的前缀落在别人底下也不行。两种情况两边都会建出同一个编号。
+bool prefixTaken(const CollectionDef& other, std::string_view prefix, bool fromFolder) {
+    if (other.idPrefix.empty()) return false;
+    if (other.idPrefix == prefix) return true;
+    const auto under = [](std::string_view upper, std::string_view lower) {
+        return lower.size() > upper.size() && lower.starts_with(upper) && lower[upper.size()] == '-';
+    };
+    return (fromFolder && under(prefix, other.idPrefix)) || (other.idFromFolder && under(other.idPrefix, prefix));
+}
+
+}  // namespace
+
+std::string Library::createCollection(const NewCollection& spec) {
+    std::lock_guard<std::mutex> writeLock(writeMutex_);
+    // 以磁盘上的现状为准：别的工具可能刚刚建出了同名的东西。
+    const std::shared_ptr<const LibraryState> state = fresh(true);
+
+    // 名字是知识库根下一层的文件夹：一个可移植的名字，不带路径，也不抢占引擎自己用的目录。
+    const std::optional<std::string> name = normalizeConfigPath(spec.name);
+    if (!name || name->empty() || name->find('/') != std::string::npos || name->front() == '.' ||
+        asciiLower(*name) == "types" || asciiLower(*name) == "files") {
+        throwError(errors::kBadRequest, "the collection name must be one folder name under the library root",
+                   {{"name", spec.name}});
+    }
+    // 已经有同名的文件或文件夹就不建。Windows 上只差大小写的名字是同一个，按不分大小写比。
+    bool taken = false;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(root_, ec), end; !ec && it != end; it.increment(ec)) {
+        const std::optional<std::string> existing = platform::tryPathToUtf8(it->path().filename());
+        if (existing && asciiLower(*existing) == asciiLower(*name)) taken = true;
+    }
+    if (ec) throwError(errors::kWriteFailed, "cannot read the library root: " + errorText(ec));
+    if (taken) throwError(errors::kBadRequest, "a file or folder of this name already exists", {{"name", *name}});
+
+    const TypeDef* type = state->type(spec.typeName);
+    if (type == nullptr) {
+        throwError(errors::kTypeNotFound, "type does not exist: " + spec.typeName, {{"type", spec.typeName}});
+    }
+    if (!type->valid()) {
+        throwError(errors::kConfigInvalid, "the type has errors", {{"type", spec.typeName}, {"typeFile", type->file}});
+    }
+    if (!isIdPrefix(spec.idPrefix)) {
+        throwError(errors::kBadRequest, "'idPrefix' is not a valid prefix", {{"prefix", spec.idPrefix}});
+    }
+    if (!isIdWidth(spec.idWidth)) {
+        throwError(errors::kBadRequest, "'idWidth' must be an integer from 1 to " + std::to_string(kMaxIdWidth),
+                   {{"width", std::to_string(spec.idWidth)}});
+    }
+    if (spec.views.kind != ConfigValue::Kind::Sequence || spec.views.sequence.empty()) {
+        throwError(errors::kBadRequest, "'views' must be a non-empty list", {{"param", "views"}});
+    }
+    for (const auto& entry : state->skeleton->collections) {
+        if (prefixTaken(entry.second, spec.idPrefix, spec.idFromFolder)) {
+            throwError(errors::kCollectionPrefixTaken,
+                       "the id prefix is already used by collection '" + entry.second.name + "'",
+                       {{"prefix", spec.idPrefix}, {"collection", entry.second.name}});
+        }
+    }
+
+    const std::string file = *name + "/collection.yaml";
+    const std::string text = composeCollectionYaml(spec);
+    // 写出来的东西先自己读一遍：库管的键不能有问题，views 要原样读得回来。
+    const CollectionConfig written = loadCollection(text, file);
+    const ConfigValue* views = written.views.isSequence() || written.views.isMapping() ? &written.views : nullptr;
+    if (!written.issues.empty() || views == nullptr || !frontmatter::sameValue(*views, spec.views)) {
+        throwError(errors::kInternal, "the engine wrote a collection.yaml it cannot read back: " + file);
+    }
+
+    if (!std::filesystem::create_directory(absolutePath(*name), ec) || ec) {
+        throwError(errors::kWriteFailed, "cannot create the collection folder: " + errorText(ec), {{"path", *name}});
+    }
+    if (std::error_code writeEc = platform::createNewFile(absolutePath(file), text); writeEc) {
+        // 没写成就不留一个空文件夹。它刚建出来，里面什么都没有，remove 删得掉。
+        std::error_code removeEc;
+        std::filesystem::remove(absolutePath(*name), removeEc);
+        throwError(errors::kWriteFailed, "cannot write the collection file: " + errorText(writeEc), {{"path", file}});
+    }
+    // 紧跟着的请求多半就是打开这个集合：现在重扫一次，不等下一个请求。
+    fresh(true);
+    return *name;
 }
 
 Library::DocumentContent Library::patch(const DocId& id, const DocEdit& edit, const std::string& rev) {

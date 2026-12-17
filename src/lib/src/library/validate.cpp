@@ -154,6 +154,29 @@ std::vector<FolderInfo> flattenFolders(const FolderNode& node, const std::string
     return out;
 }
 
+// 以本集合的编号命名、却没有对应文档的文件夹（编号重复也算：分不清是哪一篇）。
+// 一篇文档的子项放在和它同名的文件夹里，那一篇不在了，里面的子项就没有上级。
+// 数按去掉前导零的序号算，所以文件夹名和文档编号的补零位数不同也算对上。
+void missingParents(const std::vector<FolderInfo>& folders, const CollectionDef& def,
+                    const std::unordered_map<std::string, int>& numberKeys, std::vector<Issue>& out) {
+    for (const FolderInfo& folder : folders) {
+        const std::size_t slash = folder.path.rfind('/');
+        const std::string name = slash == std::string::npos ? folder.path : folder.path.substr(slash + 1);
+        const std::optional<DocNumber> number = parseDocNumber(name);
+        // 序号够位数才算本集合的编号：位数不够的只是碰巧像编号的分组文件夹。
+        if (number && def.ownsPrefix(number->prefix) && number->digits.size() >= static_cast<std::size_t>(def.idWidth)) {
+            const auto counted = numberKeys.find(numberKey(*number));
+            if (counted == numberKeys.end() || counted->second != 1) {
+                out.push_back(Issue::warning(issue_code::kDocParentMissing, def.name + "/" + folder.path, 1,
+                                             "the folder is named after a document that does not exist: " + name)
+                                  .with("folder", folder.path)
+                                  .with("parent", name));
+            }
+        }
+        missingParents(folder.children, def, numberKeys, out);
+    }
+}
+
 }  // namespace
 
 std::vector<std::string> attachmentDirectories(const LibraryState& state, const DocumentData& doc) {
@@ -235,14 +258,21 @@ std::shared_ptr<const DocumentData> buildDocument(const LibrarySkeleton& skeleto
         doc->issues.push_back(Issue::error(issue_code::kDocIdInvalid, doc->path, 0,
                                             "file name is not a document number")
                                   .with("name", stem + ".md"));
-    } else if (!collection.idPrefix.empty() && number->prefix != collection.idPrefix) {
+    } else if (!collection.idPrefix.empty() && !collection.ownsPrefix(number->prefix)) {
         doc->issues.push_back(Issue::error(issue_code::kDocPrefixMismatch, doc->path, 0,
-                                           "the prefix in the file name differs from the collection's idPrefix")
+                                           "the prefix in the file name is not one of the collection's")
                                   .with("expected", collection.idPrefix)
                                   .with("actual", number->prefix));
         id.clear();
-    } else if (const auto counted = skeleton.numberCount.find(stem);
-               counted != skeleton.numberCount.end() && counted->second > 1) {
+    } else if (number->digits.size() < static_cast<std::size_t>(collection.idWidth)) {
+        // 序号不够集合要求的位数：同一个数换一种补零写法就是另一篇文档，不认。
+        doc->issues.push_back(Issue::error(issue_code::kDocIdInvalid, doc->path, 0,
+                                           "the number is shorter than the collection's idWidth")
+                                  .with("name", stem + ".md")
+                                  .with("width", std::to_string(collection.idWidth)));
+        id.clear();
+    } else if (const auto counted = skeleton.numberKeys.find(numberKey(*number));
+               counted != skeleton.numberKeys.end() && counted->second > 1) {
         doc->issues.push_back(
             Issue::error(issue_code::kDocIdDuplicate, doc->path, 0, "another document has the same number")
                 .with("id", stem));
@@ -291,7 +321,7 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
         }
     }
 
-    // 集合：引用的类型在不在、好不好；前缀在全库是否唯一。撞了前缀的集合每一个都算配置错误。
+    // 集合：引用的类型在不在、好不好；前缀在全库是否唯一、是否和别的集合重叠。撞了的集合每一个都算配置错误。
     std::map<std::string, std::vector<std::string>> prefixUsers;
     for (const auto& entry : collected.configs) {
         if (!entry.second.idPrefix.empty()) prefixUsers[entry.second.idPrefix].push_back(entry.first);
@@ -305,6 +335,8 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
         def.file = name + "/collection.yaml";
         def.typeName = config.typeName;
         def.idPrefix = config.idPrefix;
+        def.idWidth = config.idWidth;
+        def.idFromFolder = config.idFromFolder;
         def.storage = config.storage;
         def.defaultView = config.defaultView;
         def.views = std::move(config.views);
@@ -333,6 +365,30 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
                                      .with("prefix", def.idPrefix)
                                      .with("other", others));
         }
+        // 编号带文件夹的集合，它的前缀底下全是它的地盘：别的集合的前缀落在这底下，两边会建出同一个编号。
+        // 两个集合都报：说不清该改哪一个。
+        if (!def.idPrefix.empty()) {
+            std::string under, above;
+            for (const auto& other : collected.configs) {
+                if (other.first == name || other.second.idPrefix.empty()) continue;
+                const std::string& theirs = other.second.idPrefix;
+                if (def.idFromFolder && theirs.size() > def.idPrefix.size() && theirs.starts_with(def.idPrefix) &&
+                    theirs[def.idPrefix.size()] == '-') {
+                    under += under.empty() ? other.first : ", " + other.first;
+                }
+                if (other.second.idFromFolder && def.idPrefix.size() > theirs.size() && def.idPrefix.starts_with(theirs) &&
+                    def.idPrefix[theirs.size()] == '-') {
+                    above += above.empty() ? other.first : ", " + other.first;
+                }
+            }
+            if (!under.empty() || !above.empty()) {
+                def.issues.push_back(Issue::error(issue_code::kCollectionPrefixOverlap, def.file, 1,
+                                                  "idPrefix overlaps the prefix of a collection whose numbers include "
+                                                  "the folder")
+                                     .with("prefix", def.idPrefix)
+                                     .with("other", !under.empty() ? under : above));
+            }
+        }
         std::sort(def.issues.begin(), def.issues.end(), issueLess);
         def.configError = hasError(def.issues);
         shape.collections[name] = std::move(def);
@@ -347,13 +403,24 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
     }
     shape.configIssues = std::move(collected.issues);
 
-    // 编号先数一遍：重复的编号两篇都标成错误，各用各的路径型 id。
+    // 编号先数一遍。只数能当 id 用的：前缀属于所在集合、序号够位数。位数不够的坏文件不参与，
+    // 免得同一个数的合法写法也被拖成“重复”。校验 ref 按原文查；判撞号按去掉前导零的数查，位数不同的补零写法是同一个编号。
     std::unordered_map<std::string, int> numberCount;
+    std::unordered_map<std::string, int> numberKeys;
     for (const PendingDoc& pending : docs) {
         const std::string stem(stemOf(pending.path));
-        if (parseDocNumber(stem)) ++numberCount[stem];
+        const std::optional<DocNumber> number = parseDocNumber(stem);
+        if (!number) continue;
+        const CollectionDef* def = shape.collection(pending.collection);
+        if (def == nullptr || def->idPrefix.empty() || !def->ownsPrefix(number->prefix) ||
+            number->digits.size() < static_cast<std::size_t>(def->idWidth)) {
+            continue;
+        }
+        ++numberCount[stem];
+        ++numberKeys[numberKey(*number)];
     }
     shape.numberCount = numberCount;
+    shape.numberKeys = numberKeys;
 
     std::map<std::string, FolderNode> trees;
 
@@ -376,6 +443,13 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
     for (const auto& entry : trees) {
         CollectionDef& def = shape.collections.at(entry.first);
         def.folders = flattenFolders(entry.second, std::string());
+        // 挂在集合上，同时进汇总：check 和首页都看得到。只是警告，集合不因此只读。
+        std::vector<Issue> missing;
+        missingParents(def.folders, def, shape.numberKeys, missing);
+        for (Issue& issue : missing) {
+            def.issues.push_back(issue);
+            shape.configIssues.push_back(std::move(issue));
+        }
     }
     for (const auto& entry : counts) shape.collections.at(entry.first).docCount = entry.second;
 

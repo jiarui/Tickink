@@ -23,6 +23,8 @@ inline constexpr std::string_view kTypeNotFound = "TYPE_NOT_FOUND";
 inline constexpr std::string_view kCollectionNotFound = "COLLECTION_NOT_FOUND";
 inline constexpr std::string_view kDocNotFound = "DOC_NOT_FOUND";
 inline constexpr std::string_view kConfigInvalid = "CONFIG_INVALID";
+// 新建集合时编号前缀已经被别的集合用了，或者和一个编号带文件夹的集合重叠。
+inline constexpr std::string_view kCollectionPrefixTaken = "COLLECTION_PREFIX_TAKEN";
 inline constexpr std::string_view kDocInvalid = "DOC_INVALID";
 inline constexpr std::string_view kDocNotEditable = "DOC_NOT_EDITABLE";
 inline constexpr std::string_view kRevConflict = "REV_CONFLICT";

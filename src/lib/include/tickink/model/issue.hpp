@@ -78,6 +78,10 @@ inline constexpr std::string_view kCollectionTypeInvalid = "COLLECTION_TYPE_INVA
 inline constexpr std::string_view kCollectionPrefixMissing = "COLLECTION_PREFIX_MISSING";
 inline constexpr std::string_view kCollectionPrefixInvalid = "COLLECTION_PREFIX_INVALID";
 inline constexpr std::string_view kCollectionPrefixDuplicate = "COLLECTION_PREFIX_DUPLICATE";
+// 编号带文件夹的集合，它的前缀底下不能再挂别的前缀，否则两边会建出同一个编号。
+inline constexpr std::string_view kCollectionPrefixOverlap = "COLLECTION_PREFIX_OVERLAP";
+inline constexpr std::string_view kCollectionFormatInvalid = "COLLECTION_FORMAT_INVALID";
+inline constexpr std::string_view kCollectionWidthInvalid = "COLLECTION_WIDTH_INVALID";
 inline constexpr std::string_view kCollectionStorageUnknown = "COLLECTION_STORAGE_UNKNOWN";
 inline constexpr std::string_view kCollectionRenderInvalid = "COLLECTION_RENDER_INVALID";
 
@@ -103,6 +107,8 @@ inline constexpr std::string_view kDocPrefixMismatch = "DOC_PREFIX_MISMATCH";
 inline constexpr std::string_view kDocIdDuplicate = "DOC_ID_DUPLICATE";
 inline constexpr std::string_view kDocRefNotFound = "DOC_REF_NOT_FOUND";
 inline constexpr std::string_view kDocKeyUndeclared = "DOC_KEY_UNDECLARED";
+// 以文档的编号命名的文件夹（那一篇的子项放在里面），却没有这一篇文档。只是警告，挂在集合上。
+inline constexpr std::string_view kDocParentMissing = "DOC_PARENT_MISSING";
 
 // 渲染时的警告
 inline constexpr std::string_view kLinkUnavailable = "LINK_UNAVAILABLE";

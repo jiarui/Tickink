@@ -245,6 +245,81 @@ std::string encodeValue(const ConfigValue& value, ScalarStyle preferred) {
     return literalBlock(text);
 }
 
+namespace {
+
+// 这一层值要不要展开成块：不空的映射，或者每一项都是映射的列表。
+bool spreads(const ConfigValue& value) {
+    if (value.kind == ConfigValue::Kind::Mapping) return !value.mapping.empty();
+    if (value.kind != ConfigValue::Kind::Sequence || value.sequence.empty()) return false;
+    return std::all_of(value.sequence.begin(), value.sequence.end(),
+                       [](const ConfigValue& item) { return item.kind == ConfigValue::Kind::Mapping; });
+}
+
+// 字面块在块式写法里的缩进跟着所在的层数走：literalBlock 的两格只对顶层成立。
+std::string blockScalar(std::string_view text, std::size_t indent) {
+    std::string out = "|";
+    if (text.ends_with("\n\n")) out.push_back('+');
+    else if (!text.ends_with('\n')) out.push_back('-');
+    if (firstLineStartsBlank(text)) out.push_back('2');
+    std::size_t start = 0;
+    while (start < text.size()) {
+        const std::size_t newline = text.find('\n', start);
+        const std::string_view line = text.substr(start, newline == std::string_view::npos ? std::string_view::npos : newline - start);
+        out.push_back('\n');
+        out.append(indent, ' ');
+        out += line;
+        if (newline == std::string_view::npos) break;
+        start = newline + 1;
+    }
+    return out;
+}
+
+// 块里一个不展开的值：多行文字写字面块，别的写在行内。
+std::string inlineValue(const ConfigValue& value, std::size_t indent) {
+    if (value.kind == ConfigValue::Kind::Scalar && value.text.find('\n') != std::string::npos &&
+        !hasControlCharExceptNewline(value.text)) {
+        return blockScalar(value.text, indent);
+    }
+    return encodeValue(value, ScalarStyle::Plain);
+}
+
+}  // namespace
+
+std::string encodeBlock(const ConfigValue& value, std::size_t indent) {
+    // 只展开两层：顶层和它里面要展开的那一层。再往里的写在行内，和种子文件的写法一致。
+    if (value.kind == ConfigValue::Kind::Sequence) {
+        // 映射列表：第一项写在“- ”后面，其余的缩进两格接着写。
+        std::string out;
+        for (const ConfigValue& item : value.sequence) {
+            for (std::size_t i = 0; i < item.mapping.size(); ++i) {
+                out.append(indent, ' ');
+                out += i == 0 ? "- " : "  ";
+                out += encodeScalar(item.mapping[i].first, ScalarStyle::Plain);
+                out += ": ";
+                out += inlineValue(item.mapping[i].second, indent + 4);
+                out.push_back('\n');
+            }
+        }
+        return out;
+    }
+    if (value.kind != ConfigValue::Kind::Mapping) return encodeValue(value, ScalarStyle::Plain);
+
+    std::string out;
+    for (const auto& [key, item] : value.mapping) {
+        out.append(indent, ' ');
+        out += encodeScalar(key, ScalarStyle::Plain);
+        if (spreads(item)) {
+            out += ":\n";
+            out += encodeBlock(item, indent + 2);
+            continue;
+        }
+        out += ": ";
+        out += inlineValue(item, indent + 2);
+        out.push_back('\n');
+    }
+    return out;
+}
+
 bool sameValue(const ConfigValue& a, const ConfigValue& b) {
     if (a.kind != b.kind) return false;
     switch (a.kind) {

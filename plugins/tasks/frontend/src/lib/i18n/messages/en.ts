@@ -24,15 +24,31 @@ export const en: Messages = {
   },
   home: {
     title: 'Collections',
-    empty: 'This library has no collections yet. Run tickink init on the command line first.',
+    empty: 'This library has no collections yet. Run tickink init to copy the seed files, or click "New collection".',
     count: (n: number) => counted(n, 'en', '# document', '# documents'),
     configError: 'Configuration error',
     problems: 'Configuration problems',
     missing: 'The library cannot be read.',
   },
+  newCollection: {
+    title: 'New collection',
+    name: 'Name',
+    type: 'Type',
+    prefix: 'Number prefix',
+    format: 'Number format',
+    formatPlain: 'Prefix and number (T-0001)',
+    formatFolder: 'Prefix, folder and number (REQ-SYS-SW-SECURITY-001)',
+    width: 'Number digits',
+    badName: 'The name is one folder under the library root: it cannot start with a dot, contain slashes, or be called types or files.',
+    badType: 'Pick a type.',
+    badPrefix: 'The prefix starts with an uppercase letter and continues with uppercase letters, digits or hyphens, up to 32 characters.',
+    badWidth: 'The number has 1 to 12 digits.',
+    noTypes: 'The types cannot be read, so no collection can be created right now.',
+  },
   list: {
     newDoc: 'New',
     search: 'Search titles and numbers',
+    searchRef: (label: string) => `Search ${label}`,
     tags: 'Tags',
     folder: 'Folder',
     allFolders: 'All',
@@ -90,6 +106,14 @@ export const en: Messages = {
     deleteTitle: 'Delete this document?',
     deleteBody:
       'This cannot be undone in the app. A copy of the previous content is kept under .tickink/backup/; everything else relies on your own backups.',
+    deleteBodyWithChildren: (n: string) =>
+      `It still has ${n} ${n === '1' ? 'child' : 'children'}. After the delete they have no parent and are marked "No parent" in the tree. This cannot be undone in the app. A copy of the previous content is kept under .tickink/backup/; everything else relies on your own backups.`,
+    referrers: {
+      title: 'Referenced by',
+      group: (type: string, field: string) => `${type} · ${field}`,
+      none: (type: string) => `No ${type} points at this document yet.`,
+      create: (type: string) => `New ${type}`,
+    },
     confirmDelete: 'Delete',
     cancel: 'Cancel',
     noTitle: 'Untitled',
@@ -97,6 +121,15 @@ export const en: Messages = {
     body: 'Body',
     emptyBody: 'The body is empty',
     saveNow: 'Save now',
+    // A draft: "New" opens a document that is not on disk yet; "Save" creates the file.
+    draftOf: (label: string) => `New ${label}`,
+    unsaved: 'Not saved yet',
+    save: 'Save',
+    creating: 'Creating…',
+    discardTitle: 'Discard this unsaved document?',
+    discardBody: 'Nothing has been written to a file yet; what you typed is lost when you leave.',
+    discard: 'Discard',
+    keepEditing: 'Keep editing',
     attach: 'Attach a file',
     loading: 'Loading…',
     missing: 'This document does not exist; it may have been deleted.',
@@ -135,6 +168,26 @@ export const en: Messages = {
     sort: 'Sort by',
     defaultOrder: 'Default order',
     addHere: 'New in this column',
+  },
+  tree: {
+    actions: 'Actions for the tree',
+    collapseAll: 'Collapse all',
+    expand: (title: string) => `Expand ${title}`,
+    collapse: (title: string) => `Collapse ${title}`,
+    addChild: 'New child',
+    // New folder in the tree: asking the name opens a draft placed in it; the folder is created on save.
+    newFolder: 'New folder',
+    folderName: 'Folder name',
+    folderNameEmpty: 'Give the folder a name',
+    folderNameReserved: 'A folder name cannot start with a dot or contain slashes',
+    folderNamePlain:
+      'Numbers in this collection include the folder name, so it may only use uppercase letters and digits, up to 32',
+    children: (n: number) => counted(n, 'en', '# document in the subtree', '# documents in the subtree'),
+    orphan: 'No parent',
+    orphanHint:
+      'This folder is named after a document that is not beside it; the documents inside it have no parent.',
+    tooMany: (shown: string, total: string) =>
+      `${total} documents match; only the first ${shown} are placed in the tree.`,
   },
   settings: {
     title: 'Settings',
@@ -199,12 +252,13 @@ export const en: Messages = {
     title: (label: string) => `New ${label}`,
     submit: 'Create',
     cancel: 'Cancel',
-    failed: 'Could not create the document',
     required: 'Fill in the required fields',
     refOption: (label: string) => `New ${label}…`,
   },
   upload: {
     hint: 'Paste an image, drop a file, or click to choose',
+    // A draft has no file yet, so there is nowhere to put an attachment.
+    draftHint: 'Save the document before attaching files',
     failed: 'Upload failed',
     tooLarge: 'The file is larger than 20 MB',
     unsupported: 'This file type cannot be uploaded',
@@ -216,6 +270,7 @@ export const en: Messages = {
     COLLECTION_NOT_FOUND: (p) => `No such collection: ${p.collection ?? ''}`,
     DOC_NOT_FOUND: (p) => `No such document: ${p.id ?? ''}`,
     CONFIG_INVALID: (p) => `${p.collection ?? p.type ?? 'The configuration'} has errors, so nothing can be written.`,
+    COLLECTION_PREFIX_TAKEN: (p) => `The id prefix ${p.prefix ?? ''} is already used by collection ${p.collection ?? 'another collection'}.`,
     DOC_INVALID: () => 'The document did not validate, so nothing was written.',
     DOC_NOT_EDITABLE: () => 'This document is read-only in the app.',
     REV_CONFLICT: () => 'The file was changed somewhere else.',
@@ -275,6 +330,11 @@ export const en: Messages = {
     COLLECTION_PREFIX_MISSING: () => 'idPrefix is missing',
     COLLECTION_PREFIX_INVALID: (p) => `Invalid id prefix: ${p.prefix ?? ''}`,
     COLLECTION_PREFIX_DUPLICATE: (p) => `The id prefix is already used by ${p.other ?? 'another collection'}: ${p.prefix ?? ''}`,
+    COLLECTION_PREFIX_OVERLAP: (p) =>
+      `The id prefix ${p.prefix ?? ''} overlaps the prefix of ${p.other ?? 'another collection'}: numbers that include the folder would claim that collection's numbers too`,
+    COLLECTION_FORMAT_INVALID: (p) =>
+      `idFormat is not valid: ${p.value ?? ''}. It must be "{prefix}-{number}" or "{prefix}-{folder}-{number}"`,
+    COLLECTION_WIDTH_INVALID: (p) => `idWidth is not valid: ${p.value ?? ''}; leave it out for 4`,
     COLLECTION_STORAGE_UNKNOWN: (p) => `No such storage backend: ${p.storage ?? ''}`,
     COLLECTION_RENDER_INVALID: () => 'render.rawHtml is not a boolean',
     DOC_READ_FAILED: () => 'The file cannot be read',
@@ -291,11 +351,17 @@ export const en: Messages = {
     DOC_TYPE_MISMATCH: (p) => `type does not match the collection: expected ${p.expected ?? ''}, found ${p.actual ?? ''}`,
     DOC_FIELD_REQUIRED: (p) => `Missing required field: ${p.field ?? ''}`,
     DOC_FIELD_INVALID: (p) => `Field ${p.field ?? ''} does not match its type${p.type ? ` (${p.type})` : ''}`,
-    DOC_ID_INVALID: (p) => `The file name is not a document number: ${p.name ?? ''}; rename it outside the app`,
-    DOC_PREFIX_MISMATCH: (p) => `The file prefix does not match the collection: expected ${p.expected ?? ''}, found ${p.actual ?? ''}`,
+    // width is set when the number is shorter than the collection's idWidth.
+    DOC_ID_INVALID: (p) =>
+      p.width === undefined
+        ? `The file name is not a document number: ${p.name ?? ''}; rename it outside the app`
+        : `The number is shorter than ${p.width} digits: ${p.name ?? ''}; rename it outside the app`,
+    DOC_PREFIX_MISMATCH: (p) => `The file prefix is not one of the collection's: it should start with ${p.expected ?? ''}, found ${p.actual ?? ''}`,
     DOC_ID_DUPLICATE: (p) => `Duplicate number: ${p.id ?? ''}`,
     DOC_REF_NOT_FOUND: (p) => `Field ${p.field ?? ''} points at a missing number: ${p.ref ?? ''}`,
     DOC_KEY_UNDECLARED: (p) => `The type does not declare this key: ${p.key ?? ''}`,
+    DOC_PARENT_MISSING: (p) =>
+      `Folder ${p.folder ?? ''} is named after document ${p.parent ?? ''}, which does not exist; the documents inside it have no parent.`,
     LINK_UNAVAILABLE: (p) => `The link target is not available: ${p.target ?? ''}`,
   },
   views: {
@@ -313,8 +379,8 @@ export const en: Messages = {
     VIEW_ORDER_INVALID: (p) => `The order of board ${p.id ?? ''} must be a list of values`,
     VIEW_ORDER_UNKNOWN: (p) => `The order of board ${p.id ?? ''} has an unknown value: ${p.value ?? ''}`,
     VIEW_ORDER_DUPLICATE: (p) => `The order of board ${p.id ?? ''} repeats ${p.value ?? ''}`,
-    VIEW_SHOW_INVALID: (p) => `The show of board ${p.id ?? ''} must be a list of fields`,
-    VIEW_SHOW_UNKNOWN: (p) => `The show of board ${p.id ?? ''} has an unknown field: ${p.field ?? ''}`,
+    VIEW_SHOW_INVALID: (p) => `The show of view ${p.id ?? ''} must be a list of fields`,
+    VIEW_SHOW_UNKNOWN: (p) => `The show of view ${p.id ?? ''} has an unknown field: ${p.field ?? ''}`,
     VIEW_COLOR_INVALID: (p) =>
       `The colors of board ${p.id ?? ''} have an unknown entry: ${p.entry ?? ''}. Use a value from groupBy and one of neutral, accent, ok, warn, danger.`,
     VIEW_LANE_INVALID: (p) =>

@@ -1,6 +1,7 @@
 // 引用字段下拉框底部的“新建…”：新文档建在哪个集合、哪个文件夹，表单里问哪些字段。纯逻辑，不认识消息表。
-import type { Collection, FieldDef, TypeDef } from '../api/types';
-import { formFields } from '../state/create';
+// 建好之后不打开它，所以是一个点了“创建”才建的表单；建好要打开的那几种新建开的是草稿（lib/state/draft.ts）。
+import type { Collection, FieldDef, FieldValue, TypeDef } from '../api/types';
+import { formFields, placeholderFields } from '../state/create';
 import { collectionsOfType } from './titles';
 
 // 下拉框里“新建…”那一项的值。编号里不会有控制字符，不会和候选值撞车。
@@ -10,8 +11,10 @@ export interface QuickTarget {
   type: TypeDef;
   collection: string;
   folder: string;
-  // 表单里问的字段，和集合页上的新建是同一份规则（lib/state/create.ts 的 formFields）。
+  // 表单里问的字段（lib/state/create.ts 的 formFields）。
   fields: FieldDef[];
+  // 表单不问、但还缺值的必填字段先填的占位值。建的时候要带上，不然引擎会拒绝这篇缺必填字段的文档。
+  placeholders: Record<string, FieldValue>;
 }
 
 // 写了 of 的引用字段指向那个类型，没写 of 的就是文档自己的类型。
@@ -33,5 +36,11 @@ export function quickCreateTarget(
 
   const fields = formFields(type, {});
   if (fields.length === 0) return null;
-  return { type, collection: same ? doc.collection : names[0], folder: same ? doc.folder : '', fields };
+  return {
+    type,
+    collection: same ? doc.collection : names[0],
+    folder: same ? doc.folder : '',
+    fields,
+    placeholders: placeholderFields(type, {}),
+  };
 }

@@ -1,7 +1,7 @@
 // 设置页的纯逻辑：把库、类型和呈现清单三份数据汇总成页面要显示的行与问题。
 // 不 import Svelte，也不发请求；这样跨集合汇总、片段生成都能在 Vitest 里覆盖。
 import type { Collection, LibraryInfo, Presentations, TypeDef } from '../api/types';
-import { parseViews, type ViewIssue } from '../views/config';
+import { implementedViews as frontendViews, parseViews, type ViewIssue } from '../views/config';
 
 export interface OverviewView {
   id: string;
@@ -44,8 +44,8 @@ export interface Overview {
   typesAvailable: boolean;
 }
 
-// 当前前端只实现这两种视图。呈现清单加载失败时退回它，让视图检查不依赖呈现那一块。
-const fallbackViews: ReadonlySet<string> = new Set(['table', 'kanban']);
+// 呈现清单加载失败时退回前端自己实现的那几种，让视图检查不依赖呈现那一块。
+const fallbackViews: ReadonlySet<string> = frontendViews;
 
 function implementedViews(presentations: Presentations | null): ReadonlySet<string> {
   if (presentations === null) return fallbackViews;

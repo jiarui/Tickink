@@ -6,7 +6,7 @@ fields:
     type: string
     required: true
     label: { zh-CN: 标题, en: Title }
-    # 在里程碑集合页点“新建”时缺的标题先填占位值，建好之后焦点落在它上面并全选。
+    # 在里程碑集合页新建的草稿打开之后焦点落在标题上。
     placeholder: { zh-CN: 无标题, en: Untitled }
     focus: true
     # 里程碑多半是在任务里就地新建的，建好之后不打开它：标题和目标日期要在新建的表单里问。

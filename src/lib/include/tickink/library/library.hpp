@@ -66,6 +66,8 @@ struct CollectionDef {
     std::string file;  // collection.yaml 的路径
     std::string typeName;
     std::string idPrefix;
+    int idWidth = 4;          // 序号至少几位，新建时也补到这么多位
+    bool idFromFolder = false;  // 编号带上所在的文件夹（idFormat 里夹了 {folder}）
     std::string storage;
     std::string defaultView;
     ConfigValue views;
@@ -74,6 +76,12 @@ struct CollectionDef {
     bool configError = false;
     std::size_t docCount = 0;
     std::vector<FolderInfo> folders;
+
+    // 一个编号的前缀部分归不归这个集合。等于 idPrefix 的归它；编号带文件夹时，idPrefix 后面再接各级文件夹的也归它。
+    bool ownsPrefix(std::string_view prefix) const {
+        if (prefix == idPrefix) return true;
+        return idFromFolder && prefix.size() > idPrefix.size() + 1 && prefix.starts_with(idPrefix) && prefix[idPrefix.size()] == '-';
+    }
 };
 
 struct LibraryInfo {
@@ -133,6 +141,9 @@ public:
     Page<std::shared_ptr<const DocumentData>> query(const Query& query, bool refresh);
     // 聚合：每个维度用“除它自己以外的其余条件”计数，已选中的值也算进计数。
     Facets facets(const Query& query, bool refresh);
+    // 一个集合里编号正常的文档，按编号排好。给界面的引用字段当候选值：一次取全，不分页。
+    // 编号不可用的文档（文件名不合规、编号重复）引用不了，不在里面。集合不存在时抛 COLLECTION_NOT_FOUND。
+    std::vector<std::shared_ptr<const DocumentData>> titles(const std::string& collection, bool refresh);
     // 文档不存在时抛 DOC_NOT_FOUND。
     std::shared_ptr<const DocumentData> document(const DocId& id, bool refresh);
     // 读磁盘上此刻的正文和原始文件。
@@ -142,11 +153,32 @@ public:
     // 链接到这篇文档的文档。第一版是空的，为笔记呈现预留。
     std::vector<std::shared_ptr<const DocumentData>> backlinks(const DocId& id);
 
-    // 新建：分配编号、写字段默认值和类型的 bodyTemplate，用独占创建落盘。
+    // 新建：分配编号、写字段默认值和正文，用独占创建落盘。
+    // body 给了就整篇用它做正文，没给才取类型的 bodyTemplate。正文不是合法的 UTF-8 抛 ENCODING_ERROR。
     // folder 相对集合根，空表示集合根。字段名不合法、值不合类型、必填字段缺失都会抛错，文件不建。
     // fields 里的空值和 PATCH 一样表示“没有这个键”，在新建时没有意义，会被拒绝。
     DocumentContent create(const std::string& collection, const std::string& folder,
-                           const std::vector<std::pair<std::string, std::optional<ConfigValue>>>& fields);
+                           const std::vector<std::pair<std::string, std::optional<ConfigValue>>>& fields,
+                           const std::optional<std::string>& body = std::nullopt);
+    // 新建一层子文件夹，返回它相对集合根的路径。folder 的最后一段是新目录，前面的父目录必须已经存在，
+    // 并通过新建文档时的那套校验。目标已经是目录时按成功返回。
+    // 路径不合法抛 PATH_INVALID，建不出来抛 WRITE_FAILED。
+    std::string createFolder(const std::string& collection, const std::string& folder);
+
+    // 界面上新建一个集合要给出的东西。views 归呈现管，原样写进 collection.yaml，库只保证写得出来、读得回来。
+    struct NewCollection {
+        std::string name;  // 知识库根下一层的文件夹名
+        std::string typeName;
+        std::string idPrefix;
+        int idWidth = 4;
+        bool idFromFolder = false;
+        std::string defaultView;
+        ConfigValue views;
+    };
+    // 新建一个集合：在知识库根下建文件夹、写 collection.yaml（LF、无 BOM、独占创建）。名字不合法或已经被占、
+    // 编号方式和 views 的形状不对抛 BAD_REQUEST；类型不存在抛 TYPE_NOT_FOUND，类型有错误抛 CONFIG_INVALID，
+    // 前缀和现有的集合相同或重叠抛 COLLECTION_PREFIX_TAKEN。出错时磁盘上什么都不留。返回集合名。
+    std::string createCollection(const NewCollection& collection);
     // 保存：字段和正文在同一次写入里落盘，字段由引擎做键块改写。
     // rev 和磁盘上的内容不一致时抛 REV_CONFLICT（带当前的 rev），文件不动。
     DocumentContent patch(const DocId& id, const DocEdit& edit, const std::string& rev);
@@ -185,6 +217,11 @@ private:
     void pruneBackups(const std::string& relPath);
 
     std::filesystem::path absolutePath(const std::string& relPath) const;
+    // 新建文档和新建文件夹共用：folder 必须是这个集合里一个已经存在的子文件夹，返回它在知识库里的
+    // 相对目录（集合名加子文件夹）。folder 为空就是集合根。
+    // reported 是报错时写进 folder 参数的值：新建文件夹时报调用方传来的整个路径，不是它的父目录。不写就是 folder。
+    std::string resolveFolder(const CollectionDef& collection, const std::string& folder,
+                              const std::string& reported = std::string()) const;
 
     std::filesystem::path root_;
     std::string rootName_;

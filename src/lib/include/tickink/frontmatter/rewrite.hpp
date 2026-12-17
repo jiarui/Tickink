@@ -29,6 +29,11 @@ Edited rewrite(std::string_view text, const Parsed& parsed, const std::vector<Ch
 // preferred 是原值的引号风格：改写时沿用它，免得每改一次值就多一次风格 diff。
 std::string encodeValue(const ConfigValue& value, ScalarStyle preferred = ScalarStyle::Plain);
 
+// 把一份配置写成块式的 YAML，给整份写出的配置文件用（键块改写用的是 encodeValue 的行内写法）。
+// 只展开两层：顶层的映射逐行写“键: 值”，值是映射列表的写成“- ”开头的列表项，再往里的（叶子上的列表和映射）
+// 写在行内，和种子文件的写法一致。每一行以换行结尾。写出来的东西 parseConfig 读得回来。
+std::string encodeBlock(const ConfigValue& value, std::size_t indent);
+
 // 一个标量在 YAML 里的写法。单行；需要转义时用双引号。
 std::string encodeScalar(std::string_view text, ScalarStyle preferred = ScalarStyle::Plain);
 
