@@ -166,7 +166,7 @@ powershell -ExecutionPolicy Bypass -File tools/measure-bench.ps1 `
 ## 7. 测试怎么写
 
 - **引擎**是 `tests/` 下的 Catch2，一个测试可执行文件，按主题分文件，用临时目录建库（`tests/support/temp_dir.*`）。`test_rewrite.cpp` 和 `test_write.cpp` 是逐字节比对的，改写规则以它们为准。耗时用例带 `[.]` 标签（比如 `[bench]`），不进 CTest。
-- **前端**用 Vitest，只测纯逻辑（`src/**/*.test.ts`），`environment: 'node'`，没有 jsdom。界面行为靠浏览器冒烟或手测。
+- **前端**用 Vitest，只测纯逻辑（`src/**/*.test.ts`），`environment: 'node'`，没有 jsdom。界面行为靠浏览器冒烟或手测。唯一的例外是 `lib/views/seed.test.ts`：它读种子的原文，把视图配置过一遍 `parseViews`，因为 `tickink check` 查不到呈现层的配置。
 - **浏览器冒烟**用 Edge headless 加 playwright-core，脚本不入库。HTML5 拖放能用 `dragAndDrop` 合成，但卡片高度不同，元素位置会在两次读取之间变化，按坐标自己发鼠标事件更稳。实在不行就用“移到…”菜单，它和拖拽是同一条写路径。
 - **应用内浏览器面板有时不出帧**（`requestAnimationFrame` 不触发），合成的真实点击会超时。这时退化成在页面里直接做：按钮用 `click()`，输入框改值后派发 `input`，下拉框派发 `change`。这样测不到真实的指针、键盘导航和输入法，报告里要写明。
 

@@ -54,6 +54,8 @@ const folders = [
   folder('R-0009', 1),
 ];
 const root = rootFolder(folders, 2);
+// 引擎判定的缺上级的文件夹：只有 R-0009，它旁边没有 R-0009.md。
+const orphans = new Set(['R-0009']);
 const levels = {
   '': { items: [doc('R-0001'), doc('R-0002', '', '账号体系')], total: 2 },
   'R-0002': { items: [doc('R-0003', 'R-0002'), doc('R-0005', 'R-0002')], total: 2 },
@@ -131,7 +133,7 @@ describe('tree helpers', () => {
 
 describe('the tree, level by level', () => {
   it('shows the root level folded: a document with a same-named folder can be expanded', () => {
-    expect(shapes(lazyRows({ root, levels: { '': levels[''] }, open: new Set(), numbering }))).toEqual([
+    expect(shapes(lazyRows({ root, levels: { '': levels[''] }, open: new Set(), orphans }))).toEqual([
       'R-0001 [doc closed count=0]',
       'R-0002 [doc closed count=4]',
       'R-0009 [folder closed count=1 orphan]',
@@ -139,7 +141,7 @@ describe('the tree, level by level', () => {
   });
 
   it('lists the documents of an expanded folder and folds its same-named folder into the document', () => {
-    const rows = lazyRows({ root, levels, open: new Set(['R-0002']), numbering });
+    const rows = lazyRows({ root, levels, open: new Set(['R-0002']), orphans });
     expect(shapes(rows)).toEqual([
       'R-0001 [doc closed count=0]',
       'R-0002 [doc open count=4]',
@@ -155,7 +157,7 @@ describe('the tree, level by level', () => {
   });
 
   it('goes as deep as the folders go', () => {
-    expect(shapes(lazyRows({ root, levels, open: new Set(['R-0002', 'R-0002/R-0005']), numbering }))).toEqual([
+    expect(shapes(lazyRows({ root, levels, open: new Set(['R-0002', 'R-0002/R-0005']), orphans }))).toEqual([
       'R-0001 [doc closed count=0]',
       'R-0002 [doc open count=4]',
       '  R-0003 [doc closed count=0]',
@@ -171,7 +173,7 @@ describe('the tree, level by level', () => {
       root,
       levels: { ...levels, 'R-0009': { items: [doc('R-0008', 'R-0009')], total: 1 } },
       open: new Set(['R-0009']),
-      numbering,
+      orphans,
 
     });
     expect(shapes(rows.slice(-2))).toEqual(['R-0009 [folder open count=1 orphan]', '  R-0008 [doc closed count=0]']);
@@ -182,7 +184,7 @@ describe('the tree, level by level', () => {
       root,
       levels: { '': { items: levels[''].items, total: 60 } },
       open: new Set(),
-      numbering,
+      orphans,
 
     });
     expect(shapes(rows)).toEqual([
@@ -196,8 +198,36 @@ describe('the tree, level by level', () => {
     expect(rows[2].depth).toBe(0);
   });
 
+  it('leaves the folder of a parent on a later page unmarked', () => {
+    // 根层有 60 篇，这一页只取回前 50 篇。R-0060 不在手里，它的同名文件夹照常画成分组，
+    // 但缺不缺上级听引擎的：引擎没说它缺，就不能因为这一页里找不到 R-0060 而标上。
+    // R-0070 同样不在这一页里，引擎报了它缺上级，照标。
+    const items = Array.from({ length: 50 }, (_, i) => doc(`R-${String(i + 1).padStart(4, '0')}`));
+    const rows = lazyRows({
+      root: rootFolder([folder('R-0060', 1), folder('R-0070', 1)], 60),
+      levels: { '': { items, total: 60 } },
+      open: new Set(),
+      orphans: new Set(['R-0070']),
+    });
+    expect(shapes(rows.slice(-3))).toEqual([
+      ' [more closed count=0 more=10]',
+      'R-0060 [folder closed count=1]',
+      'R-0070 [folder closed count=1 orphan]',
+    ]);
+  });
+
+  it('takes the verdict from the engine alone, not from the folder name', () => {
+    // 名字像编号、这一页里也没有那一篇，但引擎没报它缺上级：不标。
+    const rows = lazyRows({ root, levels: { '': levels[''] }, open: new Set(), orphans: new Set() });
+    expect(shapes(rows)).toEqual([
+      'R-0001 [doc closed count=0]',
+      'R-0002 [doc closed count=4]',
+      'R-0009 [folder closed count=1]',
+    ]);
+  });
+
   it('draws nothing under an expanded folder whose documents have not arrived yet', () => {
-    const rows = lazyRows({ root, levels: { '': levels[''] }, open: new Set(['R-0002']), numbering });
+    const rows = lazyRows({ root, levels: { '': levels[''] }, open: new Set(['R-0002']), orphans });
     expect(shapes(rows)).toEqual([
       'R-0001 [doc closed count=0]',
       'R-0002 [doc open count=4]',

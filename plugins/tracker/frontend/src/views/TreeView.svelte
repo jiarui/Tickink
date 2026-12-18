@@ -104,11 +104,17 @@
     idWidth: collection.idWidth,
     idFormat: collection.idFormat,
   });
+  // 缺上级由引擎按全库判，随集合的问题一起回来。每一层只取一页，按手里的这一页判会把后页那一篇的同名文件夹误标。
+  const orphans = $derived(
+    new Set(
+      collection.issues.filter((issue) => issue.code === 'DOC_PARENT_MISSING').map((issue) => issue.params.folder ?? ''),
+    ),
+  );
   const root = $derived(rootFolder(collection.folders, levels['']?.total ?? 0));
   const rows = $derived(
     filtered
       ? matchRows({ root, matches: matches?.items ?? [], numbering })
-      : lazyRows({ root, levels, open, numbering }),
+      : lazyRows({ root, levels, open, orphans }),
   );
   const loading = $derived(
     filtered ? (matches?.loading ?? true) : [...open].some((path) => levels[path]?.loaded !== true),

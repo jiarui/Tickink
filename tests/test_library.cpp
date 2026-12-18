@@ -269,6 +269,57 @@ TEST_CASE("titles list the documents a reference can point at, in number order")
     CHECK_THROWS_AS(library.titles("nope", false), tickink::Error);
 }
 
+TEST_CASE("a reference to a document of another type is a warning, not an error") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    // 任务的 parent 写明指向 task。旁边再放一个里程碑的集合，编号是 M-0001。
+    dir.write("types/milestone.yaml",
+              "label: { zh-CN: 里程碑, en: Milestone }\nfields:\n  title:\n    type: string\n    required: true\n");
+    dir.write("milestones/collection.yaml",
+              "type: milestone\nidPrefix: M\nviews:\n  - view: table\n    id: list\n    columns: [id, title]\n");
+    dir.write("milestones/M-0001.md", "---\ntype: milestone\ntitle: 一期\n---\n");
+    dir.write("tasks/T-0001.md", test::task("T-0001", "parent: T-0002\n"));
+    dir.write("tasks/T-0002.md", test::task("T-0002", "parent: M-0001\n"));
+    Library library(dir.path);
+
+    // 指向任务：对。指向里程碑：编号存在，类型不对，只是警告，文档照常能改。
+    CHECK(library.document("T-0001", true)->issues.empty());
+    const auto wrong = library.document("T-0002", true);
+    const Issue* mismatch = find(wrong->issues, issue_code::kDocRefTypeMismatch);
+    REQUIRE(mismatch != nullptr);
+    CHECK_FALSE(mismatch->isError());
+    CHECK(param(*mismatch, "field") == "parent");
+    CHECK(param(*mismatch, "ref") == "M-0001");
+    CHECK(param(*mismatch, "of") == "task");
+    CHECK(param(*mismatch, "actual") == "milestone");
+    CHECK(find(wrong->issues, issue_code::kDocRefNotFound) == nullptr);
+    CHECK(wrong->editable);
+
+    // 警告不挡保存：把 T-0001 的上级改成里程碑，存得进去，警告跟着回来。
+    Library::DocEdit edit;
+    edit.fields = {{"parent", ConfigValue::makeScalar("M-0001", ScalarStyle::Plain, -1)}};
+    edit.hasFields = true;
+    const auto saved = library.patch("T-0001", edit, library.document("T-0001", true)->rev);
+    REQUIRE(find(saved.data->issues, issue_code::kDocRefTypeMismatch) != nullptr);
+    CHECK(dir.read("tasks/T-0001.md").find("parent: M-0001\n") != std::string::npos);
+}
+
+TEST_CASE("a broken of is reported once, on the type") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    // parent 的 of 指向一个不存在的类型。
+    std::string taskType(test::kTaskType);
+    taskType.replace(taskType.find("of: task"), sizeof "of: task" - 1, "of: nope");
+    dir.write("types/task.yaml", taskType);
+    dir.write("tasks/T-0001.md", test::task("T-0001", "parent: T-0002\n"));
+    dir.write("tasks/T-0002.md", test::task("T-0002"));
+    Library library(dir.path);
+
+    REQUIRE(find(library.type("task", true)->issues, issue_code::kTypeFieldOfInvalid) != nullptr);
+    // 引用那一头不再按 of 报第二遍。
+    CHECK(library.document("T-0001", true)->issues.empty());
+}
+
 TEST_CASE("a folder named after a missing document is a warning, not a lock") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);

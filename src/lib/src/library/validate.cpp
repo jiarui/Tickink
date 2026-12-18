@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "tickink/library/loader.hpp"
+#include "tickink/library/paths.hpp"
 #include "tickink/model/issue.hpp"
 #include "tickink/model/scalar.hpp"
 
@@ -35,13 +36,6 @@ bool hasError(const std::vector<Issue>& issues) {
 std::string_view parentDir(std::string_view path) {
     const std::size_t slash = path.rfind('/');
     return slash == std::string_view::npos ? std::string_view() : path.substr(0, slash);
-}
-
-// 文件名去掉 .md。调用处已经保证它以 .md 结尾。
-std::string_view stemOf(std::string_view path) {
-    const std::size_t slash = path.rfind('/');
-    const std::size_t start = slash == std::string_view::npos ? 0 : slash + 1;
-    return path.substr(start, path.size() - start - 3);
 }
 
 // 键块在文件里的行号，从 1 数。报到键所在的行。
@@ -85,9 +79,19 @@ std::vector<std::string> readTags(DocumentData& doc, std::vector<Issue>& issues)
     return unique;
 }
 
+// 这个字段的 of 自己有没有问题（不是类型名、指向的类型不存在）。有的话类型上已经报过，按 of 校验引用时不再重复报。
+bool ofIsReported(const TypeDef& type, std::string_view field) {
+    return std::any_of(type.issues.begin(), type.issues.end(), [&](const Issue& issue) {
+        if (issue.code != issue_code::kTypeFieldOfInvalid) return false;
+        return std::any_of(issue.params.begin(), issue.params.end(), [&](const Issue::Param& param) {
+            return param.first == "field" && param.second == field;
+        });
+    });
+}
+
 // 按类型校验字段。调用处已经保证类型有效、文档的结构没有问题。
-void validateFields(DocumentData& doc, const TypeDef& type,
-                    const std::unordered_map<std::string, int>& numberCount) {
+void validateFields(DocumentData& doc, const TypeDef& type, const std::unordered_map<std::string, int>& numberCount,
+                    const std::unordered_map<std::string, std::string>& numberTypes) {
     std::vector<Issue>& issues = doc.issues;
 
     for (const FieldDef& field : type.fields) {
@@ -116,6 +120,8 @@ void validateFields(DocumentData& doc, const TypeDef& type,
         if (field.type == FieldType::Ref || field.type == FieldType::Refs) {
             const std::vector<std::string> refs =
                 field.type == FieldType::Ref ? std::vector<std::string>{value.text} : *value.stringList();
+            // 字段的 of 自己有问题时类型上已经报过，不再按 of 校验这条引用。
+            const bool checkOf = field.of && !ofIsReported(type, field.name);
             for (const std::string& ref : refs) {
                 const auto it = numberCount.find(ref);
                 if (it == numberCount.end() || it->second != 1) {
@@ -123,6 +129,17 @@ void validateFields(DocumentData& doc, const TypeDef& type,
                                                     "referenced document does not exist: " + ref)
                                          .with("field", field.name)
                                          .with("ref", ref));
+                    continue;
+                }
+                // 编号对、类型不对。of 的意思是“指向这个类型的文档”，手输错了前缀时没有别的提示。
+                const auto owner = numberTypes.find(ref);
+                if (checkOf && owner != numberTypes.end() && owner->second != *field.of) {
+                    issues.push_back(Issue::warning(issue_code::kDocRefTypeMismatch, doc.path, line,
+                                                    "referenced document is of type " + owner->second + ", not " + *field.of)
+                                         .with("field", field.name)
+                                         .with("ref", ref)
+                                         .with("of", *field.of)
+                                         .with("actual", owner->second));
                 }
             }
         }
@@ -198,7 +215,8 @@ std::vector<std::string> allAttachmentDirectories(const LibraryState& state) {
 }
 
 void validateDocument(DocumentData& doc, const CollectionDef& collection, const TypeDef* type,
-                      const std::unordered_map<std::string, int>& numberCount) {
+                      const std::unordered_map<std::string, int>& numberCount,
+                      const std::unordered_map<std::string, std::string>& numberTypes) {
     doc.typeName = collection.typeName;
     doc.configError = collection.configError;
     doc.issues = doc.frontmatter->issues;
@@ -222,7 +240,7 @@ void validateDocument(DocumentData& doc, const CollectionDef& collection, const 
     // 结构没坏才按类型校验。结构坏了的文档只读，校验它的字段没有意义。
     std::vector<Issue> ignored;
     doc.tags = readTags(doc, broken ? ignored : doc.issues);
-    if (!broken && !collection.configError && type != nullptr) validateFields(doc, *type, numberCount);
+    if (!broken && !collection.configError && type != nullptr) validateFields(doc, *type, numberCount, numberTypes);
 
     if (const frontmatter::KeyBlock* block = doc.find("title"); block != nullptr && block->value.isScalar()) {
         doc.title = block->value.text;
@@ -248,10 +266,10 @@ std::shared_ptr<const DocumentData> buildDocument(const LibrarySkeleton& skeleto
                       ? std::string(parent.substr(collection.name.size() + 1))
                       : std::string();
 
-    validateDocument(*doc, collection, skeleton.type(collection.typeName), skeleton.numberCount);
+    validateDocument(*doc, collection, skeleton.type(collection.typeName), skeleton.numberCount, skeleton.numberTypes);
 
-    // 编号和 id：取决于文件名，validateDocument 不管这一层。
-    const std::string stem(stemOf(doc->path));
+    // 编号和 id：取决于文件名，validateDocument 不管这一层。进得了索引的都是文档文件，取不出干只是兜底。
+    const std::string stem(documentStem(doc->path).value_or(std::string_view(doc->path)));
     const std::optional<DocNumber> number = parseDocNumber(stem);
     std::string id = number ? stem : std::string();
     if (!number) {
@@ -407,8 +425,9 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
     // 免得同一个数的合法写法也被拖成“重复”。校验 ref 按原文查；判撞号按去掉前导零的数查，位数不同的补零写法是同一个编号。
     std::unordered_map<std::string, int> numberCount;
     std::unordered_map<std::string, int> numberKeys;
+    std::unordered_map<std::string, std::string> numberTypes;
     for (const PendingDoc& pending : docs) {
-        const std::string stem(stemOf(pending.path));
+        const std::string stem(documentStem(pending.path).value_or(std::string_view(pending.path)));
         const std::optional<DocNumber> number = parseDocNumber(stem);
         if (!number) continue;
         const CollectionDef* def = shape.collection(pending.collection);
@@ -418,9 +437,11 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
         }
         ++numberCount[stem];
         ++numberKeys[numberKey(*number)];
+        numberTypes[stem] = def->typeName;
     }
     shape.numberCount = numberCount;
     shape.numberKeys = numberKeys;
+    shape.numberTypes = numberTypes;
 
     std::map<std::string, FolderNode> trees;
 

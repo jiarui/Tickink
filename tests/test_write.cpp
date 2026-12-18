@@ -189,6 +189,25 @@ TEST_CASE("the next number is the largest existing one plus one") {
     CHECK(library.create("tasks", "", {{"title", text("又一篇")}}).data->id == "T-10000");
 }
 
+TEST_CASE("a document with an uppercase extension still occupies its number") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    // 扩展名不分大小写，从别的系统同步来的 .MD 也是文档：分配编号时照样要数到它。
+    dir.write("tasks/T-0001.MD", test::task("T-0001"));
+    Library library(dir.path);
+
+    CHECK(library.create("tasks", "", {{"title", text("大写扩展名")}}).data->id == "T-0002");
+    CHECK(std::filesystem::exists(dir.file("tasks/T-0002.md")));
+    CHECK(dir.read("tasks/T-0001.MD") == test::task("T-0001"));
+    // 两篇的编号都正常，没有撞号。
+    CHECK(library.document("T-0001", true)->issues.empty());
+    CHECK(library.document("T-0002", true)->issues.empty());
+
+    // 副本的名字也按编号起，不带着原来的扩展名。
+    library.patch("T-0001", fields({{"state", text("done")}}), library.document("T-0001", true)->rev);
+    CHECK(countBackups(dir, "T-0001") == 1);
+}
+
 TEST_CASE("create refuses to write an invalid document") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);
@@ -784,6 +803,54 @@ TEST_CASE("a backup that cannot be written is reported and does not block the sa
     CHECK(dir.read("tasks/T-0001.md").find("state: done\n") != std::string::npos);
     REQUIRE(logged.size() == 1);
     CHECK(logged[0].find("backup directory") != std::string::npos);
+}
+
+// 保存进行到留副本的时候，别的程序写了这篇文档。用一个同名文件占住备份目录，留副本失败时会走一次日志，
+// 就在日志回调里模拟那次外部写入。
+TEST_CASE("a document written by another program while a save is under way is not overwritten") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", kDoc);
+    dir.write(".tickink/backup", "in the way");
+    const std::string external = std::string(kDoc) + "\n外部追加\n";
+    bool written = false;
+    Library library(dir.path, [&](std::string_view) {
+        if (written) return;
+        written = true;
+        dir.write("tasks/T-0001.md", external);
+    });
+    const auto rev = library.document("T-0001", true)->rev;
+
+    const auto conflict = catchError([&] { library.patch("T-0001", fields({{"state", text("done")}}), rev); });
+    REQUIRE(written);
+    REQUIRE(conflict);
+    CHECK(conflict->code == errors::kRevConflict);
+    // 磁盘上是外部写的那一版，不是这次保存的内容。
+    CHECK(dir.read("tasks/T-0001.md") == external);
+
+    // 用户选择覆盖：带着磁盘上现在的 rev 再存一次，这一版要先留副本。冲突那一次没有用掉 10 分钟的窗口。
+    const std::string current = revToString(hashContent(external));
+    CHECK(paramOf(*conflict, "rev") == current);
+    dir.remove(".tickink/backup");
+    library.patch("T-0001", fields({{"state", text("done")}}), current);
+    CHECK(dir.read("tasks/T-0001.md").find("state: done\n") != std::string::npos);
+    CHECK(countFiles(dir.file(".tickink/backup/tasks")) == 1);
+    CHECK(dir.read(".tickink/backup/tasks/T-0001." + current.substr(0, 12) + ".md") == external);
+}
+
+TEST_CASE("a document changed by another program while its deletion is under way is kept") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", kDoc);
+    dir.write(".tickink/backup", "in the way");
+    const std::string external = std::string(kDoc) + "\n外部追加\n";
+    Library library(dir.path, [&](std::string_view) { dir.write("tasks/T-0001.md", external); });
+    const auto rev = library.document("T-0001", true)->rev;
+
+    const auto conflict = catchError([&] { library.remove("T-0001", rev); });
+    REQUIRE(conflict);
+    CHECK(conflict->code == errors::kRevConflict);
+    CHECK(dir.read("tasks/T-0001.md") == external);
 }
 
 TEST_CASE("a collection with configuration errors refuses writes") {

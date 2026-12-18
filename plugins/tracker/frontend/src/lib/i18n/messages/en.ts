@@ -365,6 +365,7 @@ export const en: Messages = {
     DOC_PREFIX_MISMATCH: (p) => `The file prefix is not one of the collection's: it should start with ${p.expected ?? ''}, found ${p.actual ?? ''}`,
     DOC_ID_DUPLICATE: (p) => `Duplicate number: ${p.id ?? ''}`,
     DOC_REF_NOT_FOUND: (p) => `Field ${p.field ?? ''} points at a missing number: ${p.ref ?? ''}`,
+    DOC_REF_TYPE_MISMATCH: (p) => `Field ${p.field ?? ''} must point at a ${p.of ?? ''}; ${p.ref ?? ''} is a ${p.actual ?? ''}`,
     DOC_KEY_UNDECLARED: (p) => `The type does not declare this key: ${p.key ?? ''}`,
     DOC_PARENT_MISSING: (p) =>
       `Folder ${p.folder ?? ''} is named after document ${p.parent ?? ''}, which does not exist; the documents inside it have no parent.`,

@@ -598,6 +598,20 @@ TEST_CASE("relative paths are normalized without touching the file system") {
     CHECK_FALSE(percentDecode("%E6%88").has_value());
 }
 
+TEST_CASE("a document file is told by its extension, whatever the case") {
+    // 只做文本判断，不问文件系统：同一个库在区分大小写和不区分大小写的文件系统上答案要一样。
+    CHECK(documentStem("T-0001.md") == std::optional<std::string_view>("T-0001"));
+    CHECK(documentStem("T-0001.MD") == std::optional<std::string_view>("T-0001"));
+    CHECK(documentStem("T-0001.Md") == std::optional<std::string_view>("T-0001"));
+    CHECK(documentStem("tasks/官网改版/T-0002.mD") == std::optional<std::string_view>("T-0002"));
+
+    // 别的扩展名、没有扩展名、只有扩展名、临时文件，都不是文档。
+    for (const char* name : {"T-0001.txt", "T-0001.markdown", "T-0001", "README", ".md", "T-0001.md.tmp", ""}) {
+        INFO(name);
+        CHECK_FALSE(documentStem(name).has_value());
+    }
+}
+
 TEST_CASE("attachments are served inline only for the whitelisted types") {
     CHECK(inlineAttachmentType("png") == std::optional<std::string_view>("image/png"));
     CHECK(inlineAttachmentType("pdf") == std::optional<std::string_view>("application/pdf"));

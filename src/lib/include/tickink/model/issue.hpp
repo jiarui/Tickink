@@ -106,6 +106,8 @@ inline constexpr std::string_view kDocIdInvalid = "DOC_ID_INVALID";
 inline constexpr std::string_view kDocPrefixMismatch = "DOC_PREFIX_MISMATCH";
 inline constexpr std::string_view kDocIdDuplicate = "DOC_ID_DUPLICATE";
 inline constexpr std::string_view kDocRefNotFound = "DOC_REF_NOT_FOUND";
+// 字段写了 of，引用的编号也存在，但那一篇是别的类型的文档。只是警告。
+inline constexpr std::string_view kDocRefTypeMismatch = "DOC_REF_TYPE_MISMATCH";
 inline constexpr std::string_view kDocKeyUndeclared = "DOC_KEY_UNDECLARED";
 // 以文档的编号命名的文件夹（那一篇的子项放在里面），却没有这一篇文档。只是警告，挂在集合上。
 inline constexpr std::string_view kDocParentMissing = "DOC_PARENT_MISSING";

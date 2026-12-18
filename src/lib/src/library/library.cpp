@@ -92,10 +92,11 @@ render::LinkTarget resolveTarget(const LibraryState& state, const DocumentData& 
         return out;
     };
 
-    // 2. 形如“编号.md”，而且这个编号存在。这一步在全库范围内找。
-    if (path.size() > 3 && path.compare(path.size() - 3, 3, ".md") == 0 && path.find('/') == std::string_view::npos) {
-        const std::string number(path.substr(0, path.size() - 3));
-        if (state.skeleton->byId.count(number) != 0) return document(std::move(number));
+    // 2. 形如“编号.md”，而且这个编号存在。这一步在全库范围内找。扩展名不分大小写，和扫描认文档是同一条规则。
+    if (path.find('/') == std::string_view::npos) {
+        if (const std::optional<std::string_view> number = documentStem(path)) {
+            if (state.skeleton->byId.count(std::string(*number)) != 0) return document(std::string(*number));
+        }
     }
 
     // 3 和 4. 以 / 开头的相对知识库根，其余相对当前文件所在目录。走出知识库的直接算不可用。

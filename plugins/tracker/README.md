@@ -38,8 +38,11 @@ cd plugins/tracker/frontend
 npm ci
 npm run build      # 产物写进 ../web
 npm run check      # svelte-check，0 错误 0 警告
-npm test           # Vitest，纯逻辑测试
+npm test           # Vitest，纯逻辑测试，外加种子视图配置的检查
 ```
+
+改了 `seed/` 下的 `collection.yaml` 或类型文件之后跑一遍 `npm test`：它把种子的视图配置过一遍
+集合页用的解析器，默认视图写坏了会红。`tickink check` 查不到这一层。
 
 ## 开发
 

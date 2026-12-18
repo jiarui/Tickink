@@ -88,12 +88,14 @@ function claimedFolder(folder: FolderInfo, doc: DocSummary): FolderInfo | undefi
   return folder.children.find((child) => folderName(child.path) === doc.id);
 }
 
-// 逐层取数时的模型。levels 是已经取回来的各个文件夹里的文档，'' 是集合根；open 是展开着的文件夹。
+// 逐层取数时的模型。levels 是已经取回来的各个文件夹里的文档，'' 是集合根；open 是展开着的文件夹；
+// orphans 是引擎判定的缺上级的文件夹（集合问题里 DOC_PARENT_MISSING 的那几个）。缺不缺上级要看全库，
+// 手里只有一页，判不了，所以不在这里判。
 export interface LazyModel {
   root: FolderInfo;
   levels: Record<string, { items: DocSummary[]; total: number }>;
   open: ReadonlySet<string>;
-  numbering: Numbering;
+  orphans: ReadonlySet<string>;
 }
 
 // 一个文件夹里的文档先列出来，每一篇后面跟着它展开的子项；然后是“还有 N 篇”；
@@ -153,7 +155,7 @@ export function lazyRows(model: LazyModel): TreeRow[] {
         childFolder: child.path,
         expanded,
         count: subtreeDocCount(child),
-        orphan: isNumberedFolder(name, model.numbering) && !items.some((doc) => doc.id === name),
+        orphan: model.orphans.has(child.path),
         context: false,
       });
       if (expanded) walk(child, depth + 1);

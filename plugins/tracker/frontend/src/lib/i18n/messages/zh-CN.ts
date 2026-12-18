@@ -365,6 +365,7 @@ export const zhCN = {
     DOC_PREFIX_MISMATCH: (p) => `文件名的前缀不属于这个集合：应以 ${p.expected ?? ''} 开头，实际是 ${p.actual ?? ''}`,
     DOC_ID_DUPLICATE: (p) => `编号重复：${p.id ?? ''}`,
     DOC_REF_NOT_FOUND: (p) => `字段 ${p.field ?? ''} 指向的编号不存在：${p.ref ?? ''}`,
+    DOC_REF_TYPE_MISMATCH: (p) => `字段 ${p.field ?? ''} 应当指向 ${p.of ?? ''} 类型的文档，${p.ref ?? ''} 是 ${p.actual ?? ''}`,
     DOC_KEY_UNDECLARED: (p) => `类型没有声明这个键：${p.key ?? ''}`,
     DOC_PARENT_MISSING: (p) =>
       `文件夹 ${p.folder ?? ''} 以编号 ${p.parent ?? ''} 命名，但没有这个编号的文档；放在里面的文档没有上级。`,

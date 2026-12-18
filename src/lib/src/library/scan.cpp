@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "tickink/library/loader.hpp"
+#include "tickink/library/paths.hpp"
 #include "tickink/library/validate.hpp"
 #include "tickink/model/error.hpp"
 #include "tickink/model/issue.hpp"
@@ -41,7 +42,7 @@ std::string joinRel(std::string_view dir, std::string_view name) {
     return out;
 }
 
-// 扩展名不分大小写：从别的系统同步来的 .MD、.YAML 也要认。
+// 扩展名不分大小写：从别的系统同步来的 .YAML 也要认。文档文件的认定走 documentStem。
 bool hasExtension(const std::filesystem::path& path, std::string_view extension) {
     return asciiEqualIgnoreCase(platform::pathToUtf8(path.extension()), extension);
 }
@@ -254,7 +255,7 @@ void walk(ScanContext& ctx, const std::filesystem::path& dir, const std::string&
             walk(ctx, entry.path(), joinRel(relDir, name), here);
             continue;
         }
-        if (!hasExtension(entry.path(), ".md") || here == nullptr) continue;
+        if (!documentStem(name).has_value() || here == nullptr) continue;
         if (!entry.is_regular_file(entryEc) || entryEc) continue;
 
         const std::string rel = joinRel(relDir, name);

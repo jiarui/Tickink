@@ -53,6 +53,14 @@ bool isPortableName(std::string_view name) {
     return !isReservedDeviceName(lower);
 }
 
+std::optional<std::string_view> documentStem(std::string_view path) {
+    const std::size_t slash = path.rfind('/');
+    const std::string_view name = slash == std::string_view::npos ? path : path.substr(slash + 1);
+    // 只折 ASCII 的大小写，和判名字重名一样：非 ASCII 字母在各平台上等不等价没有定论。
+    if (name.size() <= 3 || !asciiEqualIgnoreCase(name.substr(name.size() - 3), ".md")) return std::nullopt;
+    return name.substr(0, name.size() - 3);
+}
+
 std::optional<std::string> normalizeConfigPath(std::string_view text) {
     if (text.empty() || text != trimmed(text)) return std::nullopt;
     if (text.front() == '/') return std::nullopt;

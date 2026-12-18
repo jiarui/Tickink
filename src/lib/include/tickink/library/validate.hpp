@@ -27,6 +27,8 @@ struct LibrarySkeleton {
     std::unordered_map<std::string, int> numberCount;
     // 同一批编号按“前缀加去掉前导零的序号”再数一遍：判撞号和“缺上级”用它，位数不同的补零写法算同一个编号。
     std::unordered_map<std::string, int> numberKeys;
+    // 同一批编号各自在哪一种类型的集合里：校验引用的 of 用它，编号对、类型不对时给警告。
+    std::unordered_map<std::string, std::string> numberTypes;
 
     const CollectionDef* collection(const std::string& name) const;
     const TypeDef* type(const std::string& name) const;
@@ -67,8 +69,10 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
 // 校验一篇文档的内容：结构问题、type、tags、字段、title、editable。索引和写路径共用这一份。
 // 调用方给好 path、collection、frontmatter；编号和 id 的检查不在这里，它们取决于文件名。
 // 会清空并重填 doc.issues、tags、title、typeName、configError、editable。
+// numberCount 和 numberTypes 是全库的编号计数和编号所在的类型，引用字段的警告靠它们。
 void validateDocument(DocumentData& doc, const CollectionDef& collection, const TypeDef* type,
-                      const std::unordered_map<std::string, int>& numberCount);
+                      const std::unordered_map<std::string, int>& numberCount,
+                      const std::unordered_map<std::string, std::string>& numberTypes);
 
 // 一篇文档能引用哪些附件目录：知识库根的 files/，加上它所属类型声明的目录。
 std::vector<std::string> attachmentDirectories(const LibraryState& state, const DocumentData& doc);

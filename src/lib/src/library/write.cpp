@@ -36,18 +36,6 @@ std::string parentOf(std::string_view path) {
     return slash == std::string_view::npos ? std::string() : std::string(path.substr(0, slash));
 }
 
-std::string_view fileNameOf(std::string_view path) {
-    const std::size_t slash = path.rfind('/');
-    return slash == std::string_view::npos ? path : path.substr(slash + 1);
-}
-
-// 文件名去掉 .md。调用处已经保证它是文档。
-std::string stemOfPath(std::string_view path) {
-    std::string_view name = fileNameOf(path);
-    if (name.size() > 3 && name.compare(name.size() - 3, 3, ".md") == 0) name.remove_suffix(3);
-    return std::string(name);
-}
-
 // UTC 的 YYYY-MM-DDTHH:MM:SSZ，托管字段用。
 std::string utcNow() {
     const std::time_t now = std::time(nullptr);
@@ -185,7 +173,7 @@ std::string nextNumber(const LibraryState& state, const CollectionDef& collectio
     };
     for (const auto& doc : state.docs) {
         if (doc->collection != collection.name) continue;
-        take(stemOfPath(doc->path));
+        if (const std::optional<std::string_view> stem = documentStem(doc->path)) take(*stem);
     }
     const auto takeFolders = [&](const auto& self, const std::vector<FolderInfo>& folders) -> void {
         for (const FolderInfo& folder : folders) {
@@ -296,6 +284,17 @@ std::vector<Issue> errorsOf(const std::vector<Issue>& issues) {
     return out;
 }
 
+// 文件此刻的 rev 和期望的不一样时返回它，一样返回空。读不出来按文档不存在报，和保存开头那次核对一样。
+// 落盘之前用它再核对一次：读出来、核对、改写、校验、留副本都要时间，外部程序可能就在这段时间里写了它。
+std::optional<std::string> changedOnDisk(const std::filesystem::path& file, const std::string& rev, const DocId& id) {
+    std::string text;
+    if (std::error_code ec = platform::readFile(file, text); ec) {
+        throwError(errors::kDocNotFound, "cannot read document: " + errorText(ec), {{"id", id}});
+    }
+    const std::string current = revToString(hashContent(text));
+    return current == rev ? std::nullopt : std::optional<std::string>(current);
+}
+
 // 候选全文解析并校验。结构坏掉说明引擎自己写出了读不回来的东西，是内部错误。
 std::shared_ptr<DocumentData> checkCandidate(const std::string& text, const std::string& path,
                                              const CollectionDef& collection, const TypeDef* type,
@@ -307,7 +306,7 @@ std::shared_ptr<DocumentData> checkCandidate(const std::string& text, const std:
     if (!doc->frontmatter->split.ok || doc->frontmatter->broken()) {
         throwError(errors::kInternal, "the engine produced a frontmatter it cannot read back: " + path);
     }
-    validateDocument(*doc, collection, type, state.skeleton->numberCount);
+    validateDocument(*doc, collection, type, state.skeleton->numberCount, state.skeleton->numberTypes);
     return doc;
 }
 
@@ -713,7 +712,7 @@ Library::DocumentContent Library::patch(const DocId& id, const DocEdit& edit, co
     original->path = doc->path;
     original->collection = doc->collection;
     original->frontmatter = std::make_shared<const frontmatter::Parsed>(parsed);
-    validateDocument(*original, *collection, type, state->skeleton->numberCount);
+    validateDocument(*original, *collection, type, state->skeleton->numberCount, state->skeleton->numberTypes);
 
     const std::vector<std::string> before = errorKeys(original->issues);
     const std::vector<std::string> after = errorKeys(candidate->issues);
@@ -731,6 +730,12 @@ Library::DocumentContent Library::patch(const DocId& id, const DocEdit& edit, co
     }
 
     backupBeforeChange(doc->path, text, false);
+    // 核对 rev 和落盘不是原子的。留完副本再核对一次，窗口就缩到只剩落盘本身；这期间被外部写过就保留磁盘上的版本。
+    // 这次没存成，10 分钟的副本窗口不算用过：用户随后选择覆盖时，磁盘上现在这一版要先留一份。
+    if (const std::optional<std::string> current = changedOnDisk(absolutePath(doc->path), rev, id)) {
+        lastBackup_.erase(doc->path);
+        throwError(errors::kRevConflict, "the document changed on disk", {{"id", id}, {"rev", *current}});
+    }
     if (std::error_code ec = platform::writeFileAtomic(absolutePath(doc->path), edited.text); ec) {
         throwError(errors::kWriteFailed, "cannot write the document: " + errorText(ec), {{"id", id}});
     }
@@ -777,6 +782,10 @@ void Library::remove(const DocId& id, const std::string& rev) {
     }
 
     backupBeforeChange(doc->path, text, true);
+    // 和保存一样：留副本要时间，删除之前再核对一次，这期间被外部改过就先不删。
+    if (const std::optional<std::string> current = changedOnDisk(absolutePath(doc->path), rev, id)) {
+        throwError(errors::kRevConflict, "the document changed on disk", {{"id", id}, {"rev", *current}});
+    }
     const std::error_code ec = platform::removeFile(absolutePath(doc->path));
     if (ec && ec != std::errc::no_such_file_or_directory) {
         throwError(errors::kWriteFailed, "cannot delete the document: " + errorText(ec), {{"id", id}});
@@ -803,8 +812,9 @@ void Library::backupBeforeChange(const std::string& relPath, std::string_view co
     }
 
     const std::string hash = revToString(hashContent(content)).substr(0, 12);
-    const std::filesystem::path target =
-        dir / platform::utf8ToPath(stemOfPath(relPath) + "." + hash + ".md");
+    // 副本的名字按编号起，不带文档原来的扩展名：.MD 的文档也落在 T-0001.<哈希>.md 上，清理时按同一个前缀找。
+    const std::string stem(documentStem(relPath).value_or(std::string_view(relPath)));
+    const std::filesystem::path target = dir / platform::utf8ToPath(stem + "." + hash + ".md");
     if (!std::filesystem::exists(target, ec)) {
         if (std::error_code write = platform::writeFileAtomic(target, content); write) {
             if (logger_) logger_("tickink: cannot back up " + relPath + ": " + errorText(write));
@@ -818,7 +828,7 @@ void Library::backupBeforeChange(const std::string& relPath, std::string_view co
 void Library::pruneBackups(const std::string& relPath) {
     const std::filesystem::path dir =
         root_ / ".tickink" / "backup" / platform::utf8ToPath(parentOf(relPath));
-    const std::string prefix = stemOfPath(relPath) + ".";
+    const std::string prefix = std::string(documentStem(relPath).value_or(std::string_view(relPath))) + ".";
 
     struct Entry {
         std::filesystem::file_time_type time;

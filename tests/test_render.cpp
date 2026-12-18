@@ -179,6 +179,14 @@ TEST_CASE("link targets are resolved by the engine when rendering") {
         CHECK(broken.warnings[0].target == "assets/%ff.png");
     }
 
+    SECTION("a link that names a document by its number is told by the extension whatever its case") {
+        // 和扫描认文档是同一条规则：写成 T-0002.MD 也按编号找。
+        CHECK(contains(renderDoc("T-0001", "[x](T-0002.MD)").html, "data-tickink-doc=\"T-0002\""));
+        CHECK(contains(renderDoc("T-0001", "[x](T-0002.mD)").html, "data-tickink-doc=\"T-0002\""));
+        // 别的扩展名不按编号找：接着按相对路径解析，也不是附件。
+        CHECK(contains(renderDoc("T-0001", "[x](T-0002.txt)").html, "data-tickink-unavailable=\"1\""));
+    }
+
     SECTION("targets with a scheme are left alone") {
         for (const char* target : {"https://example.com/a?b=1#c", "//example.com/x", "mailto:a@b.test", "ftp://h/x"}) {
             INFO(target);
