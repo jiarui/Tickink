@@ -125,7 +125,9 @@ function respaced(section: Section, text: string, last: boolean): string {
   if (text === '') return '';
   const blank = /^(?:[ \t]*\r?\n)*/.exec(section.raw);
   const lead = section.title === null ? '' : blank?.[0] || '\n';
-  const ending = /(?:[ \t]*\r?\n)+$/.exec(section.raw);
+  // 结尾的空行从换行开始算，和 sectionText 去掉尾部空行的范围一致：最后一行自己的尾随空格属于文字，要留在文字里。
+  // 连它一起算进结尾的话，改完的文字后面会多出那些空格，手打时看不出来，在光标处插入东西时就露出来了。
+  const ending = /(?:\r?\n[ \t]*)+$/.exec(section.raw);
   const tail = !last ? '\n\n' : ending !== null ? ending[0] : hasText(section) ? '' : '\n';
   return lead + text + tail;
 }

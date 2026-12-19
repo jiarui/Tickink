@@ -124,6 +124,10 @@ describe('assembling the body back', () => {
     expect(assemble(setSectionText(splitBody('## A\n\nx\r\n'), 1, 'y'))).toBe('## A\n\ny\r\n');
     expect(assemble(setSectionText(splitBody('text\n\n'), 0, ''))).toBe('');
     expect(assemble(setSectionText(splitBody('## A\n\nx\n'), 1, ''))).toBe('## A\n');
+    // 最后一行自己的尾随空格属于文字，不跟着结尾的换行走：设成什么文字，读出来就是什么文字。
+    expect(assemble(setSectionText(splitBody('## A\n\nx \n'), 1, 'x2'))).toBe('## A\n\nx2\n');
+    expect(assemble(setSectionText(splitBody('## A\n\nx \r\n'), 1, 'x2'))).toBe('## A\n\nx2\r\n');
+    expect(texts(setSectionText(splitBody('## A\n\n- \n'), 1, '- 2026-12-19'))).toEqual(['', '- 2026-12-19']);
   });
 
   it('returns the same array when the text did not change', () => {
