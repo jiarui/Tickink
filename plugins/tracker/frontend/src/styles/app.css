@@ -923,12 +923,13 @@ a:focus-visible {
 }
 
 /* 弹窗里正文区的高度是定下来的：编辑器和预览撑满它，在各自里面滚动，不再拿视口高度当最小高度。
-   正文下面的“被引用”要占多高，编辑器和预览就让出多高。 */
+   正文下面的面板要占多高，编辑器和预览就让出多高；让完装不下的在各自的框里滚动，不然会压到下面的面板上。 */
 .doc-dialog .editor,
 .doc-dialog .preview,
 .doc-dialog .raw {
   flex: 1 1 auto;
   min-height: 0;
+  overflow-y: auto;
 }
 
 /* 正文下方的面板：子项、被引用。合在一个容器里自己滚动，最多占正文区的一半。 */
@@ -1056,10 +1057,6 @@ a:focus-visible {
 }
 
 /* 分栏编辑器：在弹窗里整列在自己的框里滚动，工具栏留在顶上；小节一个接一个排在下面。 */
-.doc-dialog .editor {
-  overflow-y: auto;
-}
-
 .doc-dialog .editor-toolbar {
   position: sticky;
   top: 0;
@@ -1363,9 +1360,11 @@ a:focus-visible {
     padding: 12px;
   }
 
-  /* 窄窗口里正文在上、属性在下，整个正文区一起滚动。 */
+  /* 窄窗口里正文在上、属性在下，整个正文区一起滚动：行高跟着内容走，面板也不再限高。
+     默认的 auto 行是在定下的高度里均分，正文和属性会叠在一起。 */
   .doc-dialog .doc-body {
     grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
     overflow-y: auto;
   }
 
@@ -1378,6 +1377,10 @@ a:focus-visible {
   .doc-dialog .raw {
     height: auto;
     min-height: 50vh;
+  }
+
+  .doc-panels {
+    max-height: none;
   }
 
   .properties {
