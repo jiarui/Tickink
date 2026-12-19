@@ -325,8 +325,6 @@ a:focus-visible {
 .card {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 16px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -335,8 +333,26 @@ a:focus-visible {
 }
 
 .card:hover {
-  text-decoration: none;
   border-color: var(--accent);
+}
+
+/* 卡片的主体是进集合的链接，角上的“新建”是另一个能点的东西，所以卡片本身不是链接。 */
+.card-link {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 16px 12px;
+  border-radius: var(--radius);
+  color: inherit;
+}
+
+.card-link:hover {
+  text-decoration: none;
+}
+
+.card-create {
+  align-self: flex-start;
+  margin: 0 16px 16px;
 }
 
 .card-name {

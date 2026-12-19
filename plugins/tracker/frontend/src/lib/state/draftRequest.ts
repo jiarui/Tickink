@@ -12,6 +12,9 @@ export interface DraftRequest {
   initial: Record<string, FieldValue>;
   // 文件夹还不存在（给一篇文档新建子项）：保存时先建它。
   mkdir: boolean;
+  // 草稿打开之后把焦点放到哪个字段上。从别的页面带来的请求用它（首页卡片上的“新建”）：
+  // 集合页自己发起的新建走它手里的那个焦点请求，不写这一项。
+  focus?: string | null;
 }
 
 let pending: DraftRequest | null = null;

@@ -160,7 +160,7 @@ powershell -ExecutionPolicy Bypass -File tools/measure-bench.ps1 `
 
 两个约束：
 
-- **生成的库必须和种子一致。** 种子改了类型或集合，`make-bench-library.py` 里的 `TYPE_YAML`、`COLLECTION_YAML` 和文档内容要跟着改，否则量出来的数字对应的不是真实的样子。入库的 `tools/bench-results.json` 是 2026-12-13 那一轮；之后种子又改过三次（负责人变成列表、任务类型去掉正文模板、去掉 `updated`），没有重测。
+- **生成的库必须和种子一致。** 种子改了类型或集合，`make-bench-library.py` 里的 `TYPE_YAML`、`COLLECTION_YAML` 和文档内容要跟着改，否则量出来的数字对应的不是真实的样子。入库的 `tools/bench-results.json` 是 2026-12-13 那一轮；之后种子又改过四次（负责人变成列表、任务类型去掉正文模板、去掉 `updated`、M8 加上项目字段和 `projects` 集合），没有重测。
 - **数字只在 Windows Release 上作数。** Linux 上要用同一套脚本重量，不能套用；`measure-bench.ps1` 依赖 PowerShell 和 `Get-NetTCPConnection`，在 Linux 上不能直接跑。
 
 ## 7. 测试怎么写

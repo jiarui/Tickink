@@ -43,6 +43,11 @@ fields:
   requester:
     type: strings
     label: { zh-CN: 提出人, en: Requested by }
+  # 这条需求属于哪个项目的范围。和任务上的项目各自独立：改需求的项目，不改实现它的任务。
+  project:
+    type: ref
+    of: project
+    label: { zh-CN: 项目, en: Project }
   # 目标版本就是一个带日期的目标，用的是里程碑。
   milestone:
     type: ref

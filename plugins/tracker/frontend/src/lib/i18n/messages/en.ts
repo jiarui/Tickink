@@ -26,6 +26,8 @@ export const en: Messages = {
     title: 'Collections',
     empty: 'This library has no collections yet. Run tickink init to copy the seed files, or click "New collection".',
     count: (n: number) => counted(n, 'en', '# document', '# documents'),
+    // 集合卡片上的“新建”：文字是“新建”加类型的标签，标签来自类型文件。
+    create: (type: string) => `New ${type}`,
     configError: 'Configuration error',
     problems: 'Configuration problems',
     missing: 'The library cannot be read.',

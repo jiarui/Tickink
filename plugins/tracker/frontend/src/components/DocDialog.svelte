@@ -33,6 +33,7 @@
   import { canHaveChildren } from '../lib/tree/children';
   import { childFolderOf, findFolder, subtreeDocCount } from '../lib/tree/tree';
   import { loadRefOptions } from '../lib/refs/options.svelte';
+  import { buildContextInitial } from '../lib/refs/context';
   import type { CreateTarget } from '../lib/refs/referrers';
   import { isUploadable, maxUploadBytes, uploadName } from '../lib/upload/upload';
   import { allBlank, assemble, splitBody, withDeclared, type Section } from '../lib/markdown/sections';
@@ -77,7 +78,7 @@
     onFocused?: () => void;
     // 草稿建成了：后面的列表重取，地址换成新文档。
     onDraftSaved?: (id: string) => Promise<void> | void;
-    // 面板里的“新建”（被引用、子项）：换成一篇草稿。
+    // 面板里的“新建”（被引用、子项）：换成一篇草稿，初值里带着指向当前文档的引用和当前文档的上下文引用。
     onDraft?: (target: CreateTarget) => void;
   } = $props();
 
@@ -140,7 +141,9 @@
   const editable = $derived(doc?.editable ?? false);
   // 焦点请求是给某一篇的。集合页在开草稿之前就记下“焦点放到标题上”，这时弹窗里可能还是上一篇：
   // 等草稿拼出来再交给属性面板，否则焦点会落在上一篇的标题上，随后界面一换就没了。
-  const focusFor = $derived(doc !== null && doc.id === id ? focusField : null);
+  // 从别的页面带来的草稿请求（首页卡片上的“新建”）把焦点请求一并带来：用一次就清，别的文档不该又跳过去。
+  let carriedFocus = $state<string | null>(null);
+  const focusFor = $derived(doc !== null && doc.id === id ? (carriedFocus ?? focusField) : null);
   const statusText = $derived(
     status === 'saving'
       ? messages.doc.saving
@@ -392,7 +395,20 @@
     draftMkdir = request?.mkdir ?? false;
     draftSaved = false;
     draftOpenFor = collection;
+    carriedFocus = request?.focus ?? null;
     doc = draftDoc(collection, draftType, draftTarget, initial);
+  }
+
+  // 属性面板用完了焦点的请求：带来的那一份一并清掉，之后换到别的文档不再跳过去。
+  function focused(): void {
+    carriedFocus = null;
+    onFocused?.();
+  }
+
+  // 面板里的“新建”（被引用、子项）：目标带着指向当前文档的引用，再加上当前文档的上下文引用，
+  // 比如从一条需求新建任务，任务的里程碑和需求的项目、目标版本是一样的。按界面上当前的值带，含还没存完的改动。
+  function draftFromPanel(target: CreateTarget): void {
+    onDraft?.({ ...target, initial: buildContextInitial({ type, fields }, target.type, target.initial) });
   }
 
   // 草稿的离开守卫。没动过就放行；动过了问一声，答“放弃”才走。保存正在途中的话等它的结果：建成了内容
@@ -725,7 +741,7 @@
                 version={changedVersion}
                 canCreate={editable}
                 onOpenDoc={onOpenDoc}
-                onDraft={onDraft}
+                onDraft={onDraft === undefined ? undefined : draftFromPanel}
               />
             {/if}
             <Referrers
@@ -735,7 +751,7 @@
               version={changedVersion}
               canCreate={editable}
               onOpenDoc={onOpenDoc}
-              onDraft={onDraft}
+              onDraft={onDraft === undefined ? undefined : draftFromPanel}
             />
           </div>
         {/if}
@@ -757,7 +773,7 @@
           onFieldInput={onFieldInput}
           onTags={onTags}
           onRefCreated={refCreated}
-          {onFocused}
+          onFocused={focused}
         />
       {/if}
     </div>

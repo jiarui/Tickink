@@ -4,8 +4,8 @@
 用法：
     python tools/make-bench-library.py --path /tmp/tickink-10k --docs 10000 --folders 20
 
-生成的文件和种子一致：task、milestone、requirement 三个类型，tasks、milestones、requirements 三个集合。
-任务分在若干子文件夹里，state / priority / due / assignee / tags / milestone / depends / requirement
+生成的文件和种子一致：task、milestone、requirement、project 四个类型，tasks、milestones、requirements、projects 四个集合。
+任务分在若干子文件夹里，state / priority / due / assignee / tags / milestone / depends / requirement / project
 按比例分配，留出 2% 没有 state 的文档，让看板的“其他”一栏有内容。
 需求按种子约定的层级放：前一百篇在集合根，其余的放在各自主页的同名文件夹里（子项的编号接在上级后面，
 放在 REQ-xxxxx/ 里），树形视图、候选值和被引用面板都有东西可量。已有文件不覆盖；重复运行会跳过它们。
@@ -44,6 +44,10 @@ fields:
     label: { zh-CN: 优先级, en: Priority }
   due: { type: date, label: { zh-CN: 截止日期, en: Due date } }
   assignee: { type: strings, label: { zh-CN: 负责人, en: Assignee } }
+  project:
+    type: ref
+    of: project
+    label: { zh-CN: 项目, en: Project }
   milestone:
     type: ref
     of: milestone
@@ -83,6 +87,10 @@ fields:
     label: { zh-CN: 优先级, en: Priority }
   source: { type: strings, label: { zh-CN: 来源, en: Source } }
   requester: { type: strings, label: { zh-CN: 提出人, en: Requested by } }
+  project:
+    type: ref
+    of: project
+    label: { zh-CN: 项目, en: Project }
   milestone:
     type: ref
     of: milestone
@@ -105,6 +113,36 @@ fields:
     type: date
     label: { zh-CN: 目标日期, en: Target date }
     ask: true
+  project:
+    type: ref
+    of: project
+    label: { zh-CN: 项目, en: Project }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }
+"""
+
+PROJECT_TYPE_YAML = """\
+# 性能核对用的项目类型，和 plugins/tracker/seed/types/project.yaml 一致（省略了枚举的 labels 和注释）。
+label: { zh-CN: 项目, en: Project }
+sections: [目标, 范围, 交付物, 风险与决策, 复盘]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    focus: true
+    ask: true
+  state:
+    type: enum
+    values: [planned, active, paused, completed]
+    default: planned
+    label: { zh-CN: 状态, en: State }
+  owner: { type: strings, label: { zh-CN: 负责人, en: Owner } }
+  start: { type: date, label: { zh-CN: 开始日期, en: Start date } }
+  due: { type: date, label: { zh-CN: 目标日期, en: Target date } }
+  health:
+    type: enum
+    values: [on_track, at_risk, off_track]
+    label: { zh-CN: 健康度, en: Health }
   created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }
 """
 
@@ -117,8 +155,34 @@ views:
   - view: table
     id: list
     name: { zh-CN: 列表, en: List }
-    columns: [id, title, due, tags]
+    columns: [id, title, due, project, tags]
     sort: { by: due, dir: asc }
+"""
+
+PROJECT_COLLECTION_YAML = """\
+# 性能核对用的项目集合，和 plugins/tracker/seed/projects/collection.yaml 一致（省略了注释）。
+type: project
+idPrefix: P
+defaultView: list
+views:
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, state, health, owner, start, due, tags]
+    sort: { by: id, dir: desc }
+  - view: kanban
+    id: board
+    name: { zh-CN: 看板, en: Board }
+    groupBy: state
+    order: [planned, active, paused, completed]
+    colors: { planned: neutral, active: accent, paused: warn, completed: ok }
+    show: [health, owner, due]
+    sort: { by: id, dir: desc }
+  - view: tree
+    id: tree
+    name: { zh-CN: 树, en: Tree }
+    show: [state, health]
+    sort: { by: id, dir: asc }
 """
 
 COLLECTION_YAML = """\
@@ -130,7 +194,7 @@ views:
   - view: table
     id: list
     name: { zh-CN: 列表, en: List }
-    columns: [id, title, state, priority, due, milestone, requirement, tags]
+    columns: [id, title, state, priority, due, project, milestone, requirement, tags]
     sort: { by: id, dir: desc }
   - view: kanban
     id: board
@@ -162,7 +226,7 @@ views:
   - view: table
     id: list
     name: { zh-CN: 列表, en: List }
-    columns: [id, title, state, priority, milestone, tags]
+    columns: [id, title, state, priority, project, milestone, tags]
     sort: { by: id, dir: desc }
   - view: kanban
     id: board
@@ -181,6 +245,9 @@ MILESTONES = 12
 REQUIREMENT_STATES = ("draft", "reviewing", "accepted", "released", "rejected")
 # 需求的层级：前 REQUIREMENT_ROOTS 篇在集合根，其余的各挂在一篇根需求下面，放进它同名的文件夹。
 REQUIREMENT_ROOTS = 100
+PROJECTS = 12
+PROJECT_STATES = ("planned", "active", "paused", "completed")
+PROJECT_HEALTH = ("on_track", "at_risk", "off_track")
 
 
 def requirement_folder(number: int) -> str:
@@ -204,11 +271,38 @@ def requirement_text(number: int) -> str:
     state = REQUIREMENT_STATES[digest[0] % len(REQUIREMENT_STATES)]
     priority = PRIORITIES[digest[1] % len(PRIORITIES)]
     milestone = f"M-{digest[2] % MILESTONES + 1:04d}" if digest[3] % 2 == 0 else None
+    project = f"P-{digest[4] % PROJECTS + 1:04d}" if digest[5] % 10 < 8 else None
 
     lines = ["---", "type: requirement", f"title: 性能核对需求 {number:05d}", f"state: {state}", f"priority: {priority}"]
+    if project:
+        lines.append(f"project: {project}")
     if milestone:
         lines.append(f"milestone: {milestone}")
     lines += ["---", "## 背景与目标", "", "这是一篇用于性能核对的需求，内容重复但合法。" * 3, ""]
+    return "\n".join(lines) + "\n"
+
+
+def project_text(number: int) -> str:
+    """生成一篇项目，字段分布稳定、可重现。"""
+    digest = hashlib.sha256(f"tickink-bench-project-{number}".encode("utf-8")).digest()
+    state = PROJECT_STATES[digest[0] % len(PROJECT_STATES)]
+    owner = ASSIGNEES[digest[1] % 4]
+    # 一半项目判断过健康度：它是没有默认值的枚举，设置过的和没设置的都要有。
+    health = PROJECT_HEALTH[digest[2] % len(PROJECT_HEALTH)] if digest[3] % 2 == 0 else None
+    month = digest[4] % 12 + 1
+
+    lines = [
+        "---",
+        "type: project",
+        f"title: 性能核对项目 {number:04d}",
+        f"state: {state}",
+        f"owner: [{owner}]",
+        f"start: 2026-{month:02d}-01",
+        f"due: 2027-{month:02d}-28",
+    ]
+    if health:
+        lines.append(f"health: {health}")
+    lines += ["---", "## 目标", "", "这是一篇用于性能核对的项目，内容重复但合法。" * 3, ""]
     return "\n".join(lines) + "\n"
 
 
@@ -234,6 +328,8 @@ def document_text(number: int, index: int, folders: int, docs: int, requirements
     milestone = f"M-{digest[8] % MILESTONES + 1:04d}" if digest[9] % 10 < 7 else None
     depends = [f"T-{index + 2:05d}"] if digest[9] % 10 == 0 and index + 1 < docs else []
     requirement = f"REQ-{digest[12] % min(requirements, REQUIREMENT_ROOTS) + 1:05d}" if requirements > 0 and digest[13] % 10 < 7 else None
+    # 七成任务挂项目：项目是单个引用字段，聚合、筛选和“被引用”面板都要有东西可量。
+    project = f"P-{digest[14] % PROJECTS + 1:04d}" if digest[15] % 10 < 7 else None
 
     lines = ["---", "type: task", f"title: 性能核对任务 {number:05d}"]
     if state is not None:
@@ -242,6 +338,8 @@ def document_text(number: int, index: int, folders: int, docs: int, requirements
     lines.append(f"due: 2026-{month:02d}-{day:02d}")
     if assignees:
         lines.append("assignee: [" + ", ".join(assignees) + "]")
+    if project:
+        lines.append(f"project: {project}")
     if milestone:
         lines.append(f"milestone: {milestone}")
     if requirement:
@@ -282,13 +380,16 @@ def main() -> int:
     (root / "tasks").mkdir(parents=True, exist_ok=True)
     (root / "milestones").mkdir(parents=True, exist_ok=True)
     (root / "requirements").mkdir(parents=True, exist_ok=True)
+    (root / "projects").mkdir(parents=True, exist_ok=True)
     for relative, content in (
         ("types/task.yaml", TYPE_YAML),
         ("types/milestone.yaml", MILESTONE_TYPE_YAML),
         ("types/requirement.yaml", REQUIREMENT_TYPE_YAML),
+        ("types/project.yaml", PROJECT_TYPE_YAML),
         ("tasks/collection.yaml", COLLECTION_YAML),
         ("milestones/collection.yaml", MILESTONE_COLLECTION_YAML),
         ("requirements/collection.yaml", REQUIREMENT_COLLECTION_YAML),
+        ("projects/collection.yaml", PROJECT_COLLECTION_YAML),
     ):
         target = root / relative
         if not target.exists():
@@ -299,11 +400,18 @@ def main() -> int:
         if target.exists():
             continue
         due = f"due: 2027-{index % 12 + 1:02d}-28\n" if index % 2 == 0 else ""
+        project = f"project: P-{index % PROJECTS + 1:04d}\n" if index % 4 != 3 else ""
         target.write_text(
-            f"---\ntitle: 性能核对里程碑 {index + 1:02d}\n{due}---\n\n一组任务的目标。\n",
+            f"---\ntitle: 性能核对里程碑 {index + 1:02d}\n{due}{project}---\n\n一组任务的目标。\n",
             encoding="utf-8",
             newline="\n",
         )
+
+    for number in range(1, PROJECTS + 1):
+        target = root / "projects" / f"P-{number:04d}.md"
+        if target.exists():
+            continue
+        target.write_text(project_text(number), encoding="utf-8", newline="\n")
 
     for number in range(1, args.requirements + 1):
         relative = Path("requirements") / requirement_folder(number) / f"{requirement_id(number)}.md"
@@ -331,7 +439,7 @@ def main() -> int:
 
     print(
         f"library at {root}: {written} written, {args.docs} tasks, {MILESTONES} milestones, "
-        f"{args.requirements} requirements, {args.folders} folders"
+        f"{args.requirements} requirements, {PROJECTS} projects, {args.folders} folders"
     )
     return 0
 

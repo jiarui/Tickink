@@ -1,0 +1,45 @@
+# 项目的种子文件。tickink init 会把它拷进知识库，已有文件不覆盖。
+# 不带 bodyTemplate，小节由 sections 声明：编辑器里各有一栏，写了内容才写进正文。
+label: { zh-CN: 项目, en: Project }
+sections: [目标, 范围, 交付物, 风险与决策, 复盘]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
+    focus: true
+    # 项目是先建好、再往里挂需求和任务的。在任务里就地新建一个项目时名字要问出来，所以 ask 写在标题上，
+    # 不写占位值：表单问了的必填字段空着建不出来，建出来的项目都有自己的名字，不是一篇“无标题”。
+    ask: true
+  state:
+    type: enum
+    values: [planned, active, paused, completed]
+    default: planned
+    labels:
+      planned: { zh-CN: 计划中, en: Planned }
+      active: { zh-CN: 进行中, en: Active }
+      paused: { zh-CN: 已暂停, en: Paused }
+      completed: { zh-CN: 已完成, en: Completed }
+    label: { zh-CN: 状态, en: State }
+  # 负责人可以有多个人：strings 是字符串列表，文件里写成 [a, b]，单个值也算一项。
+  owner:
+    type: strings
+    label: { zh-CN: 负责人, en: Owner }
+  start:
+    type: date
+    label: { zh-CN: 开始日期, en: Start date }
+  due:
+    type: date
+    label: { zh-CN: 目标日期, en: Target date }
+  # 健康度是人的判断，不按逾期或任务的状态自动改：没有默认值，没判断过就不设置。
+  # 它排在 state 后面：“被引用”和“子项”面板的分布、看板的分组，看的都是类型里第一个枚举字段，那是状态。
+  health:
+    type: enum
+    values: [on_track, at_risk, off_track]
+    labels:
+      on_track: { zh-CN: 正常, en: On track }
+      at_risk: { zh-CN: 有风险, en: At risk }
+      off_track: { zh-CN: 已偏离, en: Off track }
+    label: { zh-CN: 健康度, en: Health }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

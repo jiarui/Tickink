@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { FieldDef, TypeDef } from '../api/types';
 import { draftId } from '../router/route';
-import { draftChanged, draftDoc, draftFields, draftValues, missingRequired } from './draft';
+import { draftChanged, draftDoc, draftFields, draftValues, initialForCreate, initialFromSingleRefFilters, missingRequired } from './draft';
+import { clearFilters, parseListState, toBoardState, toTreeState } from './listState';
 import { requestDraft, takeDraft, waitingForAnother } from './draftRequest';
 
 const field = (name: string, extra: Partial<FieldDef> = {}): FieldDef => ({
@@ -90,6 +91,57 @@ describe('saving a draft', () => {
     expect(names(missingRequired(task, { state: 'todo', assignee: [] }))).toEqual(['title']);
     expect(missingRequired(task, { state: 'todo', title: '登录' })).toEqual([]);
     expect(missingRequired(null, {})).toEqual([]);
+  });
+});
+
+describe('what a draft starts with when the list is filtered', () => {
+  const linked: TypeDef = {
+    ...task,
+    fields: [...task.fields, field('project', { type: 'ref', of: 'project' }), field('requirement', { type: 'ref', of: 'requirement' })],
+  };
+  const filtered = (search: string) => parseListState(search, 'tasks');
+
+  it('carries the one reference value the list is filtered by', () => {
+    expect(initialFromSingleRefFilters(linked, filtered('?in.project=P-0001'))).toEqual({ project: 'P-0001' });
+    expect(initialFromSingleRefFilters(linked, filtered('?in.project=P-0001&in.requirement=REQ-001'))).toEqual({
+      project: 'P-0001',
+      requirement: 'REQ-001',
+    });
+    // 关键字和标签不影响。
+    expect(initialFromSingleRefFilters(linked, filtered('?q=登录&tag=web&in.project=P-0001'))).toEqual({ project: 'P-0001' });
+  });
+
+  it('carries nothing when the filter does not name exactly one value', () => {
+    expect(initialFromSingleRefFilters(linked, filtered('?in.project=P-0001&in.project=P-0002'))).toEqual({});
+    expect(initialFromSingleRefFilters(linked, filtered('?unset.project=1'))).toEqual({});
+    // 筛选条上取值片和“未设置”片可以同时开着。
+    expect(initialFromSingleRefFilters(linked, filtered('?in.project=P-0001&unset.project=1'))).toEqual({});
+    expect(initialFromSingleRefFilters(linked, filtered('?in.project=P-0001&other.project=1'))).toEqual({});
+    expect(initialFromSingleRefFilters(linked, filtered('?in.project=P-0001&from.project=2026-01-01'))).toEqual({});
+    expect(initialFromSingleRefFilters(linked, filtered('?in.project='))).toEqual({});
+  });
+
+  it('only looks at reference fields the type declares', () => {
+    expect(initialFromSingleRefFilters(linked, filtered('?in.assignee=bob'))).toEqual({});
+    expect(initialFromSingleRefFilters(linked, filtered('?in.state=todo'))).toEqual({});
+    expect(initialFromSingleRefFilters(task, filtered('?in.project=P-0001'))).toEqual({});
+    expect(initialFromSingleRefFilters(null, filtered('?in.project=P-0001'))).toEqual({});
+    // 清掉筛选之后，新建不再带着项目。
+    expect(initialFromSingleRefFilters(linked, clearFilters(filtered('?in.project=P-0001')))).toEqual({});
+  });
+
+  it('keeps carrying it on the board and in the tree, which only drop their own dimension', () => {
+    const list = filtered('?in.project=P-0001&in.state=todo');
+    expect(initialFromSingleRefFilters(linked, toBoardState(list, 'state'))).toEqual({ project: 'P-0001' });
+    expect(initialFromSingleRefFilters(linked, toTreeState(list))).toEqual({ project: 'P-0001' });
+  });
+
+  it('puts what the caller gives over the filter', () => {
+    const list = filtered('?in.project=P-0001');
+    // 看板某一列的取值、树里“新建子项”带过来的上下文引用更具体。
+    expect(initialForCreate(linked, list, { state: 'doing' })).toEqual({ project: 'P-0001', state: 'doing' });
+    expect(initialForCreate(linked, list, { project: 'P-0002' })).toEqual({ project: 'P-0002' });
+    expect(initialForCreate(linked, clearFilters(list), { state: 'doing' })).toEqual({ state: 'doing' });
   });
 });
 

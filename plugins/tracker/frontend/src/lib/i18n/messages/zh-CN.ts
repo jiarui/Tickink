@@ -25,6 +25,8 @@ export const zhCN = {
     title: '集合',
     empty: '这个知识库还没有集合。运行 tickink init 拷入种子，或者点“新建集合”。',
     count: (n: number) => `${formatCount(n, 'zh-CN')} 篇文档`,
+    // 集合卡片上的“新建”：文字是“新建”加类型的标签，标签来自类型文件。
+    create: (type: string) => `新建${type}`,
     configError: '配置错误',
     problems: '配置问题',
     missing: '知识库读不到。',

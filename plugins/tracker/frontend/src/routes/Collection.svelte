@@ -41,7 +41,9 @@
   } from '../lib/state/listState';
   import { implementedViews, parseViews, pickView, tableViewOf } from '../lib/views/config';
   import { focusFieldOf } from '../lib/state/create';
+  import { initialForCreate } from '../lib/state/draft';
   import { requestDraft } from '../lib/state/draftRequest';
+  import { buildContextInitial } from '../lib/refs/context';
 
   let {
     library,
@@ -298,13 +300,15 @@
   }
 
   // 新建先开一篇草稿：什么都不写盘，在弹窗里填，点“保存”才建文件（lib/state/draft.ts）。
-  // initial 是一打开就带着的字段值：从看板的某一列新建时是这一列的取值。
+  // initial 是一打开就带着的字段值里发起的地方明确给的：从看板的某一列新建时是这一列的取值，树里“新建子项”时是
+  // 上级的上下文引用。列表上正好按一个引用值筛着时，那个值也带进去（lib/state/draft.ts 的 initialForCreate），
+  // 明确给的更具体，同名时盖过它。
   // target 不写就放进正在浏览的子文件夹；写了就是指定的文件夹，mkdir 表示它还不存在、保存时先建（给一篇文档新建子项）。
   function openDraft(initial: Record<string, FieldValue>, target?: { folder: string; mkdir: boolean }): void {
     requestDraft({
       collection: listCollection,
       folder: target?.folder ?? list.folder ?? '',
-      initial,
+      initial: initialForCreate(type, base, initial),
       mkdir: target?.mkdir ?? false,
     });
     // 草稿打开之后把焦点交给类型里声明的那个字段。这时弹窗里可能还是上一篇，弹窗自己会等草稿拼出来。
@@ -456,7 +460,8 @@
             current={opened?.id ?? null}
             canCreate={!configError}
             onOpen={openDoc}
-            onCreateChild={(folder) => openDraft({}, { folder, mkdir: true })}
+            onCreateChild={(doc, folder) =>
+              openDraft(buildContextInitial({ type, fields: doc.fields }, type, {}), { folder, mkdir: true })}
             onCreateIn={(folder, mkdir) => openDraft({}, { folder, mkdir })}
             onSort={sortBy}
             onResetSort={resetSort}

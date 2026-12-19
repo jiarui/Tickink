@@ -103,7 +103,7 @@
     onOpenDoc(id, '');
   }
 
-  // “还有 N 篇 · 在表格中查看”：落到那个集合配置里的第一个表格视图，带上这一组的条件。
+  // “在表格中查看”：落到那个集合配置里的第一个表格视图，带上这一组的条件。
   // 引用列表的条件是 has.<字段>，地址栏的列表状态里没有这种写法，给不出链接。
   function tableHref(group: ReferrerGroup): string | undefined {
     if (group.field.type !== 'ref') return undefined;
@@ -153,10 +153,13 @@
             {/if}
           {/if}
           <span class="referrer-space"></span>
-          {#if entry !== undefined && !entry.loading && entry.total > entry.items.length && href !== undefined}
+          <!-- “在表格中查看”是切到那个集合的入口，不是溢出提示：只要那个集合有表格视图就给，比如从项目切到它的任务看板。
+               这一组超过一页时面板列的是前 50 篇，前面加上还有多少篇。 -->
+          {#if entry !== undefined && !entry.loading && entry.total > 0 && href !== undefined}
             <a href={href} onclick={(event) => openTable(event, href)}>
-              {messages.board.more(formatCount(entry.total - entry.items.length, i18n.lang))}
-              · {messages.board.showInTable}
+              {entry.total > entry.items.length
+                ? `${messages.board.more(formatCount(entry.total - entry.items.length, i18n.lang))} · ${messages.board.showInTable}`
+                : messages.board.showInTable}
             </a>
           {/if}
           {#if target !== null && onDraft !== undefined}

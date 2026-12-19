@@ -1,0 +1,27 @@
+# projects 集合：项目。需求、任务和里程碑各自用 project 字段指向这里的一篇。
+# 打开一个项目，正文下面的“被引用”里按类型列出它的需求、任务和里程碑，各带状态分布。每组的“在表格中查看”
+# 带着 project 条件进到那个集合，在那里新建的文档自动留在这个项目里。
+type: project
+idPrefix: P
+defaultView: list
+views:
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, state, health, owner, start, due, tags]
+    sort: { by: id, dir: desc }
+  - view: kanban
+    id: board
+    name: { zh-CN: 看板, en: Board }
+    groupBy: state
+    order: [planned, active, paused, completed]
+    # colors 给取值配色，用在列头的计数上。色调只能是 neutral、accent、ok、warn、danger。
+    colors: { planned: neutral, active: accent, paused: warn, completed: ok }
+    show: [health, owner, due]
+    sort: { by: id, dir: desc }
+  # 子项目放在和项目同名的文件夹里（P-0001.md 旁边是 P-0001/），在树里“新建子项”，拿自己的编号。
+  - view: tree
+    id: tree
+    name: { zh-CN: 树, en: Tree }
+    show: [state, health]
+    sort: { by: id, dir: asc }

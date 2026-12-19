@@ -62,8 +62,9 @@
     current: string | null;
     canCreate: boolean;
     onOpen: (id: string) => void;
-    // 在一篇文档下面新建子项：新文档放进它同名的文件夹。
-    onCreateChild: (folder: string) => void;
+    // 在一篇文档下面新建子项：新文档放进它同名的文件夹。那一篇也交给调用方，子项带着它的上下文引用，
+    // 和“子项”面板里的“新建子项”一样。
+    onCreateChild: (doc: DocSummary, folder: string) => void;
     // 在这个文件夹里新建一篇；mkdir 为真时这个文件夹还没有，保存时才建。集合根是空串。
     onCreateIn: (folder: string, mkdir: boolean) => void;
     onSort: (field: string) => void;
@@ -414,7 +415,7 @@
             {#if text !== ''}<span class="tree-field">{text}</span>{/if}
           {/each}
           {#if canCreate && !doc.id.startsWith('~')}
-            <button type="button" class="tree-add" onclick={() => onCreateChild(childFolderOf(doc))}>
+            <button type="button" class="tree-add" onclick={() => onCreateChild(doc, childFolderOf(doc))}>
               + {messages.tree.addChild}
             </button>
           {/if}

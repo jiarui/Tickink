@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -60,14 +61,16 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     Library library(dir.file("lib"));
     const LibraryInfo info = library.info(true);
     CHECK(info.issues.empty());
-    REQUIRE(info.collections.size() == 3);
+    REQUIRE(info.collections.size() == 4);
     const CollectionDef* tasksInfo = nullptr;
     const CollectionDef* milestones = nullptr;
     const CollectionDef* requirements = nullptr;
+    const CollectionDef* projects = nullptr;
     for (const CollectionDef& collection : info.collections) {
         if (collection.name == "tasks") tasksInfo = &collection;
         if (collection.name == "milestones") milestones = &collection;
         if (collection.name == "requirements") requirements = &collection;
+        if (collection.name == "projects") projects = &collection;
     }
     REQUIRE(tasksInfo != nullptr);
     CHECK_FALSE(tasksInfo->configError);
@@ -84,6 +87,13 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     CHECK(tasksInfo->idWidth == 4);
     CHECK_FALSE(tasksInfo->idFromFolder);
     CHECK(requirements->defaultView == "tree");
+    // 项目是前缀加四位序号，和任务、里程碑一样不带文件夹。
+    REQUIRE(projects != nullptr);
+    CHECK_FALSE(projects->configError);
+    CHECK(projects->idPrefix == "P");
+    CHECK(projects->idWidth == 4);
+    CHECK_FALSE(projects->idFromFolder);
+    CHECK(projects->defaultView == "list");
 
     const std::optional<TypeDef> type = library.type("task", false);
     REQUIRE(type.has_value());
@@ -116,6 +126,11 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     REQUIRE(requirement != nullptr);
     CHECK(requirement->type == FieldType::Ref);
     CHECK(requirement->of == std::optional<std::string>("requirement"));
+    // 这项工作计入哪个项目。三处项目引用各自独立，引擎不比较它们。
+    const FieldDef* taskProject = type->field("project");
+    REQUIRE(taskProject != nullptr);
+    CHECK(taskProject->type == FieldType::Ref);
+    CHECK(taskProject->of == std::optional<std::string>("project"));
     // 新建的提示写在字段上：任务的标题缺值时先占位，建好之后焦点落在它上面。
     REQUIRE(type->field("title")->placeholder.has_value());
     CHECK(type->field("title")->placeholder->resolve("en") == std::optional<std::string>("Untitled"));
@@ -132,6 +147,8 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     CHECK(milestoneType->field("title")->focus);
     REQUIRE(milestoneType->field("title")->placeholder.has_value());
     CHECK(milestoneType->field("due")->ask);
+    REQUIRE(milestoneType->field("project") != nullptr);
+    CHECK(milestoneType->field("project")->of == std::optional<std::string>("project"));
 
     // 需求：状态只管需求自己的生命周期，五个取值；目标版本就是里程碑；优先级在新建的表单里问，
     // 不然在任务里就地新建需求时没有要问的字段。
@@ -147,4 +164,29 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     CHECK(requirementType->field("priority")->ask);
     REQUIRE(requirementType->field("milestone") != nullptr);
     CHECK(requirementType->field("milestone")->of == std::optional<std::string>("milestone"));
+    REQUIRE(requirementType->field("project") != nullptr);
+    CHECK(requirementType->field("project")->of == std::optional<std::string>("project"));
+
+    // 项目：标题在就地新建的表单里问，所以不写占位值，建出来的项目有自己的名字。健康度是人的判断，没有默认值。
+    const std::optional<TypeDef> projectType = library.type("project", false);
+    REQUIRE(projectType.has_value());
+    CHECK(projectType->valid());
+    CHECK(projectType->issues.empty());
+    CHECK(projectType->sections ==
+          std::vector<std::string>{"目标", "范围", "交付物", "风险与决策", "复盘"});
+    const FieldDef* projectTitle = projectType->field("title");
+    REQUIRE(projectTitle != nullptr);
+    CHECK(projectTitle->required);
+    CHECK(projectTitle->ask);
+    CHECK(projectTitle->focus);
+    CHECK_FALSE(projectTitle->placeholder.has_value());
+    const FieldDef* health = projectType->field("health");
+    REQUIRE(health != nullptr);
+    CHECK(health->type == FieldType::Enum);
+    CHECK_FALSE(health->default_.has_value());
+    // 分布和看板的分组看类型里第一个枚举字段：项目里那是状态，不是健康度。
+    const auto firstEnum = std::find_if(projectType->fields.begin(), projectType->fields.end(),
+                                        [](const FieldDef& field) { return field.type == FieldType::Enum; });
+    REQUIRE(firstEnum != projectType->fields.end());
+    CHECK(firstEnum->name == "state");
 }

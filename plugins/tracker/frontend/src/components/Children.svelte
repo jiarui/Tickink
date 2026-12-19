@@ -83,7 +83,7 @@
     onOpenDoc(id, '');
   }
 
-  // “还有 N 篇 · 在表格中查看”：落到这个集合的第一个表格视图，只看这个文件夹。
+  // “在表格中查看”：落到这个集合的第一个表格视图，只看这个文件夹。
   function tableHref(): string | undefined {
     const views = collections.find((item) => item.name === doc.collection)?.views;
     const tableId = tableViewOf(parseViews(views, type, implementedViews, i18n.lang).views)?.id;
@@ -112,10 +112,12 @@
       {/if}
     {/if}
     <span class="referrer-space"></span>
-    {#if !loading && error === null && total > items.length && href !== undefined}
+    <!-- “在表格中查看”是切到只看这个文件夹的列表的入口，只要那个集合有表格视图就给；超过一页时前面加上还有多少篇。 -->
+    {#if !loading && error === null && total > 0 && href !== undefined}
       <a href={href} onclick={(event) => openTable(event, href)}>
-        {messages.board.more(formatCount(total - items.length, i18n.lang))}
-        · {messages.board.showInTable}
+        {total > items.length
+          ? `${messages.board.more(formatCount(total - items.length, i18n.lang))} · ${messages.board.showInTable}`
+          : messages.board.showInTable}
       </a>
     {/if}
     {#if target !== null}

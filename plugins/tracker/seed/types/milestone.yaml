@@ -15,4 +15,9 @@ fields:
     type: date
     label: { zh-CN: 目标日期, en: Target date }
     ask: true
+  # 这个交付点属于哪个项目。
+  project:
+    type: ref
+    of: project
+    label: { zh-CN: 项目, en: Project }
   created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

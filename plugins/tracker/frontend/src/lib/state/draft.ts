@@ -1,6 +1,7 @@
 // 草稿：点“新建”先打开一篇不落盘的文档，点“保存”才分配编号、建文件。纯逻辑，不认识 Svelte 和消息表。
 import type { Doc, FieldDef, FieldValue, TypeDef } from '../api/types';
 import { draftId } from '../router/route';
+import type { ListState } from './listState';
 
 // 草稿刚打开时的样子，用来判断动过没有。
 export interface DraftSnapshot {
@@ -22,6 +23,33 @@ export function draftFields(type: TypeDef | null, initial: Record<string, FieldV
     if (field.managed === undefined && field.default !== undefined) out[field.name] = field.default as FieldValue;
   }
   return { ...out, ...initial };
+}
+
+// 列表上正好按一个引用值筛着时，新建的草稿带着它：从项目的“在表格中查看”进了任务列表再点“新建”，
+// 建出来的任务还在这个项目里。只认类型的引用字段上恰好一个取值的条件：多选、“未设置”和区间都分不清
+// 该带哪一个，不带。
+export function initialFromSingleRefFilters(type: TypeDef | null, state: ListState): Record<string, FieldValue> {
+  const out: Record<string, FieldValue> = {};
+  for (const condition of state.conditions) {
+    const field = type?.fields.find((item) => item.name === condition.field);
+    if (field === undefined || field.type !== 'ref') continue;
+    if (condition.values.length !== 1 || condition.unset || condition.other || condition.from !== '' || condition.to !== '') {
+      continue;
+    }
+    const value = condition.values[0];
+    if (value.trim() !== '') out[condition.field] = value;
+  }
+  return out;
+}
+
+// 集合页上的新建带着的字段：筛选值，加上发起的地方显式给的（看板某一列的取值、树里“新建子项”带过来的
+// 上下文引用）。显式的更具体，同名时盖过筛选值。
+export function initialForCreate(
+  type: TypeDef | null,
+  state: ListState,
+  explicit: Record<string, FieldValue>,
+): Record<string, FieldValue> {
+  return { ...initialFromSingleRefFilters(type, state), ...explicit };
 }
 
 // 撑起弹窗布局的一篇虚拟文档：除了没有文件，别的和真文档一样，属性面板照常按它工作。

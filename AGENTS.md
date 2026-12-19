@@ -1,6 +1,6 @@
 # TickInk：给代理的工作说明
 
-本地优先的 Markdown 知识库引擎。数据是文件夹里的 `.md` 加 YAML frontmatter，引擎只读写文件，不做版本管理。一个 C++20 可执行文件（库加宿主）加目录式插件，第一个呈现是追踪（`tracker`，Svelte 5 前端），不绑定某一种业务：任务、需求、里程碑都只是它的种子。
+本地优先的 Markdown 知识库引擎。数据是文件夹里的 `.md` 加 YAML frontmatter，引擎只读写文件，不做版本管理。一个 C++20 可执行文件（库加宿主）加目录式插件，第一个呈现是追踪（`tracker`，Svelte 5 前端），不绑定某一种业务：任务、需求、里程碑、项目都只是它的种子。
 
 ## 先读什么
 
@@ -70,6 +70,7 @@ Linux 换成 `linux-release` / `linux-debug`，不用包一层。前端检查不
 - 注释用中文，写“为什么”而不是“做了什么”，密度和周围的代码一致。不做无关的格式化。
 - 注释里不引用文档：不写文档的文件名、章节号，也不写 `ADR-编号`。注释自己把规则和理由说清楚；文档会挪、章节号会变，引用迟早对不上。
 - 前端用 Svelte 5 的 runes 管状态，不引状态库。路由、i18n、保存控制都是自己写的，在 `src/lib/` 下。
+- 前端里不写业务的名字：不出现类型名（`task`、`project`）和字段名。要按类型区别对待时，读类型文件里的声明（`ask`、`focus`、`label`、`of`），或者按类型定义推（被引用、上下文引用）。实在要为一个类型单开入口，先问。
 - 文案全部进消息表。`messages/zh-CN.ts` 是键和函数签名的来源，`en.ts` 的类型由它推导。新增错误码或问题码要一次改齐：`codes.ts` 和两张消息表（Vitest 逐个核对有文案）；引擎侧的常量在 `model/error.hpp` 的 `errors::` 和 `model/issue.hpp` 的 `issue_code`，请求错误码还要进 `httpStatusFor`、`tests/test_host.cpp` 的状态码表和设计文档 8.8，问题码进附录 A。
 - 数字用 `Intl` 排版，单复数用 `lib/i18n/plural.ts` 的 `counted()`。
 - 写文档的接口只有 `PATCH /api/doc`，前端只经 `lib/api/queries.ts` 的 `saveDoc` 发，不要另开写入口。文档弹窗的自动保存用 `SaveController`（`lib/save/`，同一时间最多一个在途请求），看板用 `CardMover`（`lib/board/mover.ts`，每张卡片最多一个在途），两者都是把发送函数注入进来的纯逻辑。拖拽和“移到…”菜单都走 `BoardView.svelte` 的 `move()`，再进 `CardMover.move`。
