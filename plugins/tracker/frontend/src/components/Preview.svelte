@@ -22,6 +22,12 @@
   let error = $state<unknown>(null);
   let container = $state<HTMLDivElement | null>(null);
   let scrolled = $state('');
+  // 这一篇的渲染还没回来。回来之前正文区空着，不显示“正文是空的”：那只是还没画出来。
+  let rendering = $state(false);
+  // 画面上的 HTML 属于哪一篇，还没画过是 undefined。换了一篇就先清掉旧正文，不让上一篇留到新的一篇画出来。
+  let shownFor: string | undefined;
+  // 正文是不是空的，看文字就知道，不用等渲染。
+  const empty = $derived(markdown.trim() === '');
 
   const messages = $derived(i18n.messages);
 
@@ -29,17 +35,33 @@
     const docId = id;
     const text = markdown;
     const controller = new AbortController();
-    const timer = setTimeout(() => {
-      renderDoc(docId, text, controller.signal)
-        .then((rendered) => {
-          html = DOMPurify.sanitize(rendered.html);
-          warnings = rendered.warnings;
-          error = null;
-        })
-        .catch((problem) => {
-          if (!isAbort(problem)) error = problem;
-        });
-    }, 250);
+    // 一篇的第一次渲染没有可防抖的，马上发；之后正文再变才等一等，旧画面留到新的回来。
+    const first = shownFor !== docId;
+    if (first) {
+      shownFor = docId;
+      html = '';
+      warnings = [];
+      error = null;
+    }
+    rendering = true;
+    const timer = setTimeout(
+      () => {
+        renderDoc(docId, text, controller.signal)
+          .then((rendered) => {
+            html = DOMPurify.sanitize(rendered.html);
+            warnings = rendered.warnings;
+            error = null;
+            rendering = false;
+          })
+          .catch((problem) => {
+            if (!isAbort(problem)) {
+              error = problem;
+              rendering = false;
+            }
+          });
+      },
+      first ? 0 : 250,
+    );
     return () => {
       clearTimeout(timer);
       controller.abort();
@@ -65,9 +87,9 @@
 </script>
 
 <div class="preview" bind:this={container}>
-  {#if html === '' && error === null}
+  {#if empty || (!rendering && html === '' && error === null)}
     <p class="muted">{messages.doc.emptyBody}</p>
-  {:else}
+  {:else if html !== ''}
     <div class="markdown">{@html html}</div>
   {/if}
 
