@@ -11,6 +11,7 @@
     type Section,
   } from '../lib/markdown/sections';
   import { insertAtCursor } from '../lib/upload/upload';
+  import { isInsertDateKey, localDate } from '../lib/editor/date';
   import { i18n } from '../lib/i18n/index.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import SectionBox from './SectionBox.svelte';
@@ -44,7 +45,7 @@
   let root = $state<HTMLDivElement | null>(null);
   let input = $state<HTMLInputElement | null>(null);
   let dragging = $state(false);
-  // 最后聚焦的那一栏：粘贴和拖进来的附件插到它的光标处。
+  // 最后聚焦的那一栏：粘贴和拖进来的附件、插入的日期都插到它的光标处。
   let active = $state<number | null>(null);
   let adding = $state(false);
   let draft = $state('');
@@ -106,6 +107,22 @@
     textareaOf(next.length - 1)?.focus();
   }
 
+  // 把一段文字插到最后聚焦的那一栏的光标处，选中了的替换掉；没有栏聚焦过时插到第一栏。
+  // 插完把焦点和光标还到插入处。怎么插由调用的一方定：附件是一段独立的 Markdown，日期照光标原样插。
+  async function insert(
+    build: (value: string, start: number, end: number) => { value: string; caret: number },
+  ): Promise<void> {
+    const textarea = textareaOf(active ?? boxes[0]?.index ?? 0);
+    if (textarea === null) return;
+
+    const index = Number(textarea.dataset.section ?? 0);
+    const inserted = build(sectionText(sections[index]), textarea.selectionStart, textarea.selectionEnd);
+    onChange(setSectionText(sections, index, inserted.value));
+    await tick();
+    textarea.focus();
+    textarea.setSelectionRange(inserted.caret, inserted.caret);
+  }
+
   async function upload(files: File[]): Promise<void> {
     if (onUpload === undefined || files.length === 0 || root === null) return;
     const snippets: string[] = [];
@@ -113,21 +130,21 @@
       const snippet = await onUpload(file);
       if (snippet !== null) snippets.push(snippet);
     }
-    // 没有栏聚焦过时插到第一栏。
-    const textarea = textareaOf(active ?? boxes[0]?.index ?? 0);
-    if (snippets.length === 0 || textarea === null) return;
+    if (snippets.length === 0) return;
+    await insert((value, start, end) => insertAtCursor(value, start, end, snippets.join('\n')));
+  }
 
-    const index = Number(textarea.dataset.section ?? 0);
-    const inserted = insertAtCursor(
-      sectionText(sections[index]),
-      textarea.selectionStart,
-      textarea.selectionEnd,
-      snippets.join('\n'),
-    );
-    onChange(setSectionText(sections, index, inserted.value));
-    await tick();
-    textarea.focus();
-    textarea.setSelectionRange(inserted.caret, inserted.caret);
+  // 只插日期本身，不带列表符号和冒号：栏里怎么写是人的约定，编辑器不替人定。
+  function insertDate(): void {
+    const date = localDate();
+    void insert((value, start, end) => ({ value: value.slice(0, start) + date + value.slice(end), caret: start + date.length }));
+  }
+
+  function onKeydown(event: KeyboardEvent): void {
+    // 只读的文档里文本框本来就禁用，这里再挡一道。
+    if (disabled || !isInsertDateKey(event)) return;
+    event.preventDefault();
+    insertDate();
   }
 
   async function onPaste(event: ClipboardEvent): Promise<void> {
@@ -173,6 +190,9 @@
 >
   <div class="editor-toolbar">
     <span class="editor-hint">{hint ?? messages.upload.hint}</span>
+    <button type="button" class="button ghost small" disabled={disabled} onclick={insertDate}>
+      {messages.doc.insertDate}
+    </button>
     {#if onUpload !== undefined}
       <button type="button" class="button ghost small" disabled={disabled} onclick={() => input?.click()}>
         {messages.doc.attach}
@@ -191,6 +211,7 @@
         onRename={(index, title) => void rename(index, title)}
         onRemove={requestRemove}
         onFocus={(index) => (active = index)}
+        onKeyDown={onKeydown}
       />
     {/each}
   </div>

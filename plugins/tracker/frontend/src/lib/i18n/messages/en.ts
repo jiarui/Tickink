@@ -139,6 +139,7 @@ export const en: Messages = {
     discard: 'Discard',
     keepEditing: 'Keep editing',
     attach: 'Attach a file',
+    insertDate: 'Insert today\'s date',
     loading: 'Loading…',
     missing: 'This document does not exist; it may have been deleted.',
     openRaw: 'Raw file',

@@ -141,6 +141,7 @@ export const zhCN = {
     discard: '放弃',
     keepEditing: '继续编辑',
     attach: '添加文件',
+    insertDate: '插入今天的日期',
     loading: '载入中…',
     missing: '这篇文档不存在，可能已经被删除了。',
     openRaw: '原始文件',

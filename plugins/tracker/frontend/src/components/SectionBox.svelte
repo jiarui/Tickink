@@ -11,6 +11,7 @@
     onRename,
     onRemove,
     onFocus,
+    onKeyDown,
   }: {
     section: Section;
     // 这一栏在整篇分栏里的位置：改动都按它报回去。
@@ -20,6 +21,8 @@
     onRename: (index: number, title: string) => void;
     onRemove: (index: number) => void;
     onFocus: (index: number) => void;
+    // 文本框里的按键。快捷键归编辑器管，文本框只负责把按键报上去。
+    onKeyDown?: (event: KeyboardEvent) => void;
   } = $props();
 
   const messages = $derived(i18n.messages);
@@ -124,5 +127,6 @@
       onChange(index, (event.currentTarget as HTMLTextAreaElement).value);
     }}
     onfocus={() => onFocus(index)}
+    onkeydown={onKeyDown}
   ></textarea>
 </section>
