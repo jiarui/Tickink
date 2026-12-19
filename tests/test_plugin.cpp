@@ -99,8 +99,9 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     REQUIRE(type.has_value());
     CHECK(type->valid());
     // 种子的任务类型不带正文模板：小节由 sections 声明，编辑器里各有一栏，写了内容才写进正文。
+    // 工作记录只是其中一栏，不为它另做类型和接口。
     CHECK_FALSE(type->bodyTemplate.has_value());
-    CHECK(type->sections == std::vector<std::string>{"描述", "验收标准"});
+    CHECK(type->sections == std::vector<std::string>{"描述", "验收标准", "工作记录"});
     CHECK(type->field("title") != nullptr);
     CHECK(type->field("title")->required);
     // 种子不声明 updated：文件的修改时间就是它的更新时间。created 仍然由引擎托管。

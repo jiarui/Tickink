@@ -24,7 +24,7 @@ from pathlib import Path
 TYPE_YAML = """\
 # 性能核对用的任务类型，和 plugins/tracker/seed/types/task.yaml 一致。
 label: { zh-CN: 任务, en: Task }
-sections: [描述, 验收标准]
+sections: [描述, 验收标准, 工作记录]
 fields:
   title:
     type: string
@@ -307,7 +307,7 @@ def project_text(number: int) -> str:
 
 
 def document_text(number: int, index: int, folders: int, docs: int, requirements: int) -> str:
-    """生成一篇约 700 字节的任务，字段分布稳定、可重现。"""
+    """生成一篇约 600 字节的任务，字段分布稳定、可重现。"""
     digest = hashlib.sha256(f"tickink-bench-{index}".encode("utf-8")).digest()
     folder = f"g{index % max(folders, 1):03d}" if folders > 0 else ""
     # 2% 没有 state，让看板的“其他”一栏有内容。
@@ -349,7 +349,7 @@ def document_text(number: int, index: int, folders: int, docs: int, requirements
     if tags:
         lines.append("tags: [" + ", ".join(tags) + "]")
     lines.append("---")
-    # 和种子一样：描述和验收标准都是类型声明的小节，正文里各带一个二级标题。
+    # 和种子一样：描述、验收标准和工作记录都是类型声明的小节，正文里各带一个二级标题。
     lines.append("## 描述")
     lines.append("")
     lines.append("这是一篇用于性能核对的文档，内容重复但合法。" * 3)
@@ -357,6 +357,11 @@ def document_text(number: int, index: int, folders: int, docs: int, requirements
     lines.append("## 验收标准")
     lines.append("")
     lines.append("- [ ] 读取、筛选、排序都在目标时间内完成。")
+    lines.append("")
+    lines.append("## 工作记录")
+    lines.append("")
+    lines.append(f"- 2026-{month:02d}-{day:02d}：按种子的类型生成了这篇文档。")
+    lines.append("- 下一步：按同一组条件再量一轮。")
     return "\n".join(lines) + "\n"
 
 
