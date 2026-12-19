@@ -13,28 +13,32 @@
   import { isAbort } from '../lib/api/client';
   import type { Collection, Doc, Facets, FieldValue, TypeDef } from '../lib/api/types';
   import Banner from './Banner.svelte';
-  import Children from './Children.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import Editor from './Editor.svelte';
   import IssueList from './IssueList.svelte';
   import Preview from './Preview.svelte';
   import PropertyPanel from './PropertyPanel.svelte';
-  import Referrers from './Referrers.svelte';
+  import TracePanel from './TracePanel.svelte';
   import { SaveController, type SaveStatus } from '../lib/save/controller';
   import { setActiveFlush } from '../lib/save/active';
   import { draftId } from '../lib/router/route';
   import { setNavigationGuard } from '../lib/router/router.svelte';
-  import { draftChanged, draftDoc, draftFields, draftValues, missingRequired, type DraftSnapshot } from '../lib/state/draft';
+  import {
+    draftChanged,
+    draftDoc,
+    draftFields,
+    draftValues,
+    missingRequired,
+    type CreateTarget,
+    type DraftSnapshot,
+  } from '../lib/state/draft';
   import { takeDraft, waitingForAnother } from '../lib/state/draftRequest';
   import { errorText, i18n } from '../lib/i18n/index.svelte';
   import { formatCount } from '../lib/format/format';
   import { cardFocus } from '../lib/state/focus.svelte';
   import { refresh } from '../lib/state/refresh.svelte';
-  import { canHaveChildren } from '../lib/tree/children';
   import { childFolderOf, findFolder, subtreeDocCount } from '../lib/tree/tree';
   import { loadRefOptions } from '../lib/refs/options.svelte';
-  import { buildContextInitial } from '../lib/refs/context';
-  import type { CreateTarget } from '../lib/refs/referrers';
   import { isUploadable, maxUploadBytes, uploadName } from '../lib/upload/upload';
   import { allBlank, assemble, splitBody, withDeclared, type Section } from '../lib/markdown/sections';
 
@@ -56,7 +60,7 @@
     onDraft,
   }: {
     id: string;
-    // 这一篇是草稿：还没有文件，点“保存”才建。集合页、看板、树和“被引用”面板的新建都开成它。
+    // 这一篇是草稿：还没有文件，点“保存”才建。集合页、看板、树和追溯面板的新建都开成它。
     draft?: boolean;
     // 草稿保存到哪个集合、那个集合的类型。从别的集合转过来开草稿时页面会换，这两个值晚一步才到。
     draftCollection?: string;
@@ -78,7 +82,7 @@
     onFocused?: () => void;
     // 草稿建成了：后面的列表重取，地址换成新文档。
     onDraftSaved?: (id: string) => Promise<void> | void;
-    // 面板里的“新建”（被引用、子项）：换成一篇草稿，初值里带着指向当前文档的引用和当前文档的上下文引用。
+    // 追溯面板里的“新建”（下游和相关）：换成一篇草稿，初值里带着指向那个节点的引用和它的上下文引用。
     onDraft?: (target: CreateTarget) => void;
   } = $props();
 
@@ -107,8 +111,8 @@
   let deleteError = $state<unknown>(null);
   // 这篇文档的子项有几篇：子项放在和它同名的文件夹里。打开删除确认时现取，null 表示还不知道。
   let childCount = $state<number | null>(null);
-  // 这次打开期间改过东西的次数：被引用面板靠它知道该重取了。
-  let changedVersion = $state(0);
+  // 这次打开期间保存成功过几次：追溯面板靠它知道该重取了。下游和相关取决于别的文档，也取决于这一篇存下去的样子。
+  let savedVersion = $state(0);
   let uploadError = $state<unknown>(null);
   let uploading = $state(false);
   let reloadToken = $state(0);
@@ -289,7 +293,7 @@
     return () => removeEventListener('beforeunload', handler);
   });
 
-  // 弹窗里的文档可能来自别的集合，比如从需求的“被引用”里点开一个任务。后面那个集合页只为它自己类型的
+  // 弹窗里的文档可能来自别的集合，比如从需求的追溯面板里点开一个任务。后面那个集合页只为它自己类型的
   // 引用字段加载候选值，这里按正在显示的这一篇的类型再加载一遍，任务里的需求和里程碑才是带标题的下拉框。
   $effect(() => {
     const current = type;
@@ -310,10 +314,7 @@
     void id;
     changed = false;
     return () => {
-      if (changed) {
-        onChanged();
-        changedVersion += 1;
-      }
+      if (changed) onChanged();
     };
   });
 
@@ -360,6 +361,7 @@
         if (next === 'saved') {
           saveError = null;
           changed = true;
+          savedVersion += 1;
         }
         if (detail.fields !== undefined) {
           const managed: Record<string, FieldValue> = {};
@@ -405,10 +407,10 @@
     onFocused?.();
   }
 
-  // 面板里的“新建”（被引用、子项）：目标带着指向当前文档的引用，再加上当前文档的上下文引用，
-  // 比如从一条需求新建任务，任务的里程碑和需求的项目、目标版本是一样的。按界面上当前的值带，含还没存完的改动。
+  // 追溯面板里的“新建”（下游和相关）：目标带着指向那个节点的引用和它的上下文引用，面板已经并好了，
+  // 比如从展开出来的一条需求新建任务，任务带着那条需求的项目和目标版本。按界面上当前的值带，含还没存完的改动。
   function draftFromPanel(target: CreateTarget): void {
-    onDraft?.({ ...target, initial: buildContextInitial({ type, fields }, target.type, target.initial) });
+    onDraft?.(target);
   }
 
   // 草稿的离开守卫。没动过就放行；动过了问一声，答“放弃”才走。保存正在途中的话等它的结果：建成了内容
@@ -727,31 +729,22 @@
           <Preview id={doc.id} markdown={body} anchor={anchor} onOpenDoc={onOpenDoc} />
         {/if}
 
-        <!-- 正文下面的面板：子项（放在这篇同名文件夹里的文档）和被引用（引用这一篇的文档）。
-             两块合在一个容器里，它是正文栏的第二个孩子：正文栏是纵向弹性布局，正文让出多高它就占多高。
-             看原始文件时不画；草稿还没有文件，既没有子项，也没有谁引用它。
-             子项只给带编号的文档：路径型 id 的文档没有可以拿来命名文件夹的编号。 -->
+        <!-- 正文下面的追溯面板：这一篇的上游、下游和相关，每一篇都能再展开。
+             它是正文栏的第二个孩子：正文栏是纵向弹性布局，正文让出多高它就占多高。
+             看原始文件时不画；草稿还没有文件，既没有上游，也没有谁指向它。 -->
         {#if !showRaw && !showingDraft}
           <div class="doc-panels">
-            {#if type !== null && canHaveChildren(doc)}
-              <Children
-                {doc}
-                {type}
-                {collections}
-                version={changedVersion}
-                canCreate={editable}
-                onOpenDoc={onOpenDoc}
-                onDraft={onDraft === undefined ? undefined : draftFromPanel}
-              />
-            {/if}
-            <Referrers
+            <TracePanel
               {doc}
+              {fields}
               {types}
               {collections}
-              version={changedVersion}
+              version={savedVersion}
               canCreate={editable}
               onOpenDoc={onOpenDoc}
               onDraft={onDraft === undefined ? undefined : draftFromPanel}
+              onField={editable ? onField : undefined}
+              onRefCreated={refCreated}
             />
           </div>
         {/if}

@@ -10,12 +10,24 @@ export interface DraftSnapshot {
   body: string;
 }
 
+// 追溯面板里的“新建”要开的那篇草稿：哪个类型、建到哪个集合和文件夹、一打开带着的引用。
+// 它由发起的地方交给集合页（draftRequest.ts 的 requestDraft），弹窗自己不认识面板。
+export interface CreateTarget {
+  type: TypeDef;
+  collection: string;
+  folder: string;
+  // 草稿一打开就带着的字段值。
+  initial: Record<string, FieldValue>;
+  // 文件夹还不存在、保存时才建：子项的“新建”用，它的文件夹以那一篇文档的编号命名。
+  mkdir?: boolean;
+}
+
 // 值算不算填了：空串、空列表和没有值都算没填。
 export function isBlank(value: FieldValue | undefined): boolean {
   return value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
 }
 
-// 草稿一打开时的字段：类型的默认值，加上带进来的初值（看板某一列的取值、“被引用”里带来的那个引用）。
+// 草稿一打开时的字段：类型的默认值，加上带进来的初值（看板某一列的取值、追溯面板里带来的那个引用）。
 // 必填字段不填占位值：草稿里它是空的，缺了由保存时的校验拦住。
 export function draftFields(type: TypeDef | null, initial: Record<string, FieldValue>): Record<string, FieldValue> {
   const out: Record<string, FieldValue> = {};

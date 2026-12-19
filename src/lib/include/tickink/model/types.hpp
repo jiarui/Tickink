@@ -21,6 +21,13 @@ std::optional<FieldType> parseFieldType(std::string_view name);
 // 由引擎维护的字段：界面上只读，写入时由引擎接管。
 enum class Managed : std::uint8_t { None, Created, Updated };
 
+// 引用字段在追溯里算哪一种关系。不写就是有向的关系：引用指向上游。
+// 持有方落实被指向方（任务实现需求）、持有方等被指向方（任务依赖任务）、双向不分上下游（需求互相冲突）。
+enum class Trace : std::uint8_t { Derive, Depends, Related };
+
+std::string_view traceName(Trace trace);
+std::optional<Trace> parseTrace(std::string_view name);
+
 struct FieldDef {
     std::string name;
     FieldType type = FieldType::String;
@@ -38,6 +45,13 @@ struct FieldDef {
     bool ask = false;                          // 新建的表单里问这个字段
     std::optional<LocalizedText> placeholder;  // 还缺值时先填上的占位值，string 字段才有
     bool focus = false;                        // 直接新建之后焦点落在这一栏；一个类型里最多一个字段写它
+
+    // 追溯的两个声明。和上面三个提示一样，引擎自己不读它们，只校验、按原样送到接口上；进展、未覆盖、
+    // 阻塞这些判断是显示时由界面算的，所以写错了只是警告，不让类型失效。
+    // 写在 ref / refs 上：这条关系是哪一种。不写就是有向的关系。
+    std::optional<Trace> trace;
+    // 写在 enum 上：哪些取值算做完。空列表也是声明（没有取值算做完），所以用 optional 区分没写。
+    std::optional<std::vector<std::string>> done;
 
     // 显示名。回退顺序：当前语言、英文、字段名。
     std::string labelFor(std::string_view lang) const;

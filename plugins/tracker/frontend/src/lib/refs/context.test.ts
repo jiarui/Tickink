@@ -55,7 +55,7 @@ describe('references carried from the document a new one is created from', () =>
   });
 
   it('gives nothing when the source type has no reference the target shares', () => {
-    // 项目自己没有引用字段：从项目新建需求、任务、里程碑时，指向项目的那一个由“被引用”面板显式给。
+    // 项目自己没有引用字段：从项目新建需求、任务、里程碑时，指向项目的那一个由追溯面板显式给。
     expect(carried(project, { title: '官网改版' }, task)).toEqual({});
   });
 
@@ -95,7 +95,7 @@ describe('references carried from the document a new one is created from', () =>
 describe('what a draft starts with when it is created from another document', () => {
   it('puts the explicit reference over the carried ones', () => {
     const source = { type: task, fields: { project: 'P-0001', milestone: 'M-0001' } };
-    // “被引用”面板指向当前文档的那个引用是明确要建的关联，同名时盖过上下文。
+    // 追溯面板指向当前文档的那个引用是明确要建的关联，同名时盖过上下文。
     expect(buildContextInitial(source, task, { milestone: 'M-0009' })).toEqual({ project: 'P-0001', milestone: 'M-0009' });
     expect(buildContextInitial({ type: milestone, fields: { project: 'P-0001' } }, task, { milestone: 'M-0002' })).toEqual({
       project: 'P-0001',

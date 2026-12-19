@@ -27,6 +27,23 @@ std::optional<FieldType> parseFieldType(std::string_view name) {
     return std::nullopt;
 }
 
+std::string_view traceName(Trace trace) {
+    switch (trace) {
+        case Trace::Derive: return "derive";
+        case Trace::Depends: return "depends";
+        case Trace::Related: return "related";
+    }
+    return "derive";
+}
+
+std::optional<Trace> parseTrace(std::string_view name) {
+    static const Trace kinds[] = {Trace::Derive, Trace::Depends, Trace::Related};
+    for (const Trace trace : kinds) {
+        if (traceName(trace) == name) return trace;
+    }
+    return std::nullopt;
+}
+
 std::string FieldDef::labelFor(std::string_view lang) const {
     if (label) {
         if (auto text = label->resolve(lang)) return *text;

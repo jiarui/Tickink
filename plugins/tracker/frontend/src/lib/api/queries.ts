@@ -40,7 +40,7 @@ export function fetchCollection(name: string, refresh: boolean, signal?: AbortSi
   );
 }
 
-// 查询参数由调用方给好的两个通用形。列表状态里没有 has.<字段> 这种条件，被引用面板直接拼参数走这里。
+// 查询参数由调用方给好的两个通用形。列表状态里没有 has.<字段> 这种条件，追溯面板直接拼参数走这里。
 export function fetchDocsWith(params: URLSearchParams, lang: string, refresh: boolean, signal?: AbortSignal): Promise<PageResult> {
   params.set('lang', lang);
   if (refresh) params.set('refresh', '1');

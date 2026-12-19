@@ -12,11 +12,13 @@ fields:
     placeholder: { zh-CN: 无标题, en: Untitled }
     focus: true
   # 状态只管需求自己的生命周期。做到哪一步从任务上看：任务用 requirement 字段指向需求，
-  # 打开一条需求，正文下面的“被引用”里列出它的任务和状态分布。
+  # 打开一条需求，正文下面的“追溯”里列出它的任务和做到哪了。
   state:
     type: enum
     values: [draft, reviewing, accepted, released, rejected]
     default: draft
+    # 追溯里的进展只认它：已上线才算做完。“不做”的需求不算做完，所以不列在里面。
+    done: [released]
     labels:
       draft: { zh-CN: 草稿, en: Draft }
       reviewing: { zh-CN: 评审中, en: In review }

@@ -16,6 +16,8 @@ fields:
     type: enum
     values: [planned, active, paused, completed]
     default: planned
+    # 追溯里的进展只认它：已完成才算做完，已暂停不算。
+    done: [completed]
     labels:
       planned: { zh-CN: 计划中, en: Planned }
       active: { zh-CN: 进行中, en: Active }
@@ -33,7 +35,7 @@ fields:
     type: date
     label: { zh-CN: 目标日期, en: Target date }
   # 健康度是人的判断，不按逾期或任务的状态自动改：没有默认值，没判断过就不设置。
-  # 它排在 state 后面：“被引用”和“子项”面板的分布、看板的分组，看的都是类型里第一个枚举字段，那是状态。
+  # 它排在 state 后面：“追溯”面板各组的分布、看板的分组，看的都是类型里第一个枚举字段，那是状态。
   health:
     type: enum
     values: [on_track, at_risk, off_track]

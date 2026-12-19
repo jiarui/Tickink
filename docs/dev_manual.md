@@ -97,6 +97,8 @@ Get-CimInstance Win32_Process -Filter "name='tickink.exe'" | Select-Object Comma
 
 **改前端**用 `npm run dev`（在 `plugins/tracker/frontend` 下，地址是 http://127.0.0.1:5173/tracker/）。它把 `/api` 和 `/raw` 代理到固定的 127.0.0.1:7465，所以这时引擎要监听在 7465 上：不带 `--port`，而且 7465 没被别的实例占用。换端口要改 `vite.config.ts`。
 
+经它代理出去的**写**请求会被引擎的请求守卫拒掉（`REQUEST_REJECTED`）：浏览器带来的 `Origin` 是 `http://127.0.0.1:5173`，到了引擎那里和 `Host`（`127.0.0.1:7465`）不同源。读请求不受影响，所以看界面、查数据可以用开发服务器；测新建、保存、拖拽这类操作，要用引擎自己提供的构建（直接开 `http://127.0.0.1:<端口>/tracker/`）。
+
 ## 4. 在 WSL 里构建 Linux
 
 做法是把工作区同步到 Linux 原生目录，在那里构建。本机现成的脚本在 `build/wsl/`，不入库：
@@ -160,7 +162,7 @@ powershell -ExecutionPolicy Bypass -File tools/measure-bench.ps1 `
 
 两个约束：
 
-- **生成的库必须和种子一致。** 种子改了类型或集合，`make-bench-library.py` 里的 `TYPE_YAML`、`COLLECTION_YAML` 和文档内容要跟着改，否则量出来的数字对应的不是真实的样子。入库的 `tools/bench-results.json` 是 2026-12-13 那一轮；之后种子又改过五次（负责人变成列表、任务类型去掉正文模板、去掉 `updated`、M8 加上项目字段和 `projects` 集合、任务类型加上“工作记录”小节），没有重测。
+- **生成的库必须和种子一致。** 种子改了类型或集合，`make-bench-library.py` 里的 `TYPE_YAML`、`COLLECTION_YAML` 和文档内容要跟着改，否则量出来的数字对应的不是真实的样子。入库的 `tools/bench-results.json` 是 2026-12-13 那一轮；之后种子又改过六次（负责人变成列表、任务类型去掉正文模板、去掉 `updated`、M8 加上项目字段和 `projects` 集合、任务类型加上“工作记录”小节、M9 给状态字段加上 `done` 并给任务的 `requirement` 和 `depends` 加上 `trace`），没有重测。
 - **数字只在 Windows Release 上作数。** Linux 上要用同一套脚本重量，不能套用；`measure-bench.ps1` 依赖 PowerShell 和 `Get-NetTCPConnection`，在 Linux 上不能直接跑。
 
 ## 7. 测试怎么写

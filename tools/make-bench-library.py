@@ -8,7 +8,7 @@
 任务分在若干子文件夹里，state / priority / due / assignee / tags / milestone / depends / requirement / project
 按比例分配，留出 2% 没有 state 的文档，让看板的“其他”一栏有内容。
 需求按种子约定的层级放：前一百篇在集合根，其余的放在各自主页的同名文件夹里（子项的编号接在上级后面，
-放在 REQ-xxxxx/ 里），树形视图、候选值和被引用面板都有东西可量。已有文件不覆盖；重复运行会跳过它们。
+放在 REQ-xxxxx/ 里），树形视图、候选值和追溯面板都有东西可量。已有文件不覆盖；重复运行会跳过它们。
 
 生成之后先跑一次 `tickink check <path>` 预热（Windows 上第一次读刚写出来的文件
 会被杀毒软件逐个扫描），再量冷启动。
@@ -36,6 +36,7 @@ fields:
     type: enum
     values: [todo, doing, done]
     default: todo
+    done: [done]
     label: { zh-CN: 状态, en: State }
   priority:
     type: enum
@@ -55,10 +56,12 @@ fields:
   requirement:
     type: ref
     of: requirement
+    trace: derive
     label: { zh-CN: 需求, en: Requirement }
   depends:
     type: refs
     of: task
+    trace: depends
     label: { zh-CN: 依赖, en: Depends on }
   created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }
 """
@@ -78,6 +81,7 @@ fields:
     type: enum
     values: [draft, reviewing, accepted, released, rejected]
     default: draft
+    done: [released]
     label: { zh-CN: 状态, en: State }
   priority:
     type: enum
@@ -135,6 +139,7 @@ fields:
     type: enum
     values: [planned, active, paused, completed]
     default: planned
+    done: [completed]
     label: { zh-CN: 状态, en: State }
   owner: { type: strings, label: { zh-CN: 负责人, en: Owner } }
   start: { type: date, label: { zh-CN: 开始日期, en: Start date } }

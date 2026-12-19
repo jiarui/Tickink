@@ -111,18 +111,31 @@ export const zhCN = {
     // 这一篇还有子项（放在和它同名的文件夹里）时用这一句。
     deleteBodyWithChildren: (n: string) =>
       `它还有 ${n} 篇子项。删除后这些子项就没有上级了，树里会标成“缺上级”。删除后应用里无法撤销，删除前的内容会在 .tickink/backup/ 里留一份，其余靠你自己的备份。`,
-    // 被引用：正文下面按组列出引用这一篇的文档。
-    referrers: {
-      title: '被引用',
+    // 追溯：正文下面按上游、下游、相关列出和这一篇连着的文档，每一篇都能再展开。
+    trace: {
+      title: '追溯',
+      upstream: '上游',
+      downstream: '下游',
+      related: '相关',
+      // 关系的名字：组里列的文档的类型 · 关系所在的字段。
       group: (type: string, field: string) => `${type} · ${field}`,
+      // 文件夹里的层级：上级和子项不落在字段上。
+      parent: '上级',
+      children: '子项',
       none: (type: string) => `还没有${type}指向这一篇。`,
+      noneChildren: '还没有子项。',
+      progress: (done: number, total: number) =>
+        `${formatCount(done, 'zh-CN')}/${formatCount(total, 'zh-CN')} 完成`,
+      // trace: derive 的下游是空的：没有任务落实的需求。
+      uncovered: (type: string) => `未覆盖：还没有${type}落实它`,
+      // trace: depends 的上游里有没到 done 的。
+      blocked: (field: string, n: number) => `阻塞：${field}里还有 ${formatCount(n, 'zh-CN')} 篇没做完`,
+      // 展开路径上已经有这一篇：只列出来，不再展开。
+      cycle: '循环',
+      // 引用指向的编号找不到：断链、类型对不上、缺上级。
+      missing: '找不到这篇文档',
       create: (type: string) => `新建${type}`,
-    },
-    // 子项：正文下面列出放在这篇同名文件夹里的文档，树里“新建子项”建出来的就是它们。
-    children: {
-      title: '子项',
-      none: '还没有子项。',
-      create: '新建子项',
+      createChild: '新建子项',
     },
     confirmDelete: '删除',
     cancel: '取消',
@@ -314,6 +327,10 @@ export const zhCN = {
       `字段 ${p.field ?? ''} 的 placeholder 不可用：占位值只能写在必填的 string 字段上，是一段非空的单行文字。只影响直接新建。`,
     TYPE_FIELD_FOCUS_INVALID: (p) =>
       `字段 ${p.field ?? ''} 的 focus 不可用：它只能是 true 或 false，不能写在托管字段上，一个类型里只能有一个字段写它。只影响新建后的焦点。`,
+    TYPE_FIELD_TRACE_INVALID: (p) =>
+      `字段 ${p.field ?? ''} 的 trace 不可用：它只能写在 ref 和 refs 字段上，取值只能是 derive、depends 或 related。只影响追溯里的判断。`,
+    TYPE_ENUM_DONE_INVALID: (p) =>
+      `字段 ${p.field ?? ''} 的 done 不可用${p.value !== undefined ? `（${p.value}）` : ''}：它只能是这个枚举字段的取值组成的列表。只影响追溯里的判断。`,
     TYPE_ENUM_NO_VALUES: (p) => `枚举字段 ${p.field ?? ''} 没有取值`,
     TYPE_ENUM_VALUE_INVALID: (p) => `枚举取值不合法：${p.value ?? ''}`,
     TYPE_ENUM_VALUE_AMBIGUOUS: (p) => `枚举取值 ${p.value ?? ''} 会和布尔或空值混淆`,

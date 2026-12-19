@@ -19,7 +19,7 @@
   import { refresh } from '../lib/state/refresh.svelte';
   import { loadRefOptions, refOptions } from '../lib/refs/options.svelte';
   import { titleOf } from '../lib/refs/titles';
-  import type { CreateTarget } from '../lib/refs/referrers';
+  import type { CreateTarget } from '../lib/state/draft';
   import {
     buildSearch,
     clearFilters,
@@ -322,8 +322,8 @@
     openDraft(groupBy !== undefined && value !== null ? { [groupBy]: value } : {});
   }
 
-  // 面板里的“新建”（被引用、子项）：换成一篇草稿。被引用的目标多半是别的集合，带着初值到那个集合的页面上开；
-  // 子项的文件夹以当前文档的编号命名，多半还没有，保存时才建。
+  // 追溯面板里的“新建”（下游和相关）：换成一篇草稿。目标多半是别的集合，带着初值到那个集合的页面上开；
+  // 子项的文件夹以那一篇文档的编号命名，多半还没有，保存时才建。
   function draftFromReferrers(target: CreateTarget): void {
     requestDraft({
       collection: target.collection,

@@ -111,16 +111,24 @@ export const en: Messages = {
       'This cannot be undone in the app. A copy of the previous content is kept under .tickink/backup/; everything else relies on your own backups.',
     deleteBodyWithChildren: (n: string) =>
       `It still has ${n} ${n === '1' ? 'child' : 'children'}. After the delete they have no parent and are marked "No parent" in the tree. This cannot be undone in the app. A copy of the previous content is kept under .tickink/backup/; everything else relies on your own backups.`,
-    referrers: {
-      title: 'Referenced by',
+    trace: {
+      title: 'Trace',
+      upstream: 'Upstream',
+      downstream: 'Downstream',
+      related: 'Related',
       group: (type: string, field: string) => `${type} · ${field}`,
+      parent: 'Parent',
+      children: 'Sub-items',
       none: (type: string) => `No ${type} points at this document yet.`,
+      noneChildren: 'No sub-items yet.',
+      progress: (done: number, total: number) => `${formatCount(done, 'en')}/${formatCount(total, 'en')} done`,
+      uncovered: (type: string) => `Not covered: no ${type} implements it yet`,
+      blocked: (field: string, n: number) =>
+        `Blocked: ${counted(n, 'en', '# document', '# documents')} in “${field}” ${n === 1 ? 'is' : 'are'} not done yet`,
+      cycle: 'Cycle',
+      missing: 'Document not found',
       create: (type: string) => `New ${type}`,
-    },
-    children: {
-      title: 'Sub-items',
-      none: 'No sub-items yet.',
-      create: 'New sub-item',
+      createChild: 'New sub-item',
     },
     confirmDelete: 'Delete',
     cancel: 'Cancel',
@@ -314,6 +322,10 @@ export const en: Messages = {
       `The 'placeholder' of ${p.field ?? ''} cannot be used: a placeholder must be a non-empty single-line text on a required string field. Only creating without the form is affected.`,
     TYPE_FIELD_FOCUS_INVALID: (p) =>
       `The 'focus' of ${p.field ?? ''} cannot be used: it must be true or false, cannot sit on a managed field, and only one field may have it. Only the focus after creating is affected.`,
+    TYPE_FIELD_TRACE_INVALID: (p) =>
+      `The 'trace' of ${p.field ?? ''} cannot be used: it only belongs on ref and refs fields and must be derive, depends or related. Only the judgments in the trace are affected.`,
+    TYPE_ENUM_DONE_INVALID: (p) =>
+      `The 'done' of ${p.field ?? ''} cannot be used${p.value !== undefined ? ` (${p.value})` : ''}: it must be a list of this enum field's values. Only the judgments in the trace are affected.`,
     TYPE_ENUM_NO_VALUES: (p) => `Enum field ${p.field ?? ''} has no values`,
     TYPE_ENUM_VALUE_INVALID: (p) => `Invalid enum value: ${p.value ?? ''}`,
     TYPE_ENUM_VALUE_AMBIGUOUS: (p) => `Enum value ${p.value ?? ''} is ambiguous with booleans or null`,

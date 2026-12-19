@@ -12,6 +12,10 @@ export interface Issue {
 // strings 是字符串列表（比如负责人）：和 refs 之于 ref 的关系一样，用标签输入框编辑。
 export type FieldType = 'string' | 'strings' | 'number' | 'boolean' | 'date' | 'datetime' | 'enum' | 'ref' | 'refs';
 
+// 追溯里一条关系算哪一种：derive 是持有方落实被指向方（任务实现需求），depends 是持有方等被指向方
+// （任务依赖任务），related 是双向的、不分上下游（需求互相冲突）。
+export type TraceKind = 'derive' | 'depends' | 'related';
+
 export interface FieldDef {
   name: string;
   type: FieldType;
@@ -30,6 +34,11 @@ export interface FieldDef {
   placeholder?: string;
   // 直接新建之后焦点落在这一栏并全选。一个类型里最多一个字段有它。
   focus?: boolean;
+  // 追溯的两个声明。没读到就是不下判断：看得见关系不需要声明。
+  // ref / refs 上：这条关系在追溯里算哪一种。不写就是有向的关系，引用指向上游。
+  trace?: TraceKind;
+  // enum 上：哪些取值算做完。进展和阻塞只认它；空列表也是声明，没有取值算做完。
+  done?: string[];
 }
 
 export interface TypeDef {

@@ -132,6 +132,13 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     REQUIRE(taskProject != nullptr);
     CHECK(taskProject->type == FieldType::Ref);
     CHECK(taskProject->of == std::optional<std::string>("project"));
+    // 追溯的声明：任务落实它指向的需求，等它依赖的任务；项目只是一条有向的关系，不下判断。
+    // 它们只影响界面上的判断，种子写对了，所以类型上没有警告。
+    CHECK(type->field("requirement")->trace == std::optional<Trace>(Trace::Derive));
+    CHECK(type->field("depends")->trace == std::optional<Trace>(Trace::Depends));
+    CHECK(taskProject->trace == std::nullopt);
+    // 进展和阻塞只认 done：任务只有“已完成”算做完。
+    CHECK(type->field("state")->done == std::vector<std::string>{"done"});
     // 新建的提示写在字段上：任务的标题缺值时先占位，建好之后焦点落在它上面。
     REQUIRE(type->field("title")->placeholder.has_value());
     CHECK(type->field("title")->placeholder->resolve("en") == std::optional<std::string>("Untitled"));
@@ -163,6 +170,8 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     REQUIRE(state != nullptr);
     CHECK(state->values == std::vector<std::string>{"draft", "reviewing", "accepted", "released", "rejected"});
     CHECK(requirementType->field("priority")->ask);
+    // “不做”的需求不算做完：已上线才是。
+    CHECK(requirementType->field("state")->done == std::vector<std::string>{"released"});
     REQUIRE(requirementType->field("milestone") != nullptr);
     CHECK(requirementType->field("milestone")->of == std::optional<std::string>("milestone"));
     REQUIRE(requirementType->field("project") != nullptr);
@@ -190,4 +199,7 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
                                         [](const FieldDef& field) { return field.type == FieldType::Enum; });
     REQUIRE(firstEnum != projectType->fields.end());
     CHECK(firstEnum->name == "state");
+    CHECK(firstEnum->done == std::vector<std::string>{"completed"});
+    // 健康度不是第一个枚举字段，也没有声明哪些取值算做完。
+    CHECK(health->done == std::nullopt);
 }

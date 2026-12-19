@@ -33,7 +33,7 @@ export function contextInitial(source: ContextSource, target: TypeDef | null): R
   return out;
 }
 
-// 新建时草稿带着的字段：上下文引用，加上发起的地方显式给的（“被引用”面板里指向当前文档的那个引用）。
+// 新建时草稿带着的字段：上下文引用，加上发起的地方显式给的（追溯面板里指向那个节点的引用）。
 // 显式的更具体，同名时盖过上下文的。
 export function buildContextInitial(
   source: ContextSource,

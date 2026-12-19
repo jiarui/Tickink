@@ -387,6 +387,11 @@ a:focus-visible {
   color: var(--danger);
 }
 
+.badge.warn {
+  background: var(--warn-surface);
+  color: var(--warn);
+}
+
 .badge.enum {
   background: var(--surface-2);
 }
@@ -932,88 +937,120 @@ a:focus-visible {
   overflow-y: auto;
 }
 
-/* 正文下方的面板：子项、被引用。合在一个容器里自己滚动，最多占正文区的一半。 */
+/* 正文下方的面板：追溯。自己滚动，最多占正文区的一半。 */
 .doc-panels {
   flex: none;
   max-height: 50%;
   overflow-y: auto;
 }
 
-.referrers {
+.trace {
   margin-top: 12px;
   padding-top: 10px;
   border-top: 1px solid var(--border);
 }
 
-.referrers-title {
-  margin: 0 0 8px;
+.trace-title {
+  margin: 0 0 6px;
   color: var(--muted);
   font-size: 13px;
   font-weight: 500;
 }
 
-.referrer-group {
-  margin-bottom: 10px;
-}
-
-.referrer-head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0 0 4px;
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.referrer-head a {
-  font-size: 13px;
-  font-weight: 400;
-}
-
-.referrer-space {
-  flex: 1;
-}
-
-.referrer-list {
+.trace-rows {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.referrer-list li {
+/* 每往里一层缩进一点：一个节点的上游、下游、相关和它们的组头在同一层，组里的文档再深一层，
+   文档展开出来的又是各组。 */
+.trace-row {
+  padding-left: calc(var(--depth) * 14px);
+  font-size: 13px;
+}
+
+.trace-side {
+  margin: 8px 0 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.trace-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 2px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.trace-group a {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.trace-space {
+  flex: 1;
+}
+
+.trace-doc {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 3px 0;
-  font-size: 13px;
 }
 
-.referrer-list li.has-errors {
+.trace-doc.has-errors {
   background: color-mix(in srgb, var(--danger-surface) 55%, transparent);
 }
 
-.referrer-list a {
+.trace-toggle {
+  flex: 0 0 18px;
+  text-align: center;
+}
+
+.trace-doc-title {
   color: var(--text);
   text-decoration: none;
   overflow-wrap: anywhere;
 }
 
-.referrer-list a:hover {
+.trace-doc-title:hover {
   text-decoration: underline;
 }
 
-.referrer-id {
+.trace-doc-id {
   flex: none;
   color: var(--muted);
   font-family: var(--mono);
   font-size: 12px;
 }
 
-.referrer-none {
+/* 找不到的编号：只有编号，后面说明它取不到。 */
+.trace-missing .trace-doc-id {
+  color: var(--text);
+}
+
+.trace-missing-text {
+  color: var(--muted);
+}
+
+.trace-note {
   margin: 0;
+  padding: 2px 0 2px 18px;
   color: var(--muted);
   font-size: 13px;
+}
+
+.trace-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--danger);
 }
 
 .doc-dialog .properties {

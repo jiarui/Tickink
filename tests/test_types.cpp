@@ -353,6 +353,121 @@ TEST_CASE("the creation hints sit on the field, and bad ones only warn") {
     CHECK(reported == 1);
 }
 
+TEST_CASE("'trace' says what kind of relation a reference is, and bad ones only warn") {
+    const auto traceOf = [](const std::string& definition) { return field(definition).fields[0].trace; };
+    CHECK(traceOf("{ type: ref, trace: derive }") == std::optional<Trace>(Trace::Derive));
+    CHECK(traceOf("{ type: refs, trace: depends }") == std::optional<Trace>(Trace::Depends));
+    CHECK(traceOf("{ type: ref, trace: related }") == std::optional<Trace>(Trace::Related));
+    CHECK(traceOf("{ type: ref }") == std::nullopt);
+    CHECK(traceOf("{ type: ref, trace: ~ }") == std::nullopt);  // 没写值等于没写
+    CHECK(traceName(Trace::Related) == "related");
+
+    struct Case {
+        const char* name;
+        std::string definition;
+    };
+    const Case cases[] = {
+        {"unknown kind", "{ type: ref, trace: blocks }"},
+        {"not a scalar", "{ type: ref, trace: [derive] }"},
+        {"on a string field", "{ type: string, trace: derive }"},
+        {"on an enum field", "{ type: enum, values: [a], trace: related }"},
+    };
+    for (const Case& item : cases) {
+        INFO(item.name);
+        const TypeDef bad = field(item.definition);
+        REQUIRE(bad.issues.size() == 1);
+        // fields: 在第 1 行，字段定义在第 2 行。
+        CHECK(bad.issues[0].code == issue_code::kTypeFieldTraceInvalid);
+        CHECK(bad.issues[0].severity == Issue::Severity::Warning);
+        CHECK(bad.issues[0].line == 2);
+        REQUIRE(bad.issues[0].params.size() == 1);
+        CHECK(bad.issues[0].params[0].first == "field");
+        CHECK(bad.issues[0].params[0].second == "f");
+        // 只是警告：类型照常可用，写错的声明当作没写。
+        CHECK(bad.valid());
+        CHECK_FALSE(bad.fields[0].trace.has_value());
+    }
+
+    // 字段的类型自己都没读出来时不再报：那个错误已经报过一遍。
+    const TypeDef broken = field("{ trace: derive }");
+    REQUIRE(broken.issues.size() == 1);
+    CHECK(broken.issues[0].code == issue_code::kTypeFieldInvalid);
+
+    // 警告也进配置问题的汇总，tickink check 和设置页靠它。
+    test::TempDir dir;
+    dir.write("types/x.yaml", "fields:\n  f: { type: string, trace: derive }\n");
+    Library library(dir.path);
+    std::size_t reported = 0;
+    for (const Issue& issue : library.info(true).issues) {
+        if (issue.code == issue_code::kTypeFieldTraceInvalid) ++reported;
+    }
+    CHECK(reported == 1);
+}
+
+TEST_CASE("'done' lists the enum values that count as finished, and bad ones only warn") {
+    using Values = std::optional<std::vector<std::string>>;
+    const auto doneOf = [](const std::string& definition) { return field(definition).fields[0].done; };
+    CHECK(doneOf("{ type: enum, values: [a, b], done: [b] }") == Values(std::vector<std::string>{"b"}));
+    // 重复的取值只算一次。
+    CHECK(doneOf("{ type: enum, values: [a, b], done: [a, a] }") == Values(std::vector<std::string>{"a"}));
+    // 空列表也是声明：没有取值算做完。
+    CHECK(doneOf("{ type: enum, values: [a, b], done: [] }") == Values(std::vector<std::string>{}));
+    CHECK(doneOf("{ type: enum, values: [a, b] }") == std::nullopt);
+    CHECK(doneOf("{ type: enum, values: [a, b], done: ~ }") == std::nullopt);
+
+    // 写在非枚举字段上。
+    const TypeDef text = field("{ type: string, done: [a] }");
+    REQUIRE(text.issues.size() == 1);
+    CHECK(text.issues[0].code == issue_code::kTypeEnumDoneInvalid);
+    CHECK(text.issues[0].severity == Issue::Severity::Warning);
+    CHECK(text.valid());
+    CHECK_FALSE(text.fields[0].done.has_value());
+
+    // 不是列表。
+    const TypeDef scalar = field("{ type: enum, values: [a], done: a }");
+    REQUIRE(scalar.issues.size() == 1);
+    CHECK(scalar.issues[0].code == issue_code::kTypeEnumDoneInvalid);
+    CHECK(scalar.issues[0].line == 2);
+    CHECK_FALSE(scalar.fields[0].done.has_value());
+
+    // 有取值不在取值表里：报到那一项，整份当作没写。
+    const TypeDef outside = loadType(
+        "x",
+        "fields:\n"              // 1
+        "  f:\n"                 // 2
+        "    type: enum\n"       // 3
+        "    values: [a, b]\n"   // 4
+        "    done: [a, nope]\n",  // 5
+        "types/x.yaml");
+    CHECK(outside.valid());
+    REQUIRE(outside.issues.size() == 1);
+    CHECK(outside.issues[0].code == issue_code::kTypeEnumDoneInvalid);
+    CHECK(outside.issues[0].severity == Issue::Severity::Warning);
+    CHECK(outside.issues[0].line == 5);
+    REQUIRE(outside.issues[0].params.size() == 2);
+    CHECK(outside.issues[0].params[0] == Issue::Param("field", "f"));
+    CHECK(outside.issues[0].params[1] == Issue::Param("value", "nope"));
+    CHECK_FALSE(outside.fields[0].done.has_value());
+
+    // 取值表自己有问题、字段的类型没读出来时都不查：那个错误已经报过一遍。
+    const TypeDef noValues = field("{ type: enum, done: [a] }");
+    REQUIRE(noValues.issues.size() == 1);
+    CHECK(noValues.issues[0].code == issue_code::kTypeEnumNoValues);
+    const TypeDef unknown = field("{ done: [a] }");
+    REQUIRE(unknown.issues.size() == 1);
+    CHECK(unknown.issues[0].code == issue_code::kTypeFieldInvalid);
+
+    // 警告也进配置问题的汇总。
+    test::TempDir dir;
+    dir.write("types/x.yaml", "fields:\n  f: { type: string, done: [a] }\n");
+    Library library(dir.path);
+    std::size_t reported = 0;
+    for (const Issue& issue : library.info(true).issues) {
+        if (issue.code == issue_code::kTypeEnumDoneInvalid) ++reported;
+    }
+    CHECK(reported == 1);
+}
+
 TEST_CASE("attachment directories are validated") {
     const auto attachments = [](const std::string& path) {
         return loadType("x", "attachments: " + path + "\nfields: {}\n", "types/x.yaml");

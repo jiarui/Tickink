@@ -117,6 +117,9 @@ nlohmann::json toJson(const TypeDef& type, std::string_view lang) {
         if (field.placeholder) {
             if (const std::optional<std::string> text = field.placeholder->resolve(lang)) entry["placeholder"] = *text;
         }
+        // 追溯的两个声明同样只送写了的：判断是界面按它们算的，没读到就是不下判断。
+        if (field.trace) entry["trace"] = traceName(*field.trace);
+        if (field.done) entry["done"] = *field.done;
         fields.push_back(std::move(entry));
     }
 

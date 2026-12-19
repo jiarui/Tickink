@@ -75,11 +75,14 @@ void parseField(TypeDef& type, const std::string& name, const ConfigValue& def,
         return;
     }
 
+    // 字段的类型自己没读出来时，下面只看类型的那几个声明都不查：那个错误已经报过，再报一遍只是噪音。
+    bool typeKnown = false;
     if (const ConfigValue* value = def.find("type")) {
         const std::optional<FieldType> parsed =
             value->isScalar() ? parseFieldType(value->text) : std::nullopt;
         if (parsed) {
             out.type = *parsed;
+            typeKnown = true;
         } else {
             issues.push_back(Issue::error(issue_code::kTypeFieldTypeUnknown, file, Issue::toLine(value->line),
                                           "unknown field type")
@@ -268,6 +271,53 @@ void parseField(TypeDef& type, const std::string& name, const ConfigValue& def,
                                  .with("field", name));
         } else {
             out.focus = *parsed;
+        }
+    }
+
+    // 追溯的两个声明只影响界面上的判断，写错了同样只是警告、写错的那个当作没写，字段照常可用。
+    if (const ConfigValue* value = def.find("trace"); value && !value->isNullish() && typeKnown) {
+        const bool reference = out.type == FieldType::Ref || out.type == FieldType::Refs;
+        const std::optional<Trace> parsed = value->isScalar() ? parseTrace(value->text) : std::nullopt;
+        if (parsed && reference) {
+            out.trace = *parsed;
+        } else {
+            issues.push_back(Issue::warning(issue_code::kTypeFieldTraceInvalid, file, Issue::toLine(value->line),
+                                            reference ? "'trace' must be derive, depends or related"
+                                                      : "'trace' is only meaningful on ref and refs fields")
+                                     .with("field", name));
+        }
+    }
+
+    if (const ConfigValue* value = def.find("done"); value && !value->isNullish() && typeKnown) {
+        if (out.type != FieldType::Enum) {
+            issues.push_back(Issue::warning(issue_code::kTypeEnumDoneInvalid, file, Issue::toLine(value->line),
+                                            "'done' only belongs on enum fields")
+                                     .with("field", name));
+        } else if (!enumBroken) {
+            // 取值表自己有问题时不查：那个错误已经报过，这里也判不了取值在不在表里。
+            if (value->isSequence()) {
+                std::vector<std::string> done;
+                bool usable = true;
+                for (const ConfigValue& entry : value->sequence) {
+                    const std::string item = entry.isScalar() ? entry.text : std::string();
+                    const bool known = entry.isScalar() && out.valueIndex(item) >= 0;
+                    if (known && std::find(done.begin(), done.end(), item) == done.end()) done.push_back(item);
+                    if (!known) {
+                        // 有一项不对，整份当作没写：留下半份的话，界面会按剩下的取值算出一个像是真的比例。
+                        usable = false;
+                        issues.push_back(Issue::warning(issue_code::kTypeEnumDoneInvalid, file,
+                                                        Issue::toLine(entry.line),
+                                                        "'done' lists a value that is not one of this field's values")
+                                             .with("field", name)
+                                             .with("value", item));
+                    }
+                }
+                if (usable) out.done = std::move(done);
+            } else {
+                issues.push_back(Issue::warning(issue_code::kTypeEnumDoneInvalid, file, Issue::toLine(value->line),
+                                                "'done' must be a list of this field's values")
+                                     .with("field", name));
+            }
         }
     }
 }

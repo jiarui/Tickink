@@ -451,6 +451,60 @@ TEST_CASE("documents and configuration are serialized to the shape the front-end
     CHECK(collectionJson["render"]["rawHtml"] == false);
 }
 
+TEST_CASE("the trace declarations of a type reach the front-end, and only when declared") {
+    test::TempDir dir;
+    dir.write("types/x.yaml",
+              "label: 东西\n"
+              "fields:\n"  // 1
+              "  state: { type: enum, values: [open, closed], done: [closed], default: open }\n"  // 2
+              "  kind: { type: enum, values: [a, b], default: a }\n"                             // 3
+              "  other: { type: ref, of: x, trace: related }\n"                                  // 4
+              "  target: { type: ref, of: x }\n"                                                 // 5
+              "  never: { type: enum, values: [a], done: [] }\n"                                 // 6
+              "  typo: { type: enum, values: [a, b], done: [nope] }\n");                         // 7
+    dir.write("xs/collection.yaml",
+              "type: x\nidPrefix: X\nviews:\n  - view: table\n    id: list\n    name: { zh-CN: 列表, en: List }\n"
+              "    columns: [id, title]\n");
+    Library library(dir.path);
+    PluginSet plugins;
+    HttpServer server(library, plugins);
+    const int port = server.raw().bind_to_any_port("127.0.0.1");
+    REQUIRE(port > 0);
+    server.setPort(port);
+    std::thread serving([&server] { server.raw().listen_after_bind(); });
+    httplib::Client client("127.0.0.1", port);
+    client.set_connection_timeout(std::chrono::milliseconds(2000));
+    httplib::Result result;
+    for (int i = 0; i < 100 && !result; ++i) {
+        result = client.Get("/api/types?lang=en");
+        if (!result) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    REQUIRE(result);
+    CHECK(result->status == 200);
+    const nlohmann::json json = nlohmann::json::parse(result->body);
+    REQUIRE(json.size() == 1);
+    const nlohmann::json& fields = json[0]["fields"];
+    REQUIRE(fields.size() == 6);
+    // 写了的才带出去：没读到就是不下判断。
+    CHECK(fields[0]["name"] == "state");
+    CHECK(fields[0]["done"] == std::vector<std::string>{"closed"});
+    CHECK(fields[0].count("trace") == 0);
+    CHECK(fields[1].count("done") == 0);
+    CHECK(fields[2]["trace"] == "related");
+    CHECK(fields[2]["of"] == "x");
+    CHECK(fields[3].count("trace") == 0);
+    // 空列表是声明：没有取值算做完。
+    CHECK(fields[4]["done"] == std::vector<std::string>{});
+    CHECK(fields[4]["done"].is_array());
+    // 写错的当作没写：接口上没有它，类型上的警告照常带出去。
+    CHECK(fields[5].count("done") == 0);
+    REQUIRE(json[0]["issues"].size() == 1);
+    CHECK(json[0]["issues"][0]["code"] == "TYPE_ENUM_DONE_INVALID");
+    CHECK(json[0]["valid"] == true);
+    server.raw().stop();
+    serving.join();
+}
+
 TEST_CASE("the presentation manifest is an empty array when no plugin is installed") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);
