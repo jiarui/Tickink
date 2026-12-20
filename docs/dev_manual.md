@@ -153,16 +153,16 @@ powershell -ExecutionPolicy Bypass -File tools/measure-bench.ps1 `
 
 一轮数字能不能作数，取决于四件事：
 
-1. **用 Release 构建。** Debug 只用来跑测试。
+1. **用 Release 构建，并且核对它开了优化。** Debug 只用来跑测试。看构建树里 `build.ninja` 的 `FLAGS =` 行有没有 `/O2`：构建树缓存里的 `CMAKE_CXX_FLAGS*` 要是空的，CMake 每次重新配置都照用，不补回默认值，Release 就等于没开优化，引擎算的各项慢两到三倍，构建时却没有任何提示。2026-12-12 到 12-20 本地的 `build/windows-release` 就是这样。发现之后删掉那棵树里的 `CMakeCache.txt` 和 `CMakeFiles/`，用预设重新配置。`measure-bench.ps1` 遇到 `build.ninja` 里没有 `/O2` 的构建树会直接报错。
 2. **先预热。** Windows 上第一次读刚写出来的文件会被杀毒软件逐个扫描，1 万篇的冷扫要近 2 分钟。
-3. **确认杀毒软件的引擎进程是闲的**（任务管理器里的 Antimalware Service Executable，`MsMpEng.exe`）。它忙的时候冷启动会到 40 到 116 秒，各项都偏高，那一轮不能作数；十轮里往往只有一两轮能作数。
+3. **确认杀毒软件的引擎进程是闲的**（任务管理器里的 Antimalware Service Executable，`MsMpEng.exe`）。它忙的时候冷启动会到 40 到 116 秒，各项都偏高，那一轮不能作数；十轮里往往只有一两轮能作数。它是受保护的进程，`Get-Process MsMpEng` 读不到它的 CPU 时间（读到的是空值，拿去运算就成了 0，看着像闲着）；要看任务管理器，或者性能计数器 `\Process(MsMpEng)\% Processor Time`。
 4. **越过 2 秒的修改时间窗口。** 刚批量写过文件的 2 秒内，重扫要逐个读内容比对哈希。测重扫前等 2.5 秒。
 
-脚本的每一项都经过 PowerShell 的 `Invoke-RestMethod`，同一个库前后两轮能差二三十毫秒。整条关系（追溯的四项之一）的响应有 100 到 300 KB，其中 PowerShell 解析 JSON 的时间比引擎算的还多；要看引擎自己的耗时，用 `curl` 取十几次的最小值。要分辨细微的差别（比如多一个聚合维度），用 `curl` 直接计时：同一个 exe 服务两个库，交替请求，取十几次里的最小值。
+脚本的每一项都经过 PowerShell 的 `Invoke-RestMethod`，同一个库前后两轮能差二三十毫秒。冷启动的跳动更大：同一台机器、同一个 exe 和库，一半的次数在 1.0 秒上下，另一半 1.5 秒上下，慢的那次引擎自己的 CPU 时间不变，是在等，没有查清在等什么（M10 的库上量的，数在 `docs/adr/` 第 13 节）。整条关系（追溯的四项之一）的响应有 100 到 300 KB，其中 PowerShell 解析 JSON 的时间比引擎算的还多；要看引擎自己的耗时，用 `curl` 取十几次的最小值。要分辨细微的差别（比如多一个聚合维度），用 `curl` 直接计时：同一个 exe 服务两个库，交替请求，取十几次里的最小值。
 
 两个约束：
 
-- **生成的库必须和种子一致。** 种子改了类型或集合，`make-bench-library.py` 里的 `TYPE_YAML`、`COLLECTION_YAML` 和文档内容要跟着改，否则量出来的数字对应的不是真实的样子。入库的 `tools/bench-results.json` 是 2026-12-20（M10）那一轮，生成库的时候种子已经带上了 M9 的声明。2026-12-13 到它之间种子改过六次（负责人变成列表、任务类型去掉正文模板、去掉 `updated`、M8 加上项目字段和 `projects` 集合、任务类型加上“工作记录”小节、M9 给状态字段加上 `done` 并给任务的 `requirement` 和 `depends` 加上 `trace`），那一轮的数字只留在 `docs/adr/` 第 13 节的表里。
+- **生成的库必须和种子一致。** 种子改了类型或集合，`make-bench-library.py` 里的 `TYPE_YAML`、`COLLECTION_YAML` 和文档内容要跟着改，否则量出来的数字对应的不是真实的样子。入库的 `tools/bench-results.json` 是 2026-12-20（M10）在开了优化的 Release 上量的那一轮，生成库的时候种子已经带上了 M9 的声明。2026-12-13 到它之间种子改过六次（负责人变成列表、任务类型去掉正文模板、去掉 `updated`、M8 加上项目字段和 `projects` 集合、任务类型加上“工作记录”小节、M9 给状态字段加上 `done` 并给任务的 `requirement` 和 `depends` 加上 `trace`），那一轮的数字只留在 `docs/adr/` 第 13 节的表里。
 - **数字只在 Windows Release 上作数。** Linux 上要用同一套脚本重量，不能套用；`measure-bench.ps1` 依赖 PowerShell 和 `Get-NetTCPConnection`，在 Linux 上不能直接跑。
 
 ## 7. 测试怎么写

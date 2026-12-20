@@ -1,12 +1,12 @@
 ﻿{
-    "cold_start_ms":  2125.1,
-    "working_set_mb":  52.9,
-    "rescan_ms":  79.4,
-    "list_ms":  14.7,
-    "patch_ms":  6.4,
-    "board_backend_ms":  134.3,
-    "trace_doc_ms":  32,
-    "trace_relation_ms":  51.1,
-    "trace_relation_by_ms":  137.3,
-    "trace_cycles_ms":  68.2
+    "cold_start_ms":  1583.4,
+    "working_set_mb":  52.4,
+    "rescan_ms":  37.4,
+    "list_ms":  13.1,
+    "patch_ms":  7,
+    "board_backend_ms":  47.3,
+    "trace_doc_ms":  9.1,
+    "trace_relation_ms":  30.9,
+    "trace_relation_by_ms":  65.7,
+    "trace_cycles_ms":  31.5
 }

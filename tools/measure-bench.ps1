@@ -27,6 +27,20 @@ $base = "http://127.0.0.1:$Port"
 $exePath = (Resolve-Path $Exe).Path
 $libPath = (Resolve-Path $Library).Path
 
+# 构建树的缓存里 CMAKE_CXX_FLAGS* 为空时，CMake 每次重新配置都照用，不补回默认值，Release 等于没开优化，
+# 各项慢一倍上下，构建时却没有任何提示（本地的 build/windows-release 有八天就是这样）。exe 所在的构建树里
+# build.ninja 的 FLAGS 没有 /O2 就不量。
+$tree = Split-Path $exePath -Parent
+$ninja = ''
+for ($i = 0; $i -lt 6 -and $tree; $i++) {
+    $candidate = Join-Path $tree 'build.ninja'
+    if (Test-Path -LiteralPath $candidate) { $ninja = $candidate; break }
+    $tree = Split-Path $tree -Parent
+}
+if ($ninja -ne '' -and -not (Select-String -LiteralPath $ninja -Pattern '^\s*FLAGS = .*/O2' -Quiet)) {
+    throw "$ninja compiles without /O2. Measure a Release build; if this is a Release tree, its cache lost the compiler flags: delete CMakeCache.txt and CMakeFiles there and configure it again with its preset"
+}
+
 function Invoke-Json {
     param([string]$Uri, [string]$Method = 'Get', [string]$Body = '', [string]$ContentType = 'application/json')
     if ($Body -ne '') {
