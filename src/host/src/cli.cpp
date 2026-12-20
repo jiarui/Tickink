@@ -18,6 +18,8 @@
 #include "tickink/model/error.hpp"
 #include "tickink/model/issue.hpp"
 #include "tickink/model/query.hpp"
+#include "tickink/model/trace.hpp"
+#include "tickink/model/types.hpp"
 #include "tickink/platform/path.hpp"
 #include "tickink/platform/process.hpp"
 #include "tickink/platform/system.hpp"
@@ -342,6 +344,30 @@ int runCheck(const std::vector<std::string>& args) {
                 }
                 if (static_cast<std::size_t>(query.page) * query.pageSize >= page.total) break;
                 ++query.page;
+            }
+        }
+
+        // 循环依赖不挂在某一篇上：每个声明成 depends 的关系现算一遍，一个环一行，挂在环的入口那一篇上。
+        // 文档本身没有写错，所以是警告。
+        const auto joined = [](const std::vector<std::string>& parts, const char* separator) {
+            std::string out;
+            for (const std::string& part : parts) {
+                if (!out.empty()) out += separator;
+                out += part;
+            }
+            return out;
+        };
+        for (const TypeDef& type : library.types(false)) {
+            for (const FieldDef& field : type.fields) {
+                const bool reference = field.type == FieldType::Ref || field.type == FieldType::Refs;
+                if (!reference || field.trace != Trace::Depends) continue;
+                for (const TraceCycle& cycle : library.relation(type.name, field.name, std::nullopt, true, false).cycles) {
+                    Issue issue = Issue::warning(issue_code::kDocRefCycle, cycle.file, cycle.line,
+                                                 "documents wait on each other in a circle: " + joined(cycle.path, " -> "));
+                    issue.with("field", field.name).with("cycle", joined(cycle.members, ", "));
+                    printIssue(issue);
+                    ++warnings;
+                }
             }
         }
 

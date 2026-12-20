@@ -1,4 +1,4 @@
-import { formatCount } from '../../format/format';
+import { formatCount, formatList } from '../../format/format';
 import { counted } from '../plural';
 import type { Messages } from './zh-CN';
 
@@ -126,6 +126,9 @@ export const en: Messages = {
       blocked: (field: string, n: number) =>
         `Blocked: ${counted(n, 'en', '# document', '# documents')} in “${field}” ${n === 1 ? 'is' : 'are'} not done yet`,
       cycle: 'Cycle',
+      // This document sits on a dependency cycle: the documents of the cycle. Not the same as the
+      // row's "Cycle", which is about the expansion path.
+      depCycle: (ids: string[]) => `Dependency cycle: ${formatList(ids, 'en')}`,
       missing: 'Document not found',
       create: (type: string) => `New ${type}`,
       createChild: 'New sub-item',
@@ -381,6 +384,7 @@ export const en: Messages = {
     DOC_ID_DUPLICATE: (p) => `Duplicate number: ${p.id ?? ''}`,
     DOC_REF_NOT_FOUND: (p) => `Field ${p.field ?? ''} points at a missing number: ${p.ref ?? ''}`,
     DOC_REF_TYPE_MISMATCH: (p) => `Field ${p.field ?? ''} must point at a ${p.of ?? ''}; ${p.ref ?? ''} is a ${p.actual ?? ''}`,
+    DOC_REF_CYCLE: (p) => `Dependency cycle: ${p.cycle ?? ''} (field ${p.field ?? ''})`,
     DOC_KEY_UNDECLARED: (p) => `The type does not declare this key: ${p.key ?? ''}`,
     DOC_PARENT_MISSING: (p) =>
       `Folder ${p.folder ?? ''} is named after document ${p.parent ?? ''}, which does not exist; the documents inside it have no parent.`,

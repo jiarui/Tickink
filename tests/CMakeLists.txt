@@ -1,5 +1,6 @@
 add_executable(tickink_tests
   support/temp_dir.cpp
+  test_cli.cpp
   test_frontmatter.cpp
   test_host.cpp
   test_library.cpp
@@ -7,6 +8,7 @@ add_executable(tickink_tests
   test_query.cpp
   test_render.cpp
   test_rewrite.cpp
+  test_trace.cpp
   test_types.cpp
   test_write.cpp
 )

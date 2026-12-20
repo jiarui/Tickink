@@ -111,6 +111,9 @@ inline constexpr std::string_view kDocIdDuplicate = "DOC_ID_DUPLICATE";
 inline constexpr std::string_view kDocRefNotFound = "DOC_REF_NOT_FOUND";
 // 字段写了 of，引用的编号也存在，但那一篇是别的类型的文档。只是警告。
 inline constexpr std::string_view kDocRefTypeMismatch = "DOC_REF_TYPE_MISMATCH";
+// trace: depends 的关系成环：沿依赖走能回到出发的那一篇。环不挂在某一篇上，命令行和整条关系的接口各自现算，
+// 报的时候挂在环的入口那一篇上。只是警告：文档本身没有写错。
+inline constexpr std::string_view kDocRefCycle = "DOC_REF_CYCLE";
 inline constexpr std::string_view kDocKeyUndeclared = "DOC_KEY_UNDECLARED";
 // 以文档的编号命名的文件夹（那一篇的子项放在里面），却没有这一篇文档。只是警告，挂在集合上。
 inline constexpr std::string_view kDocParentMissing = "DOC_PARENT_MISSING";

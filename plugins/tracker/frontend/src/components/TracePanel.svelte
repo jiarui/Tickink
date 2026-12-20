@@ -1,33 +1,28 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
-  import type { Collection, Doc, FieldValue, TypeDef } from '../lib/api/types';
-  import { createDoc } from '../lib/api/queries';
+  import type { Collection, Doc, FieldDef, FieldValue, TraceGroup, TraceRow, TraceSide, TypeDef } from '../lib/api/types';
+  import { createDoc, fetchDoc, fetchTrace } from '../lib/api/queries';
   import { errorText, i18n } from '../lib/i18n/index.svelte';
   import { formatCount } from '../lib/format/format';
-  import { fieldText } from '../lib/format/fieldValue';
   import { refresh } from '../lib/state/refresh.svelte';
   import { buildSearch } from '../lib/state/listState';
   import { collectionHref, docHref } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
   import { implementedViews, parseViews, tableViewOf } from '../lib/views/config';
   import { refOptions } from '../lib/refs/options.svelte';
-  import { buildContextInitial } from '../lib/refs/context';
-  import type { FieldDef } from '../lib/api/types';
+  import { buildContextInitial, type ContextSource } from '../lib/refs/context';
   import type { QuickTarget } from '../lib/refs/quickCreate';
   import type { CreateTarget } from '../lib/state/draft';
-  import { loadGroup } from '../lib/trace/load';
-  import { createTracePanel, type TraceContext } from '../lib/trace/panel.svelte';
-  import { blockedOf, countOf, distributionOf, isUncovered, progressOf } from '../lib/trace/judgments';
+  import { createTracePanel } from '../lib/trace/panel.svelte';
+  import { blockedOf, countOf, cycleOf, distributionOf, isUncovered, progressOf } from '../lib/trace/judgments';
   import {
+    definitionsOf,
     draftTargetOf,
     groupListState,
     quickTargetOf,
     tableCollectionsOf,
     tableSideOf,
-    type GroupData,
-    type TraceGroup,
+    type GroupDefs,
     type TraceNode,
-    type TraceSide,
   } from '../lib/trace/relations';
   import { traceRows } from '../lib/trace/rows';
   import CreateDialog from './CreateDialog.svelte';
@@ -45,11 +40,11 @@
     onRefCreated,
   }: {
     doc: Doc;
-    // 界面上当前的字段值，含还没存完的改动。根节点的上游按它读：改了一个引用，面板跟着变。
+    // 界面上当前的字段值，含还没存完的改动。从这一篇的组里“新建”时，草稿带的上下文引用按它算。
     fields: Record<string, FieldValue>;
     types: TypeDef[];
     collections: Collection[];
-    // 这次打开期间保存成功过就变：下游和相关取决于别的文档，也取决于这一篇存下去的样子，要重取。
+    // 这次打开期间保存成功过就变：追溯跟的是存下去的样子，这一篇和指着它的都要重取。
     version: number;
     canCreate: boolean;
     onOpenDoc: (id: string, anchor: string) => void;
@@ -61,72 +56,43 @@
     onRefCreated?: () => void;
   } = $props();
 
-  const panel = createTracePanel(loadGroup);
+  const panel = createTracePanel(fetchTrace);
 
   const messages = $derived(i18n.messages);
-  const type = $derived(types.find((item) => item.name === doc.type) ?? null);
-  // 根节点的引用值。上游的组只跟着它变：标题、日期这些字段改了不用重取。
-  const refStamp = $derived(
-    JSON.stringify(
-      (type?.fields ?? [])
-        .filter((field) => field.type === 'ref' || field.type === 'refs')
-        .map((field) => fields[field.name] ?? null),
-    ),
-  );
-  // 换了一篇文档、保存过、点了“重新读取”、切换语言：这些都要重取，而且之前取过的都算旧了。
-  const baseStamp = $derived(
-    JSON.stringify([doc.id, doc.type, doc.collection, doc.folder, version, refresh.token, i18n.lang]),
-  );
+  // 正在打开的这一篇。追溯由引擎按快照算，只用它的编号、类型和位置。
+  const rootId = $derived(doc.id);
+  const root: TraceNode = $derived({ id: doc.id, type: doc.type, collection: doc.collection, folder: doc.folder });
+  // 换了一篇文档、保存过、点了“重新读取”：这些都要重取，而且之前取过的都算旧了。显示名在这里按类型排，
+  // 切换语言不用重取。
+  const baseStamp = $derived(JSON.stringify([rootId, doc.type, doc.collection, doc.folder, version, refresh.token]));
   // 展开和收起也要让下面的节点取数，但不动已经取到的。
   const openIds = $derived(panel.openIds);
 
-  // 根节点带着界面上当前的值。换了一篇文档（应用内顺着一行点过去，两篇的引用值可能一模一样）或者引用值变了
-  // 才重算；其余字段改了不重算，所以 fields 不盯着，只盯上面那个引用值的记号。
-  const root = $derived.by(() => {
-    void refStamp;
-    return { ...doc, fields: untrack(() => fields) };
-  });
-
   let lastBase = '';
-  let lastRefs = '';
   let seenRoot = '';
   let lastToken = 0;
 
-  // 根节点一打开就取；展开出来的节点点了才取，收起再展开用缓存，保存过才重取。
+  // 根节点一打开就取；展开出来的节点点了才取，收起再展开用缓存，保存过才重取。效应只依赖上面几个字符串：
+  // 依赖整个文档对象的话，改一个标题也会重跑。重跑不作废在途的请求（同一个节点不重复发），
+  // 请求只在换了一篇文档、换了一轮、面板关掉时作废。
   $effect(() => {
     const base = baseStamp;
-    const refs = refStamp;
     void openIds;
-    const node = root;
-    const lang = i18n.lang;
-    const context: TraceContext = { types, collections };
-    // 强制重扫只在令牌变的那一次：之后切换语言、改引用值带来的重跑照常走引擎的节流。
+    // 强制重扫只在令牌变的那一次：之后保存、切换文档带来的重跑照常走引擎的节流。
     const force = refresh.token !== lastToken;
     lastToken = refresh.token;
-    const rootChanged = node.id !== seenRoot;
-    const reload = rootChanged || base !== lastBase || refs !== lastRefs;
-    // 只是引用值变了（在属性面板里改了一个引用）：输入框里的编号是一个字一个字敲出来的，停一下再取。
-    const typed = !rootChanged && base === lastBase && refs !== lastRefs;
+    const rootChanged = rootId !== seenRoot;
+    const reload = rootChanged || base !== lastBase;
     lastBase = base;
-    lastRefs = refs;
-    seenRoot = node.id;
+    seenRoot = rootId;
 
-    let controller: AbortController | null = null;
-    const run = (): void => {
-      controller = panel.sync(node, context, lang, force, reload);
-    };
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    if (typed) timer = setTimeout(run, 250);
-    else run();
-    return () => {
-      if (timer !== null) clearTimeout(timer);
-      controller?.abort();
-    };
+    panel.sync(rootId, force, reload);
   });
 
-  const rows = $derived(
-    traceRows({ root, nodes: panel.nodes, isOpen: panel.isOpen, types, collections }),
-  );
+  // 面板关掉时在途的请求都不要了。这个效应不读任何状态，只在销毁时收拾一次。
+  $effect(() => () => panel.close());
+
+  const rows = $derived(traceRows({ root, nodes: panel.nodes, isOpen: panel.isOpen }));
 
   function sideText(side: TraceSide): string {
     const trace = messages.doc.trace;
@@ -134,23 +100,24 @@
   }
 
   // 组的名字：列的文档的类型 · 关系所在的字段。文件夹里的上级和子项没有字段。
-  function groupTitle(group: TraceGroup): string {
+  function groupTitle(group: TraceGroup, defs: GroupDefs): string {
     const trace = messages.doc.trace;
-    if (group.children) return trace.children;
-    if (group.field === null) return trace.parent;
-    return trace.group(group.targetType?.label ?? group.field.of ?? '', group.field.label);
+    if (group.kind === 'children') return trace.children;
+    if (group.kind === 'parent') return trace.parent;
+    return trace.group(defs.target?.label ?? group.targetType, defs.field?.label ?? group.field);
   }
 
   // “在表格中查看”：落到这一组的集合里第一个有表格视图的，带上这一组的条件。两头都读的相关两头都有文档时
   // 带不出条件，不给。
-  function tableHref(group: TraceGroup, node: TraceNode, data: GroupData): string | undefined {
-    const side = tableSideOf(group, data);
+  function tableHref(group: TraceGroup, node: TraceNode): string | undefined {
+    const side = tableSideOf(group);
     if (side === null) return undefined;
+    const target = definitionsOf(group, types).target;
     for (const name of tableCollectionsOf(group, side)) {
       const views = collections.find((item) => item.name === name)?.views;
-      const tableId = tableViewOf(parseViews(views, group.targetType, implementedViews, i18n.lang).views)?.id;
+      const tableId = tableViewOf(parseViews(views, target, implementedViews, i18n.lang).views)?.id;
       if (tableId === undefined) continue;
-      const state = groupListState(group, node, name, side);
+      const state = groupListState(group, node, types, name, side);
       if (state === null) return undefined;
       return collectionHref(buildSearch({ ...state, view: tableId }));
     }
@@ -167,24 +134,40 @@
     onOpenDoc(id, '');
   }
 
-  // 下游和相关的“新建”：草稿带着指向那个节点的引用，再加上那个节点自己的上下文引用。从展开出来的
-  // 一篇新建时，带的是那一篇的项目和目标版本，不是正在打开的这一篇的。
-  function draftFrom(group: TraceGroup, node: TraceNode): void {
-    const target = draftTargetOf(group, node, collections);
+  // “新建”没做成时的问题，画在面板底下。
+  let actionError = $state<unknown>(null);
+
+  // 下游和相关的“新建”：草稿带着指向那个节点的引用，再加上那个节点自己的上下文引用。从展开出来的一篇新建时，
+  // 带的是那一篇的项目和目标版本，不是正在打开的这一篇的。正在打开的那一篇用界面上的值；展开出来的行不带字段，
+  // 点的时候才取那一篇。
+  async function draftFrom(group: TraceGroup, node: TraceNode): Promise<void> {
+    const target = draftTargetOf(group, definitionsOf(group, types), node, collections);
     if (target === null) return;
-    const source = types.find((item) => item.name === node.type) ?? null;
-    onDraft?.({ ...target, initial: buildContextInitial({ type: source, fields: node.fields }, target.type, target.initial) });
+    const context = async (): Promise<ContextSource> => {
+      if (node.id === doc.id) return { type: types.find((item) => item.name === node.type) ?? null, fields };
+      const source = await fetchDoc(node.id, i18n.lang, false);
+      return { type: types.find((item) => item.name === source.type) ?? null, fields: source.fields };
+    };
+    actionError = null;
+    try {
+      onDraft?.({ ...target, initial: buildContextInitial(await context(), target.type, target.initial) });
+    } catch (problem) {
+      actionError = problem;
+    }
   }
 
   function isDraftable(group: TraceGroup, node: TraceNode): boolean {
-    return canCreate && onDraft !== undefined && draftTargetOf(group, node, collections) !== null;
+    return (
+      canCreate && onDraft !== undefined && draftTargetOf(group, definitionsOf(group, types), node, collections) !== null
+    );
   }
 
   // 上游的“新建…”：引用字段下拉框底部那条路。只给正在打开的这一篇：建好要把新编号写回它的字段并保存。
   function quickTargetFor(group: TraceGroup, node: TraceNode): { field: FieldDef; target: QuickTarget } | null {
-    const field = group.field;
+    const defs = definitionsOf(group, types);
+    const field = defs.field;
     if (!canCreate || onField === undefined || field === null || node.id !== doc.id) return null;
-    const target = quickTargetOf(group, node, types, collections);
+    const target = quickTargetOf(group, defs, node, types, collections);
     return target === null ? null : { field, target };
   }
 
@@ -205,32 +188,37 @@
   }
 
   // 组头的分布、进展和判断。
-  function viewOf(data: GroupData, group: TraceGroup): {
+  function viewOf(group: TraceGroup, defs: GroupDefs): {
     values: { value: string; label: string; hits: number }[];
     progress: string;
     uncovered: boolean;
     blocked: number;
+    cycle: string;
   } {
-    const dist = distributionOf(group.targetType);
-    const progress = progressOf(group.targetType, data);
-    const pending = blockedOf(group, group.targetType, data);
+    const dist = distributionOf(defs.target);
+    const progress = progressOf(defs.target, group);
+    const pending = blockedOf(group, defs.field, defs.target);
+    const cycle = cycleOf(group, defs.field);
     return {
       values: (dist?.values ?? []).map((value) => ({
         value,
         label: dist?.labels?.[value] ?? value,
-        hits: countOf(data.facets, dist?.name ?? '', value),
+        hits: countOf(group.distribution, value),
       })),
       // 空的组没有进展可说（0/0 只是噪音）。
-      progress: progress === undefined || data.total === 0 ? '' : messages.doc.trace.progress(progress.done, progress.total),
-      uncovered: isUncovered(group, data),
+      progress:
+        progress === undefined || group.total === 0 ? '' : messages.doc.trace.progress(progress.done, progress.total),
+      uncovered: isUncovered(group, defs.field),
       blocked: pending ?? 0,
+      cycle: cycle === undefined ? '' : messages.doc.trace.depCycle(cycle.members),
     };
   }
 
-  // 行上的状态：列的文档的类型里第一个枚举字段的值。
-  function stateOf(node: TraceNode, group: TraceGroup): string {
-    const dist = distributionOf(group.targetType);
-    return dist === undefined ? '' : fieldText(node as Doc, dist.name, group.targetType, i18n.lang);
+  // 行上的状态：列的文档的类型里第一个枚举字段的值。行里带的是取值本身，显示名在这里按类型排。
+  function stateOf(node: TraceRow, defs: GroupDefs): string {
+    const dist = distributionOf(defs.target);
+    if (dist === undefined || node.state === '') return '';
+    return dist.labels?.[node.state] ?? node.state;
   }
 </script>
 
@@ -243,13 +231,14 @@
           {#if row.kind === 'side'}
             <div class="trace-side">{sideText(row.side)}</div>
           {:else if row.kind === 'group'}
-            {@const view = viewOf(row.data, row.group)}
-            {@const href = tableHref(row.group, row.node, row.data)}
+            {@const defs = definitionsOf(row.group, types)}
+            {@const view = viewOf(row.group, defs)}
+            {@const href = tableHref(row.group, row.node)}
             {@const quickTarget = quickTargetFor(row.group, row.node)}
             {@const draftable = isDraftable(row.group, row.node)}
             <div class="trace-group">
-              <span class="trace-group-name">{groupTitle(row.group)}</span>
-              <span class="badge">{formatCount(row.data.total, i18n.lang)}</span>
+              <span class="trace-group-name">{groupTitle(row.group, defs)}</span>
+              <span class="badge">{formatCount(row.group.total, i18n.lang)}</span>
               {#each view.values as entry (entry.value)}
                 {#if entry.hits > 0}
                   <span class="badge enum">{entry.label} {formatCount(entry.hits, i18n.lang)}</span>
@@ -258,22 +247,26 @@
               <!-- 未覆盖的组是空的，没有进展可画：说明它没有被谁落实。 -->
               {#if view.uncovered}
                 <span class="badge warn">
-                  {messages.doc.trace.uncovered(row.group.targetType?.label ?? '')}
+                  {messages.doc.trace.uncovered(defs.target?.label ?? row.group.targetType)}
                 </span>
               {:else if view.progress !== ''}
                 <span class="badge trace-progress">{view.progress}</span>
               {/if}
               {#if view.blocked > 0}
                 <span class="badge danger">
-                  {messages.doc.trace.blocked(row.group.field?.label ?? '', view.blocked)}
+                  {messages.doc.trace.blocked(defs.field?.label ?? '', view.blocked)}
                 </span>
+              {/if}
+              <!-- 依赖成环：这一篇在环上，列出环上的文档。和行上的“循环”不是一回事。 -->
+              {#if view.cycle !== ''}
+                <span class="badge danger trace-dep-cycle">{view.cycle}</span>
               {/if}
               <span class="trace-space"></span>
               <!-- “在表格中查看”是切到那个集合的入口，只要那个集合有表格视图就给；超过一页时前面写明还有多少篇。 -->
-              {#if row.data.total > 0 && href !== undefined}
+              {#if row.group.total > 0 && href !== undefined}
                 <a href={href} onclick={(event) => openTable(event, href)}>
-                  {row.data.total > row.data.items.length
-                    ? `${messages.board.more(formatCount(row.data.total - row.data.items.length, i18n.lang))} · ${messages.board.showInTable}`
+                  {row.group.total > row.group.items.length
+                    ? `${messages.board.more(formatCount(row.group.total - row.group.items.length, i18n.lang))} · ${messages.board.showInTable}`
                     : messages.board.showInTable}
                 </a>
               {/if}
@@ -286,15 +279,15 @@
                   + {messages.create.refOption(quickTarget.target.type.label)}
                 </button>
               {:else if draftable}
-                <button type="button" class="button ghost small" onclick={() => draftFrom(row.group, row.node)}>
-                  + {row.group.children
+                <button type="button" class="button ghost small" onclick={() => void draftFrom(row.group, row.node)}>
+                  + {row.group.kind === 'children'
                     ? messages.doc.trace.createChild
-                    : messages.doc.trace.create(row.group.targetType?.label ?? '')}
+                    : messages.doc.trace.create(defs.target?.label ?? '')}
                 </button>
               {/if}
             </div>
           {:else if row.kind === 'doc'}
-            {@const state = stateOf(row.node, row.group)}
+            {@const state = stateOf(row.node, definitionsOf(row.group, types))}
             {@const title = row.node.title || messages.doc.noTitle}
             <div
               class="trace-doc"
@@ -335,7 +328,7 @@
               <span class="trace-missing-text">{messages.doc.trace.missing}</span>
             </div>
           {:else if row.kind === 'more'}
-            {@const href = tableHref(row.group, row.node, row.data)}
+            {@const href = tableHref(row.group, row.node)}
             <p class="trace-note">
               {messages.board.more(formatCount(row.more, i18n.lang))}
               {#if href !== undefined}
@@ -344,6 +337,7 @@
             </p>
           {:else if row.kind === 'note'}
             {@const group = row.group}
+            {@const target = group === null ? '' : (definitionsOf(group, types).target?.label ?? group.targetType)}
             <p class="trace-note">
               {row.note === 'unset'
                 ? messages.list.unset
@@ -351,7 +345,7 @@
                   ? messages.list.loading
                   : row.note === 'noneChildren'
                     ? messages.doc.trace.noneChildren
-                    : messages.doc.trace.none(group?.targetType?.label ?? '')}
+                    : messages.doc.trace.none(target)}
             </p>
           {:else if row.kind === 'error'}
             <p class="trace-note trace-error">
@@ -362,6 +356,9 @@
         </li>
       {/each}
     </ul>
+    {#if actionError !== null}
+      <p class="trace-note trace-error">{errorText(actionError, i18n.lang)}</p>
+    {/if}
   </section>
 {/if}
 

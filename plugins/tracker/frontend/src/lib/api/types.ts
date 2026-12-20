@@ -131,6 +131,100 @@ export interface Facets {
   fields: FieldFacet[];
 }
 
+// 追溯里的三个方向。
+export type TraceSide = 'upstream' | 'downstream' | 'related';
+
+// 追溯接口（GET /api/doc/trace）里的一行。紧凑的：只有编号、标题、类型、集合、子文件夹、状态和有没有错误，
+// 不是整篇摘要。state 是列的文档的类型里第一个枚举字段的取值本身，显示名按类型排；没有枚举字段或者没有值时是空串。
+export interface TraceRow {
+  id: string;
+  title: string;
+  type: string;
+  collection: string;
+  folder: string;
+  state: string;
+  hasErrors: boolean;
+  // 这一篇自己还有没有组可展开。
+  expandable: boolean;
+}
+
+// 依赖成环：members 是环上的文档，沿依赖顺序、从入口那一篇起、各一次；path 是从入口出发回到入口的那条走法，
+// 分量不是一条简单的环时中间的文档会重复出现。
+export interface TraceCycle {
+  members: string[];
+  path: string[];
+}
+
+// 按条件取的那一头：到哪个集合里、按哪个类型的哪个字段找指向这一篇的文档。子项那一组没有字段，是空串。
+export interface TraceInbound {
+  collection: string;
+  type: string;
+  field: string;
+}
+
+// 一篇文档的追溯里的一组：一条关系加一串文档。引擎读的时候现算，组只取决于类型和这一篇存下去的样子。
+export interface TraceGroup {
+  // 这一篇之内唯一。
+  key: string;
+  side: TraceSide;
+  // 关系由引用字段表达，还是由文件夹里的层级表达（上级、子项）。
+  kind: 'field' | 'parent' | 'children';
+  // 关系写在哪个类型的哪个字段上；上级和子项的字段是空串。
+  holderType: string;
+  field: string;
+  // 列的文档的类型：分布、进展、阻塞看它。
+  targetType: string;
+  // 按编号取时，编号到哪些集合里找。
+  collections: string[];
+  // 按条件取：下游、子项和相关的对面那一头。相关的两头都写了时，ids 和 inbound 同时有。
+  inbound: TraceInbound[];
+  // 按编号取：这一篇的字段里写着哪些编号，顺序照字段里的；按条件取的组是 null。
+  ids: string[] | null;
+  // 一共几篇，不含找不到的编号。
+  total: number;
+  // 第一页。
+  items: TraceRow[];
+  // 列的文档的类型里第一个枚举字段的分布，按整组算：取值按声明顺序，没出现的也在。没有枚举字段时是 null。
+  distribution: FieldFacet | null;
+  // 引用指向的编号找不到：断链、指向别的类型的文档、缺上级。
+  missing: string[];
+  // trace: depends 的上游：这一篇在环上时才有。
+  cycle?: TraceCycle;
+}
+
+export interface DocumentTrace {
+  // 上游、下游、相关，各按声明的顺序。
+  groups: TraceGroup[];
+}
+
+// 整条关系（GET /api/trace）：谁指向谁。
+export interface RelationTrace {
+  relation: {
+    type: string;
+    field: string;
+    // refs 是列表，ref 是单个。
+    list: boolean;
+    // 指向哪个类型：写了 of 是它，没写是它自己的类型。
+    targetType: string;
+    trace?: TraceKind;
+  };
+  // 按被指向的文档分组、排序。
+  groups: {
+    id: string;
+    total: number;
+    // 持有方的编号，按编号排。
+    holders: string[];
+    // 只在带了 by 时有：持有方按那个枚举字段的分布。
+    distribution?: FieldFacet;
+  }[];
+  // 字段没设置的文档，按编号排。
+  unset: string[];
+  // 指向不存在编号的引用。
+  missing: { id: string; ref: string }[];
+  // 只在 depends 关系、带了 cycles=1 时有。
+  cycles: TraceCycle[];
+}
+
 export interface Rendered {
   html: string;
   warnings: { code: string; target: string }[];

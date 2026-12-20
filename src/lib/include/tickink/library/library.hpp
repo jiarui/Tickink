@@ -19,6 +19,7 @@
 #include "tickink/model/error.hpp"
 #include "tickink/model/issue.hpp"
 #include "tickink/model/query.hpp"
+#include "tickink/model/trace.hpp"
 #include "tickink/model/types.hpp"
 #include "tickink/model/value.hpp"
 #include "tickink/render/render.hpp"
@@ -27,6 +28,9 @@ namespace tickink {
 
 // 库接口的主版本。呈现插件的 requiresApi 要和它一致。
 inline constexpr int kApiVersion = 1;
+
+// 一页最多多少篇：列表、聚合和追溯共用一个上限。
+inline constexpr int kMaxPageSize = 500;
 
 // rev：文件内容的 64 位哈希，只用来发现改动。
 std::uint64_t hashContent(std::string_view text);
@@ -152,6 +156,15 @@ public:
     Rendered render(const DocId& id, const std::optional<std::string>& markdown);
     // 链接到这篇文档的文档。第一版是空的，为笔记呈现预留。
     std::vector<std::shared_ptr<const DocumentData>> backlinks(const DocId& id);
+    // 一篇文档的追溯：上游、下游、相关各组，每组带篇数、第一页和第一个枚举字段的分布，在同一份快照里算出来。
+    // 读的时候现算，不建索引。文档不存在时抛 DOC_NOT_FOUND，pageSize 越界抛 BAD_REQUEST。
+    DocumentTrace trace(const DocId& id, int pageSize, bool refresh);
+    // 整条关系（一个类型的一个引用字段）：谁指向谁，按被指向的文档分组，带持有方的编号；另有字段没设置的文档和
+    // 指向不存在编号的引用。by 是那个类型的一个枚举字段时，每组再带持有方按它的分布。
+    // withCycles 只对 trace: depends 的关系有用：一并找出依赖成环；别的关系上不给环，也不报错。
+    // 类型不存在抛 TYPE_NOT_FOUND；字段不存在或者不是引用字段、by 不是枚举字段抛 BAD_REQUEST。
+    RelationTrace relation(const std::string& type, const std::string& field, const std::optional<std::string>& by,
+                           bool withCycles, bool refresh);
 
     // 新建：分配编号、写字段默认值和正文，用独占创建落盘。
     // body 给了就整篇用它做正文，没给才取类型的 bodyTemplate。正文不是合法的 UTF-8 抛 ENCODING_ERROR。

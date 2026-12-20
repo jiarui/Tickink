@@ -21,3 +21,8 @@ export function formatNumber(value: number, lang: string): string {
 export function formatCount(value: number, lang: string): string {
   return new Intl.NumberFormat(lang).format(value);
 }
+
+// 一串并列的名字，只隔开不连接：中文用顿号，英文用逗号。
+export function formatList(items: string[], lang: string): string {
+  return new Intl.ListFormat(lang, { style: 'narrow' }).format(items);
+}

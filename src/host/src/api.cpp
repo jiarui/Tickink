@@ -542,7 +542,23 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
         } else if (path == "/api/doc/backlinks") {
             nlohmann::json out = nlohmann::json::array();
             for (const auto& doc : library.backlinks(requireParam(req, "id"))) out.push_back(toJson(*doc, nullptr, lang));
-            sendJson(res, 200, out);
+            sendJson(res, 200, std::move(out));
+        } else if (path == "/api/doc/trace") {
+            // 一个节点一个请求：上游、下游、相关各组都在引擎里算好。行不带显示名，界面按类型自己排，所以不要语言。
+            sendJson(res, 200, toJson(library.trace(requireParam(req, "id"),
+                                                    integerParam(req, "pageSize", kDefaultPageSize, kMaxPageSize), refresh)));
+        } else if (path == "/api/trace") {
+            const std::string relation = requireParam(req, "relation");
+            const std::size_t dot = relation.find('.');
+            if (dot == std::string::npos || dot == 0 || dot + 1 == relation.size()) {
+                throwError(errors::kBadRequest, "'relation' is written as <type>.<field>", {{"param", "relation"}});
+            }
+            const std::string by = req.get_param_value("by");
+            requireUtf8(by, "by");
+            sendJson(res, 200,
+                     toJson(library.relation(relation.substr(0, dot), relation.substr(dot + 1),
+                                              by.empty() ? std::nullopt : std::optional<std::string>(by),
+                                              req.get_param_value("cycles") == "1", refresh)));
         } else {
             throwError(errors::kNotFound, "there is no such endpoint: " + path);
         }

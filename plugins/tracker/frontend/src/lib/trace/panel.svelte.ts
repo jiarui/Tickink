@@ -1,85 +1,82 @@
 // 追溯面板这次打开期间的状态：哪些节点展开着、每个节点取回了什么。只在点一下时取数，不自动展开。
-// 取数的函数由调用方注入，测试里换成假的。认识 Svelte 的状态，不认识消息表。
-import type { DocSummary, TypeDef } from '../api/types';
-import type { GroupLoader } from './load';
-import { traceGroups, type GroupData, type LibraryShape, type TraceNode } from './relations';
+// 一个节点一个请求，取数的函数由调用方注入，测试里换成假的。认识 Svelte 的状态，不认识消息表。
+import type { DocumentTrace } from '../api/types';
 import type { NodeData } from './rows';
 
-// 画行和取组要用到的库的形状。
-export interface TraceContext {
-  types: TypeDef[];
-  collections: LibraryShape[];
-}
+// 取一个节点的追溯。refresh 是不是强制重扫，signal 作废了就不再等结果。
+export type TraceLoader = (id: string, refresh: boolean, signal: AbortSignal) => Promise<DocumentTrace>;
 
 interface Entry extends NodeData {
   // 这份数据是第几轮取的。文档改过之后轮数加一，旧的数据留到重取回来为止，不闪一下“载入中”。
   generation: number;
 }
 
-export function createTracePanel(loader: GroupLoader) {
+export function createTracePanel(loader: TraceLoader) {
   let nodes = $state<Record<string, Entry>>({});
   let open = $state<Record<string, boolean>>({});
-  // 见过的每一篇的样子：展开它、重取它时要用它自己的字段值。不是响应式，只有取数读它。
-  const snapshots = new Map<string, TraceNode>();
+  // 在途的请求，按节点。同一个节点还在取的时候不重复发。
+  const loading = new Map<string, AbortController>();
   let rootId = '';
   let generation = 0;
 
-  const remember = (docs: DocSummary[]): void => {
-    for (const doc of docs) snapshots.set(doc.id, doc);
+  // 在途的都作废。换了一篇文档、这一轮作废了、面板关掉的时候用。
+  const cancel = (): void => {
+    for (const controller of loading.values()) controller.abort();
+    loading.clear();
   };
 
-  async function fetchNode(node: TraceNode, context: TraceContext, lang: string, force: boolean, signal: AbortSignal) {
-    const id = node.id;
+  async function fetchNode(id: string, force: boolean) {
     const mine = generation;
-    const groups = traceGroups(node, context.types, context.collections);
+    const controller = new AbortController();
+    loading.set(id, controller);
     try {
-      const list = await Promise.all(groups.map((group) => loader(node, group, lang, force, signal)));
-      if (signal.aborted) return;
-      const byKey: Record<string, GroupData> = {};
-      for (let at = 0; at < groups.length; at += 1) byKey[groups[at].key] = list[at];
-      remember(list.flatMap((data) => data.items));
-      nodes = { ...nodes, [id]: { groups, byKey, error: null, generation: mine } };
+      const trace = await loader(id, force, controller.signal);
+      // 作废了的请求结果不要：它的那一轮已经过去了。
+      if (controller.signal.aborted) return;
+      nodes = { ...nodes, [id]: { groups: trace.groups, error: null, generation: mine } };
     } catch (problem) {
-      if (signal.aborted) return;
-      nodes = { ...nodes, [id]: { groups, byKey: {}, error: problem, generation: mine } };
+      if (controller.signal.aborted) return;
+      nodes = { ...nodes, [id]: { groups: [], error: problem, generation: mine } };
+    } finally {
+      if (loading.get(id) === controller) loading.delete(id);
     }
   }
 
-  // 让根节点和展开着的节点都有这一轮的数据。reload 是文档改过、点了“重新读取”或者根节点的引用值变了：
-  // 轮数加一，之前取过的都算旧了；只是展开或收起时不动旧数据。返回的控制器作废时，在途的请求都不要了。
-  function sync(
-    root: TraceNode,
-    context: TraceContext,
-    lang: string,
-    force: boolean,
-    reload: boolean,
-  ): AbortController {
-    if (root.id !== rootId) {
-      // 换了一篇文档：上一篇展开着的和取过的都不相干。
-      rootId = root.id;
+  // 让根节点和展开着的节点都有这一轮的数据。reload 是文档改过、点了“重新读取”：
+  // 轮数加一，之前取过的都算旧了；只是展开或收起时不动旧数据。
+  // 在途的请求跨着重跑留着：同一个节点不重复发。
+  function sync(id: string, force: boolean, reload: boolean): void {
+    if (id !== rootId) {
+      // 换了一篇文档：上一篇展开着的和取过的都不相干，在途的也不要了。
+      rootId = id;
       nodes = {};
-      open = {};
-      snapshots.clear();
+      if (Object.keys(open).length > 0) open = {};
+      cancel();
     }
-    if (reload) generation += 1;
-    snapshots.set(root.id, root);
-    const controller = new AbortController();
-    const ensure = (node: TraceNode): void => {
-      const have = nodes[node.id];
+    // 上一轮在途的取回来也是旧的：不要了，这一轮重新取。
+    if (reload) {
+      cancel();
+      generation += 1;
+    }
+    const ensure = (node: string): void => {
+      const have = nodes[node];
       if (have !== undefined && have.generation === generation) return;
-      void fetchNode(node, context, lang, force, controller.signal);
+      if (loading.has(node)) return;
+      void fetchNode(node, force);
     };
-    ensure(root);
-    for (const [id, isOpen] of Object.entries(open)) {
-      if (!isOpen) continue;
-      const snapshot = snapshots.get(id);
-      if (snapshot !== undefined) ensure(snapshot);
+    ensure(id);
+    for (const [openId, isOpen] of Object.entries(open)) {
+      if (isOpen) ensure(openId);
     }
-    return controller;
   }
 
   function toggle(id: string): void {
     open = { ...open, [id]: open[id] !== true };
+  }
+
+  // 面板关掉：在途的请求都不要了。
+  function close(): void {
+    cancel();
   }
 
   return {
@@ -97,5 +94,6 @@ export function createTracePanel(loader: GroupLoader) {
     },
     toggle,
     sync,
+    close,
   };
 }

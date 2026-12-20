@@ -501,4 +501,41 @@ const TypeDef* LibrarySkeleton::type(const std::string& name) const {
     return it == types.end() ? nullptr : &it->second;
 }
 
+std::pair<std::size_t, std::size_t> LibraryState::collectionRange(const std::string& name) const {
+    const auto begin = std::lower_bound(
+        docs.begin(), docs.end(), name,
+        [](const std::shared_ptr<const DocumentData>& doc, const std::string& key) { return doc->collection < key; });
+    const auto end = std::upper_bound(
+        begin, docs.end(), name,
+        [](const std::string& key, const std::shared_ptr<const DocumentData>& doc) { return key < doc->collection; });
+    return {static_cast<std::size_t>(begin - docs.begin()), static_cast<std::size_t>(end - docs.begin())};
+}
+
+EnumCount::EnumCount(const FieldDef& field) : field_(field) {}
+
+void EnumCount::add(const DocumentData& doc) {
+    const frontmatter::KeyBlock* block = doc.find(field_.name);
+    if (block == nullptr || block->value.isNullish()) {
+        ++unset_;
+    } else if (block->value.isScalar()) {
+        ++counts_[block->value.text];
+    }
+}
+
+FieldFacet EnumCount::finish() {
+    FieldFacet facet;
+    facet.field = field_.name;
+    facet.values.reserve(field_.values.size());
+    for (const std::string& value : field_.values) {
+        const auto found = counts_.find(value);
+        facet.values.push_back(FacetValue{value, found != counts_.end() ? found->second : 0});
+    }
+    // 取值表之外也记下来（手写进去的非法取值），排在最后，筛出来才好修。
+    for (const auto& entry : counts_) {
+        if (field_.valueIndex(entry.first) < 0) facet.values.push_back(FacetValue{entry.first, entry.second});
+    }
+    facet.unset = unset_;
+    return facet;
+}
+
 }  // namespace tickink

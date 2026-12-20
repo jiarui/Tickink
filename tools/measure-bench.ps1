@@ -1,4 +1,4 @@
-﻿# 在 1 万篇的知识库上量 M5 的性能指标。只用 PowerShell 自带的 cmdlet。
+﻿# 在 1 万篇的知识库上量性能指标：冷启动、重扫、列表、保存、看板首屏的后端成本、追溯。只用 PowerShell 自带的 cmdlet。
 #
 # 用法：
 #   powershell -ExecutionPolicy Bypass -File tools/measure-bench.ps1 `
@@ -113,6 +113,28 @@ for ($i = 0; $i -lt $Rounds; $i++) {
 }
 $results['board_backend_ms'] = [math]::Round(($boardTimes | Measure-Object -Average).Average, 1)
 
+# 6. 追溯的四项，都是读的时候现算、不建索引。单篇追溯量上面改过的那一篇；整条关系是任务的依赖，
+#    响应里带每个被依赖方的持有方编号；带分布是再加 by=state；带环是再加 cycles=1
+#    （基准库里的依赖不成环，量的是找强连通分量的成本）。和其他项一样经过 Invoke-RestMethod，
+#    所以含 PowerShell 解析 JSON 的时间：整条关系的响应有 100 到 300 KB，这部分比引擎算的还多。
+#    要看引擎自己的耗时，用 curl 取十几次的最小值。
+Write-Host "  measuring trace..."
+$traceTimes = @()
+for ($i = 0; $i -lt $Rounds; $i++) { $traceTimes += Measure-Ms { Invoke-Json -Uri "$base/api/doc/trace?id=$docId" } }
+$results['trace_doc_ms'] = [math]::Round(($traceTimes | Measure-Object -Average).Average, 1)
+
+$relationTimes = @()
+for ($i = 0; $i -lt $Rounds; $i++) { $relationTimes += Measure-Ms { Invoke-Json -Uri "$base/api/trace?relation=task.depends" } }
+$results['trace_relation_ms'] = [math]::Round(($relationTimes | Measure-Object -Average).Average, 1)
+
+$byTimes = @()
+for ($i = 0; $i -lt $Rounds; $i++) { $byTimes += Measure-Ms { Invoke-Json -Uri "$base/api/trace?relation=task.depends&by=state" } }
+$results['trace_relation_by_ms'] = [math]::Round(($byTimes | Measure-Object -Average).Average, 1)
+
+$cycleTimes = @()
+for ($i = 0; $i -lt $Rounds; $i++) { $cycleTimes += Measure-Ms { Invoke-Json -Uri "$base/api/trace?relation=task.depends&cycles=1" } }
+$results['trace_cycles_ms'] = [math]::Round(($cycleTimes | Measure-Object -Average).Average, 1)
+
 # 收尾：停掉服务。browser 命令可能把监听交给子进程，所以按端口再清一次。
 try {
     Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
@@ -120,7 +142,7 @@ try {
     foreach ($listener in $listeners) { Stop-Process -Id $listener.OwningProcess -Force -ErrorAction SilentlyContinue }
 } catch {}
 
-Write-Host "--- M5 performance ($Docs docs) ---"
+Write-Host "--- performance ($Docs docs) ---"
 foreach ($key in $results.Keys) { Write-Host ("{0,-20} {1}" -f $key, $results[$key]) }
 if ($OutFile -eq '') { $OutFile = Join-Path (Split-Path $PSScriptRoot -Parent) 'build/bench-results.json' }
 New-Item -ItemType Directory -Force -Path (Split-Path $OutFile -Parent) | Out-Null

@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "tickink/frontmatter/document.hpp"
@@ -41,6 +42,23 @@ struct LibraryState {
 
     const CollectionDef* collection(const std::string& name) const { return skeleton->collection(name); }
     const TypeDef* type(const std::string& name) const { return skeleton->type(name); }
+
+    // 一个集合的文档在 docs 里是连续的一段：按集合名、id 排好序的结果。返回 [起, 止)。
+    std::pair<std::size_t, std::size_t> collectionRange(const std::string& name) const;
+};
+
+// 枚举字段的计数：逐篇交给 add，最后取出分布。取值按声明顺序，没出现的也在，计数是 0；取值表之外的
+// （手写进去的非法取值）排在最后；没有值的算进 unset。写成了列表或映射的值两边都不算。
+class EnumCount {
+public:
+    explicit EnumCount(const FieldDef& field);
+    void add(const DocumentData& doc);
+    FieldFacet finish();
+
+private:
+    const FieldDef& field_;
+    std::map<std::string, std::size_t> counts_;
+    std::size_t unset_ = 0;
 };
 
 // 扫描过程中攒下来的中间结果，交给 finalizeState 收尾。

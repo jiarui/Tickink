@@ -1,99 +1,65 @@
 import { describe, expect, it } from 'vitest';
-import type { DocSummary, FieldDef, TypeDef } from '../api/types';
-import { traceGroups, type GroupData, type TraceGroup, type TraceNode } from './relations';
-import { traceRows, type TraceRow } from './rows';
+import type { TraceGroup, TraceRow } from '../api/types';
+import type { TraceNode } from './relations';
+import { traceRows, type PanelRow } from './rows';
 
-const field = (name: string, extra: Partial<FieldDef>): FieldDef => ({
-  name,
-  type: 'string',
-  required: false,
-  label: name,
+// 照引擎送来的样子搭行和组。行是紧凑的，能不能展开由引擎给。
+const row = (id: string, extra: Partial<TraceRow> = {}): TraceRow => ({
+  id,
+  title: '任务 ' + id,
+  type: 'task',
+  collection: 'tasks',
+  folder: '',
+  state: '',
+  hasErrors: false,
+  expandable: true,
   ...extra,
 });
-const task = {
-  name: 'task',
-  label: 'Task',
-  valid: true,
-  issues: [],
-  fields: [
-    field('state', { type: 'enum', values: ['todo', 'done'] }),
-    field('depends', { type: 'refs', of: 'task', trace: 'depends' }),
-  ],
-} as TypeDef;
-const leaf = {
-  name: 'leaf',
-  label: 'Leaf',
-  valid: true,
-  issues: [],
-  fields: [field('title', { required: true })],
-} as TypeDef;
-const collections = [
-  { name: 'tasks', type: 'task', idPrefix: 'T', idWidth: 4, idFormat: ['prefix', 'number'] },
-  { name: 'leaves', type: 'leaf', idPrefix: 'L', idWidth: 4, idFormat: ['prefix', 'number'] },
-];
-
-const doc = (id: string, fields: Record<string, string | string[]> = {}, type = 'task'): DocSummary => ({
-  id,
-  rev: '',
-  collection: type + 's',
-  folder: '',
-  path: id + '.md',
-  type,
-  title: '任务 ' + id,
-  tags: [],
-  fields,
-  editable: true,
-  configError: false,
-  hasErrors: false,
-  issues: [],
-});
-
-const data = (items: DocSummary[], extra: Partial<GroupData> = {}): GroupData => ({
-  items,
-  total: items.length,
-  facets: null,
+const sideOf = (key: string): TraceGroup['side'] => (key.startsWith('up:') ? 'upstream' : 'downstream');
+const group = (key: string, extra: Partial<TraceGroup> = {}): TraceGroup => ({
+  key,
+  side: sideOf(key),
+  kind: key.endsWith('@children') ? 'children' : key.endsWith('@parent') ? 'parent' : 'field',
+  holderType: 'task',
+  field: '',
+  targetType: 'task',
+  collections: ['tasks'],
+  inbound: [],
+  ids: key.startsWith('up:') ? [] : null,
+  total: 0,
+  items: [],
+  distribution: null,
   missing: [],
   ...extra,
 });
+const filled = (key: string, items: TraceRow[], extra: Partial<TraceGroup> = {}): TraceGroup =>
+  group(key, { items, total: items.length, ...extra });
 
-// 一个取过数的节点：每个组的数据由 load 给，这里按组的键直接指定。
-function loaded(groups: TraceGroup[], byKey: Record<string, GroupData>, error: unknown = null) {
-  return { groups, byKey, error };
+// 一个取过数的节点：每组带着自己的数据。没指定的组不在里面。
+function loaded(groups: TraceGroup[], error: unknown = null) {
+  return { groups, error };
 }
 
-const types = [task, leaf];
-const groupsOf = (node: TraceNode): TraceGroup[] => traceGroups(node, types, collections);
+const root: TraceNode = { id: 'T-0001', type: 'task', collection: 'tasks', folder: '' };
+
 // 行里的文档行：测试里只在这一种行上读 node、expanded、cycle。
-const docRows = (rows: TraceRow[]): Extract<TraceRow, { kind: 'doc' }>[] =>
-  rows.filter((row): row is Extract<TraceRow, { kind: 'doc' }> => row.kind === 'doc');
-const empty = (items: DocSummary[] = [], extra: Partial<GroupData> = {}): GroupData => data(items, extra);
-
-// 取齐一个节点的所有组：没指定的给空的数据。取数成功时每组都有数据，画行时不用防着缺。
-function full(node: TraceNode, byKey: Record<string, GroupData>) {
-  const groups = groupsOf(node);
-  const all: Record<string, GroupData> = {};
-  for (const group of groups) all[group.key] = empty();
-  return { groups, byKey: { ...all, ...byKey }, error: null };
-}
+const docRows = (rows: PanelRow[]): Extract<PanelRow, { kind: 'doc' }>[] =>
+  rows.filter((row): row is Extract<PanelRow, { kind: 'doc' }> => row.kind === 'doc');
 
 describe('the rows of the trace panel', () => {
-  const root = doc('T-0001', { depends: ['T-0002', 'T-0009'] });
-  const rootGroups = groupsOf(root);
-  const upstream = rootGroups.find((group) => group.key === 'up:depends')!;
-  const downstream = rootGroups.find((group) => group.key === 'down:tasks:depends')!;
+  const upstream = filled('up:depends', [row('T-0002', { state: 'done' })], { missing: ['T-0009'], field: 'depends' });
+  const downstream = filled('down:tasks:depends', [row('T-0003')], { field: 'depends' });
 
   it('draws a node that is still loading as one line', () => {
-    const rows = traceRows({ root, nodes: {}, isOpen: () => false, types, collections });
+    const rows = traceRows({ root, nodes: {}, isOpen: () => false });
     expect(rows).toEqual([{ kind: 'note', note: 'loading', group: null, key: expect.any(String), depth: 0 }]);
   });
 
   it('draws a node that failed to load as its error, without its groups', () => {
     const rows = traceRows({
       root,
-      nodes: { 'T-0001': loaded(rootGroups, {}, new Error('boom')) },
+      nodes: { 'T-0001': loaded([upstream, downstream], new Error('boom')) },
       isOpen: () => false,
-      types,
-      collections,
     });
     expect(rows).toHaveLength(1);
     expect(rows[0].kind).toBe('error');
@@ -104,15 +70,9 @@ describe('the rows of the trace panel', () => {
     const rows = traceRows({
       root,
       nodes: {
-        'T-0001': full(root, {
-          'up:depends': data([doc('T-0002', { state: 'todo' })], { missing: ['T-0009'] }),
-          'down:tasks:depends': data([doc('T-0003', { state: 'done' })]),
-          'down:@children': empty(),
-        }),
+        'T-0001': loaded([upstream, downstream, filled('down:@children', [])]),
       },
       isOpen: () => false,
-      types,
-      collections,
     });
     expect(rows.map((row) => [row.kind, row.depth])).toEqual([
       ['side', 0],
@@ -136,13 +96,10 @@ describe('the rows of the trace panel', () => {
   });
 
   it('tells an upstream field that is not set from a downstream group that is empty', () => {
-    const bare = doc('T-0001');
     const rows = traceRows({
-      root: bare,
-      nodes: { 'T-0001': full(bare, { 'up:depends': empty(), 'down:tasks:depends': empty() }) },
+      root,
+      nodes: { 'T-0001': loaded([group('up:depends'), group('down:tasks:depends'), group('down:@children')]) },
       isOpen: () => false,
-      types,
-      collections,
     });
     expect(rows.filter((row) => row.kind === 'note').map((row) => (row as { note: string }).note)).toEqual([
       'unset',
@@ -151,38 +108,32 @@ describe('the rows of the trace panel', () => {
     ]);
   });
 
-  it('offers expansion only for documents that have groups of their own', () => {
-    const rows = traceRows({
+  it('offers expansion exactly where the engine says a document has groups of its own', () => {
+    const leaf = row('~leaves/会议记录.md', { type: 'leaf', collection: 'leaves', expandable: false });
+    const flat = traceRows({
       root,
-      nodes: { 'T-0001': full(root, { 'down:tasks:depends': data([doc('~leaves/会议记录.md', {}, 'leaf')]) }) },
+      nodes: { 'T-0001': loaded([filled('down:tasks:depends', [leaf])]) },
       isOpen: () => false,
-      types,
-      collections,
     });
-    const row = docRows(rows)[0];
-    // 没有引用字段、谁也不指向，又不是带编号的文档（没有子项）：没有可展开的。
-    expect(row).toMatchObject({ expandable: false, expanded: false, cycle: false });
-    const expandable = traceRows({
+    // 没有引用字段、谁也不指向，又不是带编号的文档（没有子项）：引擎说不能展开。
+    expect(docRows(flat)[0]).toMatchObject({ expandable: false, expanded: false, cycle: false });
+    const deep = traceRows({
       root,
-      nodes: { 'T-0001': full(root, { 'down:tasks:depends': data([doc('T-0003')]) }) },
+      nodes: { 'T-0001': loaded([downstream]) },
       isOpen: () => false,
-      types,
-      collections,
     });
-    expect(docRows(expandable)[0]).toMatchObject({ expandable: true, expanded: false });
+    expect(docRows(deep)[0]).toMatchObject({ expandable: true, expanded: false });
   });
 
   it('nests an expanded document two levels deeper and walks into it', () => {
-    const inner = doc('T-0003', { depends: ['T-0004'] });
+    const inner = filled('down:tasks:depends', [row('T-0003')]);
     const rows = traceRows({
       root,
       nodes: {
-        'T-0001': full(root, { 'down:tasks:depends': data([inner]) }),
-        'T-0003': full(inner, { 'up:depends': data([doc('T-0004')]) }),
+        'T-0001': loaded([inner]),
+        'T-0003': loaded([filled('up:depends', [row('T-0004')], { field: 'depends' })]),
       },
       isOpen: (id) => id === 'T-0003',
-      types,
-      collections,
     });
     expect(docRows(rows).map((row) => [row.node.id, row.depth, row.expanded])).toEqual([
       ['T-0003', 1, true],
@@ -196,35 +147,29 @@ describe('the rows of the trace panel', () => {
 
   it('marks a document that is already on the expansion path as a cycle and does not expand it', () => {
     // T-0003 依赖 T-0001：展开 T-0003 之后，上游里又出现 T-0001（根）。
-    const inner = doc('T-0003', { depends: ['T-0001'] });
+    const inner = filled('down:tasks:depends', [row('T-0003')]);
     const rows = traceRows({
       root,
       nodes: {
-        'T-0001': full(root, { 'down:tasks:depends': data([inner]) }),
-        'T-0003': full(inner, { 'up:depends': data([root]) }),
+        'T-0001': loaded([inner]),
+        'T-0003': loaded([filled('up:depends', [row('T-0001')], { field: 'depends' })]),
       },
       isOpen: (id) => id === 'T-0003' || id === 'T-0001',
-      types,
-      collections,
     });
     const back = docRows(rows).find((row) => row.node.id === 'T-0001');
     expect(back).toMatchObject({ cycle: true, expandable: false, expanded: false, depth: 3 });
-    // 没有绕回去：根节点的行只出现在展开出来的那一层，不再往下画。
-    // 根和展开出来的那一篇各三组（依赖、被依赖、子项），到此为止。
-    expect(rows.filter((row) => row.kind === 'group')).toHaveLength(6);
+    // 没有绕回来：根和 T-0003 各只有一组，到此为止。
+    expect(rows.filter((row) => row.kind === 'group')).toHaveLength(2);
   });
 
   it('lets the same document expand on two branches', () => {
     // T-0002 既在 T-0001 的依赖里，也在依赖 T-0001 的那些里。
-    const both = doc('T-0002', { depends: ['T-0001'] });
+    const both = filled('down:tasks:depends', [row('T-0002')]);
     const nodes = {
-      'T-0001': full(root, {
-        'up:depends': data([both], { missing: ['T-0009'] }),
-        'down:tasks:depends': data([both]),
-      }),
-      'T-0002': full(both, { 'up:depends': data([doc('T-0001')]) }),
+      'T-0001': loaded([filled('up:depends', [row('T-0002')], { field: 'depends' }), both]),
+      'T-0002': loaded([filled('up:depends', [row('T-0001')], { field: 'depends' })]),
     };
-    const rows = traceRows({ root, nodes, isOpen: (id) => id === 'T-0002', types, collections });
+    const rows = traceRows({ root, nodes, isOpen: (id) => id === 'T-0002' });
     expect(docRows(rows).filter((row) => row.node.id === 'T-0002').map((row) => [row.depth, row.expanded])).toEqual([
       [1, true],
       [1, true],
@@ -236,15 +181,10 @@ describe('the rows of the trace panel', () => {
   });
 
   it('says how many documents are beyond the first page', () => {
-    const items = Array.from({ length: 50 }, (_, at) => doc('T-01' + String(at).padStart(2, '0')));
-    const rows = traceRows({
-      root,
-      nodes: { 'T-0001': full(root, { 'down:tasks:depends': data(items, { total: 63 }) }) },
-      isOpen: () => false,
-      types,
-      collections,
-    });
+    const items = Array.from({ length: 50 }, (_, at) => row('T-01' + String(at).padStart(2, '0')));
+    const pages = filled('down:tasks:depends', items, { total: 63 });
+    const rows = traceRows({ root, nodes: { 'T-0001': loaded([pages]) }, isOpen: () => false });
     expect(docRows(rows)).toHaveLength(50);
-    expect(rows.find((row) => row.kind === 'more')).toMatchObject({ more: 13, group: downstream, node: root, depth: 1 });
+    expect(rows.find((row) => row.kind === 'more')).toMatchObject({ more: 13, group: pages, node: root, depth: 1 });
   });
 });

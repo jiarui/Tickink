@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDate, formatDateTime, formatNumber } from './format';
+import { formatDate, formatDateTime, formatList, formatNumber } from './format';
 
 describe('formatting', () => {
   it('formats a date without shifting the day', () => {
@@ -20,5 +20,11 @@ describe('formatting', () => {
   it('groups numbers by locale', () => {
     expect(formatNumber(1234, 'en')).toBe('1,234');
     expect(formatNumber(1234, 'zh-CN')).toBe('1,234');
+  });
+
+  it('joins a list by locale', () => {
+    expect(formatList(['T-0001'], 'en')).toBe('T-0001');
+    expect(formatList(['T-0001', 'T-0004'], 'zh-CN')).toBe('T-0001、T-0004');
+    expect(formatList(['T-0001', 'T-0004'], 'en')).toBe('T-0001, T-0004');
   });
 });

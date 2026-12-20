@@ -140,7 +140,7 @@ Git Bash 会改写以 `/` 开头的参数。在它里面：
 
 ## 6. 性能测量
 
-工具在 `tools/`：`make-bench-library.py` 生成一个 N 篇的库（只用标准库），`measure-bench.ps1` 量六项并写成 JSON。
+工具在 `tools/`：`make-bench-library.py` 生成一个 N 篇的库（只用标准库），`measure-bench.ps1` 量十项并写成 JSON。
 
 ```powershell
 python tools/make-bench-library.py --path <目录> --docs 10000 --folders 20
@@ -158,11 +158,11 @@ powershell -ExecutionPolicy Bypass -File tools/measure-bench.ps1 `
 3. **确认杀毒软件的引擎进程是闲的**（任务管理器里的 Antimalware Service Executable，`MsMpEng.exe`）。它忙的时候冷启动会到 40 到 116 秒，各项都偏高，那一轮不能作数；十轮里往往只有一两轮能作数。
 4. **越过 2 秒的修改时间窗口。** 刚批量写过文件的 2 秒内，重扫要逐个读内容比对哈希。测重扫前等 2.5 秒。
 
-脚本的每一项都经过 PowerShell 的 `Invoke-RestMethod`，同一个库前后两轮能差二三十毫秒。要分辨细微的差别（比如多一个聚合维度），用 `curl` 直接计时：同一个 exe 服务两个库，交替请求，取十几次里的最小值。
+脚本的每一项都经过 PowerShell 的 `Invoke-RestMethod`，同一个库前后两轮能差二三十毫秒。整条关系（追溯的四项之一）的响应有 100 到 300 KB，其中 PowerShell 解析 JSON 的时间比引擎算的还多；要看引擎自己的耗时，用 `curl` 取十几次的最小值。要分辨细微的差别（比如多一个聚合维度），用 `curl` 直接计时：同一个 exe 服务两个库，交替请求，取十几次里的最小值。
 
 两个约束：
 
-- **生成的库必须和种子一致。** 种子改了类型或集合，`make-bench-library.py` 里的 `TYPE_YAML`、`COLLECTION_YAML` 和文档内容要跟着改，否则量出来的数字对应的不是真实的样子。入库的 `tools/bench-results.json` 是 2026-12-13 那一轮；之后种子又改过六次（负责人变成列表、任务类型去掉正文模板、去掉 `updated`、M8 加上项目字段和 `projects` 集合、任务类型加上“工作记录”小节、M9 给状态字段加上 `done` 并给任务的 `requirement` 和 `depends` 加上 `trace`），没有重测。
+- **生成的库必须和种子一致。** 种子改了类型或集合，`make-bench-library.py` 里的 `TYPE_YAML`、`COLLECTION_YAML` 和文档内容要跟着改，否则量出来的数字对应的不是真实的样子。入库的 `tools/bench-results.json` 是 2026-12-20（M10）那一轮，生成库的时候种子已经带上了 M9 的声明。2026-12-13 到它之间种子改过六次（负责人变成列表、任务类型去掉正文模板、去掉 `updated`、M8 加上项目字段和 `projects` 集合、任务类型加上“工作记录”小节、M9 给状态字段加上 `done` 并给任务的 `requirement` 和 `depends` 加上 `trace`），那一轮的数字只留在 `docs/adr/` 第 13 节的表里。
 - **数字只在 Windows Release 上作数。** Linux 上要用同一套脚本重量，不能套用；`measure-bench.ps1` 依赖 PowerShell 和 `Get-NetTCPConnection`，在 Linux 上不能直接跑。
 
 ## 7. 测试怎么写

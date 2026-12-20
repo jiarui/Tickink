@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 
 #include "tickink/library/library.hpp"
+#include "tickink/model/trace.hpp"
 
 namespace tickink::host {
 
@@ -26,5 +27,9 @@ nlohmann::json toJson(const CollectionDef& collection, std::string_view lang);
 // 摘要：不含正文。type 为空表示类型加载不出来，字段只能按通用写法给。
 nlohmann::json toJson(const DocumentData& doc, const TypeDef* type, std::string_view lang);
 nlohmann::json toJson(const LibraryInfo& library, std::string_view lang);
+// 追溯：一篇文档的各组，和整条关系。行是紧凑的，不带字段和问题。
+nlohmann::json toJson(const TraceRow& row);
+nlohmann::json toJson(const DocumentTrace& trace);
+nlohmann::json toJson(const RelationTrace& trace);
 
 }  // namespace tickink::host

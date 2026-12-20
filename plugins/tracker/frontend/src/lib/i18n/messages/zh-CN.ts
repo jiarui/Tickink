@@ -1,4 +1,4 @@
-import { formatCount } from '../../format/format';
+import { formatCount, formatList } from '../../format/format';
 import type { CodeParams, ErrorCode, IssueCode, ViewCode } from '../codes';
 
 export const zhCN = {
@@ -132,6 +132,8 @@ export const zhCN = {
       blocked: (field: string, n: number) => `阻塞：${field}里还有 ${formatCount(n, 'zh-CN')} 篇没做完`,
       // 展开路径上已经有这一篇：只列出来，不再展开。
       cycle: '循环',
+      // trace: depends 的上游里这一篇在环上：列出环上的文档。和行上的“循环”不是一回事，那个说的是展开路径。
+      depCycle: (ids: string[]) => `依赖成环：${formatList(ids, 'zh-CN')}`,
       // 引用指向的编号找不到：断链、类型对不上、缺上级。
       missing: '找不到这篇文档',
       create: (type: string) => `新建${type}`,
@@ -386,6 +388,7 @@ export const zhCN = {
     DOC_ID_DUPLICATE: (p) => `编号重复：${p.id ?? ''}`,
     DOC_REF_NOT_FOUND: (p) => `字段 ${p.field ?? ''} 指向的编号不存在：${p.ref ?? ''}`,
     DOC_REF_TYPE_MISMATCH: (p) => `字段 ${p.field ?? ''} 应当指向 ${p.of ?? ''} 类型的文档，${p.ref ?? ''} 是 ${p.actual ?? ''}`,
+    DOC_REF_CYCLE: (p) => `依赖成环：${p.cycle ?? ''}（字段 ${p.field ?? ''}）`,
     DOC_KEY_UNDECLARED: (p) => `类型没有声明这个键：${p.key ?? ''}`,
     DOC_PARENT_MISSING: (p) =>
       `文件夹 ${p.folder ?? ''} 以编号 ${p.parent ?? ''} 命名，但没有这个编号的文档；放在里面的文档没有上级。`,

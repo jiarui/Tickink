@@ -505,6 +505,176 @@ TEST_CASE("the trace declarations of a type reach the front-end, and only when d
     serving.join();
 }
 
+TEST_CASE("the trace endpoints give the groups of one document and the whole of one relation") {
+    test::TempDir dir;
+    dir.write("types/task.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [todo, done], done: [done] }\n"
+              "  depends: { type: refs, of: task, trace: depends }\n");
+    dir.write("types/note.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  task: { type: ref, of: task, trace: derive }\n");
+    const char* const views = "views:\n  - view: table\n    id: list\n    name: { zh-CN: 列表, en: List }\n    columns: [id, title]\n";
+    dir.write("tasks/collection.yaml", std::string("type: task\nidPrefix: T\n") + views);
+    dir.write("notes/collection.yaml", std::string("type: note\nidPrefix: N\n") + views);
+    const auto task = [](const char* id, const char* fields) {
+        return std::string("---\ntype: task\ntitle: ") + id + '\n' + fields + "---\n";
+    };
+    dir.write("tasks/T-0001.md", task("T-0001", "state: todo\ndepends: [T-0002]\n"));
+    dir.write("tasks/T-0002.md", task("T-0002", "state: done\ndepends: [T-0001, T-0099]\n"));
+    dir.write("tasks/T-0003.md", task("T-0003", "depends: [T-0001]\n"));
+    dir.write("tasks/T-0004.md", task("T-0004", ""));
+    dir.write("notes/N-0001.md", "---\ntype: note\ntitle: 备注\ntask: T-0001\n---\n");
+    Library library(dir.path);
+    PluginSet plugins;
+    HttpServer server(library, plugins);
+    const int port = server.raw().bind_to_any_port("127.0.0.1");
+    REQUIRE(port > 0);
+    server.setPort(port);
+    std::thread serving([&server] { server.raw().listen_after_bind(); });
+
+    httplib::Client client("127.0.0.1", port);
+    client.set_connection_timeout(std::chrono::milliseconds(2000));
+    for (int i = 0; i < 100 && !client.Get("/api/ping"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+
+    const auto get = [&](const char* path) { return client.Get(path); };
+    const auto json = [](const httplib::Result& res) { return nlohmann::json::parse(res->body); };
+    const auto code = [&](const httplib::Result& res) { return json(res)["code"].get<std::string>(); };
+
+    SECTION("one document: every group in one answer") {
+        const httplib::Result trace = get("/api/doc/trace?id=T-0001");
+        REQUIRE(trace);
+        CHECK(trace->status == 200);
+        const nlohmann::json groups = json(trace)["groups"];
+        REQUIRE(groups.size() == 4);
+        CHECK(groups[0]["key"] == "up:depends");
+        CHECK(groups[0]["side"] == "upstream");
+        CHECK(groups[0]["kind"] == "field");
+        CHECK(groups[0]["holderType"] == "task");
+        CHECK(groups[0]["field"] == "depends");
+        CHECK(groups[0]["targetType"] == "task");
+        CHECK(groups[0]["collections"] == std::vector<std::string>{"tasks"});
+        CHECK(groups[0]["inbound"] == nlohmann::json::array());
+        CHECK(groups[0]["ids"] == std::vector<std::string>{"T-0002"});
+        CHECK(groups[0]["total"] == 1);
+        // 行是紧凑的，不带字段、问题、rev 和路径。
+        REQUIRE(groups[0]["items"].size() == 1);
+        CHECK(groups[0]["items"][0]["id"] == "T-0002");
+        CHECK(groups[0]["items"][0]["title"] == "T-0002");
+        CHECK(groups[0]["items"][0]["state"] == "done");
+        // 指向不存在的编号只是警告。
+        CHECK(groups[0]["items"][0]["hasErrors"] == false);
+        CHECK(groups[0]["items"][0]["expandable"] == true);
+        CHECK(groups[0]["items"][0].size() == 8);
+        const nlohmann::json distribution = {
+            {"field", "state"},
+            {"values", {{{"value", "todo"}, {"count", 0}}, {{"value", "done"}, {"count", 1}}}},
+            {"unset", 0},
+        };
+        CHECK(groups[0]["distribution"] == distribution);
+        CHECK(groups[0]["missing"] == nlohmann::json::array());
+        // 这一篇在环上：环从它起。
+        const nlohmann::json cycle = {{"members", {"T-0001", "T-0002"}}, {"path", {"T-0001", "T-0002", "T-0001"}}};
+        CHECK(groups[0]["cycle"] == cycle);
+
+        CHECK(groups[1]["key"] == "down:notes:task");
+        CHECK(groups[1]["side"] == "downstream");
+        CHECK(groups[1]["targetType"] == "note");
+        CHECK(groups[1]["ids"].is_null());
+        CHECK(groups[1]["inbound"] == nlohmann::json::array({{{"collection", "notes"}, {"type", "note"}, {"field", "task"}}}));
+        CHECK(groups[1]["items"][0]["id"] == "N-0001");
+        CHECK(groups[1]["distribution"].is_null());
+        // 不在环上的组没有这一项。
+        CHECK(groups[1].count("cycle") == 0);
+        CHECK(groups[2]["key"] == "down:tasks:depends");
+        // T-0002 和 T-0003 都依赖 T-0001。
+        CHECK(groups[2]["total"] == 2);
+        CHECK(groups[2]["items"][0]["id"] == "T-0002");
+        CHECK(groups[3]["key"] == "down:@children");
+        CHECK(groups[3]["kind"] == "children");
+        CHECK(groups[3]["total"] == 0);
+        CHECK(groups[3]["items"] == nlohmann::json::array());
+
+        // 找不到的编号在 missing 里，不占篇数。
+        const nlohmann::json broken = json(get("/api/doc/trace?id=T-0002"))["groups"][0];
+        CHECK(broken["total"] == 1);
+        CHECK(broken["missing"] == std::vector<std::string>{"T-0099"});
+
+        CHECK(get("/api/doc/trace")->status == 400);
+        CHECK(code(get("/api/doc/trace")) == errors::kBadRequest);
+        CHECK(get("/api/doc/trace?id=T-0099")->status == 404);
+        CHECK(code(get("/api/doc/trace?id=T-0099")) == errors::kDocNotFound);
+        CHECK(get("/api/doc/trace?id=T-0001&pageSize=0")->status == 400);
+        CHECK(get("/api/doc/trace?id=T-0001&pageSize=501")->status == 400);
+        CHECK(get("/api/doc/trace?id=T-0001&pageSize=x")->status == 400);
+    }
+
+    SECTION("one relation: who points at whom") {
+        const httplib::Result relation = get("/api/trace?relation=task.depends&by=state");
+        REQUIRE(relation);
+        CHECK(relation->status == 200);
+        const nlohmann::json whole = json(relation);
+        CHECK(whole["relation"] == nlohmann::json({
+                                     {"type", "task"},
+                                     {"field", "depends"},
+                                     {"list", true},
+                                     {"targetType", "task"},
+                                     {"trace", "depends"},
+                                 }));
+        REQUIRE(whole["groups"].size() == 2);
+        CHECK(whole["groups"][0]["id"] == "T-0001");
+        // T-0002 和 T-0003 都依赖 T-0001；前者做完了，后者没有状态。
+        CHECK(whole["groups"][0]["total"] == 2);
+        CHECK(whole["groups"][0]["holders"] == std::vector<std::string>{"T-0002", "T-0003"});
+        CHECK(whole["groups"][0]["distribution"] ==
+              nlohmann::json({{"field", "state"},
+                              {"values", {{{"value", "todo"}, {"count", 0}}, {{"value", "done"}, {"count", 1}}}},
+                              {"unset", 1}}));
+        CHECK(whole["groups"][1]["id"] == "T-0002");
+        CHECK(whole["groups"][1]["holders"] == std::vector<std::string>{"T-0001"});
+        CHECK(whole["unset"] == std::vector<std::string>{"T-0004"});
+        CHECK(whole["missing"] == nlohmann::json::array({{{"id", "T-0002"}, {"ref", "T-0099"}}}));
+        CHECK(whole["cycles"] == nlohmann::json::array());
+
+        // 不要 by 就没有分布；要环才给环。
+        const httplib::Result plain = get("/api/trace?relation=task.depends");
+        REQUIRE(plain);
+        CHECK(json(plain)["groups"][0].count("distribution") == 0);
+        const httplib::Result withCycles = get("/api/trace?relation=task.depends&cycles=1");
+        REQUIRE(withCycles);
+        CHECK(json(withCycles)["cycles"] == nlohmann::json::array({{{"members", {"T-0001", "T-0002"}},
+                                                                    {"path", {"T-0001", "T-0002", "T-0001"}}}}));
+
+        // 不是 depends 的关系上要环不给，也不报错；没写 trace 的关系没有 trace。
+        const httplib::Result derive = get("/api/trace?relation=note.task&cycles=1");
+        REQUIRE(derive);
+        CHECK(derive->status == 200);
+        CHECK(json(derive)["cycles"] == nlohmann::json::array());
+        CHECK(json(derive)["relation"]["list"] == false);
+        CHECK(json(derive)["relation"]["trace"] == "derive");
+        CHECK(json(derive)["relation"]["targetType"] == "task");
+        CHECK(json(derive)["groups"][0]["holders"] == std::vector<std::string>{"N-0001"});
+
+        CHECK(get("/api/trace")->status == 400);
+        CHECK(code(get("/api/trace")) == errors::kBadRequest);
+        CHECK(get("/api/trace?relation=task")->status == 400);
+        CHECK(get("/api/trace?relation=.depends")->status == 400);
+        CHECK(get("/api/trace?relation=task.")->status == 400);
+        CHECK(get("/api/trace?relation=nope.depends")->status == 404);
+        CHECK(code(get("/api/trace?relation=nope.depends")) == errors::kTypeNotFound);
+        CHECK(get("/api/trace?relation=task.title")->status == 400);
+        CHECK(get("/api/trace?relation=task.nope")->status == 400);
+        CHECK(code(get("/api/trace?relation=task.nope")) == errors::kBadRequest);
+        CHECK(get("/api/trace?relation=task.depends&by=title")->status == 400);
+        CHECK(get("/api/trace?relation=task.depends&by=nope")->status == 400);
+    }
+
+    server.raw().stop();
+    serving.join();
+}
+
 TEST_CASE("the presentation manifest is an empty array when no plugin is installed") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);

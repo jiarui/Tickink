@@ -3,6 +3,7 @@ import type {
   Collection,
   Doc,
   DocSummary,
+  DocumentTrace,
   Facets,
   FieldValue,
   LibraryInfo,
@@ -40,7 +41,7 @@ export function fetchCollection(name: string, refresh: boolean, signal?: AbortSi
   );
 }
 
-// 查询参数由调用方给好的两个通用形。列表状态里没有 has.<字段> 这种条件，追溯面板直接拼参数走这里。
+// 查询参数由调用方给好的两个通用形。
 export function fetchDocsWith(params: URLSearchParams, lang: string, refresh: boolean, signal?: AbortSignal): Promise<PageResult> {
   params.set('lang', lang);
   if (refresh) params.set('refresh', '1');
@@ -89,6 +90,12 @@ export function createCollection(spec: CollectionSpec): Promise<{ name: string }
 
 export function fetchDoc(id: string, lang: string, refresh: boolean, signal?: AbortSignal): Promise<Doc> {
   return getJson<Doc>('/api/doc' + queryString({ id, lang, refresh: refresh ? '1' : undefined }), { signal });
+}
+
+// 一篇文档的追溯：上游、下游、相关各组，引擎在同一份快照里算好，一个节点一个请求。行不带显示名，
+// 界面按类型自己排，所以不要语言。
+export function fetchTrace(id: string, refresh: boolean, signal?: AbortSignal): Promise<DocumentTrace> {
+  return getJson<DocumentTrace>('/api/doc/trace' + queryString({ id, refresh: refresh ? '1' : undefined }), { signal });
 }
 
 // 新建和保存的响应不带正文和原始文件（DocSummary）：这里只用到新的 rev、issues 和托管字段，

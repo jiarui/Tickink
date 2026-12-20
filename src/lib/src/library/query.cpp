@@ -14,8 +14,6 @@ namespace tickink {
 
 namespace {
 
-constexpr int kMaxPageSize = 500;
-
 // string 字段和单个 ref 字段的取值超过这么多种就不进聚合：这种字段筛不动，也没必要把剩下的篇数完。
 constexpr std::size_t kMaxStringFacetValues = 100;
 constexpr std::size_t kMaxRefFacetValues = 200;
@@ -294,17 +292,6 @@ const CollectionDef& requireCollection(const LibraryState& state, const std::str
     return *collection;
 }
 
-// 集合的文档在快照里是连续的一段。
-std::pair<std::size_t, std::size_t> collectionRange(const LibraryState& state, const std::string& name) {
-    const auto begin = std::lower_bound(
-        state.docs.begin(), state.docs.end(), name,
-        [](const std::shared_ptr<const DocumentData>& doc, const std::string& key) { return doc->collection < key; });
-    const auto end = std::upper_bound(
-        begin, state.docs.end(), name,
-        [](const std::string& key, const std::shared_ptr<const DocumentData>& doc) { return key < doc->collection; });
-    return {static_cast<std::size_t>(begin - state.docs.begin()), static_cast<std::size_t>(end - state.docs.begin())};
-}
-
 }  // namespace
 
 Page<std::shared_ptr<const DocumentData>> Library::query(const Query& query, bool refresh) {
@@ -317,7 +304,7 @@ Page<std::shared_ptr<const DocumentData>> Library::query(const Query& query, boo
     const TypeDef& fields = type != nullptr ? *type : kNoType;
     validateQuery(query, fields);
 
-    const auto [begin, end] = collectionRange(*state, query.collection);
+    const auto [begin, end] = state->collectionRange(query.collection);
 
     std::vector<std::shared_ptr<const DocumentData>> found;
     for (std::size_t i = begin; i < end; ++i) {
@@ -364,7 +351,7 @@ Facets Library::facets(const Query& query, bool refresh) {
     const TypeDef& fields = type != nullptr ? *type : kNoType;
     validateQuery(query, fields);
 
-    const auto [begin, end] = collectionRange(*state, query.collection);
+    const auto [begin, end] = state->collectionRange(query.collection);
 
     // 除某个维度之外的其余条件。
     const auto count = [&](std::string_view skip, const auto& onDoc) {
@@ -384,31 +371,12 @@ Facets Library::facets(const Query& query, bool refresh) {
     });
     for (const auto& entry : tagCounts) out.tags.push_back(FacetValue{entry.first, entry.second});
 
-    // 每个 enum 字段一项。取值按声明顺序排列，没出现的也在，计数是 0。
+    // 每个 enum 字段一项：这一组里各个取值的篇数，外加没设置这个键的篇数。
     for (const FieldDef& field : fields.fields) {
         if (field.type != FieldType::Enum) continue;
-        FieldFacet facet;
-        facet.field = field.name;
-        facet.values.reserve(field.values.size());
-        std::map<std::string, std::size_t> valueCounts;
-        count(field.name, [&](const DocumentData& doc) {
-            const frontmatter::KeyBlock* block = doc.find(field.name);
-            if (block == nullptr || block->value.isNullish()) {
-                ++facet.unset;
-            } else if (block->value.isScalar()) {
-                ++valueCounts[block->value.text];
-            }
-        });
-        // 每个 enum 字段的取值计数。
-        for (const std::string& value : field.values) {
-            const auto found = valueCounts.find(value);
-            facet.values.push_back(FacetValue{value, found != valueCounts.end() ? found->second : 0});
-        }
-        // 取值表之外也记下来（手写进去的非法取值），排在最后，筛出来才好修。
-        for (const auto& entry : valueCounts) {
-            if (field.valueIndex(entry.first) < 0) facet.values.push_back(FacetValue{entry.first, entry.second});
-        }
-        out.fields.push_back(std::move(facet));
+        EnumCount counter(field);
+        count(field.name, [&](const DocumentData& doc) { counter.add(doc); });
+        out.fields.push_back(counter.finish());
     }
 
     // 取值有限的 string 和 strings 字段（比如负责人）和单个 ref 字段（比如里程碑）也各一项，取值按码位排序。
@@ -467,7 +435,7 @@ std::vector<std::shared_ptr<const DocumentData>> Library::titles(const std::stri
     const std::shared_ptr<const LibraryState> state = fresh(refresh);
     requireCollection(*state, name);
 
-    const auto [begin, end] = collectionRange(*state, name);
+    const auto [begin, end] = state->collectionRange(name);
     std::vector<std::shared_ptr<const DocumentData>> out;
     for (std::size_t i = begin; i < end; ++i) {
         if (!state->docs[i]->number.empty()) out.push_back(state->docs[i]);
