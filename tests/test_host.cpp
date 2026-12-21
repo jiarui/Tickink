@@ -388,13 +388,13 @@ TEST_CASE("documents and configuration are serialized to the shape the front-end
     test::TempDir dir;
     test::makeTaskLibrary(dir);
     dir.write("tasks/T-0001.md", test::task("T-0001", "state: doing\nestimate: 3.5\nflagged: true\ndepends: [T-0002]\n"
-                                                       "mood: 0012\nassignee: \"no\"\ntitle2: 5\n"));
+                                                       "mood: 0012\nassignee: \"no\"\ntitle2: 5\ncode: \"0012\"\n"));
     Library library(dir.path);
     const auto doc = library.document("T-0001", false);
     const std::optional<TypeDef> type = library.type("task", false);
     REQUIRE(type.has_value());
 
-    const nlohmann::json json = toJson(*doc, &*type, "zh-CN");
+    const nlohmann::json json = toJson(*doc, "zh-CN");
     CHECK(json["id"] == "T-0001");
     CHECK(json["collection"] == "tasks");
     CHECK(json["type"] == "task");
@@ -412,6 +412,8 @@ TEST_CASE("documents and configuration are serialized to the shape the front-end
     CHECK(json["fields"]["mood"] == 12);
     CHECK(json["fields"]["assignee"] == "no");
     CHECK(json["fields"]["title2"] == 5);
+    // 加引号的 0012 始终是字符串，和左边不加引号的 mood 不同。
+    CHECK(json["fields"]["code"] == "0012");
     CHECK(json["fields"].count("type") == 0);
     CHECK(json["fields"].count("tags") == 0);
 
@@ -928,7 +930,9 @@ TEST_CASE("the api takes and gives a strings field as an array and filters it by
     dir.write("types/task.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  assignee: { type: strings }\n");
+              "  assignee: { type: strings }\n"
+              "  estimate: { type: number }\n"
+              "  flagged: { type: boolean }\n");
     dir.write("tasks/T-0001.md", test::task("T-0001", "assignee: [alice, bob]\n", ""));
     makePlugin(dir, "tracker", kTrackerManifest);
     Library library(dir.path);
@@ -971,6 +975,19 @@ TEST_CASE("the api takes and gives a strings field as an array and filters it by
     const httplib::Result doc = client.Get("/api/doc?id=T-0001");
     REQUIRE(doc);
     CHECK(json(doc)["fields"]["assignee"] == std::vector<std::string>{"alice", "bob"});
+
+    // 写：JSON 的数字和布尔经 FieldValue 落盘，再按字段类型读回来。
+    const nlohmann::json typed = {
+        {"fields", {{"title", "数字和布尔"}, {"assignee", {"erin"}}, {"estimate", 3.5}, {"flagged", true}}}};
+    const httplib::Result saved = client.Post("/api/collection/docs?name=tasks", typed.dump(), "application/json");
+    REQUIRE(saved);
+    CHECK(saved->status == 201);
+    CHECK(json(saved)["fields"]["estimate"] == 3.5);
+    CHECK(json(saved)["fields"]["flagged"] == true);
+    const httplib::Result reread = client.Get(std::string("/api/doc?id=") + json(saved)["id"].get<std::string>());
+    REQUIRE(reread);
+    CHECK(json(reread)["fields"]["estimate"] == 3.5);
+    CHECK(json(reread)["fields"]["flagged"] == true);
 
     // “其中之一”命中任意一个人；“含有”要求都在；列表字段不能排序。
     const httplib::Result any = client.Get("/api/collection/docs?name=tasks&in.assignee=bob");

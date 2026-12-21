@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "tickink/model/issue.hpp"
-#include "tickink/model/value.hpp"
+#include "tickink/frontmatter/value.hpp"
 
 namespace tickink::frontmatter {
 

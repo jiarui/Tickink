@@ -14,7 +14,6 @@
 #include <utility>
 #include <vector>
 
-#include "tickink/frontmatter/document.hpp"
 #include "tickink/model/document.hpp"
 #include "tickink/model/error.hpp"
 #include "tickink/model/issue.hpp"
@@ -26,6 +25,10 @@
 
 namespace tickink {
 
+namespace frontmatter {
+struct Parsed;
+}
+
 // 库接口的主版本。呈现插件的 requiresApi 要和它一致。
 inline constexpr int kApiVersion = 1;
 
@@ -36,27 +39,29 @@ inline constexpr int kMaxPageSize = 500;
 std::uint64_t hashContent(std::string_view text);
 std::string revToString(std::uint64_t rev);
 
-// 索引里的一篇文档：id、位置和解析过的 frontmatter。正文不留在内存里。
-struct DocumentData {
-    DocId id;
-    std::string number;   // 文件名里的编号；不符合编号规则时为空
-    std::string path;     // 相对知识库根，斜杠分隔
-    std::string collection;
-    std::string folder;   // 相对集合根；在集合根目录时为空
-    std::string typeName;
+// 库边界上的一篇文档摘要：字段已经是领域值，不带解析结果、比较键和文件里的编号细节。
+struct DocSummary {
+    std::string id;
     std::string rev;
-    // 排序用的比较键，加载时算好：按字节比较它的结果，和按“前缀加序号数值”比较 id 相同。
-    // 现算的话，每比较一次都要重新解析两个编号。
-    std::string sortKey;
-    std::shared_ptr<const frontmatter::Parsed> frontmatter;
-    std::vector<Issue> issues;
-    bool configError = false;  // 所在集合的配置有错误
-    bool editable = true;      // 能不能在应用里改
+    std::string collection;
+    std::string folder;
+    std::string path;
+    std::string typeName;
     std::string title;
     std::vector<std::string> tags;
+    std::vector<std::pair<std::string, FieldValue>> fields;  // 保持键的顺序
+    bool editable = true;
+    bool configError = false;
+    std::vector<Issue> issues;
 
-    const frontmatter::KeyBlock* find(std::string_view key) const;
+    const FieldValue* field(std::string_view name) const;
     bool hasErrors() const;
+};
+
+// 引用字段的候选值：只有编号和标题。
+struct DocRef {
+    std::string id;
+    std::string title;
 };
 
 struct FolderInfo {
@@ -74,7 +79,7 @@ struct CollectionDef {
     bool idFromFolder = false;  // 编号带上所在的文件夹（idFormat 里夹了 {folder}）
     std::string storage;
     std::string defaultView;
-    ConfigValue views;
+    FieldValue views;
     bool rawHtml = false;
     std::vector<Issue> issues;  // 这个集合自己的配置问题
     bool configError = false;
@@ -106,6 +111,7 @@ struct Rendered {
 };
 
 struct LibraryState;
+struct DocumentData;
 
 // 一个知识库。不含 HTTP：宿主调用它，它不调用宿主。
 //
@@ -117,9 +123,7 @@ public:
     using Logger = std::function<void(std::string_view)>;
 
     struct DocumentContent {
-        std::shared_ptr<const DocumentData> data;
-        // 文档所属的类型。读的时候顺手带上，宿主序列化时就不必再问库一次（那会触发重扫）。
-        std::optional<TypeDef> type;
+        std::shared_ptr<const DocSummary> data;
         std::string body;
         std::string raw;
     };
@@ -127,7 +131,7 @@ public:
     // 一次保存要改的东西。body 为空表示不改正文；fields 里的空值表示删除这个键。
     struct DocEdit {
         std::optional<std::string> body;
-        std::vector<std::pair<std::string, std::optional<ConfigValue>>> fields;
+        std::vector<std::pair<std::string, std::optional<FieldValue>>> fields;
         bool hasFields = false;
     };
 
@@ -142,20 +146,20 @@ public:
     std::optional<TypeDef> type(const std::string& name, bool refresh);
     // 集合不存在时抛 COLLECTION_NOT_FOUND。
     CollectionDef collection(const std::string& name, bool refresh);
-    Page<std::shared_ptr<const DocumentData>> query(const Query& query, bool refresh);
+    Page<std::shared_ptr<const DocSummary>> query(const Query& query, bool refresh);
     // 聚合：每个维度用“除它自己以外的其余条件”计数，已选中的值也算进计数。
     Facets facets(const Query& query, bool refresh);
     // 一个集合里编号正常的文档，按编号排好。给界面的引用字段当候选值：一次取全，不分页。
     // 编号不可用的文档（文件名不合规、编号重复）引用不了，不在里面。集合不存在时抛 COLLECTION_NOT_FOUND。
-    std::vector<std::shared_ptr<const DocumentData>> titles(const std::string& collection, bool refresh);
+    std::vector<DocRef> titles(const std::string& collection, bool refresh);
     // 文档不存在时抛 DOC_NOT_FOUND。
-    std::shared_ptr<const DocumentData> document(const DocId& id, bool refresh);
+    std::shared_ptr<const DocSummary> document(const DocId& id, bool refresh);
     // 读磁盘上此刻的正文和原始文件。
     DocumentContent readDocument(const DocId& id, bool refresh);
     // 渲染。markdown 为空时渲染磁盘上的正文。链接目标在渲染时解析：判断它是不是内部文档需要全库索引。
     Rendered render(const DocId& id, const std::optional<std::string>& markdown);
     // 链接到这篇文档的文档。第一版是空的，为笔记呈现预留。
-    std::vector<std::shared_ptr<const DocumentData>> backlinks(const DocId& id);
+    std::vector<std::shared_ptr<const DocSummary>> backlinks(const DocId& id);
     // 追溯由快照上的只读视图 TraceService 现算，下面四个方法只取快照并转发。
     // 一篇文档的追溯：上游、下游、相关各组，每组带篇数、第一页和第一个枚举字段的分布，在同一份快照里算出来。
     // 读的时候现算，不建索引。文档不存在时抛 DOC_NOT_FOUND，pageSize 越界抛 BAD_REQUEST。
@@ -182,7 +186,7 @@ public:
     // folder 相对集合根，空表示集合根。字段名不合法、值不合类型、必填字段缺失都会抛错，文件不建。
     // fields 里的空值和 PATCH 一样表示“没有这个键”，在新建时没有意义，会被拒绝。
     DocumentContent create(const std::string& collection, const std::string& folder,
-                           const std::vector<std::pair<std::string, std::optional<ConfigValue>>>& fields,
+                           const std::vector<std::pair<std::string, std::optional<FieldValue>>>& fields,
                            const std::optional<std::string>& body = std::nullopt);
     // 新建一层子文件夹，返回它相对集合根的路径。folder 的最后一段是新目录，前面的父目录必须已经存在，
     // 并通过新建文档时的那套校验。目标已经是目录时按成功返回。
@@ -197,7 +201,7 @@ public:
         int idWidth = 4;
         bool idFromFolder = false;
         std::string defaultView;
-        ConfigValue views;
+        FieldValue views;
     };
     // 新建一个集合：在知识库根下建文件夹、写 collection.yaml（LF、无 BOM、独占创建）。名字不合法或已经被占、
     // 编号方式和 views 的形状不对抛 BAD_REQUEST；类型不存在抛 TYPE_NOT_FOUND，类型有错误抛 CONFIG_INVALID，

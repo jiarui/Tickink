@@ -4,6 +4,7 @@
 #include <optional>
 #include <utility>
 
+#include "tickink/library/convert.hpp"
 #include "tickink/library/loader.hpp"
 #include "tickink/library/paths.hpp"
 #include "tickink/model/issue.hpp"
@@ -357,7 +358,7 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
         def.idFromFolder = config.idFromFolder;
         def.storage = config.storage;
         def.defaultView = config.defaultView;
-        def.views = std::move(config.views);
+        def.views = fieldValueOf(config.views);
         def.rawHtml = config.rawHtml;
         def.issues = std::move(config.issues);
 

@@ -169,13 +169,12 @@ std::string codeOf(Fn&& fn) {
     return std::string();
 }
 
-ConfigValue text(std::string value) { return ConfigValue::makeScalar(std::move(value), ScalarStyle::Plain, -1); }
+FieldValue text(std::string value) { return FieldValue::makeString(std::move(value)); }
 
-ConfigValue strings(std::vector<std::string> items) {
-    ConfigValue value;
-    value.kind = ConfigValue::Kind::Sequence;
-    for (std::string& item : items) value.sequence.push_back(text(std::move(item)));
-    return value;
+FieldValue strings(std::vector<std::string> items) {
+    FieldValue::Sequence sequence;
+    for (std::string& item : items) sequence.push_back(text(std::move(item)));
+    return FieldValue::makeSequence(std::move(sequence));
 }
 
 }  // namespace

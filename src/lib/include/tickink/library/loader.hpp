@@ -4,9 +4,9 @@
 #include <string_view>
 #include <vector>
 
+#include "tickink/frontmatter/value.hpp"
 #include "tickink/model/issue.hpp"
 #include "tickink/model/types.hpp"
-#include "tickink/model/value.hpp"
 
 namespace tickink {
 

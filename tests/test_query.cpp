@@ -77,7 +77,7 @@ TEST_CASE("queries list a collection in id order") {
 
     Query all;
     all.collection = "tasks";
-    const Page<std::shared_ptr<const DocumentData>> page = library.query(all, true);
+    const Page<std::shared_ptr<const DocSummary>> page = library.query(all, true);
     CHECK(page.total == 5);
     CHECK(page.page == 1);
     CHECK(page.pageSize == 50);  // 默认每页 50 条

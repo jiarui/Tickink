@@ -1,4 +1,4 @@
-#include "tickink/model/value.hpp"
+#include "tickink/frontmatter/value.hpp"
 
 namespace tickink {
 

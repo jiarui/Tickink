@@ -14,18 +14,14 @@ namespace tickink::host {
 
 nlohmann::json toJson(const Issue& issue);
 
-// 不加引号的标量按 YAML 1.2 核心 schema 定类型（数字、布尔、空值），其余都是字符串。
-// 给呈现管的配置和类型没声明的键用：库不知道它们的意思，原样递过去。
-nlohmann::json toJson(const ConfigValue& value);
-
-// 按字段类型取值。值不合法时退回通用写法，界面上才看得到它现在写的是什么。
-nlohmann::json fieldToJson(const ConfigValue& value, const FieldDef& field);
+// 库边界上的值：空、字符串、数字、布尔、列表和映射，原样写成 JSON。
+nlohmann::json toJson(const FieldValue& value);
 
 // label 按当前语言回退：当前语言、英文、标识符本身。
 nlohmann::json toJson(const TypeDef& type, std::string_view lang);
 nlohmann::json toJson(const CollectionDef& collection, std::string_view lang);
-// 摘要：不含正文。type 为空表示类型加载不出来，字段只能按通用写法给。
-nlohmann::json toJson(const DocumentData& doc, const TypeDef* type, std::string_view lang);
+// 摘要：不含正文。字段已经按类型转好。
+nlohmann::json toJson(const DocSummary& doc, std::string_view lang);
 nlohmann::json toJson(const LibraryInfo& library, std::string_view lang);
 // 追溯：一篇文档的各组，和整条关系。行是紧凑的，不带字段和问题。
 nlohmann::json toJson(const TraceRow& row);

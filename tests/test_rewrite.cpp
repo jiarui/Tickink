@@ -6,9 +6,9 @@
 
 #include "tickink/frontmatter/document.hpp"
 #include "tickink/frontmatter/rewrite.hpp"
+#include "tickink/frontmatter/value.hpp"
 #include "tickink/frontmatter/yaml.hpp"
 #include "tickink/model/issue.hpp"
-#include "tickink/model/value.hpp"
 
 using namespace tickink;
 using namespace tickink::frontmatter;

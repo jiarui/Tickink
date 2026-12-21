@@ -26,16 +26,15 @@ using namespace tickink;
 
 namespace {
 
-ConfigValue text(std::string value) { return ConfigValue::makeScalar(std::move(value), ScalarStyle::Plain, -1); }
+FieldValue text(std::string value) { return FieldValue::makeString(std::move(value)); }
 
-ConfigValue strings(std::vector<std::string> items) {
-    ConfigValue value;
-    value.kind = ConfigValue::Kind::Sequence;
-    for (std::string& item : items) value.sequence.push_back(text(std::move(item)));
-    return value;
+FieldValue strings(std::vector<std::string> items) {
+    FieldValue::Sequence sequence;
+    for (std::string& item : items) sequence.push_back(text(std::move(item)));
+    return FieldValue::makeSequence(std::move(sequence));
 }
 
-Library::DocEdit fields(std::vector<std::pair<std::string, std::optional<ConfigValue>>> entries) {
+Library::DocEdit fields(std::vector<std::pair<std::string, std::optional<FieldValue>>> entries) {
     Library::DocEdit edit;
     edit.fields = std::move(entries);
     edit.hasFields = true;
@@ -365,14 +364,8 @@ TEST_CASE("a collection is created with a file the engine can read back") {
 
     // 一份最小的视图配置，形状同种子：views 是映射的列表，行上的列表写在行内。
     const auto views = [] {
-        ConfigValue table;
-        table.kind = ConfigValue::Kind::Mapping;
-        table.mapping.emplace_back("view", text("table"));
-        table.mapping.emplace_back("columns", strings({"id", "title"}));
-        ConfigValue list;
-        list.kind = ConfigValue::Kind::Sequence;
-        list.sequence.push_back(std::move(table));
-        return list;
+        return FieldValue::makeSequence(
+            {FieldValue::makeMapping({{"view", text("table")}, {"columns", strings({"id", "title"})}})});
     };
 
     Library::NewCollection spec;
@@ -419,13 +412,7 @@ TEST_CASE("creating a collection leaves nothing behind when it is refused") {
     Library library(dir.path);
 
     const auto views = [] {
-        ConfigValue table;
-        table.kind = ConfigValue::Kind::Mapping;
-        table.mapping.emplace_back("view", text("table"));
-        ConfigValue list;
-        list.kind = ConfigValue::Kind::Sequence;
-        list.sequence.push_back(std::move(table));
-        return list;
+        return FieldValue::makeSequence({FieldValue::makeMapping({{"view", text("table")}})});
     };
     Library::NewCollection spec;
     spec.typeName = "task";
@@ -468,7 +455,7 @@ TEST_CASE("creating a collection leaves nothing behind when it is refused") {
     spec.idPrefix = "r";
     refused("a prefix that is not valid", errors::kBadRequest);
     spec.idPrefix = "REQ3";
-    spec.views = ConfigValue();
+    spec.views = FieldValue();
     refused("views that are not a list", errors::kBadRequest);
     spec.views = views();
 
@@ -1020,7 +1007,7 @@ TEST_CASE("a field is a single line of printable text, and anything else is refu
 
     // 制表符没问题：它能原样写进 YAML。
     const auto tabbed = library.patch("T-0001", fields({{"title", text("a\tb")}}), library.document("T-0001", true)->rev);
-    CHECK(tabbed.data->find("title")->value.text == "a\tb");
+    CHECK(tabbed.data->field("title")->text == "a\tb");
 }
 
 TEST_CASE("an empty tags value means no tags") {
@@ -1045,10 +1032,10 @@ TEST_CASE("a reference list item containing a comma stays one item") {
 
     const auto saved = library.patch("T-0001", fields({{"depends", strings({"T-0002,T-0003"})}}),
                                      library.document("T-0001", true)->rev);
-    const frontmatter::KeyBlock* block = saved.data->find("depends");
+    const FieldValue* block = saved.data->field("depends");
     REQUIRE(block != nullptr);
-    REQUIRE(block->value.sequence.size() == 1);
-    CHECK(block->value.sequence[0].text == "T-0002,T-0003");
+    REQUIRE(block->sequence.size() == 1);
+    CHECK(block->sequence[0].text == "T-0002,T-0003");
     CHECK(dir.read("tasks/T-0001.md").find("depends: [\"T-0002,T-0003\"]") != std::string::npos);
 }
 
@@ -1222,7 +1209,7 @@ TEST_CASE("deleting a field removes the key and does not refill its default") {
     // 看板拖到“未设置”列发的就是这一下：删键，`default: todo` 不会把它补回来。
     const std::string rev = library.document("T-0001", true)->rev;
     const Library::DocumentContent cleared = library.patch("T-0001", fields({{"state", std::nullopt}}), rev);
-    CHECK(cleared.data->find("state") == nullptr);
+    CHECK(cleared.data->field("state") == nullptr);
     CHECK(withoutManagedTimes(dir.read("tasks/T-0001.md")) ==
           "---\ntype: task\ntitle: 任务\npriority: high\n---\n");
 
@@ -1245,7 +1232,7 @@ TEST_CASE("a saved document is in the index right away, without a rescan") {
     const auto doc = library.document("T-0001", false);
     CHECK(doc->rev == rev);
     CHECK(doc->title == "做完登录");
-    CHECK(doc->find("state")->value.text == "done");
+    CHECK(doc->field("state")->text == "done");
     CHECK(library.readDocument("T-0001", false).body == "\n正文\n");
     CHECK(library.query(withState("done"), false).total == 1);
     CHECK(library.query(withState("doing"), false).total == 0);
@@ -1263,7 +1250,7 @@ TEST_CASE("a saved document is in the index right away, without a rescan") {
     edit.hasFields = true;
     rev = library.patch("T-0001", edit, rev).data->rev;
     CHECK(library.document("T-0001", false)->rev == rev);
-    CHECK(library.document("T-0001", false)->find("state")->value.text == "todo");
+    CHECK(library.document("T-0001", false)->field("state")->text == "todo");
     CHECK(library.readDocument("T-0001", false).body == "## 新正文\n");
     CHECK(library.query(withState("todo"), false).total == 1);
     CHECK(countOf(library.facets(all, false), "state", "todo") == 1);
@@ -1286,7 +1273,7 @@ TEST_CASE("a document with an unusable file name keeps its file-name problem aft
 
     // 文件名的错误以前靠下一次重扫补回来。换进快照的那一篇自己就带着它，和重新读出来的一样。
     const auto doc = library.document(id, false);
-    CHECK(doc->find("state")->value.text == "done");
+    CHECK(doc->field("state")->text == "done");
     REQUIRE(doc->hasErrors());
     const std::string swapped = test::describe(*doc);
     library.info(true);
@@ -1390,7 +1377,7 @@ TEST_CASE("saves and rescans running together keep the index in step with the di
         INFO(number);
         const std::string id = idOf(number);
         const auto doc = library.document(id, true);
-        CHECK(doc->find("state")->value.text == values[(kRounds - 1) % 3]);
+        CHECK(doc->field("state")->text == values[(kRounds - 1) % 3]);
         CHECK(revToString(hashContent(library.readDocument(id, false).raw)) == doc->rev);
     }
 }

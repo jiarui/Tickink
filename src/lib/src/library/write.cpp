@@ -14,6 +14,7 @@
 
 #include "tickink/frontmatter/rewrite.hpp"
 #include "tickink/library/collection.hpp"
+#include "tickink/library/convert.hpp"
 #include "tickink/library/paths.hpp"
 #include "tickink/library/validate.hpp"
 #include "tickink/model/document.hpp"
@@ -194,8 +195,8 @@ ConfigValue textValue(std::string text) {
     return ConfigValue::makeScalar(std::move(text), ScalarStyle::Plain, -1);
 }
 
-const ConfigValue* findValue(const std::vector<std::pair<std::string, std::optional<ConfigValue>>>& fields,
-                             std::string_view name) {
+const FieldValue* findValue(const std::vector<std::pair<std::string, std::optional<FieldValue>>>& fields,
+                            std::string_view name) {
     for (const auto& entry : fields) {
         if (entry.first == name) return entry.second ? &*entry.second : nullptr;
     }
@@ -204,7 +205,7 @@ const ConfigValue* findValue(const std::vector<std::pair<std::string, std::optio
 
 // 新建文档的全文：type 第一，其余按类型里的声明顺序，最后是 tags。
 std::string composeNewDocument(const CollectionDef& collection, const TypeDef& type,
-                               const std::vector<std::pair<std::string, std::optional<ConfigValue>>>& fields,
+                               const std::vector<std::pair<std::string, std::optional<FieldValue>>>& fields,
                                const std::string& now, const std::optional<std::string>& body) {
     std::string out = "---\n";
     out += "type: ";
@@ -217,11 +218,11 @@ std::string composeNewDocument(const CollectionDef& collection, const TypeDef& t
         if (field.managed != Managed::None) {
             value = textValue(now);
             has = true;
-        } else if (const ConfigValue* provided = findValue(fields, field.name)) {
-            value = *provided;
+        } else if (const FieldValue* provided = findValue(fields, field.name)) {
+            value = configValueOf(*provided);
             has = true;
         } else if (field.default_) {
-            value = *field.default_;
+            value = configValueOf(*field.default_);
             has = true;
         }
         if (!has) continue;
@@ -233,9 +234,9 @@ std::string composeNewDocument(const CollectionDef& collection, const TypeDef& t
 
     // tags 是系统键，类型通常不声明它。
     if (type.field("tags") == nullptr) {
-        if (const ConfigValue* tags = findValue(fields, "tags")) {
+        if (const FieldValue* tags = findValue(fields, "tags")) {
             out += "tags: ";
-            out += frontmatter::encodeValue(*tags);
+            out += frontmatter::encodeValue(configValueOf(*tags));
             out.push_back('\n');
         }
     }
@@ -314,7 +315,7 @@ std::shared_ptr<DocumentData> checkCandidate(const std::string& text, const std:
 
 Library::DocumentContent Library::create(
     const std::string& collectionName, const std::string& folder,
-    const std::vector<std::pair<std::string, std::optional<ConfigValue>>>& fields,
+    const std::vector<std::pair<std::string, std::optional<FieldValue>>>& fields,
     const std::optional<std::string>& body) {
     if (body && !isValidUtf8(*body)) {
         throwError(errors::kEncodingError, "the body is not valid UTF-8");
@@ -353,7 +354,7 @@ Library::DocumentContent Library::create(
                 throwError(errors::kBadRequest, "cannot set 'type' when creating a document",
                            {{"field", entry.first}});
             }
-            if (!entry.second || entry.second->isNullish()) {
+            if (!entry.second || entry.second->isNull()) {
                 throwError(errors::kBadRequest, "a field cannot be null when creating a document",
                            {{"field", entry.first}});
             }
@@ -517,14 +518,16 @@ std::string composeCollectionYaml(const Library::NewCollection& spec) {
         out.push_back('\n');
     }
     // views 是映射的列表时逐项展开，别的形状（空列表、标量的列表）写在行内。
-    const bool records = !spec.views.sequence.empty() && std::all_of(spec.views.sequence.begin(), spec.views.sequence.end(),
-                                                                   [](const ConfigValue& item) { return item.isMapping(); });
+    const ConfigValue views = configValueOf(spec.views);
+    const bool records = !views.sequence.empty() &&
+                         std::all_of(views.sequence.begin(), views.sequence.end(),
+                                     [](const ConfigValue& item) { return item.isMapping(); });
     if (records) {
         out += "views:\n";
-        out += frontmatter::encodeBlock(spec.views, 2);
+        out += frontmatter::encodeBlock(views, 2);
     } else {
         out += "views: ";
-        out += frontmatter::encodeValue(spec.views);
+        out += frontmatter::encodeValue(views);
         out.push_back('\n');
     }
     return out;
@@ -579,7 +582,7 @@ std::string Library::createCollection(const NewCollection& spec) {
         throwError(errors::kBadRequest, "'idWidth' must be an integer from 1 to " + std::to_string(kMaxIdWidth),
                    {{"width", std::to_string(spec.idWidth)}});
     }
-    if (spec.views.kind != ConfigValue::Kind::Sequence || spec.views.sequence.empty()) {
+    if (spec.views.kind != FieldValue::Kind::Sequence || spec.views.sequence.empty()) {
         throwError(errors::kBadRequest, "'views' must be a non-empty list", {{"param", "views"}});
     }
     for (const auto& entry : state->skeleton->collections) {
@@ -595,7 +598,8 @@ std::string Library::createCollection(const NewCollection& spec) {
     // 写出来的东西先自己读一遍：库管的键不能有问题，views 要原样读得回来。
     const CollectionConfig written = loadCollection(text, file);
     const ConfigValue* views = written.views.isSequence() || written.views.isMapping() ? &written.views : nullptr;
-    if (!written.issues.empty() || views == nullptr || !frontmatter::sameValue(*views, spec.views)) {
+    const ConfigValue expectedViews = configValueOf(spec.views);
+    if (!written.issues.empty() || views == nullptr || !frontmatter::sameValue(*views, expectedViews)) {
         throwError(errors::kInternal, "the engine wrote a collection.yaml it cannot read back: " + file);
     }
 
@@ -673,7 +677,9 @@ Library::DocumentContent Library::patch(const DocId& id, const DocEdit& edit, co
             if (field->managed != Managed::None) continue;
         }
         if (std::find(changedKeys.begin(), changedKeys.end(), entry.first) != changedKeys.end()) continue;
-        changes.push_back(frontmatter::Change{entry.first, entry.second});
+        std::optional<ConfigValue> value;
+        if (entry.second) value = configValueOf(*entry.second);
+        changes.push_back(frontmatter::Change{entry.first, std::move(value)});
         changedKeys.push_back(entry.first);
     }
 
@@ -755,8 +761,7 @@ Library::DocumentContent Library::patch(const DocId& id, const DocEdit& edit, co
     candidate->rev = revToString(hashContent(edited.text));
 
     DocumentContent out;
-    out.data = std::move(candidate);
-    out.type = *type;
+    out.data = summarizeDocument(*candidate, type);
     out.body = body ? *body : std::string(oldBody);
     out.raw = std::move(edited.text);
     return out;

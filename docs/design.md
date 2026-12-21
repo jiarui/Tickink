@@ -826,7 +826,7 @@ tickink.exe（本地单进程，只监听 127.0.0.1）
    │  └─ http/        HTTP 服务、路由、请求校验、JSON 序列化、插件加载、静态资源
    └─ 库（静态链接，不含 HTTP）
       ├─ library/      定位类型与集合、加载、校验、按需重扫、内存索引
-      ├─ model/        领域类型：Type、Field、Collection、Document、Query、Page
+      ├─ model/        领域类型：Type、Field、Collection、Document、FieldValue、Query、Page
       ├─ frontmatter/  按键块解析与改写
       └─ render/       md4c 渲染
    ▼
@@ -838,8 +838,8 @@ tickink.exe（本地单进程，只监听 127.0.0.1）
 | 模块 | 职责 |
 |---|---|
 | `platform/` | 平台适配层，宿主和库共用，不属于任何一方（见 8.1、14.1）：UTF-8 路径转换、控制台编码、打开浏览器、探测进程是否存活并取它的可执行文件路径和启动时间、不覆盖的改名（见 7.5）。Windows 专用代码只出现在这里 |
-| `library/` | 扫描目录，加载类型和集合，维护“编号到路径”的索引和每个文档的 frontmatter，产出配置错误列表；文档的新建、保存和删除（写路径在这里，没有单独的 `storage/`，见第 9 节）；附件的写入（见 7.5）；覆盖和删除文档之前留本地副本（见 4.7）；追溯是快照上的只读视图 `TraceService`，关系图、环和各组都在视图里现算，`Library` 只取快照并转发（见 7.7、ADR-268） |
-| `frontmatter/` | 把 frontmatter 切成“顶层键块加原文”的列表，切分规则见 4.3；按类型读出值；只重写指定键的块 |
+| `library/` | 扫描目录，加载类型和集合，维护“编号到路径”的索引和每个文档的 frontmatter，产出配置错误列表；文档的新建、保存和删除（写路径在这里，没有单独的 `storage/`，见第 9 节）；附件的写入（见 7.5）；覆盖和删除文档之前留本地副本（见 4.7）；追溯是快照上的只读视图 `TraceService`，关系图、环和各组都在视图里现算，`Library` 只取快照并转发（见 7.7、ADR-268）；库边界上的文档摘要 `DocSummary` 和字段值 `FieldValue` 在这里生成，索引条目 `DocumentData` 和解析结果不出这一层（见 8.9、ADR-269） |
+| `frontmatter/` | 把 frontmatter 切成“顶层键块加原文”的列表，切分规则见 4.3；按类型读出值；只重写指定键的块。带引号风格和行号的 `ConfigValue` 是它和库内部的表示，不进公开接口 |
 | `render/` | Markdown 转 HTML，自身无状态。接受 `rawHtml` 开关；链接目标在渲染时由库解析，见 8.6 |
 | `cli/` | 宿主：命令行解析、`init` 时拷贝种子文件、`check` 的输出、单实例记录 |
 | `http/` | 宿主：HTTP 服务、路由、参数校验、错误码、加载插件、按前缀提供插件的 `web/`、单页应用的回退。它调用库，库不调用它 |
@@ -1011,6 +1011,8 @@ tickink.exe（本地单进程，只监听 127.0.0.1）
 | Markdown 标准渲染（md4c） | 同时也直接给原始 Markdown，呈现不用库的渲染结果也可以 |
 | 链接目标解析 `resolveLink(target, fromDoc)` | 判断“是不是内部文档 / 是不是附件目录下的文件”需要全库索引；解析在渲染时做，见 8.6 |
 | 错误码与参数、校验规则 | 单实例记录归宿主，`check` 的输出也归宿主，但它们用的校验逻辑在这里 |
+
+**库的边界只给领域类型。** 文档摘要用 `DocSummary`，字段值、类型默认值和集合的 `views` 用 `FieldValue`：空、字符串、数字、布尔、列表和映射，标量的语义种类直接写明，不带引号风格和行号。索引内部的 `DocumentData`（比较键、`frontmatter::Parsed`、编号等）和 YAML 解析的 `ConfigValue` 不出库；`DocSummary` 在边界由索引条目和类型现算，不存进快照，`titles` 只回 `DocRef`（编号和标题）。宿主只把 `FieldValue` 和 `DocSummary` 写成 JSON，不包含 `frontmatter/` 的头文件（ADR-269）。
 
 **宿主（和库在同一个 exe 里）**
 

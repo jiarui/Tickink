@@ -8,8 +8,8 @@
 #include <utility>
 #include <vector>
 
-#include "tickink/frontmatter/document.hpp"
 #include "tickink/library/collection.hpp"
+#include "tickink/library/document.hpp"
 #include "tickink/library/library.hpp"
 #include "tickink/model/issue.hpp"
 #include "tickink/model/types.hpp"

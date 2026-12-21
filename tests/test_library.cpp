@@ -92,9 +92,9 @@ TEST_CASE("a library loads its types, collections and documents") {
     REQUIRE(tasks.views.isSequence());
     REQUIRE(tasks.views.sequence.size() == 2);
     CHECK(tasks.views.sequence[0].find("view")->text == "table");
-    const ConfigValue* order = tasks.views.sequence[1].find("order");
+    const FieldValue* order = tasks.views.sequence[1].find("order");
     REQUIRE(order != nullptr);
-    CHECK(order->sequence[3].kind == ConfigValue::Kind::Null);
+    CHECK(order->sequence[3].kind == FieldValue::Kind::Null);
 
     // 子文件夹树只列有文档的文件夹。
     REQUIRE(tasks.folders.size() == 1);
@@ -106,14 +106,14 @@ TEST_CASE("a library loads its types, collections and documents") {
 
     const auto doc = library.document("T-0001", false);
     REQUIRE(doc != nullptr);
-    CHECK(doc->number == "T-0001");
+    CHECK(doc->id == "T-0001");
     CHECK(doc->collection == "tasks");
     CHECK(doc->folder.empty());
     CHECK(doc->path == "tasks/T-0001.md");
     CHECK(doc->typeName == "task");
     CHECK(doc->title == "任务 T-0001");
     CHECK(doc->rev.size() == 16);
-    CHECK(doc->find("state")->value.text == "doing");
+    CHECK(doc->field("state")->text == "doing");
     CHECK(doc->editable);
     CHECK_FALSE(doc->hasErrors());
     CHECK(library.document("T-0003", false)->folder == "官网改版");
@@ -175,7 +175,7 @@ TEST_CASE("documents are validated against their type and every problem names th
     REQUIRE(undeclared != nullptr);
     CHECK(undeclared->severity == Issue::Severity::Warning);
     CHECK_FALSE(extra->hasErrors());
-    CHECK(extra->find("mood")->value.text == "good");
+    CHECK(extra->field("mood")->text == "good");
 
     // type 和集合不一致：结构问题，应用里只读。
     const auto foreign = library.document("T-0005", false);
@@ -228,7 +228,7 @@ TEST_CASE("the id falls back to the path when the file name is not a usable numb
     // 文件名不符合编号规则。
     const auto notes = library.document("~tasks/会议记录.md", false);
     REQUIRE(notes != nullptr);
-    CHECK(notes->number.empty());
+    CHECK(notes->id == "~tasks/会议记录.md");
     REQUIRE(find(notes->issues, issue_code::kDocIdInvalid) != nullptr);
     CHECK(notes->editable);  // 正文和属性照常能改
 
@@ -263,9 +263,9 @@ TEST_CASE("titles list the documents a reference can point at, in number order")
     // 文件名不合规、前缀不对的文档引用不了，不在候选值里。
     const auto titles = library.titles("tasks", false);
     REQUIRE(titles.size() == 2);
-    CHECK(titles[0]->id == "T-0001");
-    CHECK(titles[0]->title == "任务 T-0001");
-    CHECK(titles[1]->id == "T-0002");
+    CHECK(titles[0].id == "T-0001");
+    CHECK(titles[0].title == "任务 T-0001");
+    CHECK(titles[1].id == "T-0002");
     CHECK_THROWS_AS(library.titles("nope", false), tickink::Error);
 }
 
@@ -297,7 +297,7 @@ TEST_CASE("a reference to a document of another type is a warning, not an error"
 
     // 警告不挡保存：把 T-0001 的上级改成里程碑，存得进去，警告跟着回来。
     Library::DocEdit edit;
-    edit.fields = {{"parent", ConfigValue::makeScalar("M-0001", ScalarStyle::Plain, -1)}};
+    edit.fields = {{"parent", FieldValue::makeString("M-0001")}};
     edit.hasFields = true;
     const auto saved = library.patch("T-0001", edit, library.document("T-0001", true)->rev);
     REQUIRE(find(saved.data->issues, issue_code::kDocRefTypeMismatch) != nullptr);
@@ -491,9 +491,9 @@ TEST_CASE("a number belongs to the collection by its prefix and has at least idW
     dir.write("requirements/REQ-02/REQ-011.md", test::task("REQ-011"));
 
     Library library(dir.path);
-    const DocumentData& shortInTasks = *library.document("~tasks/T-12.md", false);
-    CHECK(shortInTasks.number.empty());
-    const Issue* tooShort = find(shortInTasks.issues, issue_code::kDocIdInvalid);
+    const std::shared_ptr<const DocSummary> shortInTasks = library.document("~tasks/T-12.md", false);
+    CHECK(shortInTasks->id == "~tasks/T-12.md");
+    const Issue* tooShort = find(shortInTasks->issues, issue_code::kDocIdInvalid);
     REQUIRE(tooShort != nullptr);
     CHECK(param(*tooShort, "width") == "4");
 
@@ -502,8 +502,8 @@ TEST_CASE("a number belongs to the collection by its prefix and has at least idW
     CHECK(library.document("REQ-SYS-SW-SECURITY-001", false)->folder == "SYS/SW/SECURITY");
     CHECK(library.document("REQ-002-001", false)->folder == "elsewhere");
     CHECK(find(library.document("~requirements/REQ-01.md", false)->issues, issue_code::kDocIdInvalid) != nullptr);
-    const Issue* mismatch =
-        find(library.document("~requirements/SYS/T-0007.md", false)->issues, issue_code::kDocPrefixMismatch);
+    const std::shared_ptr<const DocSummary> wrongPrefix = library.document("~requirements/SYS/T-0007.md", false);
+    const Issue* mismatch = find(wrongPrefix->issues, issue_code::kDocPrefixMismatch);
     REQUIRE(mismatch != nullptr);
     CHECK(param(*mismatch, "expected") == "REQ");
     CHECK(param(*mismatch, "actual") == "T");
@@ -530,9 +530,9 @@ TEST_CASE("the same number in two paddings is one number") {
     Library library(dir.path);
     // 两篇都标成重复，各用各的路径型 id。
     for (const char* path : {"~requirements/REQ-001.md", "~requirements/REQ-0001.md"}) {
-        const DocumentData& doc = *library.document(path, false);
-        CHECK(doc.number.empty());
-        CHECK(find(doc.issues, issue_code::kDocIdDuplicate) != nullptr);
+        const std::shared_ptr<const DocSummary> doc = library.document(path, false);
+        CHECK(doc->id == path);
+        CHECK(find(doc->issues, issue_code::kDocIdDuplicate) != nullptr);
     }
     CHECK_THROWS_AS(library.document("REQ-001", false), tickink::Error);
 }
@@ -729,7 +729,7 @@ TEST_CASE("a directory junction inside a collection is not followed") {
     // 往联接里建文档也要被拒：真实路径已经不在集合里了。
     bool rejected = false;
     try {
-        library.create("tasks", "link", {{"title", ConfigValue::makeScalar("x", ScalarStyle::Plain, -1)}});
+        library.create("tasks", "link", {{"title", FieldValue::makeString("x")}});
     } catch (const Error& e) {
         rejected = e.code == errors::kPathInvalid;
     }
@@ -757,7 +757,7 @@ TEST_CASE("changes made outside are picked up by the next rescan") {
     // refresh 强制重扫：新建的看得到，改过的 rev 变了。
     CHECK(library.document("T-0002", true) != nullptr);
     CHECK(library.document("T-0001", true)->rev != before);
-    CHECK(library.document("T-0001", true)->find("state")->value.text == "doing");
+    CHECK(library.document("T-0001", true)->field("state")->text == "doing");
     CHECK(library.readDocument("T-0001", true).body == "## 描述\n\n正文");
 
     dir.remove("tasks/T-0002.md");
@@ -823,7 +823,7 @@ TEST_CASE("added, removed and reconfigured files still rebuild the whole index")
 
     // 先原地改一篇，走换入那条路。之后的增删和配置变化不能被它带偏。
     dir.write("tasks/T-0001.md", test::task("T-0001", "state: doing\n"));
-    CHECK(library.document("T-0001", true)->find("state")->value.text == "doing");
+    CHECK(library.document("T-0001", true)->field("state")->text == "doing");
     CHECK(library.document("T-0001", false)->issues.empty());
 
     // 引用的目标被挪走：引用它的那一篇要报出悬空的引用，列表里也没有它了。

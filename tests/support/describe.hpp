@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -8,22 +9,40 @@
 
 namespace tickink::test {
 
-// 索引里一篇文档的全部字段压成一段文字。同一个 id 在两份快照里压出来的一样，索引就一样。
+// 一篇文档摘要的全部内容压成一段文字。同一个 id 在两份快照里压出来的一样，对外看到的索引就一样。
 // 只换入改动过的文档时，结果要和全量重建逐字段相同，靠它来比。
-inline std::string describe(const DocumentData& doc) {
+inline void appendFieldValue(const FieldValue& value, auto& add) {
+    switch (value.kind) {
+        case FieldValue::Kind::Null: add("null"); break;
+        case FieldValue::Kind::String: add("string"); add(value.text); break;
+        case FieldValue::Kind::Number: add("number"); add(value.text); break;
+        case FieldValue::Kind::Boolean: add("boolean"); add(value.text); break;
+        case FieldValue::Kind::Sequence:
+            add("sequence");
+            for (const FieldValue& item : value.sequence) appendFieldValue(item, add);
+            break;
+        case FieldValue::Kind::Mapping:
+            add("mapping");
+            for (const auto& entry : value.mapping) {
+                add(entry.first);
+                appendFieldValue(entry.second, add);
+            }
+            break;
+    }
+}
+
+inline std::string describe(const DocSummary& doc) {
     std::string out;
     const auto add = [&out](std::string_view text) {
         out.append(text);
         out.push_back('\x1f');
     };
     add(doc.id);
-    add(doc.number);
-    add(doc.path);
+    add(doc.rev);
     add(doc.collection);
     add(doc.folder);
+    add(doc.path);
     add(doc.typeName);
-    add(doc.rev);
-    add(doc.sortKey);
     add(doc.title);
     add(doc.configError ? "configError" : "");
     add(doc.editable ? "editable" : "readonly");
@@ -39,11 +58,9 @@ inline std::string describe(const DocumentData& doc) {
             add(param.second);
         }
     }
-    // frontmatter 里每个键和它在文件里的行号。
-    for (const frontmatter::KeyBlock& block : doc.frontmatter->blocks) {
-        add(block.key);
-        add(std::to_string(block.keyLine));
-        add(block.value.isScalar() ? std::string_view(block.value.text) : std::string_view("<not a scalar>"));
+    for (const auto& entry : doc.fields) {
+        add(entry.first);
+        appendFieldValue(entry.second, add);
     }
     return out;
 }

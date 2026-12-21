@@ -32,7 +32,7 @@ struct FieldDef {
     std::string name;
     FieldType type = FieldType::String;
     bool required = false;
-    std::optional<ConfigValue> default_;  // 新建时的初值，原样保存
+    std::optional<FieldValue> default_;  // 新建时的初值，原样保存
     std::vector<std::string> values;      // enum 的取值
     std::vector<std::pair<std::string, LocalizedText>> labels;  // enum 取值 → 显示名
     std::optional<LocalizedText> label;

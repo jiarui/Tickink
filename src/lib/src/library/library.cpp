@@ -140,14 +140,6 @@ std::string revToString(std::uint64_t rev) {
     return out;
 }
 
-const frontmatter::KeyBlock* DocumentData::find(std::string_view key) const {
-    return frontmatter != nullptr ? frontmatter->find(key) : nullptr;
-}
-
-bool DocumentData::hasErrors() const {
-    return std::any_of(issues.begin(), issues.end(), [](const Issue& issue) { return issue.isError(); });
-}
-
 LibraryInfo Library::info(bool refresh) {
     const std::shared_ptr<const LibraryState> state = fresh(refresh);
     LibraryInfo out;
@@ -180,13 +172,14 @@ CollectionDef Library::collection(const std::string& name, bool refresh) {
     return *found;
 }
 
-std::shared_ptr<const DocumentData> Library::document(const DocId& id, bool refresh) {
+std::shared_ptr<const DocSummary> Library::document(const DocId& id, bool refresh) {
     const std::shared_ptr<const LibraryState> state = fresh(refresh);
     const auto it = state->skeleton->byId.find(id);
     if (it == state->skeleton->byId.end()) {
         throwError(errors::kDocNotFound, "document does not exist: " + id, {{"id", id}});
     }
-    return state->docs[it->second];
+    const DocumentData& data = *state->docs[it->second];
+    return summarizeDocument(data, state->type(data.typeName));
 }
 
 Library::DocumentContent Library::readDocument(const DocId& id, bool refresh) {
@@ -204,10 +197,9 @@ Library::DocumentContent Library::readDocument(const DocId& id, bool refresh) {
         }
         if (revToString(hashContent(out.raw)) != data->rev) continue;  // 读的时候它又被改了：重扫一次再读
 
-        if (const TypeDef* type = state->type(data->typeName)) out.type = *type;
+        out.data = summarizeDocument(*data, state->type(data->typeName));
         const frontmatter::Split& split = data->frontmatter->split;
         out.body = split.ok ? out.raw.substr(split.bodyStart) : std::string();
-        out.data = std::move(data);
         return out;
     }
     throwError(errors::kInternal, "document keeps changing while it is being read: " + id);
@@ -233,7 +225,7 @@ Rendered Library::render(const DocId& id, const std::optional<std::string>& mark
     return out;
 }
 
-std::vector<std::shared_ptr<const DocumentData>> Library::backlinks(const DocId& id) {
+std::vector<std::shared_ptr<const DocSummary>> Library::backlinks(const DocId& id) {
     // 第一版返回空数组，为笔记呈现的双链面板预留。
     const std::shared_ptr<const LibraryState> state = fresh(false);
     if (state->skeleton->byId.count(id) == 0) {

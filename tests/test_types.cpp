@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "support/temp_dir.hpp"
+#include "tickink/frontmatter/value.hpp"
 #include "tickink/library/attachments.hpp"
 #include "tickink/library/collection.hpp"
 #include "tickink/library/library.hpp"
@@ -550,7 +551,10 @@ TEST_CASE("strings is a list of single-line non-empty values, and a single value
     CHECK(parseFieldType("strings") == std::optional<FieldType>(FieldType::Strings));
     // 默认值也按这条规则查。
     REQUIRE(list.default_.has_value());
-    CHECK(list.default_->stringItems() == Items(std::vector<std::string>{"a", "b"}));
+    CHECK(list.default_->kind == FieldValue::Kind::Sequence);
+    REQUIRE(list.default_->sequence.size() == 2);
+    CHECK(list.default_->sequence[0].text == "a");
+    CHECK(list.default_->sequence[1].text == "b");
     CHECK(field("{ type: strings, default: bob }").valid());
     REQUIRE_FALSE(field("{ type: strings, default: [a, ''] }").valid());
 

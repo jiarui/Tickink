@@ -1,6 +1,7 @@
 #include "tickink/library/loader.hpp"
 
 #include "tickink/frontmatter/yaml.hpp"
+#include "tickink/library/convert.hpp"
 #include "tickink/library/paths.hpp"
 #include "tickink/model/issue.hpp"
 #include "tickink/model/scalar.hpp"
@@ -202,7 +203,7 @@ void parseField(TypeDef& type, const std::string& name, const ConfigValue& def,
                                           file, Issue::toLine(value->line), "default value does not fit the field type")
                                  .with("field", name));
         } else {
-            out.default_ = *value;
+            out.default_ = fieldValueOf(*value, out);
         }
     }
 

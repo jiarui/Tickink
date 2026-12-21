@@ -149,57 +149,29 @@ nlohmann::json toJson(const Issue& issue) {
     };
 }
 
-nlohmann::json toJson(const ConfigValue& value) {
+nlohmann::json toJson(const FieldValue& value) {
     switch (value.kind) {
-        case ConfigValue::Kind::Null: return nullptr;
-        case ConfigValue::Kind::Sequence: {
+        case FieldValue::Kind::Null: return nullptr;
+        case FieldValue::Kind::String: return value.text;
+        case FieldValue::Kind::Number: {
+            if (const std::optional<Number> number = parseNumber(value.text)) {
+                return number->integer ? nlohmann::json(number->asInteger) : nlohmann::json(number->asReal);
+            }
+            return value.text;
+        }
+        case FieldValue::Kind::Boolean: return value.text == "true";
+        case FieldValue::Kind::Sequence: {
             nlohmann::json out = nlohmann::json::array();
-            for (const ConfigValue& item : value.sequence) out.push_back(toJson(item));
+            for (const FieldValue& item : value.sequence) out.push_back(toJson(item));
             return out;
         }
-        case ConfigValue::Kind::Mapping: {
+        case FieldValue::Kind::Mapping: {
             nlohmann::json out = nlohmann::json::object();
             for (const auto& entry : value.mapping) out[entry.first] = toJson(entry.second);
             return out;
         }
-        case ConfigValue::Kind::Scalar: break;
     }
-
-    // 块标量（| 和 >）写出来就是一段文字，不看它像不像数字。
-    if (value.style != ScalarStyle::Plain) return value.text;
-    switch (classifyScalar(value.text)) {
-        case ScalarType::Null: return nullptr;
-        case ScalarType::Boolean: return *parseBoolean(value.text);
-        case ScalarType::Integer: return parseNumber(value.text)->asInteger;
-        case ScalarType::Float: return parseNumber(value.text)->asReal;
-        case ScalarType::String: break;
-    }
-    return value.text;
-}
-
-nlohmann::json fieldToJson(const ConfigValue& value, const FieldDef& field) {
-    std::optional<std::vector<std::string>> list;
-    // strings 在文件里写成单个值时也归成数组：前端只认一种形状。
-    if (field.type == FieldType::Refs) list = value.stringList();
-    if (field.type == FieldType::Strings) list = value.stringItems();
-    if (list) {
-        nlohmann::json out = nlohmann::json::array();
-        for (const std::string& item : *list) out.push_back(item);
-        return out;
-    }
-    // 数字和布尔按数值给，其余都是字符串：日期、时间、枚举取值、编号在文件里本来就是文本。
-    if (value.isScalar() && !value.isNullish()) {
-        if (field.type == FieldType::Number) {
-            if (auto number = parseNumber(value.text)) {
-                return number->integer ? nlohmann::json(number->asInteger) : nlohmann::json(number->asReal);
-            }
-        }
-        if (field.type == FieldType::Boolean) {
-            if (auto flag = parseBoolean(value.text)) return *flag;
-        }
-        return value.text;
-    }
-    return toJson(value);
+    return nullptr;
 }
 
 nlohmann::json toJson(const TypeDef& type, std::string_view lang) {
@@ -214,7 +186,7 @@ nlohmann::json toJson(const TypeDef& type, std::string_view lang) {
             {"required", field.required},
             {"label", field.labelFor(lang)},
         };
-        if (field.default_) entry["default"] = fieldToJson(*field.default_, field);
+        if (field.default_) entry["default"] = toJson(*field.default_);
         if (field.of) entry["of"] = *field.of;
         if (!field.values.empty()) entry["values"] = field.values;
         if (!labels.empty()) entry["labels"] = std::move(labels);
@@ -278,18 +250,9 @@ nlohmann::json toJson(const CollectionDef& collection, std::string_view /*lang*/
     };
 }
 
-nlohmann::json toJson(const DocumentData& doc, const TypeDef* type, std::string_view lang) {
-    (void)lang;
+nlohmann::json toJson(const DocSummary& doc, std::string_view /*lang*/) {
     nlohmann::json fields = nlohmann::json::object();
-    if (doc.frontmatter != nullptr) {
-        for (const frontmatter::KeyBlock& block : doc.frontmatter->blocks) {
-            if (block.key == "tags" || block.key == "type") continue;
-            const FieldDef* field = type != nullptr ? type->field(block.key) : nullptr;
-            // 重复的键只给第一个。
-            if (fields.contains(block.key)) continue;
-            fields[block.key] = field != nullptr ? fieldToJson(block.value, *field) : toJson(block.value);
-        }
-    }
+    for (const auto& entry : doc.fields) fields[entry.first] = toJson(entry.second);
 
     nlohmann::json tags = nlohmann::json::array();
     for (const std::string& tag : doc.tags) tags.push_back(tag);

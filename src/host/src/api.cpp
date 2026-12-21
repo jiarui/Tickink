@@ -151,10 +151,9 @@ std::string requireParam(const httplib::Request& req, const char* name) {
     return value;
 }
 
-nlohmann::json pageToJson(const Page<std::shared_ptr<const DocumentData>>& page, const TypeDef* type,
-                          std::string_view lang) {
+nlohmann::json pageToJson(const Page<std::shared_ptr<const DocSummary>>& page, std::string_view lang) {
     nlohmann::json items = nlohmann::json::array();
-    for (const auto& doc : page.items) items.push_back(toJson(*doc, type, lang));
+    for (const auto& doc : page.items) items.push_back(toJson(*doc, lang));
     return {
         {"items", std::move(items)},
         {"total", page.total},
@@ -185,28 +184,27 @@ nlohmann::json parseJsonBody(const httplib::Request& req) {
     }
 }
 
-// JSON 的值 → 写进文件的文本形态。和字段类型无关：数字和布尔写出来就是它们的字面量。
-ConfigValue jsonToValue(const nlohmann::json& value, const std::string& field) {
+// JSON 的值 → 库边界上的字段值。和字段类型无关：数字和布尔保留它们的文本形态，写进文件时由编码器决定要不要加引号。
+FieldValue jsonToValue(const nlohmann::json& value, const std::string& field) {
     switch (value.type()) {
         case nlohmann::json::value_t::string:
-            return ConfigValue::makeScalar(value.get<std::string>(), ScalarStyle::Plain, -1);
+            return FieldValue::makeString(value.get<std::string>());
         case nlohmann::json::value_t::boolean:
-            return ConfigValue::makeScalar(value.get<bool>() ? "true" : "false", ScalarStyle::Plain, -1);
+            return FieldValue::makeBoolean(value.get<bool>());
         case nlohmann::json::value_t::number_integer:
         case nlohmann::json::value_t::number_unsigned:
         case nlohmann::json::value_t::number_float:
             // 最短往返表示：1.0 会写成 1。
-            return ConfigValue::makeScalar(value.dump(), ScalarStyle::Plain, -1);
+            return FieldValue::makeNumber(value.dump());
         case nlohmann::json::value_t::array: {
-            ConfigValue list;
-            list.kind = ConfigValue::Kind::Sequence;
+            FieldValue::Sequence items;
             for (const nlohmann::json& item : value) {
                 if (!item.is_string()) {
                     throwError(errors::kBadRequest, "'" + field + "' must be a list of strings", {{"field", field}});
                 }
-                list.sequence.push_back(ConfigValue::makeScalar(item.get<std::string>(), ScalarStyle::Plain, -1));
+                items.push_back(FieldValue::makeString(item.get<std::string>()));
             }
-            return list;
+            return FieldValue::makeSequence(std::move(items));
         }
         default:
             throwError(errors::kBadRequest, "'" + field + "' must be a string, a number, a boolean or a list",
@@ -215,9 +213,9 @@ ConfigValue jsonToValue(const nlohmann::json& value, const std::string& field) {
 }
 
 // fields 里的 null 表示删除这个键。allowNull 为假时（新建）拒绝。
-std::vector<std::pair<std::string, std::optional<ConfigValue>>> parseFields(const nlohmann::json& fields,
+std::vector<std::pair<std::string, std::optional<FieldValue>>> parseFields(const nlohmann::json& fields,
                                                                            bool allowNull) {
-    std::vector<std::pair<std::string, std::optional<ConfigValue>>> out;
+    std::vector<std::pair<std::string, std::optional<FieldValue>>> out;
     for (auto entry = fields.begin(); entry != fields.end(); ++entry) {
         if (entry.key().empty()) throwError(errors::kBadRequest, "a field name must not be empty", {{"param", "fields"}});
         if (entry.value().is_null()) {
@@ -235,8 +233,7 @@ std::vector<std::pair<std::string, std::optional<ConfigValue>>> parseFields(cons
 // 一篇文档的形状。GET /api/doc 带正文和原始文件；新建和保存的响应不带（withText 为假）：
 // 前端只从里面取 rev、issues 和托管字段，正文是它自己刚发出去的，不必每次保存再传一遍。
 nlohmann::json documentToJson(const Library::DocumentContent& content, std::string_view lang, bool withText) {
-    // 类型随内容一起带回来。再调 library.type(...) 会在 patch 刚清掉扫描时间之后再扫一遍全库。
-    nlohmann::json out = toJson(*content.data, content.type ? &*content.type : nullptr, lang);
+    nlohmann::json out = toJson(*content.data, lang);
     if (!withText) return out;
     // 文件不是合法的 UTF-8 时放不进 JSON，这两项就给空值；问题已经在 issues 里报了。
     const bool encodable = isValidUtf8(content.raw);
@@ -275,25 +272,24 @@ void handleCreateFolder(const httplib::Request& req, httplib::Response& res, Lib
     sendJson(res, 201, nlohmann::json({{"path", created}}));
 }
 
-// JSON 递归转成配置值：views 这种嵌套的结构整段交给库。数字和布尔写出来就是它们的字面量。
-ConfigValue jsonToConfig(const nlohmann::ordered_json& value) {
+// JSON 递归转成库边界上的值：views 这种嵌套的结构整段交给库。数字和布尔保留它们的文本形态。
+FieldValue jsonToConfig(const nlohmann::ordered_json& value) {
     if (value.is_object()) {
-        ConfigValue out;
-        out.kind = ConfigValue::Kind::Mapping;
+        FieldValue::Mapping entries;
         for (auto entry = value.begin(); entry != value.end(); ++entry) {
-            out.mapping.emplace_back(entry.key(), jsonToConfig(entry.value()));
+            entries.emplace_back(entry.key(), jsonToConfig(entry.value()));
         }
-        return out;
+        return FieldValue::makeMapping(std::move(entries));
     }
     if (value.is_array()) {
-        ConfigValue out;
-        out.kind = ConfigValue::Kind::Sequence;
-        for (const nlohmann::ordered_json& item : value) out.sequence.push_back(jsonToConfig(item));
-        return out;
+        FieldValue::Sequence items;
+        for (const nlohmann::ordered_json& item : value) items.push_back(jsonToConfig(item));
+        return FieldValue::makeSequence(std::move(items));
     }
-    if (value.is_null()) return ConfigValue();
-    if (value.is_string()) return ConfigValue::makeScalar(value.get<std::string>(), ScalarStyle::Plain, -1);
-    return ConfigValue::makeScalar(value.dump(), ScalarStyle::Plain, -1);
+    if (value.is_null()) return FieldValue();
+    if (value.is_string()) return FieldValue::makeString(value.get<std::string>());
+    if (value.is_boolean()) return FieldValue::makeBoolean(value.get<bool>());
+    return FieldValue::makeNumber(value.dump());
 }
 
 // 新建集合。views 归呈现管，由请求原样带进来：这里用保序的 JSON 读，写出来的文件里键的顺序和请求一致。
@@ -550,15 +546,15 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
             // 引用字段的候选值：只有编号和标题，一次取全。
             nlohmann::json out = nlohmann::json::array();
             for (const auto& doc : library.titles(requireParam(req, "name"), refresh)) {
-                out.push_back({{"id", doc->id}, {"title", doc->title}});
+                out.push_back({{"id", doc.id}, {"title", doc.title}});
             }
             sendJson(res, 200, std::move(out));
         } else if (path == "/api/collection/docs" || path == "/api/collection/facets") {
             const Query query = parseQuery(req);
             // 重扫最多一次：集合找不到时它来报错。之后的两步都走节流，沿用刚扫出来的那份快照。
-            const std::optional<TypeDef> type = library.type(library.collection(query.collection, refresh).typeName, false);
+            library.collection(query.collection, refresh);
             if (path == "/api/collection/docs") {
-                sendJson(res, 200, pageToJson(library.query(query, false), type ? &*type : nullptr, lang));
+                sendJson(res, 200, pageToJson(library.query(query, false), lang));
             } else {
                 sendJson(res, 200, facetsToJson(library.facets(query, false)));
             }
@@ -567,7 +563,7 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
             sendJson(res, 200, documentToJson(content, lang, true));
         } else if (path == "/api/doc/backlinks") {
             nlohmann::json out = nlohmann::json::array();
-            for (const auto& doc : library.backlinks(requireParam(req, "id"))) out.push_back(toJson(*doc, nullptr, lang));
+            for (const auto& doc : library.backlinks(requireParam(req, "id"))) out.push_back(toJson(*doc, lang));
             sendJson(res, 200, std::move(out));
         } else if (path == "/api/doc/trace") {
             // 一个节点一个请求：上游、下游、相关各组都在引擎里算好。行不带显示名，界面按类型自己排，所以不要语言。

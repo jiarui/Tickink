@@ -294,7 +294,7 @@ const CollectionDef& requireCollection(const LibraryState& state, const std::str
 
 }  // namespace
 
-Page<std::shared_ptr<const DocumentData>> Library::query(const Query& query, bool refresh) {
+Page<std::shared_ptr<const DocSummary>> Library::query(const Query& query, bool refresh) {
     const std::shared_ptr<const LibraryState> state = fresh(refresh);
     const CollectionDef& collection = requireCollection(*state, query.collection);
 
@@ -330,14 +330,15 @@ Page<std::shared_ptr<const DocumentData>> Library::query(const Query& query, boo
         return a->sortKey < b->sortKey;
     });
 
-    Page<std::shared_ptr<const DocumentData>> page;
+    Page<std::shared_ptr<const DocSummary>> page;
     page.total = found.size();
     page.page = query.page;
     page.pageSize = query.pageSize;
     const std::size_t first = static_cast<std::size_t>(query.page - 1) * static_cast<std::size_t>(query.pageSize);
     if (first < found.size()) {
         const std::size_t last = (std::min)(first + static_cast<std::size_t>(query.pageSize), found.size());
-        page.items.assign(found.begin() + static_cast<std::ptrdiff_t>(first), found.begin() + static_cast<std::ptrdiff_t>(last));
+        page.items.reserve(last - first);
+        for (std::size_t i = first; i < last; ++i) page.items.push_back(summarizeDocument(*found[i], type));
     }
     return page;
 }
@@ -431,14 +432,14 @@ Facets Library::facets(const Query& query, bool refresh) {
     return out;
 }
 
-std::vector<std::shared_ptr<const DocumentData>> Library::titles(const std::string& name, bool refresh) {
+std::vector<DocRef> Library::titles(const std::string& name, bool refresh) {
     const std::shared_ptr<const LibraryState> state = fresh(refresh);
     requireCollection(*state, name);
 
     const auto [begin, end] = state->collectionRange(name);
-    std::vector<std::shared_ptr<const DocumentData>> out;
+    std::vector<DocRef> out;
     for (std::size_t i = begin; i < end; ++i) {
-        if (!state->docs[i]->number.empty()) out.push_back(state->docs[i]);
+        if (!state->docs[i]->number.empty()) out.push_back(DocRef{state->docs[i]->id, state->docs[i]->title});
     }
     return out;
 }

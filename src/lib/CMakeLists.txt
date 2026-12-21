@@ -1,9 +1,12 @@
 add_library(tickink_lib STATIC
   src/frontmatter/parse.cpp
   src/frontmatter/rewrite.cpp
+  src/frontmatter/value.cpp
   src/frontmatter/yaml.cpp
   src/library/attachments.cpp
   src/library/collection.cpp
+  src/library/convert.cpp
+  src/library/document.cpp
   src/library/library.cpp
   src/library/paths.cpp
   src/library/query.cpp
@@ -15,11 +18,11 @@ add_library(tickink_lib STATIC
   src/library/write.cpp
   src/model/document.cpp
   src/model/error.cpp
+  src/model/field_value.cpp
   src/model/lang.cpp
   src/model/scalar.cpp
   src/model/types.cpp
   src/model/utf8.cpp
-  src/model/value.cpp
   src/render/render.cpp
 )
 add_library(tickink::lib ALIAS tickink_lib)
