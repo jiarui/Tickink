@@ -992,6 +992,14 @@ a:focus-visible {
   font-weight: 400;
 }
 
+/* 组头的方向标记：上游 ↑、相关 ↔。下游不带，留一个空位让各行的名字对齐。 */
+.trace-mark {
+  flex: 0 0 14px;
+  color: var(--muted);
+  text-align: center;
+  font-weight: 400;
+}
+
 .trace-space {
   flex: 1;
 }
@@ -1825,6 +1833,29 @@ a.tree-title:hover {
 .tree-empty {
   padding: 18px 12px;
   color: var(--muted);
+}
+
+/* 追溯视图：根行同树形视图的文档行，展开出来的行和组头同追溯面板，层级同样用缩进表示。
+   组头行比文档行矮一点、不铺悬停的底色，读起来是“下面这些属于同一条关系”。 */
+.trace-view-group {
+  padding-top: 2px;
+  padding-bottom: 2px;
+  font-size: 12px;
+}
+
+.trace-view-group:hover,
+.trace-view-line:hover {
+  background: none;
+}
+
+.trace-view-group .trace-group {
+  flex: 1 1 auto;
+  margin: 0;
+}
+
+.trace-view-line {
+  padding-top: 2px;
+  padding-bottom: 2px;
 }
 
 /* 弹出菜单：卡片的“移到…”和列头的排序共用。 */

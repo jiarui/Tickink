@@ -132,6 +132,8 @@ export const en: Messages = {
       missing: 'Document not found',
       create: (type: string) => `New ${type}`,
       createChild: 'New sub-item',
+      // The trace view on a collection: the name of the sort menu's column of actions.
+      actions: 'Trace actions',
     },
     confirmDelete: 'Delete',
     cancel: 'Cancel',
@@ -249,9 +251,14 @@ export const en: Messages = {
     snippet: {
       missing: 'No kanban view',
       copy: 'Copy kanban configuration',
+      traceMissing: 'No trace view',
+      traceCopy: 'Copy trace configuration',
       copied: 'Copied',
       where: 'Paste it at the end of the views: list in <collection>/collection.yaml, indented two spaces.',
       noEnum: 'This type has no enum field, so there is no field to group the kanban by.',
+      // 类型没有连着别的关系：追溯视图只能展开同名文件夹里的子项，不值得多加一个视图。
+      noRelation:
+        'This type is not linked to any other, so the trace view could only expand children in same-named folders. The tree view covers that.',
       failed: 'Copy failed. Select the text below and copy it manually.',
     },
     presentation: {

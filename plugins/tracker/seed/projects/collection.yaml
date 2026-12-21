@@ -25,3 +25,10 @@ views:
     name: { zh-CN: 树, en: Tree }
     show: [state, health]
     sort: { by: id, dir: asc }
+  # 追溯视图：行是项目，展开一行是它的需求、任务、里程碑（下游）和同名文件夹里的子项目，每一篇都能再展开，
+  # 一路走到任务和它等的那些。show 是根行上除编号、标题之外显示的字段。
+  - view: trace
+    id: trace
+    name: { zh-CN: 追溯, en: Trace }
+    show: [state, health]
+    sort: { by: id, dir: asc }

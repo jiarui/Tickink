@@ -11,6 +11,7 @@
   import TableView from '../views/TableView.svelte';
   import BoardView from '../views/BoardView.svelte';
   import TreeView from '../views/TreeView.svelte';
+  import TraceView from '../views/TraceView.svelte';
   import ViewTabs from '../components/ViewTabs.svelte';
   import { errorText, i18n, viewIssueText } from '../lib/i18n/index.svelte';
   import { collectionHref, docOf, draftId, withDoc } from '../lib/router/route';
@@ -142,6 +143,7 @@
     return () => controller.abort();
   });
 
+  // 列表的一页给表格和追溯视图：追溯视图的根行就是列表，展开出来的行它自己取。看板和树自己取数。
   $effect(() => {
     const current = queryState;
     const which = view;
@@ -149,7 +151,7 @@
     void dataVersion;
     const force = token !== lastDocRefresh;
     lastDocRefresh = token;
-    if (which === undefined || which.type !== 'table') {
+    if (which === undefined || (which.type !== 'table' && which.type !== 'trace')) {
       page = null;
       listError = null;
       return;
@@ -270,7 +272,7 @@
     apply(withoutSort(list));
   }
 
-  // 切视图：目标要是看板或树，就把只对表格有意义的状态一起去掉。
+  // 切视图：目标要是看板或树，就把只对表格有意义的状态一起去掉。追溯视图沿用表格的筛选、排序和页码，不动。
   function viewState(id: string): ListState {
     const target = parsed.views.find((item) => item.id === id);
     const next = withView(list, id);
@@ -423,8 +425,28 @@
 
     {#if view === undefined}
       <p class="muted">{messages.list.viewMissing}</p>
-    {:else if view.type === 'table'}
-      <TableView {type} {view} {page} list={queryState} resolve={resolveTitle} numbering={collection} onSort={sortBy} onOpen={openDoc} />
+    {:else if view.type === 'table' || view.type === 'trace'}
+      {#if view.type === 'table'}
+        <TableView {type} {view} {page} list={queryState} resolve={resolveTitle} numbering={collection} onSort={sortBy} onOpen={openDoc} />
+      {:else if type !== null}
+        <!-- 追溯视图：根行是列表的一页，筛选、排序、分页同表格；空状态和分页也共用下面那两段。 -->
+        {#key view.id}
+          <TraceView
+            {type}
+            {view}
+            {page}
+            base={queryState}
+            collections={library?.collections ?? []}
+            {types}
+            version={dataVersion}
+            resolve={resolveTitle}
+            current={opened?.id ?? null}
+            onOpen={openDoc}
+            onSort={sortBy}
+            onResetSort={resetSort}
+          />
+        {/key}
+      {/if}
 
       {#if page !== null && page.items.length === 0}
         <div class="empty">

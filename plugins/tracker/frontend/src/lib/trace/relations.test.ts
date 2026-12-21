@@ -238,6 +238,29 @@ describe('where "show in table" leads', () => {
     ]);
   });
 
+  it('lands on the collection asked for when a group spans every collection of a type', () => {
+    // 追溯视图里一个关系一组：同一个类型有好几个集合时，入向说的是同一条关系，落在调用方要的那个集合上。
+    const spread: TraceGroup = {
+      ...downstream('tasks', task, 'guardian'),
+      inbound: [
+        { collection: 'tasks', type: 'task', field: 'guardian' },
+        { collection: 'tasks/archive', type: 'task', field: 'guardian' },
+      ],
+    };
+    expect(groupListState(spread, doc, types, 'tasks/archive')).toMatchObject({
+      collection: 'tasks/archive',
+      conditions: [{ field: 'guardian', values: ['T-0001'] }],
+    });
+    expect(groupListState(spread, doc, types, 'tasks')?.collection).toBe('tasks');
+    // 不在入向里的集合不行；入向说的是好几条关系时带不出条件。
+    expect(groupListState(spread, doc, types, 'notes')).toBeNull();
+    const several: TraceGroup = {
+      ...spread,
+      inbound: [...spread.inbound, { collection: 'notes', type: 'note', field: 'other' }],
+    };
+    expect(groupListState(several, doc, types, 'tasks')).toBeNull();
+  });
+
   it('follows the end of a two-way relation that holds the documents, and gives up when both do', () => {
     const ticket = type('ticket', 'Ticket', [
       field('relates', { type: 'ref', of: 'issue', label: 'Relates', trace: 'related' }),

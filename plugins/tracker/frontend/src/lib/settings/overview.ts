@@ -16,7 +16,18 @@ export interface OverviewProblem {
   params: Record<string, string>;
 }
 
-export type BoardHint = 'missing' | 'noEnum' | 'noType' | null;
+export type SnippetKind = 'kanban' | 'trace';
+
+// 没有片段的原因：类型里没有枚举字段（看板的分组列没有可用的字段）；类型没有连着别的关系（追溯视图里
+// 只展得开同名文件夹里的子项）；类型读不到。
+export type SnippetHint = 'noEnum' | 'noRelation' | 'noType';
+
+// 缺哪个视图时给的可复制 YAML。没有片段时只有一句说明。
+export interface OverviewSnippet {
+  kind: SnippetKind;
+  text: string | null;
+  hint: SnippetHint | null;
+}
 
 export interface OverviewCollection {
   name: string;
@@ -27,9 +38,7 @@ export interface OverviewCollection {
   configError: boolean;
   views: OverviewView[];
   issueCount: number;
-  // 缺看板且类型有枚举时给出可复制的 YAML；boardHint 说明为什么没有片段。
-  boardSnippet: string | null;
-  boardHint: BoardHint;
+  snippets: OverviewSnippet[];
 }
 
 export interface Overview {
@@ -54,12 +63,12 @@ function implementedViews(presentations: Presentations | null): ReadonlySet<stri
   return source.length > 0 ? new Set(source) : fallbackViews;
 }
 
-// 原始 views 里只要声明了 kanban（哪怕写坏了）就不给片段：那是修配置的事，不是补视图。
-function declaresKanban(collection: Collection): boolean {
+// 原始 views 里只要声明了这个类型（哪怕写坏了）就不给片段：那是修配置的事，不是补视图。
+function declares(collection: Collection, kind: string): boolean {
   return (
     Array.isArray(collection.views) &&
     (collection.views as unknown[]).some(
-      (item) => typeof item === 'object' && item !== null && (item as Record<string, unknown>).view === 'kanban',
+      (item) => typeof item === 'object' && item !== null && (item as Record<string, unknown>).view === kind,
     )
   );
 }
@@ -79,9 +88,32 @@ export function boardSnippet(type: TypeDef | null): string | null {
   ].join('\n');
 }
 
+// 追溯视图的配置只有 show 和 sort：展开哪些关系由类型决定，不用写。show 取第一个枚举字段，没有就不写。
+export function traceSnippet(type: TypeDef | null): string | null {
+  if (type === null) return null;
+  const state = type.fields.find((item) => item.type === 'enum');
+  return [
+    '  - view: trace',
+    '    id: trace',
+    '    name: { zh-CN: 追溯, en: Trace }',
+    ...(state === undefined ? [] : [`    show: [${state.name}]`]),
+    '    sort: { by: id, dir: asc }',
+  ].join('\n');
+}
+
+// 追溯视图里展得开一行，靠的是类型连着别的关系：自己有引用字段，或者别的类型有引用字段指向它。
+// 只靠同名文件夹里的子项也能展开，但那是树形视图已经覆盖了的层级，不值得为它多加一个视图。
+export function isLinked(type: TypeDef | null, types: TypeDef[]): boolean {
+  if (type === null) return false;
+  const isRef = (field: TypeDef['fields'][number]): boolean => field.type === 'ref' || field.type === 'refs';
+  if (type.fields.some(isRef)) return true;
+  return types.some((holder) => holder.fields.some((field) => isRef(field) && (field.of ?? holder.name) === type.name));
+}
+
 function buildCollection(
   collection: Collection,
   type: TypeDef | null,
+  types: TypeDef[] | null,
   typesAvailable: boolean,
   implemented: ReadonlySet<string>,
   lang: string,
@@ -97,13 +129,21 @@ function buildCollection(
     isDefault: view.id === collection.defaultView,
   }));
 
-  let boardSnippetText: string | null = null;
-  let boardHint: BoardHint = null;
-  if (typesAvailable && !declaresKanban(collection)) {
-    boardSnippetText = boardSnippet(type);
-    boardHint = boardSnippetText === null ? 'noEnum' : 'missing';
-  } else if (!typesAvailable && !declaresKanban(collection)) {
-    boardHint = 'noType';
+  const snippets: OverviewSnippet[] = [];
+  if (!declares(collection, 'kanban')) {
+    if (!typesAvailable) snippets.push({ kind: 'kanban', text: null, hint: 'noType' });
+    else {
+      const text = boardSnippet(type);
+      snippets.push({ kind: 'kanban', text, hint: text === null ? 'noEnum' : null });
+    }
+  }
+  // 呈现不提供追溯视图时不提它。
+  if (implemented.has('trace') && !declares(collection, 'trace')) {
+    if (!typesAvailable) snippets.push({ kind: 'trace', text: null, hint: 'noType' });
+    else {
+      const linked = isLinked(type, types ?? []);
+      snippets.push({ kind: 'trace', text: linked ? traceSnippet(type) : null, hint: linked ? null : 'noRelation' });
+    }
   }
 
   const problems: OverviewProblem[] = parsed.issues.map((issue) => ({
@@ -122,8 +162,7 @@ function buildCollection(
       configError: collection.configError,
       views,
       issueCount: parsed.issues.length,
-      boardSnippet: boardSnippetText,
-      boardHint,
+      snippets,
     },
     problems,
   };
@@ -143,7 +182,7 @@ export function buildOverview(
 
   for (const collection of library.collections) {
     const type = types?.find((item) => item.name === collection.type) ?? null;
-    const built = buildCollection(collection, type, typesAvailable, implemented, lang);
+    const built = buildCollection(collection, type, types, typesAvailable, implemented, lang);
     collections.push(built.row);
     problems.push(...built.problems);
     docCount += collection.docCount;

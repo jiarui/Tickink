@@ -106,4 +106,8 @@ struct RelationTrace {
     std::vector<TraceCycle> cycles;
 };
 
+// 整条关系里，文件夹里的层级也当成一条关系来取：子项放在和上级同名的文件夹里，读成上级 → 子项。
+// 它不落在任何字段上，所以用一个字段名里用不了的记号；单篇追溯里子项那一组的键（down:@children）也是它。
+inline constexpr char kChildrenRelation[] = "@children";
+
 }  // namespace tickink

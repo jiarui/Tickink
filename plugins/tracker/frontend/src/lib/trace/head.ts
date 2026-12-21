@@ -1,0 +1,75 @@
+// 追溯的组头上有什么：组叫什么、方向标记、分布和判断怎么画、“在表格中查看”落到哪。文档下的面板和集合上的
+// 追溯视图共用这一份。纯逻辑，不认识 Svelte。
+import type { Collection, TraceGroup, TraceSide, TypeDef } from '../api/types';
+import type { Messages } from '../i18n/messages/zh-CN';
+import { collectionHref } from '../router/route';
+import { buildSearch } from '../state/listState';
+import { implementedViews, parseViews, tableViewOf } from '../views/config';
+import { blockedOf, countOf, cycleOf, distributionOf, isUncovered, progressOf } from './judgments';
+import { definitionsOf, groupListState, tableCollectionsOf, tableSideOf, type GroupDefs, type TraceNode } from './relations';
+
+type Trace = Messages['doc']['trace'];
+
+// 组的名字：列的文档的类型 · 关系所在的字段。文件夹里的上级和子项没有字段。
+export function groupTitle(group: TraceGroup, defs: GroupDefs, trace: Trace): string {
+  if (group.kind === 'children') return trace.children;
+  if (group.kind === 'parent') return trace.parent;
+  return trace.group(defs.target?.label ?? group.targetType, defs.field?.label ?? group.field);
+}
+
+// 组头的方向标记：上游 ↑、相关 ↔、下游不带（它是顺着读的方向，多数行都是它）。
+// 上游和下游的组常常同名（任务的依赖两头都叫“任务 · 依赖”），隔着几屏就看不出是哪一头。
+export function markOf(side: TraceSide): string {
+  return side === 'upstream' ? '↑' : side === 'related' ? '↔' : '';
+}
+
+export interface HeadView {
+  values: { value: string; label: string; hits: number }[];
+  progress: string;
+  uncovered: boolean;
+  blocked: number;
+  cycle: string;
+}
+
+// 组头的分布、进展和判断。
+export function headOf(group: TraceGroup, defs: GroupDefs, trace: Trace): HeadView {
+  const dist = distributionOf(defs.target);
+  const progress = progressOf(defs.target, group);
+  const pending = blockedOf(group, defs.field, defs.target);
+  const cycle = cycleOf(group, defs.field);
+  return {
+    values: (dist?.values ?? []).map((value) => ({
+      value,
+      label: dist?.labels?.[value] ?? value,
+      hits: countOf(group.distribution, value),
+    })),
+    // 空的组没有进展可说（0/0 只是噪音）。
+    progress: progress === undefined || group.total === 0 ? '' : trace.progress(progress.done, progress.total),
+    uncovered: isUncovered(group, defs.field),
+    blocked: pending ?? 0,
+    cycle: cycle === undefined ? '' : trace.depCycle(cycle.members),
+  };
+}
+
+// “在表格中查看”：落到这一组的集合里第一个有表格视图的，带上这一组的条件。两头都读的相关两头都有文档时
+// 带不出条件，不给。
+export function tableHref(
+  group: TraceGroup,
+  node: TraceNode,
+  types: TypeDef[],
+  collections: Pick<Collection, 'name' | 'views'>[],
+  lang: string,
+): string | undefined {
+  const side = tableSideOf(group);
+  if (side === null) return undefined;
+  const target = definitionsOf(group, types).target;
+  for (const name of tableCollectionsOf(group, side)) {
+    const views = collections.find((item) => item.name === name)?.views;
+    const tableId = tableViewOf(parseViews(views, target, implementedViews, lang).views)?.id;
+    if (tableId === undefined) continue;
+    const state = groupListState(group, node, types, name, side);
+    if (state === null) return undefined;
+    return collectionHref(buildSearch({ ...state, view: tableId }));
+  }
+  return undefined;
+}

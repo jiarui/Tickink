@@ -9,7 +9,9 @@ import type {
   LibraryInfo,
   PageResult,
   Presentations,
+  RelationTrace,
   Rendered,
+  TraceRow,
   TypeDef,
 } from './types';
 import { buildQuery as listQuery, type ListState } from '../state/listState';
@@ -96,6 +98,29 @@ export function fetchDoc(id: string, lang: string, refresh: boolean, signal?: Ab
 // 界面按类型自己排，所以不要语言。
 export function fetchTrace(id: string, refresh: boolean, signal?: AbortSignal): Promise<DocumentTrace> {
   return getJson<DocumentTrace>('/api/doc/trace' + queryString({ id, refresh: refresh ? '1' : undefined }), { signal });
+}
+
+// 整条关系：谁指向谁，按被指向的文档分组，带持有方的编号。追溯视图每碰到一条关系取一次。by 给了就带持有方
+// 按那个枚举字段的分布；cycles 只对 depends 的关系有用。行不带显示名，不要语言。
+export function fetchRelation(
+  relation: string,
+  options: { by?: string; cycles?: boolean },
+  refresh: boolean,
+  signal?: AbortSignal,
+): Promise<RelationTrace> {
+  return getJson<RelationTrace>(
+    '/api/trace' +
+      queryString({ relation, by: options.by, cycles: options.cycles ? '1' : undefined, refresh: refresh ? '1' : undefined }),
+    { signal },
+  );
+}
+
+// 按编号取追溯里的行：顺序照请求，找不到的编号不在里面。一次最多 500 个编号。
+export function fetchTraceRows(ids: string[], refresh: boolean, signal?: AbortSignal): Promise<TraceRow[]> {
+  const params = new URLSearchParams();
+  for (const id of ids) params.append('id', id);
+  if (refresh) params.set('refresh', '1');
+  return getJson<{ items: TraceRow[] }>('/api/trace/rows?' + params.toString(), { signal }).then((body) => body.items);
 }
 
 // 新建和保存的响应不带正文和原始文件（DocSummary）：这里只用到新的 rev、issues 和托管字段，

@@ -161,10 +161,15 @@ public:
     DocumentTrace trace(const DocId& id, int pageSize, bool refresh);
     // 整条关系（一个类型的一个引用字段）：谁指向谁，按被指向的文档分组，带持有方的编号；另有字段没设置的文档和
     // 指向不存在编号的引用。by 是那个类型的一个枚举字段时，每组再带持有方按它的分布。
+    // field 也可以是文件夹里的层级（kChildrenRelation）：在这个类型的每个集合里各自算，按上级分组，持有方是子项；
+    // 上级不在同一个集合里的文档进 missing。没有上级的文档不算没设置。
     // withCycles 只对 trace: depends 的关系有用：一并找出依赖成环；别的关系上不给环，也不报错。
     // 类型不存在抛 TYPE_NOT_FOUND；字段不存在或者不是引用字段、by 不是枚举字段抛 BAD_REQUEST。
     RelationTrace relation(const std::string& type, const std::string& field, const std::optional<std::string>& by,
                            bool withCycles, bool refresh);
+    // 按编号取追溯里的行，顺序照请求；找不到的编号不在结果里。追溯视图展开一行时取要画的那几十行：
+    // 整条关系只给编号，行另取，关系响应里就不用每一行都带一遍。
+    std::vector<TraceRow> traceRows(const std::vector<DocId>& ids, bool refresh);
 
     // 新建：分配编号、写字段默认值和正文，用独占创建落盘。
     // body 给了就整篇用它做正文，没给才取类型的 bodyTemplate。正文不是合法的 UTF-8 抛 ENCODING_ERROR。

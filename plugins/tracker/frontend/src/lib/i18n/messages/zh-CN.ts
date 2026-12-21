@@ -138,6 +138,8 @@ export const zhCN = {
       missing: '找不到这篇文档',
       create: (type: string) => `新建${type}`,
       createChild: '新建子项',
+      // 集合上的追溯视图：排序菜单那一列操作的名字。
+      actions: '追溯的操作',
     },
     confirmDelete: '删除',
     cancel: '取消',
@@ -253,9 +255,13 @@ export const zhCN = {
     snippet: {
       missing: '缺少看板视图',
       copy: '复制看板配置片段',
+      traceMissing: '缺少追溯视图',
+      traceCopy: '复制追溯视图配置片段',
       copied: '已复制',
       where: '粘到 <集合>/collection.yaml 的 views: 列表末尾，缩进两个空格。',
       noEnum: '这个类型的字段里没有枚举，看板的分组列没有可用的字段。',
+      // 类型没有连着别的关系：追溯视图只能展开同名文件夹里的子项，不值得多加一个视图。
+      noRelation: '这个类型没有连着别的关系，追溯视图里只能展开同名文件夹里的子项；层级看树形视图就够了。',
       failed: '复制失败，请手动选中下面的文本复制。',
     },
     presentation: {

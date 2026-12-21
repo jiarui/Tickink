@@ -53,11 +53,18 @@ export interface TreeView extends ViewBase {
   show: string[];
 }
 
-export type ViewConfig = TableView | KanbanView | TreeView;
+// 追溯视图：行是集合里的文档，展开一行是它的各组（上游、下游、相关），每一篇都能再展开。声明的关系
+// 全部可展开，不需要额外的配置；show 同树形视图。
+export interface TraceView extends ViewBase {
+  type: 'trace';
+  show: string[];
+}
+
+export type ViewConfig = TableView | KanbanView | TreeView | TraceView;
 
 // 这个呈现已经实现的视图类型。集合页解析视图配置、设置页检查配置、别处要在某个集合里找表格视图时都用它；
 // 清单里声明的也是这一份。
-export const implementedViews: ReadonlySet<string> = new Set(['table', 'kanban', 'tree']);
+export const implementedViews: ReadonlySet<string> = new Set(['table', 'kanban', 'tree', 'trace']);
 
 export interface ViewIssue {
   code: string;
@@ -275,6 +282,11 @@ function parseTree(item: Record<string, unknown>, head: ViewHead, type: TypeDef 
   return { type: 'tree', ...head, show: parseShow(item, head, type, issues) };
 }
 
+// 追溯视图的配置和树形视图的一样：只有 show 和 sort，认不得的 show 字段也只报不丢视图。
+function parseTrace(item: Record<string, unknown>, head: ViewHead, type: TypeDef | null, issues: ViewIssue[]): TraceView {
+  return { type: 'trace', ...head, show: parseShow(item, head, type, issues) };
+}
+
 function parseKanban(
   item: Record<string, unknown>,
   head: ViewHead,
@@ -368,6 +380,8 @@ export function parseViews(
       if (kanban !== null) views.push(kanban);
     } else if (viewType === 'tree') {
       views.push(parseTree(item, head, type, issues));
+    } else if (viewType === 'trace') {
+      views.push(parseTrace(item, head, type, issues));
     } else {
       const table = parseTable(item, head, type, issues);
       if (table !== null) views.push(table);

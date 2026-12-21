@@ -4,28 +4,25 @@
   import { errorText, i18n } from '../lib/i18n/index.svelte';
   import { formatCount } from '../lib/format/format';
   import { refresh } from '../lib/state/refresh.svelte';
-  import { buildSearch } from '../lib/state/listState';
-  import { collectionHref, docHref } from '../lib/router/route';
+  import { docHref } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
-  import { implementedViews, parseViews, tableViewOf } from '../lib/views/config';
   import { refOptions } from '../lib/refs/options.svelte';
   import { buildContextInitial, type ContextSource } from '../lib/refs/context';
   import type { QuickTarget } from '../lib/refs/quickCreate';
   import type { CreateTarget } from '../lib/state/draft';
   import { createTracePanel } from '../lib/trace/panel.svelte';
-  import { blockedOf, countOf, cycleOf, distributionOf, isUncovered, progressOf } from '../lib/trace/judgments';
+  import { distributionOf } from '../lib/trace/judgments';
+  import { tableHref } from '../lib/trace/head';
   import {
     definitionsOf,
     draftTargetOf,
-    groupListState,
     quickTargetOf,
-    tableCollectionsOf,
-    tableSideOf,
     type GroupDefs,
     type TraceNode,
   } from '../lib/trace/relations';
   import { traceRows } from '../lib/trace/rows';
   import CreateDialog from './CreateDialog.svelte';
+  import TraceGroupHead from './TraceGroupHead.svelte';
 
   let {
     doc,
@@ -99,31 +96,6 @@
     return side === 'upstream' ? trace.upstream : side === 'downstream' ? trace.downstream : trace.related;
   }
 
-  // 组的名字：列的文档的类型 · 关系所在的字段。文件夹里的上级和子项没有字段。
-  function groupTitle(group: TraceGroup, defs: GroupDefs): string {
-    const trace = messages.doc.trace;
-    if (group.kind === 'children') return trace.children;
-    if (group.kind === 'parent') return trace.parent;
-    return trace.group(defs.target?.label ?? group.targetType, defs.field?.label ?? group.field);
-  }
-
-  // “在表格中查看”：落到这一组的集合里第一个有表格视图的，带上这一组的条件。两头都读的相关两头都有文档时
-  // 带不出条件，不给。
-  function tableHref(group: TraceGroup, node: TraceNode): string | undefined {
-    const side = tableSideOf(group);
-    if (side === null) return undefined;
-    const target = definitionsOf(group, types).target;
-    for (const name of tableCollectionsOf(group, side)) {
-      const views = collections.find((item) => item.name === name)?.views;
-      const tableId = tableViewOf(parseViews(views, target, implementedViews, i18n.lang).views)?.id;
-      if (tableId === undefined) continue;
-      const state = groupListState(group, node, types, name, side);
-      if (state === null) return undefined;
-      return collectionHref(buildSearch({ ...state, view: tableId }));
-    }
-    return undefined;
-  }
-
   function openTable(event: MouseEvent, href: string): void {
     event.preventDefault();
     void router.navigate(href);
@@ -187,33 +159,6 @@
     onRefCreated?.();
   }
 
-  // 组头的分布、进展和判断。
-  function viewOf(group: TraceGroup, defs: GroupDefs): {
-    values: { value: string; label: string; hits: number }[];
-    progress: string;
-    uncovered: boolean;
-    blocked: number;
-    cycle: string;
-  } {
-    const dist = distributionOf(defs.target);
-    const progress = progressOf(defs.target, group);
-    const pending = blockedOf(group, defs.field, defs.target);
-    const cycle = cycleOf(group, defs.field);
-    return {
-      values: (dist?.values ?? []).map((value) => ({
-        value,
-        label: dist?.labels?.[value] ?? value,
-        hits: countOf(group.distribution, value),
-      })),
-      // 空的组没有进展可说（0/0 只是噪音）。
-      progress:
-        progress === undefined || group.total === 0 ? '' : messages.doc.trace.progress(progress.done, progress.total),
-      uncovered: isUncovered(group, defs.field),
-      blocked: pending ?? 0,
-      cycle: cycle === undefined ? '' : messages.doc.trace.depCycle(cycle.members),
-    };
-  }
-
   // 行上的状态：列的文档的类型里第一个枚举字段的值。行里带的是取值本身，显示名在这里按类型排。
   function stateOf(node: TraceRow, defs: GroupDefs): string {
     const dist = distributionOf(defs.target);
@@ -232,44 +177,9 @@
             <div class="trace-side">{sideText(row.side)}</div>
           {:else if row.kind === 'group'}
             {@const defs = definitionsOf(row.group, types)}
-            {@const view = viewOf(row.group, defs)}
-            {@const href = tableHref(row.group, row.node)}
             {@const quickTarget = quickTargetFor(row.group, row.node)}
             {@const draftable = isDraftable(row.group, row.node)}
-            <div class="trace-group">
-              <span class="trace-group-name">{groupTitle(row.group, defs)}</span>
-              <span class="badge">{formatCount(row.group.total, i18n.lang)}</span>
-              {#each view.values as entry (entry.value)}
-                {#if entry.hits > 0}
-                  <span class="badge enum">{entry.label} {formatCount(entry.hits, i18n.lang)}</span>
-                {/if}
-              {/each}
-              <!-- 未覆盖的组是空的，没有进展可画：说明它没有被谁落实。 -->
-              {#if view.uncovered}
-                <span class="badge warn">
-                  {messages.doc.trace.uncovered(defs.target?.label ?? row.group.targetType)}
-                </span>
-              {:else if view.progress !== ''}
-                <span class="badge trace-progress">{view.progress}</span>
-              {/if}
-              {#if view.blocked > 0}
-                <span class="badge danger">
-                  {messages.doc.trace.blocked(defs.field?.label ?? '', view.blocked)}
-                </span>
-              {/if}
-              <!-- 依赖成环：这一篇在环上，列出环上的文档。和行上的“循环”不是一回事。 -->
-              {#if view.cycle !== ''}
-                <span class="badge danger trace-dep-cycle">{view.cycle}</span>
-              {/if}
-              <span class="trace-space"></span>
-              <!-- “在表格中查看”是切到那个集合的入口，只要那个集合有表格视图就给；超过一页时前面写明还有多少篇。 -->
-              {#if row.group.total > 0 && href !== undefined}
-                <a href={href} onclick={(event) => openTable(event, href)}>
-                  {row.group.total > row.group.items.length
-                    ? `${messages.board.more(formatCount(row.group.total - row.group.items.length, i18n.lang))} · ${messages.board.showInTable}`
-                    : messages.board.showInTable}
-                </a>
-              {/if}
+            <TraceGroupHead group={row.group} node={row.node} {types} {collections}>
               {#if quickTarget !== null}
                 <button
                   type="button"
@@ -285,7 +195,7 @@
                     : messages.doc.trace.create(defs.target?.label ?? '')}
                 </button>
               {/if}
-            </div>
+            </TraceGroupHead>
           {:else if row.kind === 'doc'}
             {@const state = stateOf(row.node, definitionsOf(row.group, types))}
             {@const title = row.node.title || messages.doc.noTitle}
@@ -328,7 +238,7 @@
               <span class="trace-missing-text">{messages.doc.trace.missing}</span>
             </div>
           {:else if row.kind === 'more'}
-            {@const href = tableHref(row.group, row.node)}
+            {@const href = tableHref(row.group, row.node, types, collections, i18n.lang)}
             <p class="trace-note">
               {messages.board.more(formatCount(row.more, i18n.lang))}
               {#if href !== undefined}

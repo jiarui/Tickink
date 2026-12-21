@@ -30,3 +30,9 @@ views:
     colors: { draft: neutral, reviewing: warn, accepted: accent, released: ok, rejected: danger }
     show: [priority, milestone, requester]
     sort: { by: priority, dir: desc }
+  # 追溯视图：行是需求，展开一行是它的上游（项目、目标版本）、落实它的任务和同名文件夹里的子项，每一篇都能再展开。
+  - view: trace
+    id: trace
+    name: { zh-CN: 追溯, en: Trace }
+    show: [state, priority]
+    sort: { by: id, dir: asc }

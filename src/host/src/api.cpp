@@ -559,6 +559,21 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
                      toJson(library.relation(relation.substr(0, dot), relation.substr(dot + 1),
                                               by.empty() ? std::nullopt : std::optional<std::string>(by),
                                               req.get_param_value("cycles") == "1", refresh)));
+        } else if (path == "/api/trace/rows") {
+            // id 可以重复出现。行不带显示名，不要语言。
+            std::vector<DocId> ids;
+            for (const auto& [key, value] : req.params) {
+                if (key != "id" || value.empty()) continue;
+                requireUtf8(value, "id");
+                ids.push_back(value);
+            }
+            if (ids.empty()) throwError(errors::kBadRequest, "'id' is required", {{"param", "id"}});
+            if (ids.size() > static_cast<std::size_t>(kMaxPageSize)) {
+                throwError(errors::kBadRequest,
+                           std::string("'id' may be repeated at most ") + std::to_string(kMaxPageSize) + " times",
+                           {{"param", "id"}});
+            }
+            sendJson(res, 200, toJson(library.traceRows(ids, refresh)));
         } else {
             throwError(errors::kNotFound, "there is no such endpoint: " + path);
         }

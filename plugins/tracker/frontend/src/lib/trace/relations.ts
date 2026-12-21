@@ -1,6 +1,6 @@
 // 追溯面板上对一组能做的事：组头怎么称呼、“新建”建到哪儿、“在表格中查看”带什么条件。
 // 组的构成由引擎算好送来（GET /api/doc/trace），这里不重复那套规则。纯逻辑，不认识 Svelte 和消息表。
-import type { Collection, FieldDef, TraceGroup, TraceInbound, TypeDef } from '../api/types';
+import type { Collection, FieldDef, TraceGroup, TypeDef } from '../api/types';
 import { quickCreateTarget, type QuickTarget } from '../refs/quickCreate';
 import { collectionsOfType } from '../refs/titles';
 import type { CreateTarget } from '../state/draft';
@@ -130,7 +130,12 @@ export function groupListState(
   if (side === 'ids') {
     return { collection, ...rest(), conditions: [condition('id', group.ids?.slice(0, tableIdLimit) ?? [])] };
   }
-  const single: TraceInbound | undefined = group.inbound.length === 1 ? group.inbound[0] : undefined;
+  // 入向的各项说的是同一条关系时（追溯视图里一个关系一组，同一个类型有好几个集合时入向就有好几项），落在
+  // 调用方要的那个集合上；说的是好几条关系（两头都读的相关并了好几个字段）就带不出条件。
+  const first = group.inbound[0];
+  const sameRelation =
+    first !== undefined && group.inbound.every((entry) => entry.type === first.type && entry.field === first.field);
+  const single = sameRelation ? group.inbound.find((entry) => entry.collection === collection) : undefined;
   if (single === undefined || single.field === '') return null;
   const field = types.find((item) => item.name === single.type)?.fields.find((item) => item.name === single.field);
   if (field?.type !== 'ref') return null;

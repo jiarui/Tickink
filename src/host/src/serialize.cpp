@@ -51,6 +51,12 @@ nlohmann::json toJson(const TraceRow& row) {
     };
 }
 
+nlohmann::json toJson(const std::vector<TraceRow>& rows) {
+    nlohmann::json items = nlohmann::json::array();
+    for (const TraceRow& row : rows) items.push_back(toJson(row));
+    return {{"items", std::move(items)}};
+}
+
 nlohmann::json toJson(const DocumentTrace& trace) {
     nlohmann::json groups = nlohmann::json::array();
     for (const TraceGroup& group : trace.groups) {

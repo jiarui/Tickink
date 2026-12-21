@@ -143,6 +143,44 @@ describe('view configuration', () => {
     expect(parseViews([{ view: 'tree', id: 'tree' }], type, implemented, 'en').issues[0].code).toBe('VIEW_UNKNOWN_TYPE');
   });
 
+  it('reads a trace view like a tree view: show and sort, unknown show fields only reported', () => {
+    const withTrace = new Set([...implemented, 'trace']);
+    const bare = parseViews([{ view: 'trace', id: 'trace' }], type, withTrace, 'en');
+    expect(bare.issues).toEqual([]);
+    expect(bare.views[0]).toEqual({ type: 'trace', id: 'trace', name: 'trace', sort: [], show: [] });
+
+    const parsed = parseViews(
+      [
+        {
+          view: 'trace',
+          id: 'trace',
+          name: { 'zh-CN': '追溯', en: 'Trace' },
+          show: ['state', 'nope', 'state'],
+          sort: { by: 'id', dir: 'asc' },
+        },
+      ],
+      type,
+      withTrace,
+      'zh-CN',
+    );
+    expect(parsed.views[0]).toEqual({
+      type: 'trace',
+      id: 'trace',
+      name: '追溯',
+      sort: [{ field: 'id', descending: false }],
+      show: ['state'],
+    });
+    expect(parsed.issues).toEqual([{ code: 'VIEW_SHOW_UNKNOWN', params: { id: 'trace', field: 'nope' } }]);
+    // 没有实现追溯视图的呈现不认它，也不会把它当成表格。
+    expect(parseViews([{ view: 'trace', id: 'trace' }], type, new Set(['table']), 'en').issues[0].code).toBe(
+      'VIEW_UNKNOWN_TYPE',
+    );
+    // 排序的规则同别的视图：引用列表不让排。
+    expect(
+      parseViews([{ view: 'trace', id: 'trace', sort: { by: 'depends' } }], type, withTrace, 'en').issues[0]?.code,
+    ).toBe('VIEW_SORT_INVALID');
+  });
+
   it('falls back to the first view when defaultView is missing', () => {
     const views: ViewConfig[] = [
       { id: 'list', type: 'table', name: 'List', columns: ['id'], sort: [] },

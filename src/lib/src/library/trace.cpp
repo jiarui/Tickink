@@ -583,8 +583,10 @@ RelationTrace Library::relation(const std::string& typeName, const std::string& 
     if (type == nullptr) {
         throwError(errors::kTypeNotFound, "type does not exist: " + typeName, {{"type", typeName}});
     }
-    const FieldDef* field = type->field(fieldName);
-    if (field == nullptr || !isRef(*field)) {
+    // 文件夹里的层级也是一条关系：不落在字段上，按上级分组、持有方是子项，输出的形状和字段的关系一样。
+    const bool children = fieldName == kChildrenRelation;
+    const FieldDef* field = children ? nullptr : type->field(fieldName);
+    if (!children && (field == nullptr || !isRef(*field))) {
         throwError(errors::kBadRequest, "'" + fieldName + "' is not a reference field of type '" + typeName + "'",
                    {{"type", typeName}, {"field", fieldName}});
     }
@@ -600,16 +602,30 @@ RelationTrace Library::relation(const std::string& typeName, const std::string& 
     RelationTrace out;
     out.type = typeName;
     out.field = fieldName;
-    out.list = field->type == FieldType::Refs;
-    out.targetType = targetOf(*field, *type);
-    out.trace = field->trace;
+    out.list = children || field->type == FieldType::Refs;
+    out.targetType = children ? typeName : targetOf(*field, *type);
+    if (field != nullptr) out.trace = field->trace;
 
     // 被指向的文档 → 持有方。键是文档在快照里的下标：按它排就是按集合、编号排。
     std::map<std::size_t, std::vector<std::size_t>> holders;
     for (const std::string& name : collectionsOfType(skeleton, typeName)) {
         const auto [begin, end] = state->collectionRange(name);
+        const CollectionDef* collection = skeleton.collection(name);
         for (std::size_t i = begin; i < end; ++i) {
             const DocumentData& doc = *state->docs[i];
+            if (children) {
+                // 子项只认自己所在的集合：文件夹在哪个集合里，上级就到哪个集合里找，和单篇追溯一样。
+                const std::optional<std::string> parent =
+                    collection != nullptr ? parentOf(doc, *collection) : std::nullopt;
+                if (!parent) continue;
+                const auto hit = skeleton.byId.find(*parent);
+                if (hit == skeleton.byId.end() || state->docs[hit->second]->collection != doc.collection) {
+                    out.missing.push_back(RelationTrace::Missing{doc.id, *parent});
+                    continue;
+                }
+                holders[hit->second].push_back(i);
+                continue;
+            }
             const std::vector<std::string> ids = idsOf(doc.find(fieldName));
             if (ids.empty()) {
                 out.unset.push_back(doc.id);
@@ -639,7 +655,23 @@ RelationTrace Library::relation(const std::string& typeName, const std::string& 
         out.groups.push_back(std::move(group));
     }
     // 不是 depends 的关系上要环不给，也不报错。
-    if (withCycles && field->trace == Trace::Depends) out.cycles = cyclesOf(*state, *type, *field, nullptr);
+    if (withCycles && field != nullptr && field->trace == Trace::Depends) out.cycles = cyclesOf(*state, *type, *field, nullptr);
+    return out;
+}
+
+std::vector<TraceRow> Library::traceRows(const std::vector<DocId>& ids, bool refresh) {
+    const std::shared_ptr<const LibraryState> state = fresh(refresh);
+    const LibrarySkeleton& skeleton = *state->skeleton;
+    const Reach reach = reachOf(skeleton);
+    std::vector<TraceRow> out;
+    out.reserve(ids.size());
+    for (const DocId& id : ids) {
+        // 找不到的编号不在结果里：编号多半来自先前取的整条关系，那一篇可能已经删了，界面画成找不到。
+        const auto hit = skeleton.byId.find(id);
+        if (hit == skeleton.byId.end()) continue;
+        const DocumentData& doc = *state->docs[hit->second];
+        out.push_back(rowOf(doc, firstEnum(skeleton.type(doc.typeName)), reach));
+    }
     return out;
 }
 

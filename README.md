@@ -55,7 +55,7 @@ my-library/
 ├─ milestones/              里程碑集合
 │  ├─ collection.yaml
 │  └─ M-0001.md
-├─ requirements/            需求集合：树、列表和看板
+├─ requirements/            需求集合：树、列表、看板和追溯
 │  ├─ collection.yaml       编号方式写在配置里：REQ 加各级文件夹加三位序号
 │  ├─ REQ-001.md
 │  ├─ SYS/
@@ -64,7 +64,7 @@ my-library/
 │  │        └─ REQ-SYS-SW-SECURITY-001.md
 │  └─ REQ-001/              REQ-001 的子需求放在和它同名的文件夹里
 │     └─ REQ-001-002.md
-├─ projects/                项目集合：列表、看板和树
+├─ projects/                项目集合：列表、看板、树和追溯（以项目为根，一路展开到任务）
 │  ├─ collection.yaml
 │  └─ P-0001.md
 ├─ files/                   附件

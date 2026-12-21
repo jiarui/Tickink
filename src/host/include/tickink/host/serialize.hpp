@@ -29,6 +29,8 @@ nlohmann::json toJson(const DocumentData& doc, const TypeDef* type, std::string_
 nlohmann::json toJson(const LibraryInfo& library, std::string_view lang);
 // 追溯：一篇文档的各组，和整条关系。行是紧凑的，不带字段和问题。
 nlohmann::json toJson(const TraceRow& row);
+// 按编号取的一批行，{"items": […]}：不分页，顺序照请求，找不到的编号不在里面。
+nlohmann::json toJson(const std::vector<TraceRow>& rows);
 nlohmann::json toJson(const DocumentTrace& trace);
 nlohmann::json toJson(const RelationTrace& trace);
 

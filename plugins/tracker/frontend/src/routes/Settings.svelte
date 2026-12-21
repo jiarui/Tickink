@@ -82,19 +82,20 @@
     void router.navigate(collectionHref('?col=' + encodeURIComponent(name)));
   }
 
-  async function copySnippet(event: MouseEvent, collection: string, snippet: string): Promise<void> {
+  // key 认的是哪一段片段（集合加序号）：同一个集合可能有好几段，复制成功的提示要落在点的那一段上。
+  async function copySnippet(event: MouseEvent, key: string, snippet: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(snippet);
-      copiedFor = collection;
+      copiedFor = key;
       copyFailedFor = '';
       window.setTimeout(() => {
-        if (copiedFor === collection) copiedFor = '';
+        if (copiedFor === key) copiedFor = '';
       }, 3000);
     } catch {
-      // 权限被拒时退回到选中本行的文本，让用户自己按 Ctrl+C。
-      copyFailedFor = collection;
+      // 权限被拒时退回到选中本行的文本，让用户自己按 Ctrl+C。点的那一段自己就带着文本框。
+      copyFailedFor = key;
       const row = (event.currentTarget as HTMLElement).closest('tr');
-      const area = row?.nextElementSibling?.querySelector('textarea') as HTMLTextAreaElement | null;
+      const area = row?.querySelector('textarea') as HTMLTextAreaElement | null;
       requestAnimationFrame(() => {
         area?.focus();
         area?.select();
@@ -180,27 +181,43 @@
                   </td>
                   <td data-label={messages.settings.collections.problems}>{row.issueCount > 0 ? formatCount(row.issueCount, i18n.lang) : '—'}</td>
                 </tr>
-                {#if row.boardSnippet !== null || row.boardHint !== null}
+                <!-- 缺哪个视图就给哪一段可复制的配置；同一个集合最多两段（看板、追溯）。 -->
+                {#each row.snippets as snippet, index (snippet.kind)}
+                  {@const key = `${row.name}:${index}`}
                   <tr class="snippet-row">
                     <td colspan="6">
                       <div class="snippet">
-                        <strong>{messages.settings.snippet.missing}</strong>
-                        {#if row.boardSnippet !== null}
-                          <button type="button" class="button ghost" onclick={(event) => void copySnippet(event, row.name, row.boardSnippet ?? '')}>
-                            {copiedFor === row.name ? messages.settings.snippet.copied : messages.settings.snippet.copy}
+                        <strong>
+                          {snippet.kind === 'kanban' ? messages.settings.snippet.missing : messages.settings.snippet.traceMissing}
+                        </strong>
+                        {#if snippet.text !== null}
+                          <button
+                            type="button"
+                            class="button ghost"
+                            onclick={(event) => void copySnippet(event, key, snippet.text ?? '')}
+                          >
+                            {#if copiedFor === key}
+                              {messages.settings.snippet.copied}
+                            {:else if snippet.kind === 'kanban'}
+                              {messages.settings.snippet.copy}
+                            {:else}
+                              {messages.settings.snippet.traceCopy}
+                            {/if}
                           </button>
                           <p class="muted">{messages.settings.snippet.where}</p>
-                          <textarea class="snippet-text mono" readonly rows="5" value={row.boardSnippet}></textarea>
-                          {#if copyFailedFor === row.name}<p class="snippet-error">{messages.settings.snippet.failed}</p>{/if}
-                        {:else if row.boardHint === 'noEnum'}
+                          <textarea class="snippet-text mono" readonly rows="5" value={snippet.text}></textarea>
+                          {#if copyFailedFor === key}<p class="snippet-error">{messages.settings.snippet.failed}</p>{/if}
+                        {:else if snippet.hint === 'noEnum'}
                           <p class="muted">{messages.settings.snippet.noEnum}</p>
-                        {:else if row.boardHint === 'noType'}
+                        {:else if snippet.hint === 'noRelation'}
+                          <p class="muted">{messages.settings.snippet.noRelation}</p>
+                        {:else if snippet.hint === 'noType'}
                           <p class="muted">{messages.settings.viewProblems.typesUnavailable}</p>
                         {/if}
                       </div>
                     </td>
                   </tr>
-                {/if}
+                {/each}
               {/each}
             </tbody>
           </table>

@@ -675,6 +675,99 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
     serving.join();
 }
 
+TEST_CASE("trace rows come by id, and the folder hierarchy is one relation") {
+    test::TempDir dir;
+    dir.write("types/task.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [todo, done], done: [done] }\n");
+    dir.write("tasks/collection.yaml",
+              std::string("type: task\nidPrefix: T\n") +
+                  "views:\n  - view: table\n    id: list\n    name: { zh-CN: 列表, en: List }\n    columns: [id, title]\n");
+    const auto task = [](const char* id, const char* fields) {
+        return std::string("---\ntype: task\ntitle: ") + id + '\n' + fields + "---\n";
+    };
+    dir.write("tasks/T-0001.md", task("T-0001", "state: done\n"));
+    dir.write("tasks/T-0001/T-0002.md", task("T-0002", "state: todo\n"));
+    // 以一个不存在的编号命名的文件夹：里面的文档缺上级。
+    dir.write("tasks/T-0042/T-0003.md", task("T-0003", ""));
+    Library library(dir.path);
+    PluginSet plugins;
+    HttpServer server(library, plugins);
+    const int port = server.raw().bind_to_any_port("127.0.0.1");
+    REQUIRE(port > 0);
+    server.setPort(port);
+    std::thread serving([&server] { server.raw().listen_after_bind(); });
+
+    httplib::Client client("127.0.0.1", port);
+    client.set_connection_timeout(std::chrono::milliseconds(2000));
+    for (int i = 0; i < 100 && !client.Get("/api/ping"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+
+    const auto get = [&](const std::string& path) { return client.Get(path); };
+    const auto json = [](const httplib::Result& res) { return nlohmann::json::parse(res->body); };
+    const auto code = [&](const httplib::Result& res) { return json(res)["code"].get<std::string>(); };
+
+    SECTION("rows by id: in the order asked, ids that are not there left out") {
+        const httplib::Result rows = get("/api/trace/rows?id=T-0003&id=T-0099&id=T-0001");
+        REQUIRE(rows);
+        CHECK(rows->status == 200);
+        const nlohmann::json body = json(rows);
+        REQUIRE(body.size() == 1);
+        REQUIRE(body["items"].size() == 2);
+        CHECK(body["items"][0]["id"] == "T-0003");
+        CHECK(body["items"][0]["folder"] == "T-0042");
+        CHECK(body["items"][0]["state"] == "");
+        CHECK(body["items"][1]["id"] == "T-0001");
+        CHECK(body["items"][1]["title"] == "T-0001");
+        CHECK(body["items"][1]["folder"] == "");
+        CHECK(body["items"][1]["state"] == "done");
+        // 行是紧凑的，和单篇追溯里的行一样是这八项。
+        CHECK(body["items"][1].size() == 8);
+
+        CHECK(get("/api/trace/rows")->status == 400);
+        CHECK(code(get("/api/trace/rows")) == errors::kBadRequest);
+        CHECK(get("/api/trace/rows?id=")->status == 400);
+        std::string many = "/api/trace/rows?";
+        for (int i = 0; i < 501; ++i) many += "id=T-" + std::to_string(i) + '&';
+        CHECK(get(many)->status == 400);
+        CHECK(code(get(many)) == errors::kBadRequest);
+    }
+
+    SECTION("the folder hierarchy: parents with their children, missing parents in missing") {
+        const httplib::Result relation = get("/api/trace?relation=task.@children&by=state");
+        REQUIRE(relation);
+        CHECK(relation->status == 200);
+        const nlohmann::json whole = json(relation);
+        CHECK(whole["relation"] == nlohmann::json({
+                                     {"type", "task"},
+                                     {"field", "@children"},
+                                     {"list", true},
+                                     {"targetType", "task"},
+                                 }));
+        CHECK(whole["relation"].count("trace") == 0);
+        REQUIRE(whole["groups"].size() == 1);
+        CHECK(whole["groups"][0]["id"] == "T-0001");
+        CHECK(whole["groups"][0]["total"] == 1);
+        CHECK(whole["groups"][0]["holders"] == std::vector<std::string>{"T-0002"});
+        CHECK(whole["groups"][0]["distribution"] ==
+              nlohmann::json({{"field", "state"},
+                              {"values", {{{"value", "todo"}, {"count", 1}}, {{"value", "done"}, {"count", 0}}}},
+                              {"unset", 0}}));
+        CHECK(whole["unset"] == nlohmann::json::array());
+        CHECK(whole["missing"] == nlohmann::json::array({{{"id", "T-0003"}, {"ref", "T-0042"}}}));
+        CHECK(whole["cycles"] == nlohmann::json::array());
+
+        // 要环不给也不报错；写错的照旧是那两种错。
+        CHECK(get("/api/trace?relation=task.@children&cycles=1")->status == 200);
+        CHECK(get("/api/trace?relation=nope.@children")->status == 404);
+        CHECK(code(get("/api/trace?relation=nope.@children")) == errors::kTypeNotFound);
+        CHECK(get("/api/trace?relation=task.@children&by=title")->status == 400);
+    }
+
+    server.raw().stop();
+    serving.join();
+}
+
 TEST_CASE("the presentation manifest is an empty array when no plugin is installed") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);

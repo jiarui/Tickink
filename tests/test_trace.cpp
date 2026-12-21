@@ -480,6 +480,103 @@ TEST_CASE("the relation of a reference field groups the holders by the document 
     CHECK(codeOf([&] { library.relation("task", "depends", std::string("nope"), false, false); }) == errors::kBadRequest);
 }
 
+TEST_CASE("the folder hierarchy is one relation too: parents with their children, and missing parents") {
+    test::TempDir dir;
+    makeTraceLibrary(dir);
+    dir.write("tasks/T-0001.md", document("task", "T-0001"));
+    dir.write("tasks/T-0001/T-0002.md", document("task", "T-0002", "state: done\n"));
+    // 以一个不存在的编号命名的文件夹：里面的文档缺上级。
+    dir.write("tasks/T-0042/T-0003.md", document("task", "T-0003", "state: todo\n"));
+    // 普通的分组文件夹：没有上级。
+    dir.write("tasks/backlog/T-0004.md", document("task", "T-0004"));
+    // 文件名不是编号：路径型 id，也有它的上级。
+    dir.write("tasks/T-0001/misc.md", document("task", "杂项"));
+    // 同一个类型的另一个集合里各算各的：归档的编号是 A。
+    dir.write("archive/A-0001.md", document("task", "A-0001"));
+    dir.write("archive/A-0001/A-0002.md", document("task", "A-0002"));
+    // 没有任何引用字段的类型也有这一条关系。
+    dir.write("leaves/L-0001.md", document("leaf", "L-0001"));
+    dir.write("leaves/L-0001/misc.md", document("leaf", "杂项"));
+    Library library(dir.path);
+
+    const RelationTrace relation = library.relation("task", kChildrenRelation, std::nullopt, false, false);
+    CHECK(relation.type == "task");
+    CHECK(relation.field == "@children");
+    CHECK(relation.list == true);
+    CHECK(relation.targetType == "task");
+    CHECK(!relation.trace.has_value());
+    // 按上级排；子项按编号排，路径型 id 的也在，和单篇追溯里子项那一组一样。
+    REQUIRE(relation.groups.size() == 2);
+    CHECK(relation.groups[0].id == "A-0001");
+    CHECK(relation.groups[0].holders == list("A-0002"));
+    CHECK(relation.groups[1].id == "T-0001");
+    CHECK(relation.groups[1].total == 2);
+    CHECK(relation.groups[1].holders == list("T-0002", "~tasks/T-0001/misc.md"));
+    // 没有上级的文档不算没设置。
+    CHECK(relation.unset.empty());
+    // 缺上级：文件夹在，那一篇不在。ref 是文件夹的名字。
+    REQUIRE(relation.missing.size() == 1);
+    CHECK(relation.missing[0].id == "T-0003");
+    CHECK(relation.missing[0].ref == "T-0042");
+    // 没有环可找：要了也不给，不报错。
+    CHECK(library.relation("task", kChildrenRelation, std::nullopt, true, false).cycles.empty());
+
+    // by：子项按那个枚举字段的分布，口径同字段的关系。
+    const RelationTrace by = library.relation("task", kChildrenRelation, std::string("state"), false, false);
+    REQUIRE(by.groups.size() == 2);
+    REQUIRE(by.groups[0].distribution.has_value());
+    CHECK(tally(*by.groups[0].distribution) == list("todo=0", "doing=0", "done=0", "unset=1"));
+    CHECK(tally(*by.groups[1].distribution) == list("todo=0", "doing=0", "done=1", "unset=1"));
+
+    // 没有引用字段的类型照样有：上级是 L-0001，子项是路径型 id 的那一篇。
+    const RelationTrace leaves = library.relation("leaf", kChildrenRelation, std::nullopt, false, false);
+    REQUIRE(leaves.groups.size() == 1);
+    CHECK(leaves.groups[0].id == "L-0001");
+    CHECK(leaves.groups[0].holders == list("~leaves/L-0001/misc.md"));
+
+    CHECK(codeOf([&] { library.relation("nope", kChildrenRelation, std::nullopt, false, false); }) == errors::kTypeNotFound);
+    CHECK(codeOf([&] { library.relation("task", kChildrenRelation, std::string("title"), false, false); }) ==
+          errors::kBadRequest);
+    CHECK(codeOf([&] { library.relation("task", "@parent", std::nullopt, false, false); }) == errors::kBadRequest);
+}
+
+TEST_CASE("rows come by id, in the order asked, and ids that are not there are left out") {
+    test::TempDir dir;
+    makeTraceLibrary(dir);
+    dir.write("tasks/T-0001.md", document("task", "T-0001", "state: done\n"));
+    dir.write("tasks/T-0002.md", document("task", "T-0002"));
+    dir.write("tasks/T-0001/misc.md", document("task", "杂项"));
+    dir.write("leaves/L-0001.md", document("leaf", "L-0001"));
+    Library library(dir.path);
+
+    const std::vector<TraceRow> rows =
+        library.traceRows(list("~tasks/T-0001/misc.md", "T-0099", "REQ-0002", "L-0001", "T-0002", "T-0001"), false);
+    CHECK(rowIds(rows) == list("~tasks/T-0001/misc.md", "L-0001", "T-0002", "T-0001"));
+    // 行的内容和单篇追溯里的行是同一个填法。
+    CHECK(rows[0].type == "task");
+    CHECK(rows[0].collection == "tasks");
+    CHECK(rows[0].folder == "T-0001");
+    CHECK(rows[0].title == "杂项");
+    CHECK(rows[0].state == "");
+    CHECK(rows[0].hasErrors == true);
+    CHECK(rows[1].expandable == true);  // 带编号：有子项那一组
+    CHECK(rows[2].state == "");
+    CHECK(rows[2].folder == "");
+    CHECK(rows[2].expandable == true);  // 任务类型有引用字段
+    CHECK(rows[3].state == "done");
+    CHECK(rows[3].title == "T-0001");
+    CHECK(rows[3].hasErrors == false);
+
+    // 保存之后读到的是新的，不用等重扫。
+    Library::DocEdit edit;
+    edit.hasFields = true;
+    edit.fields.emplace_back("state", text("doing"));
+    library.patch("T-0002", edit, library.document("T-0002", false)->rev);
+    CHECK(library.traceRows(list("T-0002"), false)[0].state == "doing");
+
+    CHECK(library.traceRows({}, false).empty());
+}
+
 TEST_CASE("dependency cycles are reported per strongly connected component, in the order of the dependencies") {
     test::TempDir dir;
     makeTraceLibrary(dir);
