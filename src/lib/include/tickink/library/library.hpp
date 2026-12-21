@@ -156,13 +156,7 @@ public:
     Rendered render(const DocId& id, const std::optional<std::string>& markdown);
     // 链接到这篇文档的文档。第一版是空的，为笔记呈现预留。
     std::vector<std::shared_ptr<const DocumentData>> backlinks(const DocId& id);
-    // 一次追溯请求：哪些节点、怎么分组、第一页多大。pageSize 为 0 是不带行，只要组头。
-    struct TraceRequest {
-        std::vector<DocId> ids;
-        TraceGrouping grouping = TraceGrouping::PerCollection;
-        int pageSize = 0;
-    };
-
+    // 追溯由快照上的只读视图 TraceService 现算，下面四个方法只取快照并转发。
     // 一篇文档的追溯：上游、下游、相关各组，每组带篇数、第一页和第一个枚举字段的分布，在同一份快照里算出来。
     // 读的时候现算，不建索引。文档不存在时抛 DOC_NOT_FOUND，pageSize 越界抛 BAD_REQUEST。
     DocumentTrace trace(const DocId& id, int pageSize, bool refresh, TraceGrouping grouping = TraceGrouping::PerCollection);

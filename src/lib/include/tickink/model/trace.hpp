@@ -89,6 +89,13 @@ struct NodeTrace {
     DocumentTrace trace;
 };
 
+// 一次追溯请求：哪些节点、怎么分组、第一页多大。pageSize 为 0 是不带行，只要组头。
+struct TraceRequest {
+    std::vector<DocId> ids;
+    TraceGrouping grouping = TraceGrouping::PerCollection;
+    int pageSize = 0;
+};
+
 // 整条关系：谁指向谁。给追溯视图、矩阵视图和未覆盖、没挂来处的摘要一次取全。
 struct RelationTrace {
     struct Group {

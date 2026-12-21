@@ -577,7 +577,7 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
         } else if (path == "/api/doc/traces") {
             // 一批节点的组头：只要组，不要第一页的行。追溯视图进来时一次把根行的都要回来，才知道哪些能展开。
             // 顺序照请求，找不到的编号不在结果里。
-            Library::TraceRequest request;
+            TraceRequest request;
             request.ids = repeatedIds(req);
             request.grouping = groupingParam(req);
             sendJson(res, 200, toJson(library.traces(request, refresh)));

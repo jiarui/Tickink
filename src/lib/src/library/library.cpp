@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "tickink/library/paths.hpp"
+#include "tickink/library/trace.hpp"
 #include "tickink/library/validate.hpp"
 #include "tickink/model/issue.hpp"
 #include "tickink/model/utf8.hpp"
@@ -277,6 +278,28 @@ std::filesystem::path Library::attachmentPath(const std::string& requested) {
         if (!within.empty() && *within.begin() != "..") return real;
     }
     throwError(errors::kPathInvalid, "attachment resolves outside the attachment directories", {{"path", requested}});
+}
+
+std::vector<NodeTrace> Library::traces(const TraceRequest& request, bool refresh) {
+    const std::shared_ptr<const LibraryState> state = fresh(refresh);
+    return TraceService(state).traces(request);
+}
+
+DocumentTrace Library::trace(const DocId& id, int pageSize, bool refresh, TraceGrouping grouping) {
+    const std::shared_ptr<const LibraryState> state = fresh(refresh);
+    return TraceService(state).trace(id, pageSize, grouping);
+}
+
+RelationTrace Library::relation(const std::string& typeName, const std::string& fieldName,
+                                const std::optional<std::string>& by, bool withCycles, bool refresh) {
+    const std::shared_ptr<const LibraryState> state = fresh(refresh);
+    return TraceService(state).relation(typeName, fieldName, by, withCycles);
+}
+
+std::vector<TraceRow> Library::traceRows(const std::vector<DocId>& ids, const std::optional<std::string>& by,
+                                         bool refresh) {
+    const std::shared_ptr<const LibraryState> state = fresh(refresh);
+    return TraceService(state).traceRows(ids, by);
 }
 
 }  // namespace tickink

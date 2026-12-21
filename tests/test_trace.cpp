@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <initializer_list>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -8,7 +9,11 @@
 #include <vector>
 
 #include "support/temp_dir.hpp"
+#include "tickink/library/collection.hpp"
 #include "tickink/library/library.hpp"
+#include "tickink/library/loader.hpp"
+#include "tickink/library/trace.hpp"
+#include "tickink/library/validate.hpp"
 #include "tickink/model/error.hpp"
 #include "tickink/model/scalar.hpp"
 #include "tickink/model/trace.hpp"
@@ -806,7 +811,7 @@ TEST_CASE("a batch of documents reads in one snapshot, each the same as asked fo
     Library library(dir.path);
 
     for (const TraceGrouping grouping : {TraceGrouping::PerCollection, TraceGrouping::PerRelation}) {
-        Library::TraceRequest request;
+        TraceRequest request;
         // 顺序照请求；T-0002 和 T-0003 互相依赖，整批里有在环上的。
         request.ids = list("T-0002", "T-0099", "N-0002", "~tasks/T-0001/misc.md", "T-0001", "REQ-0002");
         request.grouping = grouping;
@@ -841,15 +846,15 @@ TEST_CASE("a batch of documents reads in one snapshot, each the same as asked fo
     }
 
     // 页的大小越界是请求不对；一个编号都不要，回空的。
-    Library::TraceRequest tooSmall;
+    TraceRequest tooSmall;
     tooSmall.ids = list("T-0001");
     tooSmall.pageSize = -1;
     CHECK(codeOf([&] { library.traces(tooSmall, false); }) == errors::kBadRequest);
-    Library::TraceRequest tooLarge;
+    TraceRequest tooLarge;
     tooLarge.ids = list("T-0001");
     tooLarge.pageSize = kMaxPageSize + 1;
     CHECK(codeOf([&] { library.traces(tooLarge, false); }) == errors::kBadRequest);
-    Library::TraceRequest none;
+    TraceRequest none;
     CHECK(library.traces(none, false).empty());
 }
 
@@ -928,4 +933,51 @@ TEST_CASE("children are the documents in a folder named after the document, wher
     REQUIRE(relation.missing.size() == 1);
     CHECK(relation.missing[0].id == "T-0007");
     CHECK(relation.missing[0].ref == "T-0042");
+}
+
+TEST_CASE("the trace service reads a snapshot directly, without a library on disk") {
+    // 直接给视图一份快照：不走文件系统，也不建 Library。追溯是快照上的只读视图，测试不必为它建整库。
+    Collected collected;
+    collected.types.emplace("task", loadType("task", R"yaml(fields:
+  title: { type: string, required: true }
+  state: { type: enum, values: [todo, done], done: [done] }
+  next: { type: ref, trace: depends }
+)yaml",
+                                            "types/task.yaml"));
+    collected.configs.emplace("tasks", loadCollection("type: task\nidPrefix: T\n", "tasks/collection.yaml"));
+
+    std::vector<PendingDoc> pending;
+    const auto add = [&](std::string path, std::string title, std::string fields) {
+        const std::string text = document("task", title, fields);
+        PendingDoc doc;
+        doc.path = std::move(path);
+        doc.collection = "tasks";
+        doc.rev = hashContent(text);
+        doc.parsed = std::make_shared<frontmatter::Parsed>(frontmatter::parseFrontmatter(text, doc.path));
+        pending.push_back(std::move(doc));
+    };
+    add("tasks/T-0001.md", "一", "state: todo\nnext: T-0002\n");
+    add("tasks/T-0002.md", "二", "state: done\nnext: T-0001\n");
+
+    auto state = std::make_shared<LibraryState>();
+    finalizeState(*state, std::move(collected), std::move(pending));
+    TraceService service(state);
+
+    // 环、整条关系和单篇追溯都从这一份快照算出来。
+    const RelationTrace relation = service.relation("task", "next", std::nullopt, true);
+    REQUIRE(relation.groups.size() == 2);
+    CHECK(relation.groups[0].id == "T-0001");
+    CHECK(relation.groups[0].holders == list("T-0002"));
+    REQUIRE(relation.cycles.size() == 1);
+    CHECK(relation.cycles[0].members == list("T-0001", "T-0002"));
+
+    const DocumentTrace trace = service.trace("T-0001", 50);
+    const TraceGroup* next = groupOf(trace, "up:next");
+    REQUIRE(next != nullptr);
+    CHECK(rowIds(next->items) == list("T-0002"));
+    REQUIRE(next->cycle.has_value());
+    CHECK(next->cycle->path == list("T-0001", "T-0002", "T-0001"));
+
+    CHECK(rowIds(service.traceRows(list("T-0002", "T-9999"), std::nullopt)) == list("T-0002"));
+    CHECK(codeOf([&] { service.trace("T-9999", 50); }) == errors::kDocNotFound);
 }

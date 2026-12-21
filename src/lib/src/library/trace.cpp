@@ -1,3 +1,5 @@
+#include "tickink/library/trace.hpp"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -543,12 +545,14 @@ std::vector<TraceCycle> cyclesIn(const LibraryState& state, const Dependency& de
 
 }  // namespace
 
-std::vector<NodeTrace> Library::traces(const TraceRequest& request, bool refresh) {
+TraceService::TraceService(std::shared_ptr<const LibraryState> snapshot) : state_(std::move(snapshot)) {}
+
+std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
     if (request.pageSize < 0 || request.pageSize > kMaxPageSize) {
         throwError(errors::kBadRequest, "pageSize must be between 0 and " + std::to_string(kMaxPageSize));
     }
-    const std::shared_ptr<const LibraryState> state = fresh(refresh);
-    const LibrarySkeleton& skeleton = *state->skeleton;
+    const LibraryState& state = *state_;
+    const LibrarySkeleton& skeleton = *state.skeleton;
 
     // 找得到的节点和它们各组的组头，顺序照请求。
     std::vector<std::size_t> nodes;
@@ -557,7 +561,7 @@ std::vector<NodeTrace> Library::traces(const TraceRequest& request, bool refresh
         const auto slot = skeleton.byId.find(id);
         if (slot == skeleton.byId.end()) continue;
         nodes.push_back(slot->second);
-        headers.push_back(groupHeaders(skeleton, *state->docs[slot->second], request.grouping));
+        headers.push_back(groupHeaders(skeleton, *state.docs[slot->second], request.grouping));
     }
 
     // 按条件取的组要查的指向：每个（集合，关系）只扫一遍，整批节点共用。文件夹里的层级没有字段，用空串。
@@ -576,7 +580,7 @@ std::vector<NodeTrace> Library::traces(const TraceRequest& request, bool refresh
             field = holder != nullptr ? holder->field(key.second) : nullptr;
         }
         if (!key.second.empty() && field == nullptr) continue;
-        scans.emplace(key, pointingsOf(*state, key.first, field));
+        scans.emplace(key, pointingsOf(state, key.first, field));
     }
 
     // 依赖成环：同一条关系只算一遍。
@@ -598,12 +602,12 @@ std::vector<NodeTrace> Library::traces(const TraceRequest& request, bool refresh
                 for (const std::string& wanted : *group.ids) {
                     const auto hit = skeleton.byId.find(wanted);
                     if (hit == skeleton.byId.end() ||
-                        std::find(group.collections.begin(), group.collections.end(), state->docs[hit->second]->collection) ==
+                        std::find(group.collections.begin(), group.collections.end(), state.docs[hit->second]->collection) ==
                             group.collections.end()) {
                         group.missing.push_back(wanted);
                         continue;
                     }
-                    found[k].push_back(state->docs[hit->second].get());
+                    found[k].push_back(state.docs[hit->second].get());
                 }
             }
             for (const TraceGroup::Inbound& inbound : group.inbound) {
@@ -611,7 +615,7 @@ std::vector<NodeTrace> Library::traces(const TraceRequest& request, bool refresh
                 if (scan == scans.end()) continue;
                 const auto hit = scan->second.holders.find(at);
                 if (hit == scan->second.holders.end()) continue;
-                for (const std::size_t i : hit->second) found[k].push_back(state->docs[i].get());
+                for (const std::size_t i : hit->second) found[k].push_back(state.docs[i].get());
             }
         }
 
@@ -649,19 +653,19 @@ std::vector<NodeTrace> Library::traces(const TraceRequest& request, bool refresh
             const std::pair<std::string, std::string> key(group.holderType, group.field);
             auto computed = dependencies.find(key);
             if (computed == dependencies.end()) {
-                computed = dependencies.emplace(key, dependenciesOf(*state, *holder, *field)).first;
+                computed = dependencies.emplace(key, dependenciesOf(state, *holder, *field)).first;
             }
-            if (const std::optional<TraceCycle> cycle = cycleFrom(*state, computed->second, *state->docs[at], *field)) {
+            if (const std::optional<TraceCycle> cycle = cycleFrom(state, computed->second, *state.docs[at], *field)) {
                 group.cycle = *cycle;
             }
         }
 
-        out.push_back(NodeTrace{state->docs[at]->id, DocumentTrace{std::move(groups)}});
+        out.push_back(NodeTrace{state.docs[at]->id, DocumentTrace{std::move(groups)}});
     }
     return out;
 }
 
-DocumentTrace Library::trace(const DocId& id, int pageSize, bool refresh, TraceGrouping grouping) {
+DocumentTrace TraceService::trace(const DocId& id, int pageSize, TraceGrouping grouping) const {
     if (pageSize < 1 || pageSize > kMaxPageSize) {
         throwError(errors::kBadRequest, "pageSize must be between 1 and " + std::to_string(kMaxPageSize));
     }
@@ -669,15 +673,15 @@ DocumentTrace Library::trace(const DocId& id, int pageSize, bool refresh, TraceG
     request.ids = {id};
     request.grouping = grouping;
     request.pageSize = pageSize;
-    std::vector<NodeTrace> found = traces(request, refresh);
+    std::vector<NodeTrace> found = traces(request);
     if (found.empty()) throwError(errors::kDocNotFound, "document does not exist: " + id, {{"id", id}});
     return std::move(found.front().trace);
 }
 
-RelationTrace Library::relation(const std::string& typeName, const std::string& fieldName,
-                                const std::optional<std::string>& by, bool withCycles, bool refresh) {
-    const std::shared_ptr<const LibraryState> state = fresh(refresh);
-    const LibrarySkeleton& skeleton = *state->skeleton;
+RelationTrace TraceService::relation(const std::string& typeName, const std::string& fieldName,
+                                     const std::optional<std::string>& by, bool withCycles) const {
+    const LibraryState& state = *state_;
+    const LibrarySkeleton& skeleton = *state.skeleton;
     const TypeDef* type = skeleton.type(typeName);
     if (type == nullptr) {
         throwError(errors::kTypeNotFound, "type does not exist: " + typeName, {{"type", typeName}});
@@ -708,47 +712,46 @@ RelationTrace Library::relation(const std::string& typeName, const std::string& 
     // 被指向的文档 → 持有方。键是文档在快照里的下标：按它排就是按集合、编号排。
     std::map<std::size_t, std::vector<std::size_t>> holders;
     for (const std::string& name : collectionsOfType(skeleton, typeName)) {
-        const Pointing pointing = pointingsOf(*state, name, field);
+        const Pointing pointing = pointingsOf(state, name, field);
         for (const auto& [target, list] : pointing.holders) {
             std::vector<std::size_t>& into = holders[target];
             into.insert(into.end(), list.begin(), list.end());
         }
-        for (const std::size_t i : pointing.unset) out.unset.push_back(state->docs[i]->id);
+        for (const std::size_t i : pointing.unset) out.unset.push_back(state.docs[i]->id);
         out.missing.insert(out.missing.end(), pointing.missing.begin(), pointing.missing.end());
     }
     // 没有任何文档指向的：被指向的类型的各个集合里，不在 holders 的键上的那些。文件夹里的层级不下判断，不给。
     if (field != nullptr) {
         for (const std::string& name : collectionsOfType(skeleton, out.targetType)) {
-            const auto [begin, end] = state->collectionRange(name);
+            const auto [begin, end] = state.collectionRange(name);
             for (std::size_t i = begin; i < end; ++i) {
-                if (!holders.contains(i)) out.uncovered.push_back(state->docs[i]->id);
+                if (!holders.contains(i)) out.uncovered.push_back(state.docs[i]->id);
             }
         }
     }
     for (const auto& [target, list] : holders) {
         RelationTrace::Group group;
-        group.id = state->docs[target]->id;
+        group.id = state.docs[target]->id;
         group.total = list.size();
         group.holders.reserve(list.size());
-        for (const std::size_t i : list) group.holders.push_back(state->docs[i]->id);
+        for (const std::size_t i : list) group.holders.push_back(state.docs[i]->id);
         if (byField != nullptr) {
             EnumCount counter(*byField);
-            for (const std::size_t i : list) counter.add(*state->docs[i]);
+            for (const std::size_t i : list) counter.add(*state.docs[i]);
             group.distribution = counter.finish();
         }
         out.groups.push_back(std::move(group));
     }
     // 不是 depends 的关系上要环不给，也不报错。
     if (withCycles && field != nullptr && field->trace == Trace::Depends) {
-        out.cycles = cyclesIn(*state, dependenciesOf(*state, *type, *field), *field);
+        out.cycles = cyclesIn(state, dependenciesOf(state, *type, *field), *field);
     }
     return out;
 }
 
-std::vector<TraceRow> Library::traceRows(const std::vector<DocId>& ids, const std::optional<std::string>& by,
-                                         bool refresh) {
-    const std::shared_ptr<const LibraryState> state = fresh(refresh);
-    const LibrarySkeleton& skeleton = *state->skeleton;
+std::vector<TraceRow> TraceService::traceRows(const std::vector<DocId>& ids, const std::optional<std::string>& by) const {
+    const LibraryState& state = *state_;
+    const LibrarySkeleton& skeleton = *state.skeleton;
     const Reach reach = reachOf(skeleton);
     std::vector<TraceRow> out;
     out.reserve(ids.size());
@@ -756,7 +759,7 @@ std::vector<TraceRow> Library::traceRows(const std::vector<DocId>& ids, const st
         // 找不到的编号不在结果里：编号多半来自先前取的整条关系，那一篇可能已经删了，界面画成找不到。
         const auto hit = skeleton.byId.find(id);
         if (hit == skeleton.byId.end()) continue;
-        const DocumentData& doc = *state->docs[hit->second];
+        const DocumentData& doc = *state.docs[hit->second];
         // 行上的状态取哪个枚举字段：调用方指定的，没指定是类型里的第一个。指定的那个在这个类型里不是枚举字段时
         // 没有状态：行可以跨类型，同一个字段名不会每个类型都有。
         const TypeDef* type = skeleton.type(doc.typeName);
