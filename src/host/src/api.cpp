@@ -573,7 +573,11 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
                            std::string("'id' may be repeated at most ") + std::to_string(kMaxPageSize) + " times",
                            {{"param", "id"}});
             }
-            sendJson(res, 200, toJson(library.traceRows(ids, refresh)));
+            // by 指定行上的状态取哪个枚举字段。行可以跨类型，同一个字段名不会每个类型都有，所以不校验它。
+            const std::string by = req.get_param_value("by");
+            requireUtf8(by, "by");
+            const std::optional<std::string> byField = by.empty() ? std::nullopt : std::optional<std::string>(by);
+            sendJson(res, 200, toJson(library.traceRows(ids, byField, refresh)));
         } else {
             throwError(errors::kNotFound, "there is no such endpoint: " + path);
         }

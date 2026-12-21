@@ -211,6 +211,33 @@ export const en: Messages = {
     tooMany: (shown: string, total: string) =>
       `${total} documents match; only the first ${shown} are placed in the tree.`,
   },
+  matrix: {
+    actions: 'Matrix actions',
+    // The three numbers on top count the whole library.
+    uncovered: (n: number) => `Uncovered ${formatCount(n, 'en')}`,
+    unlinked: (n: number) => `No source ${formatCount(n, 'en')}`,
+    broken: (n: number) => `Broken links ${formatCount(n, 'en')}`,
+    // The title of the list that opens under a number.
+    uncoveredTitle: (holder: string) => `No ${holder} implements them yet`,
+    unlinkedTitle: (holder: string, field: string) => `${holder} without “${field}”`,
+    brokenTitle: (holder: string, field: string) =>
+      `${holder} whose “${field}” points at a document that cannot be found`,
+    none: 'There are none.',
+    // The marks on a row are short so the row is not stretched; the tooltip explains.
+    uncoveredMark: 'Not covered',
+    unlinkedMark: 'No source',
+    unlinkedHint: (field: string) => `No source: “${field}” is not set`,
+    // Columns beyond the limit are merged into one; a cell says how many of its row are in there.
+    others: (n: number) => counted(n, 'en', '# other column', '# other columns'),
+    plus: (n: number) => `+${formatCount(n, 'en')}`,
+    columnCount: (n: number) => counted(n, 'en', '# cell on this page', '# cells on this page'),
+    // The legend: cells without a value, and values outside the value list.
+    legend: 'Legend',
+    noValue: 'No value',
+    outOfTable: 'Not in the value list',
+    // Tooltips of cells and column heads.
+    cell: (id: string, title: string, state: string) => (state === '' ? `${id} ${title}` : `${id} ${title} · ${state}`),
+  },
   settings: {
     title: 'Settings',
     backHome: 'Back to home',
@@ -415,8 +442,17 @@ export const en: Messages = {
     VIEW_SHOW_INVALID: (p) => `The show of view ${p.id ?? ''} must be a list of fields`,
     VIEW_SHOW_UNKNOWN: (p) => `The show of view ${p.id ?? ''} has an unknown field: ${p.field ?? ''}`,
     VIEW_COLOR_INVALID: (p) =>
-      `The colors of board ${p.id ?? ''} have an unknown entry: ${p.entry ?? ''}. Use a value from groupBy and one of neutral, accent, ok, warn, danger.`,
+      `The colors of view ${p.id ?? ''} have an unknown entry: ${p.entry ?? ''}. Use a value from groupBy (board) or status (matrix) and one of neutral, accent, ok, warn, danger.`,
     VIEW_LANE_INVALID: (p) =>
       `The lane settings of board ${p.id ?? ''} have an unknown entry${p.lane ? ` in "${p.lane}"` : ''}${p.entry ? `: ${p.entry}` : ''}. Keys of lanes must be values of groupBy, other is the catch-all lane, and display is one of show, auto, hidden.`,
+    VIEW_LINK_REQUIRED: (p) => `Matrix ${p.id ?? ''} does not set link, or it is not written as <type>.<field>`,
+    VIEW_LINK_INVALID: (p) =>
+      `The link of matrix ${p.id ?? ''} does not hold: ${p.link ?? ''} is not a reference field of a type`,
+    VIEW_LINK_SIDE: (p) =>
+      `Matrix ${p.id ?? ''} does not fit: this collection has the type ${p.type ?? ''}, which is not one of the two ends of ${p.link ?? ''}`,
+    VIEW_MATRIX_COLUMNS: (p) =>
+      `The columns of matrix ${p.id ?? ''} must be the type at the other end of the relation, ${p.expected ?? ''}; it is ${p.columns ?? ''}`,
+    VIEW_STATUS_NOT_ENUM: (p) =>
+      `The status of matrix ${p.id ?? ''} must be an enum field of the type the relation is written on: ${p.field ?? ''}. Cells are coloured by the first enum field for now`,
   },
 };

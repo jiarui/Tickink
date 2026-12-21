@@ -181,6 +181,178 @@ describe('view configuration', () => {
     ).toBe('VIEW_SORT_INVALID');
   });
 
+  describe('a matrix view', () => {
+    const withMatrix = new Set([...implemented, 'matrix']);
+    // 行是需求、列是任务：关系写在任务的 requirement 字段上。任务另有一个枚举字段，给 status 换着用。
+    const holder: TypeDef = {
+      ...type,
+      fields: [
+        ...type.fields,
+        { name: 'priority', type: 'enum', required: false, label: 'Priority', values: ['low', 'high'] },
+        { name: 'requirement', type: 'ref', required: false, label: 'Requirement', of: 'requirement', trace: 'derive' },
+      ],
+    };
+    const target: TypeDef = {
+      name: 'requirement',
+      label: 'Requirement',
+      valid: true,
+      issues: [],
+      fields: [
+        { name: 'title', type: 'string', required: true, label: 'Title' },
+        { name: 'state', type: 'enum', required: false, label: 'State', values: ['draft', 'released'], done: ['released'] },
+      ],
+    };
+    const other: TypeDef = { ...target, name: 'note', label: 'Note' };
+    const types = [holder, target, other];
+    const matrix = { view: 'matrix', id: 'coverage', name: { 'zh-CN': '覆盖', en: 'Coverage' } };
+
+    it('takes the rows for the pointed-at side: columns is the holder type, status the holder’s first enum', () => {
+      const parsed = parseViews(
+        [{ ...matrix, columns: 'task', link: 'task.requirement', show: ['state', 'nope'], sort: { by: 'id', dir: 'desc' } }],
+        target,
+        withMatrix,
+        'en',
+        types,
+      );
+      expect(parsed.views[0]).toEqual({
+        type: 'matrix',
+        id: 'coverage',
+        name: 'Coverage',
+        sort: [{ field: 'id', descending: true }],
+        columns: 'task',
+        link: { holder: 'task', field: 'requirement' },
+        status: 'state',
+        colors: {},
+        show: ['state'],
+      });
+      expect(parsed.issues).toEqual([{ code: 'VIEW_SHOW_UNKNOWN', params: { id: 'coverage', field: 'nope' } }]);
+    });
+
+    it('takes the rows for the holder side, and for a relation a type points at itself', () => {
+      const asHolder = parseViews(
+        [{ ...matrix, columns: 'requirement', link: 'task.requirement' }],
+        holder,
+        withMatrix,
+        'en',
+        types,
+      );
+      expect(asHolder.issues).toEqual([]);
+      expect(asHolder.views[0]).toMatchObject({ columns: 'requirement', link: { holder: 'task', field: 'requirement' } });
+      // 任务的 depends 没写 of，指向自己所在的类型：两头都是任务，columns 就是任务。
+      const itself = parseViews([{ ...matrix, columns: 'task', link: 'task.depends' }], holder, withMatrix, 'en', types);
+      expect(itself.issues).toEqual([]);
+      expect(itself.views[0]).toMatchObject({ columns: 'task' });
+    });
+
+    it('takes status as any enum field of the holder type, and falls back to the first one when it is not', () => {
+      const parsed = parseViews(
+        [{ ...matrix, columns: 'requirement', link: 'task.requirement', status: 'priority' }],
+        holder,
+        withMatrix,
+        'en',
+        types,
+      );
+      expect(parsed.issues).toEqual([]);
+      expect(parsed.views[0]).toMatchObject({ status: 'priority' });
+      // 不是枚举字段只报不丢视图。
+      const wrong = parseViews(
+        [{ ...matrix, columns: 'requirement', link: 'task.requirement', status: 'title' }],
+        holder,
+        withMatrix,
+        'en',
+        types,
+      );
+      expect(wrong.views[0]).toMatchObject({ status: 'state' });
+      expect(wrong.issues).toEqual([{ code: 'VIEW_STATUS_NOT_ENUM', params: { id: 'coverage', field: 'title' } }]);
+      // 持有方的类型没有枚举字段时 status 是空串，格子不上色。
+      const bare: TypeDef = { ...holder, fields: [holder.fields[6]!] };
+      const none = parseViews([{ ...matrix, columns: 'task', link: 'task.requirement' }], target, withMatrix, 'en', [
+        bare,
+        target,
+      ]);
+      expect(none.issues).toEqual([]);
+      expect(none.views[0]).toMatchObject({ status: '' });
+    });
+
+    it('is unusable without a link written as <type>.<field> onto a reference field', () => {
+      const base = { ...matrix, columns: 'requirement' };
+      expect(parseViews([base], holder, withMatrix, 'en', types).issues).toEqual([
+        { code: 'VIEW_LINK_REQUIRED', params: { id: 'coverage' } },
+      ]);
+      for (const link of ['task', '.depends', 'task.', 3]) {
+        const parsed = parseViews([{ ...base, link }], holder, withMatrix, 'en', types);
+        expect(parsed.views).toHaveLength(0);
+        expect(parsed.issues[0].code).toBe('VIEW_LINK_REQUIRED');
+      }
+      for (const link of ['nope.requirement', 'task.nope', 'task.title', 'task.@children']) {
+        expect(parseViews([{ ...base, link }], holder, withMatrix, 'en', types).issues).toEqual([
+          { code: 'VIEW_LINK_INVALID', params: { id: 'coverage', link } },
+        ]);
+      }
+    });
+
+    it('is unusable when the collection’s type is not one of the two ends, or columns is not the other end', () => {
+      const beside = parseViews(
+        [{ ...matrix, columns: 'task', link: 'task.requirement' }],
+        other,
+        withMatrix,
+        'en',
+        types,
+      );
+      expect(beside.views).toHaveLength(0);
+      expect(beside.issues).toEqual([
+        { code: 'VIEW_LINK_SIDE', params: { id: 'coverage', link: 'task.requirement', type: 'note' } },
+      ]);
+      // 行是持有方时列是被指向的类型；写反了、写错了、没写都对不上。
+      for (const columns of ['task', 'note', undefined]) {
+        const parsed = parseViews([{ ...matrix, columns, link: 'task.requirement' }], holder, withMatrix, 'en', types);
+        expect(parsed.views).toHaveLength(0);
+        expect(parsed.issues).toEqual([
+          {
+            code: 'VIEW_MATRIX_COLUMNS',
+            params: { id: 'coverage', columns: String(columns ?? ''), expected: 'requirement' },
+          },
+        ]);
+      }
+    });
+
+    it('reads colors like a board, over the values of status', () => {
+      const parsed = parseViews(
+        [
+          {
+            view: 'matrix',
+            id: 'coverage',
+            columns: 'task',
+            link: 'task.requirement',
+            status: 'priority',
+            colors: { low: 'neutral', high: 'danger', nope: 'ok', todo: 'warn' },
+          },
+        ],
+        target,
+        withMatrix,
+        'en',
+        types,
+      );
+      expect(parsed.views[0]).toMatchObject({ colors: { low: 'neutral', high: 'danger' } });
+      // 取值得在 status 的取值表里：state 的 todo 不在 priority 里，和编出来的 nope 一样只报不丢视图。
+      expect(parsed.issues).toEqual([
+        { code: 'VIEW_COLOR_INVALID', params: { id: 'coverage', entry: 'nope: ok' } },
+        { code: 'VIEW_COLOR_INVALID', params: { id: 'coverage', entry: 'todo: warn' } },
+      ]);
+    });
+
+    it('is not known to a presentation that does not provide it', () => {
+      const parsed = parseViews(
+        [{ view: 'matrix', id: 'm', link: 'task.requirement', columns: 'task' }],
+        target,
+        new Set(['table']),
+        'en',
+        types,
+      );
+      expect(parsed.issues[0].code).toBe('VIEW_UNKNOWN_TYPE');
+    });
+  });
+
   it('falls back to the first view when defaultView is missing', () => {
     const views: ViewConfig[] = [
       { id: 'list', type: 'table', name: 'List', columns: ['id'], sort: [] },

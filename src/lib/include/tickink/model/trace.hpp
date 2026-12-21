@@ -20,7 +20,8 @@ struct TraceRow {
     std::string type;
     std::string collection;
     std::string folder;  // 相对集合根；在集合根目录时为空
-    std::string state;   // 类型里第一个枚举字段的值；类型没有枚举字段、或者这一篇没有值时为空
+    // 类型里第一个枚举字段的值，或者调用方指定要的那个枚举字段的值；类型没有这个枚举字段、或者这一篇没有值时为空
+    std::string state;
     bool hasErrors = false;
     // 这一篇自己还有没有组可展开：有引用字段、有谁指向它的类型，或者带编号（有子项那一组）。
     // 组只取决于类型和编号，引擎顺手算出来，界面不必为了知道能不能展开先取一次。
@@ -101,6 +102,8 @@ struct RelationTrace {
 
     std::vector<Group> groups;  // 按被指向的文档排
     std::vector<DocId> unset;   // 字段没设置的文档，按编号排
+    // 被指向的类型里没有任何文档指向它的，按编号排：没有任务落实的需求。文件夹里的层级不下判断，是空的。
+    std::vector<DocId> uncovered;
     std::vector<Missing> missing;
     // 只在 depends 关系、调用方要环的时候有。
     std::vector<TraceCycle> cycles;

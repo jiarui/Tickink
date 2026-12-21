@@ -444,6 +444,8 @@ TEST_CASE("the relation of a reference field groups the holders by the document 
     CHECK(!relation.groups[0].distribution.has_value());
     // 字段没设置的按编号排。
     CHECK(relation.unset == list("T-0003", "T-0004"));
+    // 没有任何文档指向的：按集合、编号排，归档的也在。
+    CHECK(relation.uncovered == list("A-0001", "T-0003", "T-0004"));
     // 指向不存在编号的引用：哪一篇、指向谁。
     REQUIRE(relation.missing.size() == 2);
     CHECK(relation.missing[0].id == "A-0001");
@@ -468,6 +470,8 @@ TEST_CASE("the relation of a reference field groups the holders by the document 
     REQUIRE(plain.groups.size() == 1);
     CHECK(plain.groups[0].id == "T-0001");
     CHECK(plain.groups[0].holders == list("N-0001"));
+    // 备注只指向 T-0001：其余的任务都没有被指向。
+    CHECK(plain.uncovered == list("A-0001", "T-0002", "T-0003", "T-0004"));
 
     // 不是 depends 的关系上要环不给，也不报错。
     CHECK(library.relation("note", "task", std::nullopt, true, false).cycles.empty());
@@ -512,8 +516,9 @@ TEST_CASE("the folder hierarchy is one relation too: parents with their children
     CHECK(relation.groups[1].id == "T-0001");
     CHECK(relation.groups[1].total == 2);
     CHECK(relation.groups[1].holders == list("T-0002", "~tasks/T-0001/misc.md"));
-    // 没有上级的文档不算没设置。
+    // 没有上级的文档不算没设置；层级不下判断，也没有未被指向的。
     CHECK(relation.unset.empty());
+    CHECK(relation.uncovered.empty());
     // 缺上级：文件夹在，那一篇不在。ref 是文件夹的名字。
     REQUIRE(relation.missing.size() == 1);
     CHECK(relation.missing[0].id == "T-0003");
@@ -543,14 +548,20 @@ TEST_CASE("the folder hierarchy is one relation too: parents with their children
 TEST_CASE("rows come by id, in the order asked, and ids that are not there are left out") {
     test::TempDir dir;
     makeTraceLibrary(dir);
-    dir.write("tasks/T-0001.md", document("task", "T-0001", "state: done\n"));
+    // 任务多一个枚举字段：行上的状态要能换成取它。
+    dir.write("types/task.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [todo, doing, done], done: [done] }\n"
+              "  priority: { type: enum, values: [low, high] }\n");
+    dir.write("tasks/T-0001.md", document("task", "T-0001", "state: done\npriority: high\n"));
     dir.write("tasks/T-0002.md", document("task", "T-0002"));
     dir.write("tasks/T-0001/misc.md", document("task", "杂项"));
     dir.write("leaves/L-0001.md", document("leaf", "L-0001"));
     Library library(dir.path);
 
-    const std::vector<TraceRow> rows =
-        library.traceRows(list("~tasks/T-0001/misc.md", "T-0099", "REQ-0002", "L-0001", "T-0002", "T-0001"), false);
+    const std::vector<TraceRow> rows = library.traceRows(
+        list("~tasks/T-0001/misc.md", "T-0099", "REQ-0002", "L-0001", "T-0002", "T-0001"), std::nullopt, false);
     CHECK(rowIds(rows) == list("~tasks/T-0001/misc.md", "L-0001", "T-0002", "T-0001"));
     // 行的内容和单篇追溯里的行是同一个填法。
     CHECK(rows[0].type == "task");
@@ -567,14 +578,23 @@ TEST_CASE("rows come by id, in the order asked, and ids that are not there are l
     CHECK(rows[3].title == "T-0001");
     CHECK(rows[3].hasErrors == false);
 
+    // by 指定行上的状态取哪个枚举字段。类型里没有这个枚举字段、或者它不是枚举字段时那一行没有状态，不报错：
+    // 行可以跨类型。
+    const std::vector<TraceRow> byPriority =
+        library.traceRows(list("T-0001", "L-0001"), std::string("priority"), false);
+    CHECK(byPriority[0].state == "high");
+    CHECK(byPriority[1].state == "");
+    CHECK(library.traceRows(list("T-0001"), std::string("title"), false)[0].state == "");
+    CHECK(library.traceRows(list("T-0001"), std::string("nope"), false)[0].state == "");
+
     // 保存之后读到的是新的，不用等重扫。
     Library::DocEdit edit;
     edit.hasFields = true;
     edit.fields.emplace_back("state", text("doing"));
     library.patch("T-0002", edit, library.document("T-0002", false)->rev);
-    CHECK(library.traceRows(list("T-0002"), false)[0].state == "doing");
+    CHECK(library.traceRows(list("T-0002"), std::nullopt, false)[0].state == "doing");
 
-    CHECK(library.traceRows({}, false).empty());
+    CHECK(library.traceRows({}, std::nullopt, false).empty());
 }
 
 TEST_CASE("dependency cycles are reported per strongly connected component, in the order of the dependencies") {

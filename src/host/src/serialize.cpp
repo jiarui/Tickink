@@ -119,6 +119,7 @@ nlohmann::json toJson(const RelationTrace& trace) {
         {"relation", std::move(relation)},
         {"groups", std::move(groups)},
         {"unset", trace.unset},
+        {"uncovered", trace.uncovered},
         {"missing", std::move(missing)},
         {"cycles", std::move(cycles)},
     };

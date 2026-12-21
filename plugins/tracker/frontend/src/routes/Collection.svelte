@@ -12,6 +12,7 @@
   import BoardView from '../views/BoardView.svelte';
   import TreeView from '../views/TreeView.svelte';
   import TraceView from '../views/TraceView.svelte';
+  import MatrixView from '../views/MatrixView.svelte';
   import ViewTabs from '../components/ViewTabs.svelte';
   import { errorText, i18n, viewIssueText } from '../lib/i18n/index.svelte';
   import { collectionHref, docOf, draftId, withDoc } from '../lib/router/route';
@@ -76,7 +77,8 @@
   const listSearch = $derived(withDoc(search, null));
   const list = $derived(parseListState(listSearch, listCollection));
   const type = $derived(types.find((item) => item.name === collection?.type) ?? null);
-  const parsed = $derived(parseViews(collection?.views ?? null, type, implementedViews, i18n.lang));
+  // 矩阵视图的 link 写在别的类型上，校验它要全部的类型。
+  const parsed = $derived(parseViews(collection?.views ?? null, type, implementedViews, i18n.lang, types));
   const view = $derived(pickView(parsed.views, collection?.defaultView ?? '', list.view));
   const board = $derived(view !== undefined && view.type === 'kanban' ? view : null);
   const tree = $derived(view !== undefined && view.type === 'tree' ? view : null);
@@ -143,7 +145,7 @@
     return () => controller.abort();
   });
 
-  // 列表的一页给表格和追溯视图：追溯视图的根行就是列表，展开出来的行它自己取。看板和树自己取数。
+  // 列表的一页给表格、追溯视图和矩阵视图：它们的行就是列表，展开出来的行和列它们自己取。看板和树自己取数。
   $effect(() => {
     const current = queryState;
     const which = view;
@@ -151,7 +153,7 @@
     void dataVersion;
     const force = token !== lastDocRefresh;
     lastDocRefresh = token;
-    if (which === undefined || (which.type !== 'table' && which.type !== 'trace')) {
+    if (which === undefined || (which.type !== 'table' && which.type !== 'trace' && which.type !== 'matrix')) {
       page = null;
       listError = null;
       return;
@@ -272,7 +274,7 @@
     apply(withoutSort(list));
   }
 
-  // 切视图：目标要是看板或树，就把只对表格有意义的状态一起去掉。追溯视图沿用表格的筛选、排序和页码，不动。
+  // 切视图：目标要是看板或树，就把只对表格有意义的状态一起去掉。追溯视图和矩阵视图沿用表格的筛选、排序和页码，不动。
   function viewState(id: string): ListState {
     const target = parsed.views.find((item) => item.id === id);
     const next = withView(list, id);
@@ -425,26 +427,43 @@
 
     {#if view === undefined}
       <p class="muted">{messages.list.viewMissing}</p>
-    {:else if view.type === 'table' || view.type === 'trace'}
+    {:else if view.type === 'table' || view.type === 'trace' || view.type === 'matrix'}
       {#if view.type === 'table'}
         <TableView {type} {view} {page} list={queryState} resolve={resolveTitle} numbering={collection} onSort={sortBy} onOpen={openDoc} />
       {:else if type !== null}
-        <!-- 追溯视图：根行是列表的一页，筛选、排序、分页同表格；空状态和分页也共用下面那两段。 -->
+        <!-- 追溯视图和矩阵视图：行是列表的一页，筛选、排序、分页同表格；空状态和分页也共用下面那两段。 -->
         {#key view.id}
-          <TraceView
-            {type}
-            {view}
-            {page}
-            base={queryState}
-            collections={library?.collections ?? []}
-            {types}
-            version={dataVersion}
-            resolve={resolveTitle}
-            current={opened?.id ?? null}
-            onOpen={openDoc}
-            onSort={sortBy}
-            onResetSort={resetSort}
-          />
+          {#if view.type === 'trace'}
+            <TraceView
+              {type}
+              {view}
+              {page}
+              base={queryState}
+              collections={library?.collections ?? []}
+              {types}
+              version={dataVersion}
+              resolve={resolveTitle}
+              current={opened?.id ?? null}
+              onOpen={openDoc}
+              onSort={sortBy}
+              onResetSort={resetSort}
+            />
+          {:else}
+            <MatrixView
+              {type}
+              {view}
+              {page}
+              base={queryState}
+              collections={library?.collections ?? []}
+              {types}
+              version={dataVersion}
+              resolve={resolveTitle}
+              current={opened?.id ?? null}
+              onOpen={openDoc}
+              onSort={sortBy}
+              onResetSort={resetSort}
+            />
+          {/if}
         {/key}
       {/if}
 

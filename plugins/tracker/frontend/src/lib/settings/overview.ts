@@ -120,7 +120,7 @@ function buildCollection(
 ): { row: OverviewCollection; problems: OverviewProblem[] } {
   // 类型读不到时不跑 parseViews：缺少字段定义会把所有视图都误报成未知列。
   const parsed = typesAvailable
-    ? parseViews(collection.views, type, implemented, lang)
+    ? parseViews(collection.views, type, implemented, lang, types ?? [])
     : { views: [], issues: [] as ViewIssue[] };
   const views: OverviewView[] = parsed.views.map((view) => ({
     id: view.id,

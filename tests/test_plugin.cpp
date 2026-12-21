@@ -51,7 +51,7 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     CHECK(tracker->version == host::kTickinkVersion);
     CHECK(tracker->prefix == "/tracker");
     CHECK(tracker->isDefault);
-    CHECK(tracker->views == std::vector<std::string>{"table", "kanban", "tree", "trace"});
+    CHECK(tracker->views == std::vector<std::string>{"table", "kanban", "tree", "trace", "matrix"});
     CHECK(tracker->seed == dir.file("plugins/tracker/seed"));
 
     // 种子拷进知识库，和 tickink init 一样是整棵目录：类型和集合都要没有错误。

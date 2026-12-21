@@ -9,6 +9,7 @@ const relationOf = (key: string): RelationTrace => {
     relation: { type: type ?? '', field: field ?? '', list: true, targetType: 'task' },
     groups: [{ id: 'T-0001', total: 1, holders: ['T-0002'] }],
     unset: [],
+    uncovered: [],
     missing: [],
     cycles: [],
   };

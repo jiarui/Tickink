@@ -85,6 +85,9 @@ export interface RelationIndex {
   distributions: ReadonlyMap<string, FieldFacet>;
   // 只在 depends 的关系、带了 cycles 时有。
   cycles: readonly TraceCycle[];
+  // 字段没设置的持有方，和被指向的类型里没有任何文档指向的。文件夹里的层级两样都是空的。
+  unset: readonly string[];
+  uncovered: readonly string[];
 }
 
 function push(into: Map<string, string[]>, key: string, value: string): void {
@@ -104,5 +107,22 @@ export function indexRelation(relation: RelationTrace): RelationIndex {
     for (const holder of group.holders) push(byHolder, holder, group.id);
   }
   for (const entry of relation.missing) push(missing, entry.id, entry.ref);
-  return { byTarget, byHolder, missing, distributions, cycles: relation.cycles };
+  return {
+    byTarget,
+    byHolder,
+    missing,
+    distributions,
+    cycles: relation.cycles,
+    unset: relation.unset,
+    uncovered: relation.uncovered,
+  };
+}
+
+// “类型.字段”写的那条关系。类型或字段读不到、字段不是引用字段时是 undefined。
+export function relationNamed(key: string, types: TypeDef[]): RelationDef | undefined {
+  const dot = key.indexOf('.');
+  if (dot <= 0 || dot === key.length - 1) return undefined;
+  const holder = types.find((item) => item.name === key.slice(0, dot));
+  const field = holder?.fields.find((item) => item.name === key.slice(dot + 1));
+  return holder !== undefined && field !== undefined && isRef(field) ? defOf(holder, field) : undefined;
 }

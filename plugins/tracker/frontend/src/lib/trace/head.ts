@@ -3,7 +3,7 @@
 import type { Collection, TraceGroup, TraceSide, TypeDef } from '../api/types';
 import type { Messages } from '../i18n/messages/zh-CN';
 import { collectionHref } from '../router/route';
-import { buildSearch } from '../state/listState';
+import { buildSearch, type ListState } from '../state/listState';
 import { implementedViews, parseViews, tableViewOf } from '../views/config';
 import { blockedOf, countOf, cycleOf, distributionOf, isUncovered, progressOf } from './judgments';
 import { definitionsOf, groupListState, tableCollectionsOf, tableSideOf, type GroupDefs, type TraceNode } from './relations';
@@ -51,6 +51,26 @@ export function headOf(group: TraceGroup, defs: GroupDefs, trace: Trace): HeadVi
   };
 }
 
+// “在表格中查看”落到这几个集合里第一个有表格视图的，地址由 stateOf 按集合给。stateOf 给不出（null）就没有链接。
+export function tableViewHref(
+  collections: Pick<Collection, 'name' | 'views'>[],
+  names: readonly string[],
+  type: TypeDef | null,
+  types: TypeDef[],
+  lang: string,
+  stateOf: (collection: string) => ListState | null,
+): string | undefined {
+  for (const name of names) {
+    const views = collections.find((item) => item.name === name)?.views;
+    const tableId = tableViewOf(parseViews(views, type, implementedViews, lang, types).views)?.id;
+    if (tableId === undefined) continue;
+    const state = stateOf(name);
+    if (state === null) return undefined;
+    return collectionHref(buildSearch({ ...state, view: tableId }));
+  }
+  return undefined;
+}
+
 // “在表格中查看”：落到这一组的集合里第一个有表格视图的，带上这一组的条件。两头都读的相关两头都有文档时
 // 带不出条件，不给。
 export function tableHref(
@@ -63,13 +83,7 @@ export function tableHref(
   const side = tableSideOf(group);
   if (side === null) return undefined;
   const target = definitionsOf(group, types).target;
-  for (const name of tableCollectionsOf(group, side)) {
-    const views = collections.find((item) => item.name === name)?.views;
-    const tableId = tableViewOf(parseViews(views, target, implementedViews, lang).views)?.id;
-    if (tableId === undefined) continue;
-    const state = groupListState(group, node, types, name, side);
-    if (state === null) return undefined;
-    return collectionHref(buildSearch({ ...state, view: tableId }));
-  }
-  return undefined;
+  return tableViewHref(collections, tableCollectionsOf(group, side), target, types, lang, (name) =>
+    groupListState(group, node, types, name, side),
+  );
 }

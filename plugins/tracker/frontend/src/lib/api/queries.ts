@@ -115,10 +115,12 @@ export function fetchRelation(
   );
 }
 
-// 按编号取追溯里的行：顺序照请求，找不到的编号不在里面。一次最多 500 个编号。
-export function fetchTraceRows(ids: string[], refresh: boolean, signal?: AbortSignal): Promise<TraceRow[]> {
+// 按编号取追溯里的行：顺序照请求，找不到的编号不在里面。一次最多 500 个编号。by 指定行上的状态取哪个枚举字段，
+// 不写是各类型里的第一个。
+export function fetchTraceRows(ids: string[], refresh: boolean, signal?: AbortSignal, by?: string): Promise<TraceRow[]> {
   const params = new URLSearchParams();
   for (const id of ids) params.append('id', id);
+  if (by !== undefined) params.set('by', by);
   if (refresh) params.set('refresh', '1');
   return getJson<{ items: TraceRow[] }>('/api/trace/rows?' + params.toString(), { signal }).then((body) => body.items);
 }

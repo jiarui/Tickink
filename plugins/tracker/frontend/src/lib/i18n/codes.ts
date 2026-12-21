@@ -115,6 +115,11 @@ export const VIEW_CODES = [
   'VIEW_SHOW_UNKNOWN',
   'VIEW_COLOR_INVALID',
   'VIEW_LANE_INVALID',
+  'VIEW_LINK_REQUIRED',
+  'VIEW_LINK_INVALID',
+  'VIEW_LINK_SIDE',
+  'VIEW_MATRIX_COLUMNS',
+  'VIEW_STATUS_NOT_ENUM',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

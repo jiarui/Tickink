@@ -1858,6 +1858,293 @@ a.tree-title:hover {
   padding-bottom: 2px;
 }
 
+/* 矩阵视图：行头在左、列头在上，滚动时都吸住不动；格子是带色调的小方块，色调看格子里文档的状态。 */
+.matrix-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 28px;
+  margin-bottom: 6px;
+}
+
+.matrix-bar .popup-list {
+  right: auto;
+  left: 0;
+}
+
+/* 顶上的三个数是按钮：点开一份清单。 */
+.matrix-count {
+  padding: 2px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.matrix-count:hover,
+.matrix-count.open {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.matrix-legend {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.matrix-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* 格子和图例的小方块。填色按色调各用现成的变量：中性是没有做完的灰，ok 是做完的绿。 */
+.matrix-swatch,
+.matrix-dot > span {
+  --dot: var(--muted);
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--dot);
+}
+
+.matrix-swatch.tone-accent,
+.matrix-dot.tone-accent > span {
+  --dot: var(--accent);
+}
+
+.matrix-swatch.tone-ok,
+.matrix-dot.tone-ok > span {
+  --dot: var(--ok);
+}
+
+.matrix-swatch.tone-warn,
+.matrix-dot.tone-warn > span {
+  --dot: var(--warn);
+}
+
+.matrix-swatch.tone-danger,
+.matrix-dot.tone-danger > span {
+  --dot: var(--danger);
+}
+
+/* 没有值的格子是空心的。 */
+.matrix-swatch.none,
+.matrix-dot.none > span {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--muted);
+}
+
+/* 格子里的文档还没取到：先画一个没有颜色的，不先空心再填色闪一下。 */
+.matrix-dot.waiting > span {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+/* 格子的链接比小方块大一圈，好点。 */
+.matrix-dot {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  line-height: 12px;
+  text-align: center;
+  text-decoration: none;
+}
+
+a.matrix-dot:hover {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* 点开一个数之后的清单。 */
+.matrix-list {
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.matrix-list-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.matrix-list-rows {
+  margin: 6px 0 0;
+  padding: 0;
+  max-height: 260px;
+  overflow: auto;
+  list-style: none;
+}
+
+.matrix-list-rows li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.matrix-list-note {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* 网格：外面包一层横向滚动，表头吸顶、行头吸左。 */
+.matrix-note {
+  margin: 12px;
+}
+
+.matrix-wrap {
+  overflow: auto;
+  max-height: 80vh;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.matrix {
+  margin: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12px;
+}
+
+.matrix th,
+.matrix td {
+  padding: 0;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.matrix thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface);
+  vertical-align: bottom;
+}
+
+/* 左上角写的是列的类型。它要盖住从底下滚过去的列头：层级得压过上面那条给所有列头的。 */
+.matrix thead .matrix-corner {
+  left: 0;
+  z-index: 3;
+  min-width: 300px;
+  padding: 6px 12px;
+  text-align: left;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* 行头：吸在左边，底色盖住从下面滚过去的格子。 */
+.matrix .matrix-row {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 300px;
+  max-width: 380px;
+  padding: 0;
+  text-align: left;
+  font-weight: normal;
+  background: var(--surface);
+}
+
+.matrix-row-line {
+  padding: 5px 12px;
+  border-bottom: none;
+}
+
+.matrix tbody tr:hover .matrix-row,
+.matrix tbody tr:hover .matrix-cell {
+  background: var(--surface-2);
+}
+
+.matrix tbody tr.current .matrix-row,
+.matrix tbody tr.current .matrix-cell {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.matrix tbody tr.has-errors .matrix-row {
+  background: color-mix(in srgb, var(--danger-surface) 55%, transparent);
+}
+
+/* 列头：竖排的编号和标题，顶上是这一列在本页的格子数。 */
+.matrix-col {
+  width: 30px;
+  min-width: 30px;
+  height: 176px;
+}
+
+.matrix-col-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  height: 174px;
+  padding: 5px 0;
+  color: var(--text);
+  text-decoration: none;
+}
+
+a.matrix-col-link:hover {
+  background: var(--surface-2);
+}
+
+.matrix-col-count {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.matrix-col-text {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+.matrix-merged .matrix-col-text,
+.matrix-plus {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.matrix-cell {
+  width: 30px;
+  min-width: 30px;
+  height: 26px;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.matrix-plus {
+  text-decoration: none;
+}
+
+a.matrix-plus:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
 /* 弹出菜单：卡片的“移到…”和列头的排序共用。 */
 .popup {
   position: relative;

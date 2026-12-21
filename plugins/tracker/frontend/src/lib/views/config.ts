@@ -1,4 +1,4 @@
-import type { TypeDef } from '../api/types';
+import type { FieldDef, TypeDef } from '../api/types';
 import { localized } from '../i18n/localized';
 
 export interface ViewSort {
@@ -60,11 +60,23 @@ export interface TraceView extends ViewBase {
   show: string[];
 }
 
-export type ViewConfig = TableView | KanbanView | TreeView | TraceView;
+// 矩阵视图：行是集合里的文档（列表的一页），列是另一个类型的文档，格子是连接它们的持有方。link 是关系，配置里写成
+// “类型.字段”；columns 是列的类型，只能是关系的另一头。status 是格子按持有方的哪个枚举字段着色：写了的是持有方
+// 类型的枚举字段，没写是它的第一个，类型没有枚举字段时是空串。colors 同看板，按 status 的取值配色。
+export interface MatrixView extends ViewBase {
+  type: 'matrix';
+  columns: string;
+  link: { holder: string; field: string };
+  status: string;
+  colors: Record<string, BoardTone>;
+  show: string[];
+}
+
+export type ViewConfig = TableView | KanbanView | TreeView | TraceView | MatrixView;
 
 // 这个呈现已经实现的视图类型。集合页解析视图配置、设置页检查配置、别处要在某个集合里找表格视图时都用它；
 // 清单里声明的也是这一份。
-export const implementedViews: ReadonlySet<string> = new Set(['table', 'kanban', 'tree', 'trace']);
+export const implementedViews: ReadonlySet<string> = new Set(['table', 'kanban', 'tree', 'trace', 'matrix']);
 
 export interface ViewIssue {
   code: string;
@@ -287,6 +299,82 @@ function parseTrace(item: Record<string, unknown>, head: ViewHead, type: TypeDef
   return { type: 'trace', ...head, show: parseShow(item, head, type, issues) };
 }
 
+// colors 给取值配色：看板用来看板列头的计数，矩阵看来矩阵的格子。和 show 一样，认得的留着，认不得的只报不丢整个视图。
+function parseColors(
+  raw: unknown,
+  values: readonly string[],
+  id: string,
+  issues: ViewIssue[],
+): Record<string, BoardTone> {
+  const colors: Record<string, BoardTone> = {};
+  if (raw === undefined) return colors;
+  if (!isRecord(raw)) {
+    issues.push({ code: 'VIEW_COLOR_INVALID', params: { id, entry: '' } });
+    return colors;
+  }
+  for (const [value, tone] of Object.entries(raw)) {
+    const known = values.includes(value) && typeof tone === 'string' && (boardTones as readonly string[]).includes(tone);
+    if (known) colors[value] = tone as BoardTone;
+    else issues.push({ code: 'VIEW_COLOR_INVALID', params: { id, entry: `${value}: ${String(tone)}` } });
+  }
+  return colors;
+}
+
+// 矩阵视图：link、行是哪一头和 columns 要对得上，对不上就画不出矩阵，视图不可用。status 写错了只报，回落到第一个
+// 枚举字段：格子的颜色是装饰性的问题。
+function parseMatrix(
+  item: Record<string, unknown>,
+  head: ViewHead,
+  type: TypeDef | null,
+  types: TypeDef[],
+  issues: ViewIssue[],
+): MatrixView | null {
+  const raw = item.link;
+  const dot = typeof raw === 'string' ? raw.indexOf('.') : -1;
+  if (typeof raw !== 'string' || dot <= 0 || dot === raw.length - 1) {
+    issues.push({ code: 'VIEW_LINK_REQUIRED', params: { id: head.id } });
+    return null;
+  }
+  const link = raw as string;
+  const holder = types.find((entry) => entry.name === link.slice(0, dot));
+  const field = holder?.fields.find((entry) => entry.name === link.slice(dot + 1));
+  if (holder === undefined || field === undefined || !isRef(field)) {
+    issues.push({ code: 'VIEW_LINK_INVALID', params: { id: head.id, link } });
+    return null;
+  }
+  // 行是集合自己的类型，它得是关系的两头之一；列是另一头。自指的关系两头都是它，行按持有方算。
+  const target = field.of ?? holder.name;
+  if (type === null || (type.name !== holder.name && type.name !== target)) {
+    issues.push({ code: 'VIEW_LINK_SIDE', params: { id: head.id, link, type: type?.name ?? '' } });
+    return null;
+  }
+  const columns = type.name === holder.name ? target : holder.name;
+  if (item.columns !== columns) {
+    issues.push({
+      code: 'VIEW_MATRIX_COLUMNS',
+      params: { id: head.id, columns: String(item.columns ?? ''), expected: columns },
+    });
+    return null;
+  }
+
+  let status = holder.fields.find((entry) => entry.type === 'enum');
+  if (item.status !== undefined) {
+    const wanted = holder.fields.find((entry) => entry.name === item.status);
+    if (wanted?.type === 'enum') status = wanted;
+    else issues.push({ code: 'VIEW_STATUS_NOT_ENUM', params: { id: head.id, field: String(item.status) } });
+  }
+
+  return {
+    type: 'matrix',
+    ...head,
+    columns,
+    link: { holder: holder.name, field: field.name },
+    status: status?.name ?? '',
+    colors: parseColors(item.colors, status?.values ?? [], head.id, issues),
+    show: parseShow(item, head, type, issues),
+  };
+}
+
 function parseKanban(
   item: Record<string, unknown>,
   head: ViewHead,
@@ -311,19 +399,7 @@ function parseKanban(
   const show = parseShow(item, head, type, issues);
 
   // 和 show 一样，认得的留着，认不得的只报不丢整个视图。
-  const colors: Record<string, BoardTone> = {};
-  if (item.colors !== undefined) {
-    if (!isRecord(item.colors)) {
-      issues.push({ code: 'VIEW_COLOR_INVALID', params: { id: head.id, entry: '' } });
-    } else {
-      for (const [value, tone] of Object.entries(item.colors)) {
-        const known =
-          (field.values ?? []).includes(value) && typeof tone === 'string' && (boardTones as readonly string[]).includes(tone);
-        if (known) colors[value] = tone as BoardTone;
-        else issues.push({ code: 'VIEW_COLOR_INVALID', params: { id: head.id, entry: `${value}: ${String(tone)}` } });
-      }
-    }
-  }
+  const colors = parseColors(item.colors, field.values ?? [], head.id, issues);
 
   // 条目的呈现：lanes 按取值写，other 是兜底条目。键不是 groupBy 的取值时只报，它不是任何一个条目。
   const lanes: Record<string, LaneConfig> = {};
@@ -345,12 +421,18 @@ function parseKanban(
   return { type: 'kanban', ...head, groupBy, order, show, colors, lanes, other };
 }
 
+function isRef(field: FieldDef): boolean {
+  return field.type === 'ref' || field.type === 'refs';
+}
+
 // 集合配置里的 views 归呈现管：库只保证它是合法 YAML。
+// types 是库里的全部类型：矩阵视图的 link 可以写在别的类型上，校验它要看全部。不传时只认得集合自己的类型。
 export function parseViews(
   raw: unknown,
   type: TypeDef | null,
   implemented: ReadonlySet<string>,
   lang: string,
+  types: TypeDef[] = [],
 ): ParsedViews {
   const issues: ViewIssue[] = [];
   const views: ViewConfig[] = [];
@@ -382,6 +464,9 @@ export function parseViews(
       views.push(parseTree(item, head, type, issues));
     } else if (viewType === 'trace') {
       views.push(parseTrace(item, head, type, issues));
+    } else if (viewType === 'matrix') {
+      const matrix = parseMatrix(item, head, type, types, issues);
+      if (matrix !== null) views.push(matrix);
     } else {
       const table = parseTable(item, head, type, issues);
       if (table !== null) views.push(table);

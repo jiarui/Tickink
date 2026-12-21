@@ -4,7 +4,7 @@
   "requiresApi": 1,
   "label": { "zh-CN": "追踪", "en": "Tracker" },
   "prefix": "/tracker",
-  "views": ["table", "kanban", "tree", "trace"],
+  "views": ["table", "kanban", "tree", "trace", "matrix"],
   "default": true,
   "seed": "seed"
 }

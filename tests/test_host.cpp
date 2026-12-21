@@ -635,6 +635,8 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
         CHECK(whole["groups"][1]["id"] == "T-0002");
         CHECK(whole["groups"][1]["holders"] == std::vector<std::string>{"T-0001"});
         CHECK(whole["unset"] == std::vector<std::string>{"T-0004"});
+        // 没有任何文档指向的：T-0003 和 T-0004 没有人依赖。
+        CHECK(whole["uncovered"] == std::vector<std::string>{"T-0003", "T-0004"});
         CHECK(whole["missing"] == nlohmann::json::array({{{"id", "T-0002"}, {"ref", "T-0099"}}}));
         CHECK(whole["cycles"] == nlohmann::json::array());
 
@@ -680,14 +682,15 @@ TEST_CASE("trace rows come by id, and the folder hierarchy is one relation") {
     dir.write("types/task.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, values: [todo, done], done: [done] }\n");
+              "  state: { type: enum, values: [todo, done], done: [done] }\n"
+              "  priority: { type: enum, values: [low, high] }\n");
     dir.write("tasks/collection.yaml",
               std::string("type: task\nidPrefix: T\n") +
                   "views:\n  - view: table\n    id: list\n    name: { zh-CN: 列表, en: List }\n    columns: [id, title]\n");
     const auto task = [](const char* id, const char* fields) {
         return std::string("---\ntype: task\ntitle: ") + id + '\n' + fields + "---\n";
     };
-    dir.write("tasks/T-0001.md", task("T-0001", "state: done\n"));
+    dir.write("tasks/T-0001.md", task("T-0001", "state: done\npriority: high\n"));
     dir.write("tasks/T-0001/T-0002.md", task("T-0002", "state: todo\n"));
     // 以一个不存在的编号命名的文件夹：里面的文档缺上级。
     dir.write("tasks/T-0042/T-0003.md", task("T-0003", ""));
@@ -724,6 +727,14 @@ TEST_CASE("trace rows come by id, and the folder hierarchy is one relation") {
         // 行是紧凑的，和单篇追溯里的行一样是这八项。
         CHECK(body["items"][1].size() == 8);
 
+        // by 指定行上的状态取哪个枚举字段；类型里没有这个枚举字段、或者它不是枚举字段时那一行没有状态，不报错。
+        const nlohmann::json byPriority = json(get("/api/trace/rows?id=T-0001&id=T-0002&by=priority"));
+        REQUIRE(byPriority["items"].size() == 2);
+        CHECK(byPriority["items"][0]["state"] == "high");
+        CHECK(byPriority["items"][1]["state"] == "");
+        CHECK(json(get("/api/trace/rows?id=T-0001&by=title"))["items"][0]["state"] == "");
+        CHECK(get("/api/trace/rows?id=T-0001&by=%ff")->status == 400);
+
         CHECK(get("/api/trace/rows")->status == 400);
         CHECK(code(get("/api/trace/rows")) == errors::kBadRequest);
         CHECK(get("/api/trace/rows?id=")->status == 400);
@@ -754,6 +765,8 @@ TEST_CASE("trace rows come by id, and the folder hierarchy is one relation") {
                               {"values", {{{"value", "todo"}, {"count", 1}}, {{"value", "done"}, {"count", 0}}}},
                               {"unset", 0}}));
         CHECK(whole["unset"] == nlohmann::json::array());
+        // 层级不下判断：没有被指向的。
+        CHECK(whole["uncovered"] == nlohmann::json::array());
         CHECK(whole["missing"] == nlohmann::json::array({{{"id", "T-0003"}, {"ref", "T-0042"}}}));
         CHECK(whole["cycles"] == nlohmann::json::array());
 

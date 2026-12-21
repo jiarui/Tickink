@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FieldDef, RelationTrace, TypeDef } from '../api/types';
-import { childrenField, indexRelation, relationsOf, requestOf } from './graph';
+import { childrenField, indexRelation, relationNamed, relationsOf, requestOf } from './graph';
 
 const field = (name: string, extra: Partial<FieldDef>): FieldDef => ({
   name,
@@ -84,6 +84,7 @@ describe('the index of one relation', () => {
         { id: 'T-0002', total: 1, holders: ['T-0003'] },
       ],
       unset: ['T-0004'],
+      uncovered: ['T-0003', 'T-0004'],
       missing: [{ id: 'T-0002', ref: 'T-0099' }],
       cycles: [{ members: ['T-0001', 'T-0002'], path: ['T-0001', 'T-0002', 'T-0001'] }],
     };
@@ -96,5 +97,23 @@ describe('the index of one relation', () => {
     expect(index.distributions.get('T-0001')).toEqual(relation.groups[0].distribution);
     expect(index.distributions.has('T-0002')).toBe(false);
     expect(index.cycles).toEqual(relation.cycles);
+    // 字段没设置的，和没有任何文档指向的，照响应里的给。
+    expect(index.unset).toEqual(['T-0004']);
+    expect(index.uncovered).toEqual(['T-0003', 'T-0004']);
+  });
+
+  it('finds the relation written as <type>.<field> among the types', () => {
+    const types: TypeDef[] = [
+      { name: 'task', label: 'Task', valid: true, issues: [], fields: [
+        { name: 'title', type: 'string', required: true, label: 'Title' },
+        { name: 'requirement', type: 'ref', required: false, label: 'Requirement', of: 'requirement', trace: 'derive' },
+      ] },
+    ];
+    expect(relationNamed('task.requirement', types)).toEqual(relationsOf('task', types)[0]);
+    // 不是引用字段、类型或字段读不到、写法不对都是 undefined。
+    expect(relationNamed('task.state', types)).toBeUndefined();
+    expect(relationNamed('task.nope', types)).toBeUndefined();
+    expect(relationNamed('note.requirement', types)).toBeUndefined();
+    expect(relationNamed('task', types)).toBeUndefined();
   });
 });

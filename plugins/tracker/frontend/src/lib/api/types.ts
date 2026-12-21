@@ -135,7 +135,8 @@ export interface Facets {
 export type TraceSide = 'upstream' | 'downstream' | 'related';
 
 // 追溯接口（GET /api/doc/trace）里的一行。紧凑的：只有编号、标题、类型、集合、子文件夹、状态和有没有错误，
-// 不是整篇摘要。state 是列的文档的类型里第一个枚举字段的取值本身，显示名按类型排；没有枚举字段或者没有值时是空串。
+// 不是整篇摘要。state 是列的文档的类型里第一个枚举字段的取值本身（按编号取行时可以换成请求指定的枚举字段），
+// 显示名按类型排；没有枚举字段或者没有值时是空串。
 export interface TraceRow {
   id: string;
   title: string;
@@ -219,6 +220,8 @@ export interface RelationTrace {
   }[];
   // 字段没设置的文档，按编号排。
   unset: string[];
+  // 被指向的类型里没有任何文档指向的，按编号排。文件夹里的层级不下判断，是空的。
+  uncovered: string[];
   // 指向不存在编号的引用。
   missing: { id: string; ref: string }[];
   // 只在 depends 关系、带了 cycles=1 时有。

@@ -104,7 +104,7 @@ function responsesOf(docs: Doc[]): Record<string, RelationTrace> {
       }
       const relation: RelationTrace['relation'] = { type: holder.name, field: fieldDef.name, list: fieldDef.type === 'refs', targetType: target };
       if (fieldDef.trace !== undefined) relation.trace = fieldDef.trace as TraceKind;
-      out[`${holder.name}.${fieldDef.name}`] = { relation, groups: sorted(groups), unset: [], missing, cycles: [] };
+      out[`${holder.name}.${fieldDef.name}`] = { relation, groups: sorted(groups), unset: [], uncovered: [], missing, cycles: [] };
     }
     // 子项只认自己所在的集合；文件夹名不像编号的是分组文件夹，不算上级。
     const groups = new Map<string, string[]>();
@@ -120,6 +120,7 @@ function responsesOf(docs: Doc[]): Record<string, RelationTrace> {
       relation: { type: holder.name, field: childrenField, list: true, targetType: holder.name },
       groups: sorted(groups),
       unset: [],
+      uncovered: [],
       missing,
       cycles: [],
     };
@@ -220,6 +221,7 @@ describe('the groups of one node, put together from the whole relations', () => 
           relation: { type: 'task', field: 'requirement', list: false, targetType: 'requirement', trace: 'derive' },
           groups: [{ id: 'REQ-0001', total: 1, holders: ['T-0001'], distribution: spread }],
           unset: [],
+          uncovered: [],
           missing: [],
           cycles: [],
         },

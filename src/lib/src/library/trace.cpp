@@ -641,6 +641,15 @@ RelationTrace Library::relation(const std::string& typeName, const std::string& 
             }
         }
     }
+    // 没有任何文档指向的：被指向的类型的各个集合里，不在 holders 的键上的那些。文件夹里的层级不下判断，不给。
+    if (field != nullptr) {
+        for (const std::string& name : collectionsOfType(skeleton, out.targetType)) {
+            const auto [begin, end] = state->collectionRange(name);
+            for (std::size_t i = begin; i < end; ++i) {
+                if (!holders.contains(i)) out.uncovered.push_back(state->docs[i]->id);
+            }
+        }
+    }
     for (const auto& [target, list] : holders) {
         RelationTrace::Group group;
         group.id = state->docs[target]->id;
@@ -659,7 +668,8 @@ RelationTrace Library::relation(const std::string& typeName, const std::string& 
     return out;
 }
 
-std::vector<TraceRow> Library::traceRows(const std::vector<DocId>& ids, bool refresh) {
+std::vector<TraceRow> Library::traceRows(const std::vector<DocId>& ids, const std::optional<std::string>& by,
+                                         bool refresh) {
     const std::shared_ptr<const LibraryState> state = fresh(refresh);
     const LibrarySkeleton& skeleton = *state->skeleton;
     const Reach reach = reachOf(skeleton);
@@ -670,7 +680,12 @@ std::vector<TraceRow> Library::traceRows(const std::vector<DocId>& ids, bool ref
         const auto hit = skeleton.byId.find(id);
         if (hit == skeleton.byId.end()) continue;
         const DocumentData& doc = *state->docs[hit->second];
-        out.push_back(rowOf(doc, firstEnum(skeleton.type(doc.typeName)), reach));
+        // 行上的状态取哪个枚举字段：调用方指定的，没指定是类型里的第一个。指定的那个在这个类型里不是枚举字段时
+        // 没有状态：行可以跨类型，同一个字段名不会每个类型都有。
+        const TypeDef* type = skeleton.type(doc.typeName);
+        const FieldDef* wanted = by ? (type != nullptr ? type->field(*by) : nullptr) : firstEnum(type);
+        const FieldDef* stateField = wanted != nullptr && wanted->type == FieldType::Enum ? wanted : nullptr;
+        out.push_back(rowOf(doc, stateField, reach));
     }
     return out;
 }

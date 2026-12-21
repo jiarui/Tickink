@@ -212,8 +212,35 @@ export const zhCN = {
     children: (n: number) => `子树里有 ${formatCount(n, 'zh-CN')} 篇`,
     orphan: '缺上级',
     orphanHint: '这个文件夹以一篇文档的编号命名，旁边却没有那一篇；放在里面的文档没有上级。',
-    // 带筛选时命中的太多，树里只放进了前面一部分。
-    tooMany: (shown: string, total: string) => `命中的文档有 ${total} 篇，树里只放了前 ${shown} 篇。`,
+      // 带筛选时命中的太多，树里只放进了前面一部分。
+      tooMany: (shown: string, total: string) => `命中的文档有 ${total} 篇，树里只放了前 ${shown} 篇。`,
+  },
+  matrix: {
+    // 排序菜单那一列操作的名字。
+    actions: '矩阵的操作',
+    // 顶部的三个数，都是全库的篇数。
+    uncovered: (n: number) => `未覆盖 ${formatCount(n, 'zh-CN')}`,
+    unlinked: (n: number) => `没挂来处 ${formatCount(n, 'zh-CN')}`,
+    broken: (n: number) => `断链 ${formatCount(n, 'zh-CN')}`,
+    // 点开一个数之后那份清单的标题。
+    uncoveredTitle: (holder: string) => `还没有${holder}落实它们`,
+    unlinkedTitle: (holder: string, field: string) => `没有设置“${field}”的${holder}`,
+    brokenTitle: (holder: string, field: string) => `${holder}的“${field}”指向了找不到的编号`,
+    none: '没有这样的文档。',
+    // 行头上的标记，写短的不把行撑高；悬停时的说明同追溯面板。
+    uncoveredMark: '未覆盖',
+    unlinkedMark: '没挂来处',
+    unlinkedHint: (field: string) => `没挂来处：没有设置“${field}”`,
+    // 超过上限的列并成一列；格子里写这一行还有几个。
+    others: (n: number) => `其余 ${formatCount(n, 'zh-CN')} 列`,
+    plus: (n: number) => `+${formatCount(n, 'zh-CN')}`,
+    columnCount: (n: number) => `本页 ${formatCount(n, 'zh-CN')} 个格子`,
+    // 图例：没有值的格子和取值表之外的取值。
+    legend: '图例',
+    noValue: '没有值',
+    outOfTable: '取值表之外',
+    // 格子和列头悬停时的说明。
+    cell: (id: string, title: string, state: string) => (state === '' ? `${id} ${title}` : `${id} ${title} · ${state}`),
   },
   settings: {
     title: '设置',
@@ -418,9 +445,17 @@ export const zhCN = {
     VIEW_SHOW_INVALID: (p) => `视图 ${p.id ?? ''} 的 show 必须是字段列表`,
     VIEW_SHOW_UNKNOWN: (p) => `视图 ${p.id ?? ''} 的 show 里有未知字段：${p.field ?? ''}`,
     VIEW_COLOR_INVALID: (p) =>
-      `看板 ${p.id ?? ''} 的 colors 里有不认识的项：${p.entry ?? ''}。取值要在 groupBy 的取值表里，色调只能是 neutral、accent、ok、warn、danger。`,
+      `视图 ${p.id ?? ''} 的 colors 里有不认识的项：${p.entry ?? ''}。取值要在 groupBy（看板）或 status（矩阵）的取值表里，色调只能是 neutral、accent、ok、warn、danger。`,
     VIEW_LANE_INVALID: (p) =>
       `看板 ${p.id ?? ''} 的条目设置里有不认识的项${p.lane ? `（${p.lane}）` : ''}${p.entry ? `：${p.entry}` : ''}。lanes 的键要是 groupBy 的取值，other 是兜底条目“其他”，display 只能是 show、auto、hidden。`,
+    VIEW_LINK_REQUIRED: (p) => `矩阵 ${p.id ?? ''} 没有写 link，或者它不是“类型.字段”`,
+    VIEW_LINK_INVALID: (p) => `矩阵 ${p.id ?? ''} 的 link 不成立：${p.link ?? ''} 不是某个类型上的引用字段`,
+    VIEW_LINK_SIDE: (p) =>
+      `矩阵 ${p.id ?? ''} 对不上：这个集合的类型是 ${p.type ?? ''}，不在关系 ${p.link ?? ''} 的两头`,
+    VIEW_MATRIX_COLUMNS: (p) =>
+      `矩阵 ${p.id ?? ''} 的 columns 要写关系另一头的类型 ${p.expected ?? ''}，现在写的是 ${p.columns ?? ''}`,
+    VIEW_STATUS_NOT_ENUM: (p) =>
+      `矩阵 ${p.id ?? ''} 的 status 必须是关系所在类型的枚举字段：${p.field ?? ''}。先按第一个枚举字段着色`,
   } satisfies Record<ViewCode, (p: CodeParams) => string>,
 };
 

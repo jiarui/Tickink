@@ -21,13 +21,14 @@ const typeFiles = import.meta.glob<string>('../../../../seed/types/*.yaml', {
 interface SeedField {
   type: string;
   values?: string[];
+  of?: string;
 }
 
 interface SeedType {
   fields?: Record<string, SeedField>;
 }
 
-// parseViews 只看字段的名称、类型和枚举的取值，这里只投影这三样。
+// parseViews 只看字段的名称、类型、枚举的取值和引用指向的类型，这里只投影这几样。
 function typeNamed(name: string): TypeDef {
   const raw = typeFiles[`../../../../seed/types/${name}.yaml`];
   if (raw === undefined) throw new Error(`the seed has no type '${name}'`);
@@ -43,9 +44,14 @@ function typeNamed(name: string): TypeDef {
       required: false,
       label: field,
       values: definition.values ?? [],
+      of: definition.of,
     })),
   };
 }
+
+const seedTypeNames = Object.keys(typeFiles).map((path) => path.slice(path.lastIndexOf('/') + 1, -'.yaml'.length));
+// 矩阵视图的 link 写在别的类型上：解析时要全部的类型。
+const seedTypes = seedTypeNames.map(typeNamed);
 
 const languages = ['zh-CN', 'en'] as const;
 
@@ -64,7 +70,7 @@ describe('the seed that tickink init copies into a library', () => {
     const type = typeNamed(config.type);
     const ids = config.views.map((view) => view.id);
     for (const lang of languages) {
-      const parsed = parseViews(config.views, type, implementedViews, lang);
+      const parsed = parseViews(config.views, type, implementedViews, lang, seedTypes);
       expect(parsed.issues, lang).toEqual([]);
       expect(parsed.views.map((view) => view.id), lang).toEqual(ids);
     }

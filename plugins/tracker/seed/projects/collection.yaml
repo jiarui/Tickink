@@ -32,3 +32,13 @@ views:
     name: { zh-CN: 追溯, en: Trace }
     show: [state, health]
     sort: { by: id, dir: asc }
+  # 矩阵视图：行是项目，列是挂在项目上的任务，一格一篇任务，按任务的状态着色。项目上的引用不下判断，
+  # 所以顶上只有断链一个数；没有任何任务的项目在网格里是空行。
+  - view: matrix
+    id: matrix
+    name: { zh-CN: 矩阵, en: Matrix }
+    columns: task
+    link: task.project
+    status: state
+    show: [state, health]
+    sort: { by: id, dir: asc }
