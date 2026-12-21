@@ -102,6 +102,7 @@ export const zhCN = {
     reload: '重新载入（丢弃我的修改）',
     overwrite: '覆盖保存',
     readonly: '这篇文档在应用里只读：frontmatter 结构损坏，要到应用外修。',
+    readonlyConfig: '这篇文档在应用里只读：所属集合的配置有错误，要到应用外修。',
     issues: '文档问题',
     raw: '查看原始文件',
     edit: '编辑',

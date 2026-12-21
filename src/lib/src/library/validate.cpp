@@ -195,7 +195,21 @@ void missingParents(const std::vector<FolderInfo>& folders, const CollectionDef&
     }
 }
 
+// type 键存在时必须是标量，并且和所在集合的类型同名。没写 type 不算不一致。
+bool typeMatchesCollection(const frontmatter::Parsed& parsed, const CollectionDef& collection) {
+    const frontmatter::KeyBlock* block = parsed.find("type");
+    return block == nullptr || (block->value.isScalar() && block->value.text == collection.typeName);
+}
+
 }  // namespace
+
+DocEditability editabilityOf(const frontmatter::Parsed& parsed, const CollectionDef& collection) {
+    if (collection.configError) return DocEditability::ConfigError;
+    if (!parsed.split.ok || parsed.broken() || !typeMatchesCollection(parsed, collection)) {
+        return DocEditability::ReadOnly;
+    }
+    return DocEditability::Editable;
+}
 
 std::vector<std::string> attachmentDirectories(const LibraryState& state, const DocumentData& doc) {
     std::vector<std::string> dirs{"files"};
@@ -219,15 +233,14 @@ void validateDocument(DocumentData& doc, const CollectionDef& collection, const 
                       const std::unordered_map<std::string, int>& numberCount,
                       const std::unordered_map<std::string, std::string>& numberTypes) {
     doc.typeName = collection.typeName;
-    doc.configError = collection.configError;
     doc.issues = doc.frontmatter->issues;
     doc.tags.clear();
     doc.title.clear();
 
     bool broken = doc.frontmatter->broken();
     if (!broken) {
-        if (const frontmatter::KeyBlock* block = doc.find("type");
-            block != nullptr && (!block->value.isScalar() || block->value.text != collection.typeName)) {
+        const frontmatter::KeyBlock* block = doc.find("type");
+        if (!typeMatchesCollection(*doc.frontmatter, collection)) {
             doc.issues.push_back(
                 Issue::error(issue_code::kDocTypeMismatch, doc.path, lineOf(*doc.frontmatter, *block),
                              "frontmatter 'type' differs from the collection's type")
@@ -246,7 +259,7 @@ void validateDocument(DocumentData& doc, const CollectionDef& collection, const 
     if (const frontmatter::KeyBlock* block = doc.find("title"); block != nullptr && block->value.isScalar()) {
         doc.title = block->value.text;
     }
-    doc.editable = !broken && !collection.configError;
+    doc.editability = editabilityOf(*doc.frontmatter, collection);
 
     std::sort(doc.issues.begin(), doc.issues.end(), docIssueLess);
 }

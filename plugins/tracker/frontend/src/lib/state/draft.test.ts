@@ -48,7 +48,7 @@ describe('how a draft opens', () => {
     expect(doc.collection).toBe('tasks');
     expect(doc.folder).toBe('SYS');
     expect(doc.type).toBe('task');
-    expect(doc.editable).toBe(true);
+    expect(doc.editability).toBe('editable');
     expect(doc.hasErrors).toBe(false);
     expect(doc.fields).toEqual({ state: 'todo' });
   });

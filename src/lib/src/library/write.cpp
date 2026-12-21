@@ -658,7 +658,8 @@ Library::DocumentContent Library::patch(const DocId& id, const DocEdit& edit, co
     }
 
     const frontmatter::Parsed parsed = frontmatter::parseFrontmatter(text, doc->path);
-    if (!parsed.split.ok || parsed.broken()) {
+    // 只读判断和扫描共用 editabilityOf：集合配置错误上面已经挡掉，这里只认结构损坏和 type 不一致。
+    if (editabilityOf(parsed, *collection) != DocEditability::Editable) {
         throwError(errors::kDocNotEditable, "this document cannot be edited in the app", {{"id", id}});
     }
 

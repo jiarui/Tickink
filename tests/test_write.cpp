@@ -704,6 +704,16 @@ TEST_CASE("a document that cannot be rewritten is read-only") {
     // 但可以删掉：删除不需要按键块改写。
     library.remove("T-0001", rev);
     CHECK_FALSE(std::filesystem::exists(dir.file("tasks/T-0001.md")));
+
+    // type 和集合不一致也是结构问题：扫描和写路径给出同一个只读结论，PATCH 照样拒绝。
+    dir.write("tasks/T-0002.md", "---\ntype: note\ntitle: 别的类型\n---\n");
+    const auto foreign = library.document("T-0002", true);
+    REQUIRE(foreign->editability == DocEditability::ReadOnly);
+    CHECK(catchError([&] { library.patch("T-0002", fields({{"title", text("改")}}), foreign->rev); })->code ==
+          errors::kDocNotEditable);
+    // 删掉这篇只读文档仍然可以。
+    library.remove("T-0002", foreign->rev);
+    CHECK_FALSE(std::filesystem::exists(dir.file("tasks/T-0002.md")));
 }
 
 TEST_CASE("documents with a bad file name can still be edited through their path id") {

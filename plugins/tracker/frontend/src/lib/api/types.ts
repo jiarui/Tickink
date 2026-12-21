@@ -86,6 +86,9 @@ export interface LibraryInfo {
 
 export type FieldValue = string | number | boolean | string[] | null;
 
+// 一篇文档在应用里能不能改，不能改时是哪一类。库给出结论，界面不按问题种类再推。
+export type DocEditability = 'editable' | 'readonly' | 'configError';
+
 export interface DocSummary {
   id: string;
   rev: string;
@@ -96,8 +99,7 @@ export interface DocSummary {
   title: string;
   tags: string[];
   fields: Record<string, FieldValue>;
-  editable: boolean;
-  configError: boolean;
+  editability: DocEditability;
   hasErrors: boolean;
   issues: Issue[];
 }

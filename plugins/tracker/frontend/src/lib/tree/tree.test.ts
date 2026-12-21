@@ -26,8 +26,7 @@ function doc(id: string, folder = '', title = id): DocSummary {
     title,
     tags: [],
     fields: {},
-    editable: true,
-    configError: false,
+  editability: 'editable',
     hasErrors: false,
     issues: [],
   };

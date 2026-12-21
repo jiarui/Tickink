@@ -28,8 +28,7 @@ struct DocumentData {
     std::string sortKey;
     std::shared_ptr<const frontmatter::Parsed> frontmatter;
     std::vector<Issue> issues;
-    bool configError = false;  // 所在集合的配置有错误
-    bool editable = true;      // 能不能在应用里改
+    DocEditability editability = DocEditability::Editable;
     std::string title;
     std::vector<std::string> tags;
 

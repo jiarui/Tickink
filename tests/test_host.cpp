@@ -24,10 +24,10 @@ using namespace tickink::host;
 namespace {
 
 const char* const kTrackerManifest =
-    R"({"name":"tracker","version":"0.1.0","requiresApi":1,"label":{"zh-CN":"追踪","en":"Tracker"},"prefix":"/tracker","views":["table","kanban"],"default":true,"seed":"seed"})";
+    R"({"name":"tracker","version":"0.1.0","requiresApi":2,"label":{"zh-CN":"追踪","en":"Tracker"},"prefix":"/tracker","views":["table","kanban"],"default":true,"seed":"seed"})";
 // 非默认呈现要写带前缀的视图类型名，就是它出现在集合配置里的那个名字。
 const char* const kNotesManifest =
-    R"({"name":"notes","version":"0.2.0","requiresApi":1,"label":"Notes","prefix":"/notes","views":["notes.graph"]})";
+    R"({"name":"notes","version":"0.2.0","requiresApi":2,"label":"Notes","prefix":"/notes","views":["notes.graph"]})";
 
 void makePlugin(const test::TempDir& dir, const char* name, const std::string& manifest, bool withWeb = true) {
     // 清单是空的就当这个插件没有清单。
@@ -102,7 +102,7 @@ TEST_CASE("a presentation with a broken manifest is skipped with a warning") {
         {"missing manifest", "", "no manifest.json"},
         {"invalid json", "{ not json", "not valid JSON"},
         {"not an object", "[1, 2]", "must be a JSON object"},
-        {"api mismatch", replaceAll(good, "\"requiresApi\":1", "\"requiresApi\":2"), "requiresApi is 2"},
+        {"api mismatch", replaceAll(good, "\"requiresApi\":2", "\"requiresApi\":3"), "requiresApi is 3"},
         {"name differs from the directory", replaceAll(good, "\"name\":\"tracker\"", "\"name\":\"other\""),
          "must match the directory name"},
         {"prefix without slash", replaceAll(good, "\"prefix\":\"/tracker\"", "\"prefix\":\"tasks\""), "'prefix' must be"},
@@ -399,7 +399,7 @@ TEST_CASE("documents and configuration are serialized to the shape the front-end
     CHECK(json["collection"] == "tasks");
     CHECK(json["type"] == "task");
     CHECK(json["title"] == "任务 T-0001");
-    CHECK(json["editable"] == true);
+    CHECK(json["editability"] == "editable");
     CHECK(json["rev"].get<std::string>().size() == 16);
     CHECK_FALSE(json.contains("body"));  // 摘要不含正文
     // 按字段类型：数字是数字，布尔是布尔，引用是字符串，列表是列表。
@@ -451,6 +451,11 @@ TEST_CASE("documents and configuration are serialized to the shape the front-end
     CHECK(collectionJson["views"][1]["groupBy"] == "state");
     CHECK(collectionJson["views"][1]["order"][3].is_null());
     CHECK(collectionJson["render"]["rawHtml"] == false);
+
+    // 结构损坏的文档给出只读结论。
+    dir.write("tasks/T-0002.md", "no frontmatter here\n");
+    Library broken(dir.path);
+    CHECK(toJson(*broken.document("T-0002", true), "zh-CN")["editability"] == "readonly");
 }
 
 TEST_CASE("the trace declarations of a type reach the front-end, and only when declared") {
@@ -1202,6 +1207,10 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK(docs->status == 200);
         CHECK(json(docs)["total"] == 2);
         CHECK(json(get("/api/library"))["collections"][0]["configError"] == true);
+        const httplib::Result doc = get("/api/doc?id=T-0001");
+        REQUIRE(doc);
+        CHECK(doc->status == 200);
+        CHECK(json(doc)["editability"] == "configError");
     }
 
     SECTION("a query parameter name that is not UTF-8 is a bad request") {

@@ -30,7 +30,7 @@ struct Parsed;
 }
 
 // 库接口的主版本。呈现插件的 requiresApi 要和它一致。
-inline constexpr int kApiVersion = 1;
+inline constexpr int kApiVersion = 2;
 
 // 一页最多多少篇：列表、聚合和追溯共用一个上限。
 inline constexpr int kMaxPageSize = 500;
@@ -38,6 +38,13 @@ inline constexpr int kMaxPageSize = 500;
 // rev：文件内容的 64 位哈希，只用来发现改动。
 std::uint64_t hashContent(std::string_view text);
 std::string revToString(std::uint64_t rev);
+
+// 一篇文档在应用里能不能改，不能改时是哪一类。库给出结论，写路径和界面不再按问题种类各自推。
+enum class DocEditability : std::uint8_t {
+    Editable,     // 能改；字段和文件名的问题都在应用里处理
+    ReadOnly,     // frontmatter 结构损坏，或者 type 和集合不一致，要到应用外修
+    ConfigError,  // 所在集合的配置有错误，整组只读
+};
 
 // 库边界上的一篇文档摘要：字段已经是领域值，不带解析结果、比较键和文件里的编号细节。
 struct DocSummary {
@@ -50,8 +57,7 @@ struct DocSummary {
     std::string title;
     std::vector<std::string> tags;
     std::vector<std::pair<std::string, FieldValue>> fields;  // 保持键的顺序
-    bool editable = true;
-    bool configError = false;
+    DocEditability editability = DocEditability::Editable;
     std::vector<Issue> issues;
 
     const FieldValue* field(std::string_view name) const;

@@ -142,7 +142,10 @@
   const title = $derived(typeof fields['title'] === 'string' ? (fields['title'] as string) : (doc?.title ?? ''));
   // 草稿还没有标题：抬头写“新”加类型的名字，不写“无标题”。
   const heading = $derived(showingDraft ? messages.doc.draftOf(type?.label ?? '') : title || messages.doc.noTitle);
-  const editable = $derived(doc?.editable ?? false);
+  const editable = $derived(doc?.editability === 'editable');
+  const readonlyTitle = $derived(
+    doc?.editability === 'configError' ? messages.doc.readonlyConfig : messages.doc.readonly,
+  );
   // 焦点请求是给某一篇的。集合页在开草稿之前就记下“焦点放到标题上”，这时弹窗里可能还是上一篇：
   // 等草稿拼出来再交给属性面板，否则焦点会落在上一篇的标题上，随后界面一换就没了。
   // 从别的页面带来的草稿请求（首页卡片上的“新建”）把焦点请求一并带来：用一次就清，别的文档不该又跳过去。
@@ -338,7 +341,7 @@
   function setController(loaded: Doc): void {
     controller?.dispose();
     status = 'idle';
-    if (!loaded.editable) {
+    if (loaded.editability !== 'editable') {
       controller = null;
       return;
     }
@@ -676,7 +679,7 @@
     </header>
 
     {#if !editable}
-      <Banner tone="warning" title={messages.doc.readonly}></Banner>
+      <Banner tone="warning" title={readonlyTitle}></Banner>
     {/if}
 
     {#if status === 'conflict'}

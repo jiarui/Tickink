@@ -76,8 +76,7 @@ const doc = (id: string, type: string, fields: Record<string, FieldValue> = {}):
   title: `Title ${id}`,
   tags: [],
   fields,
-  editable: true,
-  configError: false,
+  editability: 'editable',
   hasErrors: false,
   issues: [],
 });

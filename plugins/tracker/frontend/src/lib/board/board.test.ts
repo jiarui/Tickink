@@ -30,8 +30,7 @@ function doc(id: string, fields: Record<string, FieldValue> = {}, patch: Partial
     title: id,
     tags: [],
     fields,
-    editable: true,
-    configError: false,
+    editability: 'editable',
     hasErrors: false,
     issues: [],
     ...patch,
@@ -268,7 +267,8 @@ describe('counts from facets', () => {
 describe('draggable documents', () => {
   it('refuses read-only, broken and path-id documents', () => {
     expect(canDrag(doc('T-1', { state: 'todo' }))).toBe(true);
-    expect(canDrag(doc('T-1', { state: 'todo' }, { editable: false }))).toBe(false);
+    expect(canDrag(doc('T-1', { state: 'todo' }, { editability: 'readonly' }))).toBe(false);
+    expect(canDrag(doc('T-1', { state: 'todo' }, { editability: 'configError' }))).toBe(false);
     expect(canDrag(doc('T-1', { state: 'todo' }, { hasErrors: true }))).toBe(false);
     expect(canDrag(doc('~tasks/a.md', { state: 'todo' }))).toBe(false);
   });

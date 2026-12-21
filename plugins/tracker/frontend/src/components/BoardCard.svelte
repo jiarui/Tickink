@@ -40,7 +40,13 @@
   const messages = $derived(i18n.messages);
   const draggable = $derived(canDrag(doc) && !busy);
   const blockedReason = $derived(
-    !doc.editable ? messages.doc.readonly : doc.id.startsWith('~') ? messages.board.pathId : messages.board.notDraggable,
+    doc.editability === 'readonly'
+      ? messages.doc.readonly
+      : doc.editability === 'configError'
+        ? messages.doc.readonlyConfig
+        : doc.id.startsWith('~')
+          ? messages.board.pathId
+          : messages.board.notDraggable,
   );
 
   function showFields(): string[] {

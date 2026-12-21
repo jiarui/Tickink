@@ -114,7 +114,7 @@ TEST_CASE("a library loads its types, collections and documents") {
     CHECK(doc->title == "任务 T-0001");
     CHECK(doc->rev.size() == 16);
     CHECK(doc->field("state")->text == "doing");
-    CHECK(doc->editable);
+    CHECK(doc->editability == DocEditability::Editable);
     CHECK_FALSE(doc->hasErrors());
     CHECK(library.document("T-0003", false)->folder == "官网改版");
 
@@ -153,7 +153,7 @@ TEST_CASE("documents are validated against their type and every problem names th
     CHECK(invalid->file == "tasks/T-0001.md");
     CHECK(invalid->line == 4);
     CHECK(param(*invalid, "field") == "state");
-    CHECK(bad->editable);  // 能在属性面板里改
+    CHECK(bad->editability == DocEditability::Editable);  // 能在属性面板里改
     CHECK(bad->hasErrors());
 
     // 必填字段缺失。
@@ -183,7 +183,7 @@ TEST_CASE("documents are validated against their type and every problem names th
     REQUIRE(mismatch != nullptr);
     CHECK(param(*mismatch, "expected") == "task");
     CHECK(param(*mismatch, "actual") == "note");
-    CHECK_FALSE(foreign->editable);
+    CHECK(foreign->editability == DocEditability::ReadOnly);
 
     // 没写值（key:）不等于空串。
     REQUIRE(find(library.document("T-0006", false)->issues, issue_code::kDocFieldInvalid) != nullptr);
@@ -206,7 +206,7 @@ TEST_CASE("a broken document is listed but read-only") {
     for (const char* id : {"T-0001", "T-0002", "T-0003"}) {
         INFO(id);
         const auto doc = library.document(id, false);
-        CHECK_FALSE(doc->editable);
+        CHECK(doc->editability == DocEditability::ReadOnly);
         CHECK(doc->hasErrors());
     }
     REQUIRE(find(library.document("T-0001", false)->issues, issue_code::kDocKeyDuplicate) != nullptr);
@@ -230,7 +230,7 @@ TEST_CASE("the id falls back to the path when the file name is not a usable numb
     REQUIRE(notes != nullptr);
     CHECK(notes->id == "~tasks/会议记录.md");
     REQUIRE(find(notes->issues, issue_code::kDocIdInvalid) != nullptr);
-    CHECK(notes->editable);  // 正文和属性照常能改
+    CHECK(notes->editability == DocEditability::Editable);  // 正文和属性照常能改
 
     // 前缀和集合不一致。
     const auto wrong = library.document("~tasks/X-0002.md", false);
@@ -293,7 +293,7 @@ TEST_CASE("a reference to a document of another type is a warning, not an error"
     CHECK(param(*mismatch, "of") == "task");
     CHECK(param(*mismatch, "actual") == "milestone");
     CHECK(find(wrong->issues, issue_code::kDocRefNotFound) == nullptr);
-    CHECK(wrong->editable);
+    CHECK(wrong->editability == DocEditability::Editable);
 
     // 警告不挡保存：把 T-0001 的上级改成里程碑，存得进去，警告跟着回来。
     Library::DocEdit edit;
@@ -352,7 +352,7 @@ TEST_CASE("a folder named after a missing document is a warning, not a lock") {
     // 挂在集合上，但只是警告：集合不因此只读，里面的文档照常能改。
     CHECK_FALSE(info.collections[0].configError);
     CHECK(find(info.collections[0].issues, issue_code::kDocParentMissing) != nullptr);
-    CHECK(library.document("T-0001", false)->editable);
+    CHECK(library.document("T-0001", false)->editability == DocEditability::Editable);
 
     // 编号重复也报：分不清这个文件夹是哪一篇的。
     dir.write("tasks/elsewhere/T-0008.md", test::task("T-0008"));
@@ -409,9 +409,9 @@ TEST_CASE("collection configuration errors make the collection read-only") {
     REQUIRE(find(info.issues, issue_code::kCollectionAtRoot) != nullptr);
 
     // 配置有错误的集合照常列出，但在应用里只读。
-    CHECK_FALSE(library.document("T-0009", false)->editable);
-    CHECK_FALSE(library.document("D-0001", false)->editable);
-    CHECK_FALSE(library.document("T-0001", false)->editable);
+    CHECK(library.document("T-0009", false)->editability == DocEditability::ConfigError);
+    CHECK(library.document("D-0001", false)->editability == DocEditability::ConfigError);
+    CHECK(library.document("T-0001", false)->editability == DocEditability::ConfigError);
     CHECK(named(info, "logs")->docCount == 0);
 }
 
@@ -579,8 +579,7 @@ TEST_CASE("a type file with errors makes the collections that use it read-only")
     REQUIRE(find(info.collections[0].issues, issue_code::kCollectionTypeInvalid) != nullptr);
     // 类型不好用，字段校验整个跳过，文档只读。
     const auto doc = library.document("T-0001", false);
-    CHECK_FALSE(doc->editable);
-    CHECK(doc->configError);
+    CHECK(doc->editability == DocEditability::ConfigError);
 }
 
 TEST_CASE("configuration files that are not UTF-8 are reported by line and make what uses them read-only") {
@@ -616,7 +615,7 @@ TEST_CASE("configuration files that are not UTF-8 are reported by line and make 
         ++flagged;
     }
     CHECK(flagged == 2);
-    CHECK_FALSE(library.document("T-0001", false)->editable);
+    CHECK(library.document("T-0001", false)->editability == DocEditability::ConfigError);
     CHECK(dir.read("types/task.yaml") == std::string("label: \xC8\xCE\xCE\xF1\nfields:\n  title: { type: string }\n"));
 
     // UTF-16 的那份照常读出来。
@@ -796,7 +795,7 @@ TEST_CASE("documents edited in place are swapped into the index, and the result 
     REQUIRE(find(first->issues, issue_code::kDocRefNotFound) != nullptr);
     REQUIRE(find(library.document("T-0002", false)->issues, issue_code::kDocFieldRequired) != nullptr);
     REQUIRE(find(library.document("T-0003", false)->issues, issue_code::kDocKeyUndeclared) != nullptr);
-    CHECK_FALSE(library.document("~tasks/会议记录.md", false)->editable);
+    CHECK(library.document("~tasks/会议记录.md", false)->editability == DocEditability::ReadOnly);
     CHECK(library.document("T-0004", false)->issues.empty());
     REQUIRE(find(library.document("T-0005", false)->issues, issue_code::kDocRefNotFound) != nullptr);
 

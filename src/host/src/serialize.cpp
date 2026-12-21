@@ -11,6 +11,15 @@ namespace tickink::host {
 
 namespace {
 
+const char* editabilityText(DocEditability value) {
+    switch (value) {
+        case DocEditability::Editable: return "editable";
+        case DocEditability::ReadOnly: return "readonly";
+        case DocEditability::ConfigError: return "configError";
+    }
+    return "readonly";
+}
+
 nlohmann::json paramsToJson(const std::vector<Issue::Param>& params) {
     nlohmann::json out = nlohmann::json::object();
     for (const Issue::Param& param : params) out[param.first] = param.second;
@@ -267,8 +276,7 @@ nlohmann::json toJson(const DocSummary& doc, std::string_view /*lang*/) {
         {"title", doc.title},
         {"tags", std::move(tags)},
         {"fields", std::move(fields)},
-        {"editable", doc.editable},
-        {"configError", doc.configError},
+        {"editability", editabilityText(doc.editability)},
         {"hasErrors", doc.hasErrors()},
         {"issues", issuesToJson(doc.issues)},
     };

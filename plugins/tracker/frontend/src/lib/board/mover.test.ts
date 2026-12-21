@@ -15,8 +15,7 @@ function doc(id: string, rev = 'r1', state: string | null = 'todo'): DocSummary 
     title: id,
     tags: [],
     fields: state === null ? {} : { state },
-    editable: true,
-    configError: false,
+  editability: 'editable',
     hasErrors: false,
     issues: [],
   };

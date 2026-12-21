@@ -44,8 +44,11 @@ inline std::string describe(const DocSummary& doc) {
     add(doc.path);
     add(doc.typeName);
     add(doc.title);
-    add(doc.configError ? "configError" : "");
-    add(doc.editable ? "editable" : "readonly");
+    switch (doc.editability) {
+        case DocEditability::Editable: add("editable"); break;
+        case DocEditability::ReadOnly: add("readonly"); break;
+        case DocEditability::ConfigError: add("configError"); break;
+    }
     for (const std::string& tag : doc.tags) add(tag);
     for (const Issue& issue : doc.issues) {
         add(issue.isError() ? "error" : "warning");

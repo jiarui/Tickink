@@ -26,8 +26,7 @@ const doc: DocSummary = {
   title: 'x',
   tags: [],
   fields: { title: 'x', state: 'todo', milestone: 'M-0002', depends: ['T-0003'] },
-  editable: true,
-  configError: false,
+  editability: 'editable',
   hasErrors: false,
   issues: [],
 };

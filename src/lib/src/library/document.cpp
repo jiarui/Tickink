@@ -36,8 +36,7 @@ std::shared_ptr<const DocSummary> summarizeDocument(const DocumentData& doc, con
     out->typeName = doc.typeName;
     out->title = doc.title;
     out->tags = doc.tags;
-    out->editable = doc.editable;
-    out->configError = doc.configError;
+    out->editability = doc.editability;
     out->issues = doc.issues;
 
     if (doc.frontmatter != nullptr) {

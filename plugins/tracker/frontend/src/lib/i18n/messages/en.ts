@@ -102,6 +102,7 @@ export const en: Messages = {
     reload: 'Reload (discard my changes)',
     overwrite: 'Overwrite with my version',
     readonly: 'This document is read-only in the app: its frontmatter is broken and has to be fixed outside.',
+    readonlyConfig: 'This document is read-only in the app: its collection has configuration errors that have to be fixed outside.',
     issues: 'Document problems',
     raw: 'Show the raw file',
     edit: 'Edit',

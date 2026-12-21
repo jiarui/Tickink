@@ -41,8 +41,7 @@ const summary = (id: string): DocSummary => ({
   title: id,
   tags: [],
   fields: {},
-  editable: true,
-  configError: false,
+  editability: 'editable',
   hasErrors: false,
   issues: [],
 });

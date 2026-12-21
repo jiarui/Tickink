@@ -84,9 +84,13 @@ std::shared_ptr<const DocumentData> buildDocument(const LibrarySkeleton& skeleto
 // 扫描收尾：集合之间以及集合和类型之间的交叉检查，给文档定 id、做校验、建索引。
 void finalizeState(LibraryState& state, Collected collected, std::vector<PendingDoc> docs);
 
-// 校验一篇文档的内容：结构问题、type、tags、字段、title、editable。索引和写路径共用这一份。
+// 文档在应用里能不能改：集合配置有错误是 ConfigError；frontmatter 结构损坏、type 和集合不一致是 ReadOnly；
+// 其余都能改（字段、文件名的问题在应用里处理）。扫描、写路径和界面共用这一条结论。
+DocEditability editabilityOf(const frontmatter::Parsed& parsed, const CollectionDef& collection);
+
+// 校验一篇文档的内容：结构问题、type、tags、字段、title、editability。索引和写路径共用这一份。
 // 调用方给好 path、collection、frontmatter；编号和 id 的检查不在这里，它们取决于文件名。
-// 会清空并重填 doc.issues、tags、title、typeName、configError、editable。
+// 会清空并重填 doc.issues、tags、title、typeName、editability。
 // numberCount 和 numberTypes 是全库的编号计数和编号所在的类型，引用字段的警告靠它们。
 void validateDocument(DocumentData& doc, const CollectionDef& collection, const TypeDef* type,
                       const std::unordered_map<std::string, int>& numberCount,
