@@ -44,6 +44,32 @@ void requireUtf8(const std::string& text, const std::string& name) {
     }
 }
 
+// 可以重复出现的 id 参数：至少一个，至多一页的上限。每个都先查编码：错误对象要原样带上它。
+std::vector<DocId> repeatedIds(const httplib::Request& req) {
+    std::vector<DocId> ids;
+    for (const auto& [key, value] : req.params) {
+        if (key != "id" || value.empty()) continue;
+        requireUtf8(value, "id");
+        ids.push_back(value);
+    }
+    if (ids.empty()) throwError(errors::kBadRequest, "'id' is required", {{"param", "id"}});
+    if (ids.size() > static_cast<std::size_t>(kMaxPageSize)) {
+        throwError(errors::kBadRequest,
+                   std::string("'id' may be repeated at most ") + std::to_string(kMaxPageSize) + " times",
+                   {{"param", "id"}});
+    }
+    return ids;
+}
+
+// 按条件取的组怎么分：持有方的每个集合各一组，或者一条关系一组。不写是前者。
+TraceGrouping groupingParam(const httplib::Request& req) {
+    const std::string text = req.get_param_value("groupBy");
+    requireUtf8(text, "groupBy");
+    if (text.empty() || text == "collection") return TraceGrouping::PerCollection;
+    if (text == "relation") return TraceGrouping::PerRelation;
+    throwError(errors::kBadRequest, "'groupBy' must be 'collection' or 'relation'", {{"param", "groupBy"}});
+}
+
 // 参数名是 in.<字段>、has.<字段>、unset.<字段>、other.<字段>、from.<字段>、to.<字段>。
 std::string_view fieldAfter(const std::string& key, const char* prefix) {
     const std::string_view view(key);
@@ -546,7 +572,15 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
         } else if (path == "/api/doc/trace") {
             // 一个节点一个请求：上游、下游、相关各组都在引擎里算好。行不带显示名，界面按类型自己排，所以不要语言。
             sendJson(res, 200, toJson(library.trace(requireParam(req, "id"),
-                                                    integerParam(req, "pageSize", kDefaultPageSize, kMaxPageSize), refresh)));
+                                                    integerParam(req, "pageSize", kDefaultPageSize, kMaxPageSize), refresh,
+                                                    groupingParam(req))));
+        } else if (path == "/api/doc/traces") {
+            // 一批节点的组头：只要组，不要第一页的行。追溯视图进来时一次把根行的都要回来，才知道哪些能展开。
+            // 顺序照请求，找不到的编号不在结果里。
+            Library::TraceRequest request;
+            request.ids = repeatedIds(req);
+            request.grouping = groupingParam(req);
+            sendJson(res, 200, toJson(library.traces(request, refresh)));
         } else if (path == "/api/trace") {
             const std::string relation = requireParam(req, "relation");
             const std::size_t dot = relation.find('.');
@@ -560,19 +594,7 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
                                               by.empty() ? std::nullopt : std::optional<std::string>(by),
                                               req.get_param_value("cycles") == "1", refresh)));
         } else if (path == "/api/trace/rows") {
-            // id 可以重复出现。行不带显示名，不要语言。
-            std::vector<DocId> ids;
-            for (const auto& [key, value] : req.params) {
-                if (key != "id" || value.empty()) continue;
-                requireUtf8(value, "id");
-                ids.push_back(value);
-            }
-            if (ids.empty()) throwError(errors::kBadRequest, "'id' is required", {{"param", "id"}});
-            if (ids.size() > static_cast<std::size_t>(kMaxPageSize)) {
-                throwError(errors::kBadRequest,
-                           std::string("'id' may be repeated at most ") + std::to_string(kMaxPageSize) + " times",
-                           {{"param", "id"}});
-            }
+            const std::vector<DocId> ids = repeatedIds(req);
             // by 指定行上的状态取哪个枚举字段。行可以跨类型，同一个字段名不会每个类型都有，所以不校验它。
             const std::string by = req.get_param_value("by");
             requireUtf8(by, "by");

@@ -79,6 +79,16 @@ struct DocumentTrace {
     std::vector<TraceGroup> groups;  // 上游、下游、相关，各按声明的顺序
 };
 
+// 按条件取的组（下游、子项和相关对面那一头）怎么分：文档下的面板读持有方的每个集合各一组，
+// 集合上的追溯视图读一条关系一组、入向的各项都列出来。规则只有一份，差别只在这里。
+enum class TraceGrouping : std::uint8_t { PerCollection, PerRelation };
+
+// 一个节点的一篇追溯。一批节点一起要时每个各有一条，顺序照请求。
+struct NodeTrace {
+    DocId id;
+    DocumentTrace trace;
+};
+
 // 整条关系：谁指向谁。给追溯视图、矩阵视图和未覆盖、没挂来处的摘要一次取全。
 struct RelationTrace {
     struct Group {

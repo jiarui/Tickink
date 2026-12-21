@@ -14,15 +14,12 @@
     node,
     types,
     collections,
-    // 这一组要画的行还没全取到：少行是在等，不是装下了，链接上不写“还有多少篇”。
-    pending = false,
     children,
   }: {
     group: TraceGroup;
     node: TraceNode;
     types: TypeDef[];
     collections: Pick<Collection, 'name' | 'views'>[];
-    pending?: boolean;
     children?: Snippet;
   } = $props();
 
@@ -75,7 +72,7 @@
   <!-- “在表格中查看”是切到那个集合的入口，只要那个集合有表格视图就给；超过一页时前面写明还有多少篇。 -->
   {#if group.total > 0 && href !== undefined}
     <a href={href} onclick={openTable}>
-      {#if !pending && group.total > group.items.length}
+      {#if group.total > group.items.length}
         {messages.board.more(formatCount(group.total - group.items.length, i18n.lang))} · {messages.board.showInTable}
       {:else}
         {messages.board.showInTable}

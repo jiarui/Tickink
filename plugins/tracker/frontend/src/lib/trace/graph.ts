@@ -1,10 +1,6 @@
-// 追溯视图的关系索引。整条关系（GET /api/trace）一条关系一个请求，这里把一份响应排成查得动的表，
-// 并从类型声明里列出连着某个类型的每条关系。纯逻辑，不认识 Svelte 和消息表。
+// 矩阵视图的关系索引。整条关系（GET /api/trace）一条关系一个请求，这里把一份响应排成查得动的表。
+// 纯逻辑，不认识 Svelte 和消息表。
 import type { FieldDef, FieldFacet, RelationTrace, TraceCycle, TraceKind, TypeDef } from '../api/types';
-
-// 文件夹里的层级在整条关系的接口里也是一条关系：子项放在和上级同名的文件夹里。它不落在字段上，
-// 请求里关系的那一半写这个记号。
-export const childrenField = '@children';
 
 export interface RelationDef {
   // 请求里 relation 的写法：“类型.字段”。
@@ -40,30 +36,8 @@ function defOf(holder: TypeDef, field: FieldDef): RelationDef {
     target: targetOf(holder, field),
     list: field.type === 'refs',
   };
-  if (field.trace !== undefined) def.trace = field.trace;
-  return def;
-}
-
-// 连着这个类型的每条关系：它自己的每个引用字段一条，别的类型（含它自己）上指向它的每个引用字段一条，
-// 再加上文件夹里的层级。同一条只列一次；自己的字段排最前，后面按类型、字段的顺序。
-export function relationsOf(typeName: string, types: TypeDef[]): RelationDef[] {
-  const type = types.find((item) => item.name === typeName);
-  if (type === undefined) return [];
-  const out: RelationDef[] = [];
-  const add = (def: RelationDef): void => {
-    if (out.some((item) => item.key === def.key)) return;
-    out.push(def);
-  };
-  for (const field of type.fields) {
-    if (isRef(field)) add(defOf(type, field));
-  }
-  for (const holder of types) {
-    for (const field of holder.fields) {
-      if (isRef(field) && targetOf(holder, field) === typeName) add(defOf(holder, field));
-    }
-  }
-  add({ key: `${typeName}.${childrenField}`, holder: typeName, field: childrenField, target: typeName, list: true });
-  return out;
+    if (field.trace !== undefined) def.trace = field.trace;
+    return def;
 }
 
 export function requestOf(def: RelationDef, types: TypeDef[]): RelationRequest {

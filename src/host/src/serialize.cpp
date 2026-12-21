@@ -33,10 +33,44 @@ nlohmann::json paramsToJson(const std::vector<Issue::Param>& params) {
         if (!facet) return nullptr;
         nlohmann::json values = nlohmann::json::array();
         for (const FacetValue& value : facet->values) values.push_back({{"value", value.value}, {"count", value.count}});
-        return {{"field", facet->field}, {"values", std::move(values)}, {"unset", facet->unset}};
-    }
+    return {{"field", facet->field}, {"values", std::move(values)}, {"unset", facet->unset}};
+}
 
 }  // namespace
+
+// 追溯里的一组：一篇的追溯和一批节点的追溯共用。
+nlohmann::json toJson(const TraceGroup& group) {
+    nlohmann::json items = nlohmann::json::array();
+    for (const TraceRow& row : group.items) items.push_back(toJson(row));
+    nlohmann::json inbound = nlohmann::json::array();
+    for (const TraceGroup::Inbound& entry : group.inbound) {
+        inbound.push_back({{"collection", entry.collection}, {"type", entry.holderType}, {"field", entry.field}});
+    }
+    const char* side = group.side == TraceGroup::Side::Upstream     ? "upstream"
+                       : group.side == TraceGroup::Side::Downstream ? "downstream"
+                                                                    : "related";
+    const char* kind = group.kind == TraceGroup::Kind::Field    ? "field"
+                       : group.kind == TraceGroup::Kind::Parent ? "parent"
+                                                                : "children";
+    nlohmann::json out = {
+        {"key", group.key},
+        {"side", side},
+        {"kind", kind},
+        {"holderType", group.holderType},
+        {"field", group.field},
+        {"targetType", group.targetType},
+        {"collections", group.collections},
+        {"inbound", std::move(inbound)},
+        {"ids", group.ids ? nlohmann::json(*group.ids) : nlohmann::json(nullptr)},
+        {"total", group.total},
+        {"items", std::move(items)},
+        {"distribution", toJson(group.distribution)},
+        {"missing", group.missing},
+    };
+    // 只在环上时才带：没有这一项就是不在环上。
+    if (group.cycle) out["cycle"] = toJson(*group.cycle);
+    return out;
+}
 
 nlohmann::json toJson(const TraceRow& row) {
     return {
@@ -59,39 +93,18 @@ nlohmann::json toJson(const std::vector<TraceRow>& rows) {
 
 nlohmann::json toJson(const DocumentTrace& trace) {
     nlohmann::json groups = nlohmann::json::array();
-    for (const TraceGroup& group : trace.groups) {
-        nlohmann::json items = nlohmann::json::array();
-        for (const TraceRow& row : group.items) items.push_back(toJson(row));
-        nlohmann::json inbound = nlohmann::json::array();
-        for (const TraceGroup::Inbound& entry : group.inbound) {
-            inbound.push_back({{"collection", entry.collection}, {"type", entry.holderType}, {"field", entry.field}});
-        }
-        const char* side = group.side == TraceGroup::Side::Upstream     ? "upstream"
-                          : group.side == TraceGroup::Side::Downstream ? "downstream"
-                                                                       : "related";
-        const char* kind = group.kind == TraceGroup::Kind::Field     ? "field"
-                           : group.kind == TraceGroup::Kind::Parent  ? "parent"
-                                                                     : "children";
-        nlohmann::json out = {
-            {"key", group.key},
-            {"side", side},
-            {"kind", kind},
-            {"holderType", group.holderType},
-            {"field", group.field},
-            {"targetType", group.targetType},
-            {"collections", group.collections},
-            {"inbound", std::move(inbound)},
-            {"ids", group.ids ? nlohmann::json(*group.ids) : nlohmann::json(nullptr)},
-            {"total", group.total},
-            {"items", std::move(items)},
-            {"distribution", toJson(group.distribution)},
-            {"missing", group.missing},
-        };
-        // 只在环上时才带：没有这一项就是不在环上。
-        if (group.cycle) out["cycle"] = toJson(*group.cycle);
-        groups.push_back(std::move(out));
-    }
+    for (const TraceGroup& group : trace.groups) groups.push_back(toJson(group));
     return {{"groups", std::move(groups)}};
+}
+
+nlohmann::json toJson(const std::vector<NodeTrace>& traces) {
+    nlohmann::json items = nlohmann::json::array();
+    for (const NodeTrace& trace : traces) {
+        nlohmann::json groups = nlohmann::json::array();
+        for (const TraceGroup& group : trace.trace.groups) groups.push_back(toJson(group));
+        items.push_back({{"id", trace.id}, {"groups", std::move(groups)}});
+    }
+    return {{"items", std::move(items)}};
 }
 
 nlohmann::json toJson(const RelationTrace& trace) {

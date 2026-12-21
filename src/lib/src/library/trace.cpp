@@ -81,8 +81,8 @@ std::vector<std::string> orOwnCollection(std::vector<std::string> names, const s
     return names;
 }
 
-// 按编号取的编号到哪些集合里找：写了 of 的，是它指向的类型的各个集合；没写的只认这一篇自己所在的集合
-// （它和这一篇同一个类型）。
+// 按编号取的编号到哪些集合里找：写了 of 的，是它指向的类型的各个集合；没写的只认持有方自己所在的集合。
+// 判一个引用找不找得到也是这一条：单篇的追溯、一批节点的追溯和整条关系共用。
 std::vector<std::string> targetCollections(const FieldDef& field, const LibrarySkeleton& skeleton,
                                             const std::string& own) {
     if (!field.of) return {own};
@@ -94,11 +94,6 @@ std::vector<std::string> holderCollections(const FieldDef& field, const TypeDef&
                                             const LibrarySkeleton& skeleton, const std::string& own) {
     if (!field.of) return {own};
     return orOwnCollection(collectionsOfType(skeleton, holder.name), own);
-}
-
-// 这一篇的子项所在的文件夹：和它同名的文件夹，放在它自己的旁边。
-std::string childFolderOf(const DocumentData& doc) {
-    return doc.folder.empty() ? doc.id : doc.folder + "/" + doc.id;
 }
 
 // 这一篇的上级：它所在的文件夹以那一篇的编号命名。序号够集合要求的位数才算本集合的编号，位数不够的只是
@@ -115,19 +110,181 @@ std::optional<std::string> parentOf(const DocumentData& doc, const CollectionDef
     return name;
 }
 
-// 这一篇是不是入向那一项要找的：字段表达的关系看它的字段里有没有那一篇的编号；子项看它在不在那一篇的同名文件夹里。
-bool pointsTo(const DocumentData& doc, const TraceGroup::Inbound& inbound, const DocumentData& node) {
-    if (inbound.field.empty()) return doc.folder == childFolderOf(node);
-    const frontmatter::KeyBlock* block = doc.find(inbound.field);
-    if (block == nullptr) return false;
-    const ConfigValue& value = block->value;
-    const auto equals = [&](const ConfigValue& item) { return item.isScalar() && item.text == node.id; };
-    if (value.isScalar()) return equals(value);
-    if (!value.isSequence()) return false;
-    for (const ConfigValue& item : value.sequence) {
-        if (equals(item)) return true;
+// 一条关系在一个集合里的指向，扫一遍得到。单篇的追溯、一批节点的追溯和整条关系都读它：谁指向谁、谁没设置、
+// 谁指向了找不到的编号只有这一份。
+struct Pointing {
+    // 被指向的文档在快照里的下标 → 指向它的文档的下标，按集合、编号排。文件夹里的层级里被指的是上级。
+    std::map<std::size_t, std::vector<std::size_t>> holders;
+    std::vector<std::size_t> unset;  // 字段没设置的文档。文件夹里的层级没有这一样：没有上级不算没设置
+    std::vector<RelationTrace::Missing> missing;
+};
+
+// field 是关系所在的字段，为空是文件夹里的层级。collection 是持有方所在的集合：一条关系在它的每个集合里各算各的。
+Pointing pointingsOf(const LibraryState& state, const std::string& collection, const FieldDef* field) {
+    Pointing out;
+    const auto [begin, end] = state.collectionRange(collection);
+    // 到哪些集合里找被指向的文档。没写 of 的只认持有方所在的集合，所以按集合各算一次。
+    const std::vector<std::string> where =
+        field != nullptr ? targetCollections(*field, *state.skeleton, collection) : std::vector<std::string>();
+    const CollectionDef* def = state.collection(collection);
+    for (std::size_t i = begin; i < end; ++i) {
+        const DocumentData& doc = *state.docs[i];
+        if (field == nullptr) {
+            // 上级在同一个集合里；不在的（文件夹在、那一篇不在）记下来。
+            const std::optional<std::string> parent = def != nullptr ? parentOf(doc, *def) : std::nullopt;
+            if (!parent) continue;
+            const auto hit = state.skeleton->byId.find(*parent);
+            if (hit == state.skeleton->byId.end() || state.docs[hit->second]->collection != collection) {
+                out.missing.push_back(RelationTrace::Missing{doc.id, *parent});
+                continue;
+            }
+            out.holders[hit->second].push_back(i);
+            continue;
+        }
+        const std::vector<std::string> ids = idsOf(doc.find(field->name));
+        if (ids.empty()) {
+            out.unset.push_back(i);
+            continue;
+        }
+        for (const std::string& wanted : ids) {
+            const auto hit = state.skeleton->byId.find(wanted);
+            // 编号对、类型不对（指向别的类型的文档）和编号不存在一样找不到。
+            if (hit == state.skeleton->byId.end() ||
+                std::find(where.begin(), where.end(), state.docs[hit->second]->collection) == where.end()) {
+                out.missing.push_back(RelationTrace::Missing{doc.id, wanted});
+                continue;
+            }
+            out.holders[hit->second].push_back(i);
+        }
     }
-    return false;
+    return out;
+}
+
+// 一个节点的各组组头：键、方向、关系写在谁身上、到哪里找。还没有文档。
+std::vector<TraceGroup> groupHeaders(const LibrarySkeleton& skeleton, const DocumentData& node, TraceGrouping grouping) {
+    std::vector<TraceGroup> groups;
+    const TypeDef* type = skeleton.type(node.typeName);
+    const CollectionDef* collection = skeleton.collection(node.collection);
+
+    // 一条入向的关系（指向这一篇的字段）各成几组：持有方的每个集合各一组，或者一条关系一组、入向的各项都列出来。
+    const auto addInbound = [&](const char* prefix, TraceGroup::Side side, const TypeDef& holder, const FieldDef& field) {
+        const std::vector<std::string> names = holderCollections(field, holder, skeleton, node.collection);
+        const std::size_t count = grouping == TraceGrouping::PerRelation ? 1 : names.size();
+        for (std::size_t at = 0; at < count; ++at) {
+            TraceGroup group;
+            // 一条关系一组时键里写持有方的类型，组在这一篇之内才唯一。
+            group.key = std::string(prefix) +
+                        (grouping == TraceGrouping::PerRelation ? holder.name : names[at]) + ":" + field.name;
+            group.side = side;
+            group.holderType = holder.name;
+            group.field = field.name;
+            group.targetType = holder.name;
+            if (grouping == TraceGrouping::PerRelation) {
+                for (const std::string& name : names) {
+                    group.inbound.push_back(TraceGroup::Inbound{name, holder.name, field.name});
+                }
+            } else {
+                group.inbound.push_back(TraceGroup::Inbound{names[at], holder.name, field.name});
+            }
+            groups.push_back(std::move(group));
+        }
+    };
+
+    // 上游：本类型的每个引用字段。双向的关系不分上下游，收到相关里。
+    std::vector<const FieldDef*> relatedOwn;
+    if (type != nullptr) {
+        for (const FieldDef& field : type->fields) {
+            if (!isRef(field)) continue;
+            if (field.trace == Trace::Related) {
+                relatedOwn.push_back(&field);
+                continue;
+            }
+            TraceGroup group;
+            group.key = "up:" + field.name;
+            group.holderType = type->name;
+            group.field = field.name;
+            group.targetType = targetOf(field, *type);
+            group.collections = targetCollections(field, skeleton, node.collection);
+            group.ids = idsOf(node.find(field.name));
+            groups.push_back(std::move(group));
+        }
+        // 文件夹里的上级。
+        if (collection != nullptr) {
+            if (const std::optional<std::string> parent = parentOf(node, *collection)) {
+                TraceGroup group;
+                group.key = "up:@parent";
+                group.kind = TraceGroup::Kind::Parent;
+                group.holderType = type->name;
+                group.targetType = type->name;
+                group.collections = {node.collection};
+                group.ids = std::vector<std::string>{*parent};
+                groups.push_back(std::move(group));
+            }
+        }
+    }
+
+    // 下游：指向这个类型的字段，写在各个类型里。双向的关系不分上下游，记下来收到相关里。
+    std::vector<std::pair<const TypeDef*, const FieldDef*>> relatedInbound;
+    for (const auto& entry : skeleton.types) {
+        const TypeDef& holder = entry.second;
+        for (const FieldDef& field : holder.fields) {
+            if (!isRef(field) || !pointsAt(holder, field, node.typeName)) continue;
+            if (field.trace == Trace::Related) {
+                relatedInbound.emplace_back(&holder, &field);
+                continue;
+            }
+            addInbound("down:", TraceGroup::Side::Downstream, holder, field);
+        }
+    }
+
+    // 子项只给带编号的文档：路径型 id 的文档没有可以拿来命名文件夹的编号。
+    if (type != nullptr && !isPathDocId(node.id)) {
+        TraceGroup group;
+        group.key = "down:@children";
+        group.side = TraceGroup::Side::Downstream;
+        group.kind = TraceGroup::Kind::Children;
+        group.holderType = type->name;
+        group.targetType = type->name;
+        group.inbound.push_back(TraceGroup::Inbound{node.collection, type->name, std::string()});
+        groups.push_back(std::move(group));
+    }
+
+    // 相关：写一头就够，读的时候两头都看。自己这一头的每个相关字段一组，列它指向的文档；对面那一头写了
+    // 相关字段指向这个类型的，并进来。两头都写了只算一条：这个类型里指向那个类型的相关字段恰好一个时才并；
+    // 自指的相关字段（任务和任务互相阻塞）两头读的是同一个字段，只并它自己。多于一个就分不清该并给谁，
+    // 各成一组，不猜。
+    if (type != nullptr) {
+        std::set<const FieldDef*> merged;
+        for (const FieldDef* field : relatedOwn) {
+            const std::string target = targetOf(*field, *type);
+            const bool self = target == type->name;
+            const std::size_t ownCount = static_cast<std::size_t>(std::count_if(
+                relatedOwn.begin(), relatedOwn.end(), [&](const FieldDef* own) { return targetOf(*own, *type) == target; }));
+
+            TraceGroup group;
+            group.key = "rel:" + field->name;
+            group.side = TraceGroup::Side::Related;
+            group.holderType = type->name;
+            group.field = field->name;
+            group.targetType = target;
+            group.collections = targetCollections(*field, skeleton, node.collection);
+            group.ids = idsOf(node.find(field->name));
+            for (const auto& [holder, theirs] : relatedInbound) {
+                if (holder->name != target || (self ? theirs != field : ownCount != 1)) continue;
+                merged.insert(theirs);
+                for (const std::string& name : holderCollections(*theirs, *holder, skeleton, node.collection)) {
+                    group.inbound.push_back(TraceGroup::Inbound{name, holder->name, theirs->name});
+                }
+            }
+            groups.push_back(std::move(group));
+        }
+        // 没有并进去的对面那一头：和下游一样读。
+        for (const auto& [holder, field] : relatedInbound) {
+            if (merged.count(field) != 0) continue;
+            addInbound("rel:", TraceGroup::Side::Related, *holder, *field);
+        }
+    }
+    return groups;
 }
 
 // 哪些类型被引用字段指着、哪些类型自己有引用字段。列出来的每一篇有没有组可展开只取决于这两样和带不带编号。
@@ -187,10 +344,14 @@ Graph graphOf(const LibraryState& state, const TypeDef& type, const FieldDef& fi
     }
     graph.edges.resize(graph.nodes.size());
     for (std::size_t k = 0; k < graph.nodes.size(); ++k) {
-        for (const std::string& id : idsOf(state.docs[graph.nodes[k]]->find(field.name))) {
+        const DocumentData& holder = *state.docs[graph.nodes[k]];
+        for (const std::string& id : idsOf(holder.find(field.name))) {
             // 指向别的类型的引用、编号不可用的文档（重复、位数不够）都不在节点里，成不了环。
             const auto node = graph.indexOf.find(id);
-            if (node != graph.indexOf.end()) graph.edges[k].push_back(node->second);
+            if (node == graph.indexOf.end()) continue;
+            // 没写 of 的引用只认自己所在的集合，和追溯里判找不到是同一条规则：跨集合的引用连不成环。
+            if (!field.of && state.docs[graph.nodes[node->second]]->collection != holder.collection) continue;
+            graph.edges[k].push_back(node->second);
         }
     }
     return graph;
@@ -340,239 +501,177 @@ TraceCycle cycleOf(const LibraryState& state, const Graph& graph, const std::vec
     return cycle;
 }
 
-// 一条 depends 关系的环，按入口在快照里的顺序排。only 给了时只要包含那一篇的环，并从它出发。
-std::vector<TraceCycle> cyclesOf(const LibraryState& state, const TypeDef& type, const FieldDef& field,
-                                 const DocId* only) {
-    std::vector<TraceCycle> out;
+// 一条 depends 关系的图和它的分量。整批节点里只建一次，在环上的各取自己所在的那个分量。
+struct Dependency {
+    Graph graph;
+    std::vector<std::vector<std::size_t>> parts;
+};
+
+Dependency dependenciesOf(const LibraryState& state, const TypeDef& type, const FieldDef& field) {
     // 边都从持有方指向目标：两边不是同一个类型时走不回来，成不了环，不必建图。
-    if (targetOf(field, type) != type.name) return out;
+    if (targetOf(field, type) != type.name) return {};
+    Dependency out;
+    out.graph = graphOf(state, type, field);
+    out.parts = components(out.graph);
+    return out;
+}
 
-    const Graph graph = graphOf(state, type, field);
-    std::size_t wanted = kNotFound;
-    if (only != nullptr) {
-        const auto node = graph.indexOf.find(*only);
-        if (node == graph.indexOf.end()) return out;
-        wanted = node->second;
+// 这个节点所在的那个环，从它起。不在环上时没有。
+std::optional<TraceCycle> cycleFrom(const LibraryState& state, const Dependency& dependency, const DocumentData& node,
+                                    const FieldDef& field) {
+    const auto at = dependency.graph.indexOf.find(node.id);
+    if (at == dependency.graph.indexOf.end()) return std::nullopt;
+    for (const std::vector<std::size_t>& part : dependency.parts) {
+        if (std::find(part.begin(), part.end(), at->second) == part.end()) continue;
+        return cycleOf(state, dependency.graph, part, at->second, field);
     }
+    return std::nullopt;
+}
 
+// 整条关系里的环，按入口排：每个分量一条，入口是分量里排在最前的那一篇。
+std::vector<TraceCycle> cyclesIn(const LibraryState& state, const Dependency& dependency, const FieldDef& field) {
     std::vector<std::pair<std::size_t, TraceCycle>> found;
-    for (const std::vector<std::size_t>& component : components(graph)) {
-        std::size_t entry = *std::min_element(component.begin(), component.end());
-        if (only != nullptr) {
-            if (std::find(component.begin(), component.end(), wanted) == component.end()) continue;
-            entry = wanted;
-        }
-        found.emplace_back(entry, cycleOf(state, graph, component, entry, field));
+    for (const std::vector<std::size_t>& part : dependency.parts) {
+        const std::size_t entry = *std::min_element(part.begin(), part.end());
+        found.emplace_back(entry, cycleOf(state, dependency.graph, part, entry, field));
     }
     std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::vector<TraceCycle> out;
     for (auto& [entry, cycle] : found) out.push_back(std::move(cycle));
     return out;
 }
 
 }  // namespace
 
-DocumentTrace Library::trace(const DocId& id, int pageSize, bool refresh) {
+std::vector<NodeTrace> Library::traces(const TraceRequest& request, bool refresh) {
+    if (request.pageSize < 0 || request.pageSize > kMaxPageSize) {
+        throwError(errors::kBadRequest, "pageSize must be between 0 and " + std::to_string(kMaxPageSize));
+    }
+    const std::shared_ptr<const LibraryState> state = fresh(refresh);
+    const LibrarySkeleton& skeleton = *state->skeleton;
+
+    // 找得到的节点和它们各组的组头，顺序照请求。
+    std::vector<std::size_t> nodes;
+    std::vector<std::vector<TraceGroup>> headers;
+    for (const DocId& id : request.ids) {
+        const auto slot = skeleton.byId.find(id);
+        if (slot == skeleton.byId.end()) continue;
+        nodes.push_back(slot->second);
+        headers.push_back(groupHeaders(skeleton, *state->docs[slot->second], request.grouping));
+    }
+
+    // 按条件取的组要查的指向：每个（集合，关系）只扫一遍，整批节点共用。文件夹里的层级没有字段，用空串。
+    std::set<std::pair<std::string, std::string>> asked;
+    for (const std::vector<TraceGroup>& groups : headers) {
+        for (const TraceGroup& group : groups) {
+            for (const TraceGroup::Inbound& inbound : group.inbound) asked.emplace(inbound.collection, inbound.field);
+        }
+    }
+    std::map<std::pair<std::string, std::string>, Pointing> scans;
+    for (const std::pair<std::string, std::string>& key : asked) {
+        const FieldDef* field = nullptr;
+        if (!key.second.empty()) {
+            const CollectionDef* collection = skeleton.collection(key.first);
+            const TypeDef* holder = collection != nullptr ? skeleton.type(collection->typeName) : nullptr;
+            field = holder != nullptr ? holder->field(key.second) : nullptr;
+        }
+        if (!key.second.empty() && field == nullptr) continue;
+        scans.emplace(key, pointingsOf(*state, key.first, field));
+    }
+
+    // 依赖成环：同一条关系只算一遍。
+    std::map<std::pair<std::string, std::string>, Dependency> dependencies;
+    const Reach reach = reachOf(skeleton);
+
+    std::vector<NodeTrace> out;
+    out.reserve(nodes.size());
+    for (std::size_t n = 0; n < nodes.size(); ++n) {
+        const std::size_t at = nodes[n];
+        std::vector<TraceGroup>& groups = headers[n];
+        const std::size_t count = groups.size();
+
+        // 取数：按编号取的逐个编号找，找不到的记下来；按条件取的从扫好的指向里取指向这一篇的那一项。
+        std::vector<std::vector<const DocumentData*>> found(count);
+        for (std::size_t k = 0; k < count; ++k) {
+            TraceGroup& group = groups[k];
+            if (group.ids) {
+                for (const std::string& wanted : *group.ids) {
+                    const auto hit = skeleton.byId.find(wanted);
+                    if (hit == skeleton.byId.end() ||
+                        std::find(group.collections.begin(), group.collections.end(), state->docs[hit->second]->collection) ==
+                            group.collections.end()) {
+                        group.missing.push_back(wanted);
+                        continue;
+                    }
+                    found[k].push_back(state->docs[hit->second].get());
+                }
+            }
+            for (const TraceGroup::Inbound& inbound : group.inbound) {
+                const auto scan = scans.find({inbound.collection, inbound.field});
+                if (scan == scans.end()) continue;
+                const auto hit = scan->second.holders.find(at);
+                if (hit == scan->second.holders.end()) continue;
+                for (const std::size_t i : hit->second) found[k].push_back(state->docs[i].get());
+            }
+        }
+
+        for (std::size_t k = 0; k < count; ++k) {
+            TraceGroup& group = groups[k];
+            // 两头都读的相关：自己指向的排在前面，对面那一头里已经列过的不重复。
+            if (group.ids && !group.inbound.empty()) {
+                std::set<const DocumentData*> seen;
+                std::vector<const DocumentData*> unique;
+                for (const DocumentData* doc : found[k]) {
+                    if (seen.insert(doc).second) unique.push_back(doc);
+                }
+                found[k] = std::move(unique);
+            }
+            const FieldDef* stateField = firstEnum(skeleton.type(group.targetType));
+            if (stateField != nullptr) {
+                EnumCount counter(*stateField);
+                for (const DocumentData* doc : found[k]) counter.add(*doc);
+                group.distribution = counter.finish();
+            }
+            group.total = found[k].size();
+            // 只要组头的不带行。
+            const std::size_t shown =
+                request.pageSize > 0 ? (std::min)(found[k].size(), static_cast<std::size_t>(request.pageSize)) : 0;
+            group.items.reserve(shown);
+            for (std::size_t i = 0; i < shown; ++i) group.items.push_back(rowOf(*found[k][i], stateField, reach));
+        }
+
+        // 依赖成环：只报这一篇所在的那个环，从这一篇起。
+        for (TraceGroup& group : groups) {
+            if (group.side != TraceGroup::Side::Upstream || group.kind != TraceGroup::Kind::Field) continue;
+            const TypeDef* holder = skeleton.type(group.holderType);
+            const FieldDef* field = holder != nullptr ? holder->field(group.field) : nullptr;
+            if (field == nullptr || field->trace != Trace::Depends) continue;
+            const std::pair<std::string, std::string> key(group.holderType, group.field);
+            auto computed = dependencies.find(key);
+            if (computed == dependencies.end()) {
+                computed = dependencies.emplace(key, dependenciesOf(*state, *holder, *field)).first;
+            }
+            if (const std::optional<TraceCycle> cycle = cycleFrom(*state, computed->second, *state->docs[at], *field)) {
+                group.cycle = *cycle;
+            }
+        }
+
+        out.push_back(NodeTrace{state->docs[at]->id, DocumentTrace{std::move(groups)}});
+    }
+    return out;
+}
+
+DocumentTrace Library::trace(const DocId& id, int pageSize, bool refresh, TraceGrouping grouping) {
     if (pageSize < 1 || pageSize > kMaxPageSize) {
         throwError(errors::kBadRequest, "pageSize must be between 1 and " + std::to_string(kMaxPageSize));
     }
-    const std::shared_ptr<const LibraryState> state = fresh(refresh);
-    const auto slot = state->skeleton->byId.find(id);
-    if (slot == state->skeleton->byId.end()) {
-        throwError(errors::kDocNotFound, "document does not exist: " + id, {{"id", id}});
-    }
-    const DocumentData& node = *state->docs[slot->second];
-    const LibrarySkeleton& skeleton = *state->skeleton;
-    const TypeDef* type = skeleton.type(node.typeName);
-    const CollectionDef* collection = skeleton.collection(node.collection);
-
-    DocumentTrace out;
-    std::vector<TraceGroup>& groups = out.groups;
-
-    // 上游：本类型的每个引用字段。双向的关系不分上下游，收到相关里。
-    std::vector<const FieldDef*> relatedOwn;
-    if (type != nullptr) {
-        for (const FieldDef& field : type->fields) {
-            if (!isRef(field)) continue;
-            if (field.trace == Trace::Related) {
-                relatedOwn.push_back(&field);
-                continue;
-            }
-            TraceGroup group;
-            group.key = "up:" + field.name;
-            group.holderType = type->name;
-            group.field = field.name;
-            group.targetType = targetOf(field, *type);
-            group.collections = targetCollections(field, skeleton, node.collection);
-            group.ids = idsOf(node.find(field.name));
-            groups.push_back(std::move(group));
-        }
-        // 文件夹里的上级。
-        if (collection != nullptr) {
-            if (const std::optional<std::string> parent = parentOf(node, *collection)) {
-                TraceGroup group;
-                group.key = "up:@parent";
-                group.kind = TraceGroup::Kind::Parent;
-                group.holderType = type->name;
-                group.targetType = type->name;
-                group.collections = {node.collection};
-                group.ids = std::vector<std::string>{*parent};
-                groups.push_back(std::move(group));
-            }
-        }
-    }
-
-    // 下游：指向这个类型的字段，写在各个类型里，持有它的每个集合各一组。
-    // 双向的关系不分上下游，记下来收到相关里。
-    std::vector<std::pair<const TypeDef*, const FieldDef*>> relatedInbound;
-    for (const auto& entry : skeleton.types) {
-        const TypeDef& holder = entry.second;
-        for (const FieldDef& field : holder.fields) {
-            if (!isRef(field) || !pointsAt(holder, field, node.typeName)) continue;
-            if (field.trace == Trace::Related) {
-                relatedInbound.emplace_back(&holder, &field);
-                continue;
-            }
-            for (const std::string& name : holderCollections(field, holder, skeleton, node.collection)) {
-                TraceGroup group;
-                group.key = "down:" + name + ":" + field.name;
-                group.side = TraceGroup::Side::Downstream;
-                group.holderType = holder.name;
-                group.field = field.name;
-                group.targetType = holder.name;
-                group.inbound.push_back(TraceGroup::Inbound{name, holder.name, field.name});
-                groups.push_back(std::move(group));
-            }
-        }
-    }
-
-    // 子项只给带编号的文档：路径型 id 的文档没有可以拿来命名文件夹的编号。
-    if (type != nullptr && !isPathDocId(node.id)) {
-        TraceGroup group;
-        group.key = "down:@children";
-        group.side = TraceGroup::Side::Downstream;
-        group.kind = TraceGroup::Kind::Children;
-        group.holderType = type->name;
-        group.targetType = type->name;
-        group.inbound.push_back(TraceGroup::Inbound{node.collection, type->name, std::string()});
-        groups.push_back(std::move(group));
-    }
-
-    // 相关：写一头就够，读的时候两头都看。自己这一头的每个相关字段一组，列它指向的文档；对面那一头写了
-    // 相关字段指向这个类型的，并进来。两头都写了只算一条：这个类型里指向那个类型的相关字段恰好一个时才并；
-    // 自指的相关字段（任务和任务互相阻塞）两头读的是同一个字段，只并它自己。多于一个就分不清该并给谁，
-    // 各成一组，不猜。
-    if (type != nullptr) {
-        std::set<const FieldDef*> merged;
-        for (const FieldDef* field : relatedOwn) {
-            const std::string target = targetOf(*field, *type);
-            const bool self = target == type->name;
-            const std::size_t ownCount = static_cast<std::size_t>(std::count_if(
-                relatedOwn.begin(), relatedOwn.end(), [&](const FieldDef* own) { return targetOf(*own, *type) == target; }));
-
-            TraceGroup group;
-            group.key = "rel:" + field->name;
-            group.side = TraceGroup::Side::Related;
-            group.holderType = type->name;
-            group.field = field->name;
-            group.targetType = target;
-            group.collections = targetCollections(*field, skeleton, node.collection);
-            group.ids = idsOf(node.find(field->name));
-            for (const auto& [holder, theirs] : relatedInbound) {
-                if (holder->name != target || (self ? theirs != field : ownCount != 1)) continue;
-                merged.insert(theirs);
-                for (const std::string& name : holderCollections(*theirs, *holder, skeleton, node.collection)) {
-                    group.inbound.push_back(TraceGroup::Inbound{name, holder->name, theirs->name});
-                }
-            }
-            groups.push_back(std::move(group));
-        }
-        // 没有并进去的对面那一头：各成一组，和下游一样读。
-        for (const auto& [holder, field] : relatedInbound) {
-            if (merged.count(field) != 0) continue;
-            for (const std::string& name : holderCollections(*field, *holder, skeleton, node.collection)) {
-                TraceGroup group;
-                group.key = "rel:" + name + ":" + field->name;
-                group.side = TraceGroup::Side::Related;
-                group.holderType = holder->name;
-                group.field = field->name;
-                group.targetType = holder->name;
-                group.inbound.push_back(TraceGroup::Inbound{name, holder->name, field->name});
-                groups.push_back(std::move(group));
-            }
-        }
-    }
-
-    // 取数：按编号取的逐个编号找，找不到的记下来；按条件取的按集合归拢，一个集合只扫一遍。
-    const std::size_t count = groups.size();
-    std::vector<std::vector<const DocumentData*>> found(count);
-    std::map<std::string, std::vector<std::pair<std::size_t, std::size_t>>> scans;  // 集合 → (组, 入向项)
-    for (std::size_t k = 0; k < count; ++k) {
-        TraceGroup& group = groups[k];
-        if (group.ids) {
-            for (const std::string& wanted : *group.ids) {
-                const auto hit = skeleton.byId.find(wanted);
-                // 编号对、类型不对（指向别的类型的文档）和编号不存在一样找不到。
-                if (hit == skeleton.byId.end() ||
-                    std::find(group.collections.begin(), group.collections.end(), state->docs[hit->second]->collection) ==
-                        group.collections.end()) {
-                    group.missing.push_back(wanted);
-                    continue;
-                }
-                found[k].push_back(state->docs[hit->second].get());
-            }
-        }
-        for (std::size_t at = 0; at < group.inbound.size(); ++at) {
-            scans[group.inbound[at].collection].emplace_back(k, at);
-        }
-    }
-    for (const auto& [name, uses] : scans) {
-        const auto [begin, end] = state->collectionRange(name);
-        for (std::size_t i = begin; i < end; ++i) {
-            const DocumentData& doc = *state->docs[i];
-            for (const auto& [k, at] : uses) {
-                if (pointsTo(doc, groups[k].inbound[at], node)) found[k].push_back(&doc);
-            }
-        }
-    }
-
-    const Reach reach = reachOf(skeleton);
-    for (std::size_t k = 0; k < count; ++k) {
-        TraceGroup& group = groups[k];
-        // 两头都读的相关：自己指向的排在前面，对面那一头里已经列过的不重复。
-        if (group.ids && !group.inbound.empty()) {
-            std::set<const DocumentData*> seen;
-            std::vector<const DocumentData*> unique;
-            for (const DocumentData* doc : found[k]) {
-                if (seen.insert(doc).second) unique.push_back(doc);
-            }
-            found[k] = std::move(unique);
-        }
-        const FieldDef* stateField = firstEnum(skeleton.type(group.targetType));
-        if (stateField != nullptr) {
-            EnumCount counter(*stateField);
-            for (const DocumentData* doc : found[k]) counter.add(*doc);
-            group.distribution = counter.finish();
-        }
-        group.total = found[k].size();
-        const std::size_t shown = (std::min)(found[k].size(), static_cast<std::size_t>(pageSize));
-        group.items.reserve(shown);
-        for (std::size_t i = 0; i < shown; ++i) group.items.push_back(rowOf(*found[k][i], stateField, reach));
-    }
-
-    // 依赖成环：只报这一篇所在的那个环，从这一篇起。同一条关系只算一遍。
-    std::map<std::string, std::vector<TraceCycle>> cycles;
-    for (TraceGroup& group : groups) {
-        if (group.side != TraceGroup::Side::Upstream || group.kind != TraceGroup::Kind::Field) continue;
-        const TypeDef* holder = skeleton.type(group.holderType);
-        const FieldDef* field = holder != nullptr ? holder->field(group.field) : nullptr;
-        if (field == nullptr || field->trace != Trace::Depends) continue;
-        const auto computed = cycles.find(group.field);
-        const std::vector<TraceCycle>& hits =
-            computed != cycles.end() ? computed->second
-                                     : cycles.emplace(group.field, cyclesOf(*state, *holder, *field, &node.id)).first->second;
-        if (!hits.empty()) group.cycle = hits.front();
-    }
-    return out;
+    TraceRequest request;
+    request.ids = {id};
+    request.grouping = grouping;
+    request.pageSize = pageSize;
+    std::vector<NodeTrace> found = traces(request, refresh);
+    if (found.empty()) throwError(errors::kDocNotFound, "document does not exist: " + id, {{"id", id}});
+    return std::move(found.front().trace);
 }
 
 RelationTrace Library::relation(const std::string& typeName, const std::string& fieldName,
@@ -609,37 +708,13 @@ RelationTrace Library::relation(const std::string& typeName, const std::string& 
     // 被指向的文档 → 持有方。键是文档在快照里的下标：按它排就是按集合、编号排。
     std::map<std::size_t, std::vector<std::size_t>> holders;
     for (const std::string& name : collectionsOfType(skeleton, typeName)) {
-        const auto [begin, end] = state->collectionRange(name);
-        const CollectionDef* collection = skeleton.collection(name);
-        for (std::size_t i = begin; i < end; ++i) {
-            const DocumentData& doc = *state->docs[i];
-            if (children) {
-                // 子项只认自己所在的集合：文件夹在哪个集合里，上级就到哪个集合里找，和单篇追溯一样。
-                const std::optional<std::string> parent =
-                    collection != nullptr ? parentOf(doc, *collection) : std::nullopt;
-                if (!parent) continue;
-                const auto hit = skeleton.byId.find(*parent);
-                if (hit == skeleton.byId.end() || state->docs[hit->second]->collection != doc.collection) {
-                    out.missing.push_back(RelationTrace::Missing{doc.id, *parent});
-                    continue;
-                }
-                holders[hit->second].push_back(i);
-                continue;
-            }
-            const std::vector<std::string> ids = idsOf(doc.find(fieldName));
-            if (ids.empty()) {
-                out.unset.push_back(doc.id);
-                continue;
-            }
-            for (const std::string& wanted : ids) {
-                const auto hit = skeleton.byId.find(wanted);
-                if (hit == skeleton.byId.end() || state->docs[hit->second]->typeName != out.targetType) {
-                    out.missing.push_back(RelationTrace::Missing{doc.id, wanted});
-                    continue;
-                }
-                holders[hit->second].push_back(i);
-            }
+        const Pointing pointing = pointingsOf(*state, name, field);
+        for (const auto& [target, list] : pointing.holders) {
+            std::vector<std::size_t>& into = holders[target];
+            into.insert(into.end(), list.begin(), list.end());
         }
+        for (const std::size_t i : pointing.unset) out.unset.push_back(state->docs[i]->id);
+        out.missing.insert(out.missing.end(), pointing.missing.begin(), pointing.missing.end());
     }
     // 没有任何文档指向的：被指向的类型的各个集合里，不在 holders 的键上的那些。文件夹里的层级不下判断，不给。
     if (field != nullptr) {
@@ -664,7 +739,9 @@ RelationTrace Library::relation(const std::string& typeName, const std::string& 
         out.groups.push_back(std::move(group));
     }
     // 不是 depends 的关系上要环不给，也不报错。
-    if (withCycles && field != nullptr && field->trace == Trace::Depends) out.cycles = cyclesOf(*state, *type, *field, nullptr);
+    if (withCycles && field != nullptr && field->trace == Trace::Depends) {
+        out.cycles = cyclesIn(*state, dependenciesOf(*state, *type, *field), *field);
+    }
     return out;
 }
 

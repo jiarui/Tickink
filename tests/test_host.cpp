@@ -609,6 +609,78 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
         CHECK(get("/api/doc/trace?id=T-0001&pageSize=0")->status == 400);
         CHECK(get("/api/doc/trace?id=T-0001&pageSize=501")->status == 400);
         CHECK(get("/api/doc/trace?id=T-0001&pageSize=x")->status == 400);
+        CHECK(get("/api/doc/trace?id=T-0001&groupBy=nope")->status == 400);
+        CHECK(code(get("/api/doc/trace?id=T-0001&groupBy=nope")) == errors::kBadRequest);
+        CHECK(get("/api/doc/trace?id=T-0001&groupBy=%ff")->status == 400);
+    }
+
+    SECTION("many documents: the groups of each, without the rows") {
+        const httplib::Result batch = get("/api/doc/traces?id=T-0001&id=T-0099&id=T-0002");
+        REQUIRE(batch);
+        CHECK(batch->status == 200);
+        const nlohmann::json body = json(batch);
+        REQUIRE(body.size() == 1);
+        const nlohmann::json items = body["items"];
+        // 顺序照请求，找不到的编号不在里面。
+        REQUIRE(items.size() == 2);
+        CHECK(items[0]["id"] == "T-0001");
+        CHECK(items[1]["id"] == "T-0002");
+        CHECK(items[0].size() == 2);
+        // 每个节点的组同一篇的追溯：组头、篇数、分布和找不到的编号都在，只是没有行。
+        const nlohmann::json groups = items[0]["groups"];
+        REQUIRE(groups.size() == 4);
+        CHECK(groups[0]["key"] == "up:depends");
+        CHECK(groups[0]["total"] == 1);
+        CHECK(groups[0]["items"] == nlohmann::json::array());
+        // 找不到的编号照旧列出来。
+        CHECK(items[1]["groups"][0]["missing"] == std::vector<std::string>{"T-0099"});
+        const nlohmann::json alone = json(get("/api/doc/trace?id=T-0001"))["groups"];
+        for (std::size_t at = 0; at < groups.size(); ++at) {
+            nlohmann::json bare = alone[at];
+            bare["items"] = nlohmann::json::array();
+            CHECK(groups[at] == bare);
+        }
+        // 在环上的：环挂在组上，从这一篇起。
+        CHECK(items[0]["groups"][0]["cycle"]["members"] == std::vector<std::string>{"T-0001", "T-0002"});
+        CHECK(items[1]["groups"][0]["cycle"]["members"] == std::vector<std::string>{"T-0002", "T-0001"});
+    }
+
+    SECTION("groups one per relation") {
+        // 这里的类型都只有一个集合：组数不变，键里换成持有方的类型，入向的各项都列出来。
+        const httplib::Result whole = get("/api/doc/trace?id=T-0001&groupBy=relation");
+        REQUIRE(whole);
+        CHECK(whole->status == 200);
+        const nlohmann::json groups = json(whole)["groups"];
+        REQUIRE(groups.size() == 4);
+        CHECK(groups[1]["key"] == "down:note:task");
+        CHECK(groups[2]["key"] == "down:task:depends");
+        CHECK(groups[2]["inbound"][0]["collection"] == "tasks");
+        // 行、篇数、分布和按集合分的一样。
+        const nlohmann::json split = json(get("/api/doc/trace?id=T-0001"))["groups"];
+        CHECK(groups[2]["items"] == split[2]["items"]);
+        CHECK(groups[2]["distribution"] == split[2]["distribution"]);
+        CHECK(json(get("/api/doc/trace?id=T-0001&groupBy=collection"))["groups"] == split);
+
+        const httplib::Result batch = get("/api/doc/traces?id=T-0001&groupBy=relation");
+        REQUIRE(batch);
+        const nlohmann::json heads = json(batch)["items"][0]["groups"];
+        REQUIRE(heads.size() == groups.size());
+        for (std::size_t at = 0; at < heads.size(); ++at) {
+            nlohmann::json bare = groups[at];
+            bare["items"] = nlohmann::json::array();
+            CHECK(heads[at] == bare);
+        }
+    }
+
+    SECTION("a batch of traces needs at least one id and at most a page of them") {
+        CHECK(get("/api/doc/traces")->status == 400);
+        CHECK(code(get("/api/doc/traces")) == errors::kBadRequest);
+        std::string many = "/api/doc/traces?";
+        // 值要各不相同：HTTP 库把一模一样的“键=值”并成一个参数。
+        for (int at = 0; at < 501; ++at) many += "id=T-" + std::to_string(at) + '&';
+        CHECK(get(many.c_str())->status == 400);
+        CHECK(code(get(many.c_str())) == errors::kBadRequest);
+        CHECK(get("/api/doc/traces?id=T-0001&groupBy=%ff")->status == 400);
     }
 
     SECTION("one relation: who points at whom") {

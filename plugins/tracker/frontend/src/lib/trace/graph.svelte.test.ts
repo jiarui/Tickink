@@ -78,7 +78,7 @@ function fakeLoaders() {
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 const keys = [{ key: 'task.depends', request: { by: 'state', cycles: true } }];
 
-describe('the state of the trace view', () => {
+describe('the state of the matrix view', () => {
   it('fetches a relation once, with the distribution and the cycles it was asked for', async () => {
     const fake = fakeLoaders();
     const graph = createTraceGraph(fake.relations, fake.rows);

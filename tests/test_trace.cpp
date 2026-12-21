@@ -131,6 +131,28 @@ std::vector<std::string> membersOf(const std::vector<TraceCycle>& cycles) {
     return out;
 }
 
+// 两组是不是一样：组头、篇数、行、分布、找不到的编号和环。行比编号、子文件夹、状态和能不能展开。
+bool sameGroup(const TraceGroup& a, const TraceGroup& b) {
+    const auto rows = [](const std::vector<TraceRow>& items) {
+        std::vector<std::string> out;
+        for (const TraceRow& row : items) {
+            out.push_back(row.id + "|" + row.folder + "|" + row.state + (row.expandable ? "+" : "-"));
+        }
+        return out;
+    };
+    const auto spread = [](const TraceGroup& group) {
+        return group.distribution ? tally(*group.distribution) : std::vector<std::string>{"none"};
+    };
+    const auto sameCycle = [](const std::optional<TraceCycle>& one, const std::optional<TraceCycle>& other) {
+        if (!one || !other) return one.has_value() == other.has_value();
+        return one->members == other->members && one->path == other->path;
+    };
+    return a.key == b.key && a.side == b.side && a.kind == b.kind && a.holderType == b.holderType &&
+           a.field == b.field && a.targetType == b.targetType && a.collections == b.collections &&
+           inboundOf(a) == inboundOf(b) && a.ids == b.ids && a.total == b.total && rows(a.items) == rows(b.items) &&
+           spread(a) == spread(b) && a.missing == b.missing && sameCycle(a.cycle, b.cycle);
+}
+
 // 让一句话抛出的错误码，没抛时是空。
 template <typename Fn>
 std::string codeOf(Fn&& fn) {
@@ -711,4 +733,199 @@ TEST_CASE("what is read right after a save is the saved state, without waiting f
     const DocumentTrace loop = traceOf("T-0001");
     REQUIRE(groupOf(loop, "up:depends")->cycle.has_value());
     CHECK(groupOf(loop, "up:depends")->cycle->path == list("T-0001", "T-0003", "T-0001"));
+}
+
+TEST_CASE("the groups of a document can be read one per relation instead of one per collection of the holder type") {
+    test::TempDir dir;
+    makeTraceLibrary(dir);
+    dir.write("requirements/REQ-0001.md", document("requirement", "REQ-0001", "state: draft\n"));
+    dir.write("requirements/REQ-0002.md", document("requirement", "REQ-0002", "state: released\ntasks: [T-0001]\n"));
+    dir.write("tasks/T-0001.md", document("task", "T-0001",
+                                          "state: todo\nrequirement: REQ-0001\ndepends: [T-0002, T-0009]\n"
+                                          "conflict: [T-0003]\nlinked: REQ-0001\n"));
+    dir.write("tasks/T-0002.md", document("task", "T-0002", "state: done\n"));
+    dir.write("tasks/T-0003.md", document("task", "T-0003", "conflict: [T-0001]\n"));
+    dir.write("tasks/T-0004.md", document("task", "T-0004", "state: todo\ndepends: [T-0001]\n"));
+    dir.write("archive/A-0002.md", document("task", "A-0002", "state: done\ndepends: [T-0001]\n"));
+    dir.write("tasks/T-0001/T-0005.md", document("task", "T-0005"));
+    dir.write("notes/N-0001.md", document("note", "N-0001", "task: T-0001\n"));
+    dir.write("notes/N-0002.md", document("note", "N-0002", "blocking: [T-0001]\n"));
+    Library library(dir.path);
+
+    const DocumentTrace whole = library.trace("T-0001", 50, false, TraceGrouping::PerRelation);
+    // 指向任务的依赖、任务的冲突各成一组，键里是持有方的类型；别的组和按集合分的一样。
+    CHECK(keysOf(whole) ==
+          list("up:requirement", "up:depends", "down:note:task", "down:task:depends", "down:@children", "rel:conflict",
+               "rel:linked", "rel:note:blocking"));
+
+    const TraceGroup& depends = *groupOf(whole, "down:task:depends");
+    CHECK(inboundOf(depends) == list("archive:task:depends", "tasks:task:depends"));
+    CHECK(depends.total == 2);
+    // 行按集合再按编号排：归档的排在前面。分布是整组一起数的。
+    CHECK(rowIds(depends.items) == list("A-0002", "T-0004"));
+    CHECK(tally(*depends.distribution) == list("todo=1", "doing=0", "done=1", "unset=0"));
+
+    const TraceGroup& conflict = *groupOf(whole, "rel:conflict");
+    CHECK(inboundOf(conflict) == list("archive:task:conflict", "tasks:task:conflict"));
+    CHECK(conflict.total == 1);
+    CHECK(rowIds(conflict.items) == list("T-0003"));
+    // 只在对面写了的相关：一条关系一组，和下游一样读。
+    const TraceGroup& blocking = *groupOf(whole, "rel:note:blocking");
+    CHECK(inboundOf(blocking) == list("notes:note:blocking"));
+    CHECK(rowIds(blocking.items) == list("N-0002"));
+
+    // 按集合分的照旧是两组，并起来就是按关系分的那一组。
+    const DocumentTrace split = library.trace("T-0001", 50, false);
+    CHECK(keysOf(split) ==
+          list("up:requirement", "up:depends", "down:notes:task", "down:archive:depends", "down:tasks:depends",
+               "down:@children", "rel:conflict", "rel:linked", "rel:notes:blocking"));
+    CHECK(rowIds(groupOf(split, "down:archive:depends")->items) == list("A-0002"));
+    CHECK(rowIds(groupOf(split, "down:tasks:depends")->items) == list("T-0004"));
+
+    // 上游照字段里的顺序，两种分法一样；找不到的编号照旧列出来。
+    CHECK(*groupOf(whole, "up:depends")->ids == list("T-0002", "T-0009"));
+    CHECK(groupOf(whole, "up:depends")->missing == list("T-0009"));
+}
+
+TEST_CASE("a batch of documents reads in one snapshot, each the same as asked for alone") {
+    test::TempDir dir;
+    makeTraceLibrary(dir);
+    dir.write("requirements/REQ-0001.md", document("requirement", "REQ-0001", "state: draft\n"));
+    dir.write("requirements/REQ-0002.md", document("requirement", "REQ-0002", "state: released\ntasks: [T-0001]\n"));
+    dir.write("tasks/T-0001.md", document("task", "T-0001",
+                                          "state: todo\nrequirement: REQ-0001\ndepends: [T-0002, T-0009]\n"
+                                          "conflict: [T-0003]\nlinked: REQ-0001\n"));
+    dir.write("tasks/T-0002.md", document("task", "T-0002", "state: done\ndepends: [T-0001]\n"));
+    dir.write("tasks/T-0003.md", document("task", "T-0003", "conflict: [T-0001]\n"));
+    dir.write("tasks/T-0004.md", document("task", "T-0004", "state: todo\ndepends: [T-0001]\n"));
+    dir.write("archive/A-0002.md", document("task", "A-0002", "state: done\ndepends: [T-0001]\n"));
+    dir.write("tasks/T-0001/T-0005.md", document("task", "T-0005"));
+    dir.write("tasks/T-0001/misc.md", document("task", "杂项"));
+    dir.write("notes/N-0001.md", document("note", "N-0001", "task: T-0001\n"));
+    dir.write("notes/N-0002.md", document("note", "N-0002", "blocking: [T-0001]\n"));
+    Library library(dir.path);
+
+    for (const TraceGrouping grouping : {TraceGrouping::PerCollection, TraceGrouping::PerRelation}) {
+        Library::TraceRequest request;
+        // 顺序照请求；T-0002 和 T-0003 互相依赖，整批里有在环上的。
+        request.ids = list("T-0002", "T-0099", "N-0002", "~tasks/T-0001/misc.md", "T-0001", "REQ-0002");
+        request.grouping = grouping;
+        request.pageSize = 50;
+        const std::vector<NodeTrace> batch = library.traces(request, false);
+        std::vector<std::string> ids;
+        for (const NodeTrace& node : batch) ids.push_back(node.id);
+        // 找不到的编号不在结果里。
+        CHECK(ids == list("T-0002", "N-0002", "~tasks/T-0001/misc.md", "T-0001", "REQ-0002"));
+
+        // 整批里共用一遍扫描，结果和一篇一篇单独问的相同。
+        for (const NodeTrace& node : batch) {
+            const DocumentTrace alone = library.trace(node.id, 50, false, grouping);
+            REQUIRE(node.trace.groups.size() == alone.groups.size());
+            for (std::size_t k = 0; k < node.trace.groups.size(); ++k) {
+                CHECK(sameGroup(node.trace.groups[k], alone.groups[k]));
+            }
+        }
+
+        // 只要组头的：除了行都一样，篇数、分布、找不到的编号和环照旧。
+        request.pageSize = 0;
+        const std::vector<NodeTrace> heads = library.traces(request, false);
+        REQUIRE(heads.size() == batch.size());
+        for (std::size_t n = 0; n < heads.size(); ++n) {
+            REQUIRE(heads[n].trace.groups.size() == batch[n].trace.groups.size());
+            for (std::size_t k = 0; k < heads[n].trace.groups.size(); ++k) {
+                TraceGroup bare = batch[n].trace.groups[k];
+                bare.items.clear();
+                CHECK(sameGroup(heads[n].trace.groups[k], bare));
+            }
+        }
+    }
+
+    // 页的大小越界是请求不对；一个编号都不要，回空的。
+    Library::TraceRequest tooSmall;
+    tooSmall.ids = list("T-0001");
+    tooSmall.pageSize = -1;
+    CHECK(codeOf([&] { library.traces(tooSmall, false); }) == errors::kBadRequest);
+    Library::TraceRequest tooLarge;
+    tooLarge.ids = list("T-0001");
+    tooLarge.pageSize = kMaxPageSize + 1;
+    CHECK(codeOf([&] { library.traces(tooLarge, false); }) == errors::kBadRequest);
+    Library::TraceRequest none;
+    CHECK(library.traces(none, false).empty());
+}
+
+TEST_CASE("a reference without of does not cross collections: not in the relation, not in a cycle") {
+    test::TempDir dir;
+    makeTraceLibrary(dir);
+    // 备注类型的第二个集合。
+    dir.write("others/collection.yaml", std::string("type: note\nidPrefix: M\n") + kViews);
+    dir.write("notes/N-0001.md", document("note", "N-0001", "sibling: M-0001\n"));
+    dir.write("notes/N-0002.md", document("note", "N-0002", "sibling: N-0001\n"));
+    dir.write("others/M-0001.md", document("note", "M-0001"));
+    Library library(dir.path);
+
+    // 整条关系和单篇追溯判得一样：指向别的集合里的同类型文档是找不到，指向自己集合里的找得到。
+    const RelationTrace relation = library.relation("note", "sibling", std::nullopt, false, false);
+    REQUIRE(relation.groups.size() == 1);
+    CHECK(relation.groups[0].id == "N-0001");
+    CHECK(relation.groups[0].holders == list("N-0002"));
+    REQUIRE(relation.missing.size() == 1);
+    CHECK(relation.missing[0].id == "N-0001");
+    CHECK(relation.missing[0].ref == "M-0001");
+    const DocumentTrace across = library.trace("N-0001", 50, false);
+    CHECK(groupOf(across, "up:sibling")->total == 0);
+    CHECK(groupOf(across, "up:sibling")->missing == list("M-0001"));
+    const DocumentTrace beside = library.trace("N-0002", 50, false);
+    CHECK(rowIds(groupOf(beside, "up:sibling")->items) == list("N-0001"));
+
+    // 依赖同理：没写 of 的依赖跨了集合，两头都找不到对方，连不成环；同一个集合里的照样成环。
+    test::TempDir ring;
+    ring.write("types/item.yaml",
+               "fields:\n  title: { type: string, required: true }\n  next: { type: ref, trace: depends }\n");
+    ring.write("a/collection.yaml", std::string("type: item\nidPrefix: A\n") + kViews);
+    ring.write("b/collection.yaml", std::string("type: item\nidPrefix: B\n") + kViews);
+    ring.write("a/A-0001.md", document("item", "A-0001", "next: B-0001\n"));
+    ring.write("b/B-0001.md", document("item", "B-0001", "next: A-0001\n"));
+    ring.write("a/A-0002.md", document("item", "A-0002", "next: A-0003\n"));
+    ring.write("a/A-0003.md", document("item", "A-0003", "next: A-0002\n"));
+    Library items(ring.path);
+
+    const RelationTrace whole = items.relation("item", "next", std::nullopt, true, false);
+    REQUIRE(whole.cycles.size() == 1);
+    CHECK(whole.cycles[0].members == list("A-0002", "A-0003"));
+    CHECK(whole.missing.size() == 2);
+    const DocumentTrace cross = items.trace("A-0001", 50, false);
+    CHECK(groupOf(cross, "up:next")->missing == list("B-0001"));
+    CHECK(!groupOf(cross, "up:next")->cycle.has_value());
+    const DocumentTrace loop = items.trace("A-0002", 50, false);
+    REQUIRE(groupOf(loop, "up:next")->cycle.has_value());
+    CHECK(groupOf(loop, "up:next")->cycle->path == list("A-0002", "A-0003", "A-0002"));
+}
+
+TEST_CASE("children are the documents in a folder named after the document, wherever the folder sits") {
+    test::TempDir dir;
+    makeTraceLibrary(dir);
+    dir.write("tasks/T-0001.md", document("task", "T-0001"));
+    dir.write("tasks/T-0001/T-0002.md", document("task", "T-0002"));
+    // 分组文件夹里以 T-0001 命名的文件夹：里面的也是它的子项，和整条关系、和“缺上级”的校验判得一样。
+    dir.write("tasks/backlog/T-0001/T-0006.md", document("task", "T-0006"));
+    // 以一个不存在的编号命名的文件夹：里面的文档缺上级。
+    dir.write("tasks/backlog/T-0042/T-0007.md", document("task", "T-0007"));
+    Library library(dir.path);
+
+    const DocumentTrace parent = library.trace("T-0001", 50, false);
+    CHECK(rowIds(groupOf(parent, "down:@children")->items) == list("T-0002", "T-0006"));
+    CHECK(groupOf(parent, "down:@children")->items[1].folder == "backlog/T-0001");
+    // 两头读得一样：子项的上级就是它。
+    const DocumentTrace nested = library.trace("T-0006", 50, false);
+    CHECK(rowIds(groupOf(nested, "up:@parent")->items) == list("T-0001"));
+    const DocumentTrace orphan = library.trace("T-0007", 50, false);
+    CHECK(groupOf(orphan, "up:@parent")->missing == list("T-0042"));
+
+    const RelationTrace relation = library.relation("task", kChildrenRelation, std::nullopt, false, false);
+    REQUIRE(relation.groups.size() == 1);
+    CHECK(relation.groups[0].id == "T-0001");
+    CHECK(relation.groups[0].holders == list("T-0002", "T-0006"));
+    REQUIRE(relation.missing.size() == 1);
+    CHECK(relation.missing[0].id == "T-0007");
+    CHECK(relation.missing[0].ref == "T-0042");
 }

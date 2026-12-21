@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DocSummary, FieldDef, TraceGroup, TraceRow, TypeDef } from '../api/types';
-import { groupPageSize, type ViewGroup } from './assemble';
-import { viewRows, type ViewModel, type ViewRow } from './viewRows';
+import { viewRows, type NodeEntry, type ViewModel, type ViewRow } from './viewRows';
 
 const field = (name: string, extra: Partial<FieldDef>): FieldDef => ({
   name,
@@ -17,7 +16,7 @@ const project: TypeDef = {
   issues: [],
   fields: [field('state', { type: 'enum', values: ['active'] })],
 };
-// 任务落实需求（derive）：空的下游是未覆盖，要画出来；指向项目的关系没有声明，空的就不画。
+// 任务落实需求（derive）：空的下游是未覆盖，要画出来；任务依赖任务，依赖的关系上没有未覆盖这一说。
 const task: TypeDef = {
   name: 'task',
   label: 'Task',
@@ -27,6 +26,7 @@ const task: TypeDef = {
     field('state', { type: 'enum', values: ['todo', 'done'], done: ['done'] }),
     field('project', { type: 'ref', of: 'project' }),
     field('requirement', { type: 'ref', of: 'requirement', trace: 'derive' }),
+    field('depends', { type: 'refs', of: 'task', trace: 'depends' }),
   ],
 };
 const types = [project, task];
@@ -46,7 +46,7 @@ const summary = (id: string): DocSummary => ({
   hasErrors: false,
   issues: [],
 });
-const row = (id: string, type = 'task'): TraceRow => ({
+const row = (id: string, type = 'task', expandable = true): TraceRow => ({
   id,
   title: id,
   type,
@@ -54,11 +54,11 @@ const row = (id: string, type = 'task'): TraceRow => ({
   folder: '',
   state: '',
   hasErrors: false,
-  expandable: true,
+  expandable,
 });
 
-// 一组：关系写在任务的 depends 上（下游）或者列的是任务（上游），列的文档由 ids 给，行都在手里。
-const group = (key: string, side: TraceGroup['side'], ids: string[], extra: Partial<TraceGroup> = {}): ViewGroup => {
+// 一组：指向这一篇的任务的依赖（下游），照引擎按关系分的键。
+const group = (key: string, side: TraceGroup['side'], ids: string[], extra: Partial<TraceGroup> = {}): TraceGroup => {
   const downstream = side === 'downstream';
   const whole: TraceGroup = {
     key,
@@ -76,25 +76,30 @@ const group = (key: string, side: TraceGroup['side'], ids: string[], extra: Part
     missing: [],
     ...extra,
   };
-  return {
-    group: { ...whole, items: ids.map((id) => row(id, downstream ? 'task' : 'requirement')) },
-    own: downstream ? [] : ids,
-    theirs: downstream ? ids : [],
-    pending: false,
-  };
+  return { ...whole, items: ids.map((id) => row(id, downstream ? 'task' : 'project')) };
 };
+// 落实这一篇的任务：空的下游是未覆盖。
+const uncovered = (): TraceGroup =>
+  group('down:task:requirement', 'downstream', [], {
+    field: 'requirement',
+    inbound: [{ collection: 'tasks', type: 'task', field: 'requirement' }],
+  });
 
-// 一个节点的各组，按编号给。没给的节点：它连着的关系还在取。
-function modelOf(groups: Record<string, ViewGroup[]>, roots?: DocSummary[]): ViewModel {
+// 引擎给的组的两种样子：全的（带第一页的行）和组头（没有行）。
+const full = (groups: TraceGroup[]): NodeEntry => ({ groups, full: true, error: null });
+const heads = (groups: TraceGroup[]): NodeEntry => ({
+  groups: groups.map((entry) => ({ ...entry, items: [] })),
+  full: false,
+  error: null,
+});
+const failed = (error: unknown): NodeEntry => ({ groups: [], full: false, error });
+
+// 视图的模型：每个节点的组按编号给，没给的还没取到；open 是展开着的行的键。
+function modelOf(entries: Record<string, NodeEntry>, roots: DocSummary[] = [summary('P-0001')], open: string[] = []): ViewModel {
   return {
-    roots: roots ?? [summary('P-0001')],
-    groupsOf: (node) => {
-      if (node.type === 'project') return { groups: groups['P-0001'] ?? [], error: null };
-      const own = groups[node.id];
-      return own === undefined ? undefined : { groups: own, error: null };
-    },
-    isOpen: () => false,
-    hasRow: () => true,
+    roots,
+    nodeOf: (id) => entries[id],
+    isOpen: (key) => open.includes(key),
     types,
   };
 }
@@ -106,120 +111,97 @@ const docIds = (rows: ViewRow[], depth: number): string[] =>
 describe('the rows of the trace view', () => {
   it('starts from the page of the list, and a root is expandable only when it has something to show', () => {
     const roots = [summary('P-0001'), summary('P-0002')];
-    const bare = viewRows(modelOf({}, roots)).rows;
-    expect(bare.map((row) => (row.kind === 'root' ? row.doc.id : '?'))).toEqual(['P-0001', 'P-0002']);
-    expect(bare.every((row) => row.kind === 'root' && !row.expandable)).toBe(true);
-
-    // 关系还在取：先当能展开。
-    const waiting = viewRows({ ...modelOf({}, roots), groupsOf: () => undefined }).rows;
-    expect(waiting.every((row) => row.kind === 'root' && row.expandable)).toBe(true);
+    // 组头还没到：箭头先画着，两个根行都要组头。
+    const waiting = viewRows(modelOf({}, roots));
+    expect(kindsOf(waiting.rows)).toEqual(['root', 'root']);
+    expect(waiting.rows.every((row) => row.kind === 'root' && row.expandable)).toBe(true);
+    expect(waiting.wantedHeads).toEqual(['P-0001', 'P-0002']);
+    // 有可画的才给展开；一条都没有的不给，点过也不展开。
+    const plain = group('down:task:depends', 'downstream', []);
+    const known = viewRows(
+      modelOf({ 'P-0001': heads([uncovered()]), 'P-0002': heads([plain]) }, roots, ['P-0002']),
+    );
+    expect(known.rows.map((row) => (row.kind === 'root' ? [row.doc.id, row.expandable, row.expanded] : '?'))).toEqual([
+      ['P-0001', true, false],
+      ['P-0002', false, false],
+    ]);
+    expect(known.wantedFull).toEqual([]);
   });
 
   it('under an open root puts a group line and its documents, each one deeper when it is open too', () => {
-    const model = modelOf({
-      'P-0001': [group('down:task:project', 'downstream', ['T-0001', 'T-0002'])],
-      'T-0001': [group('up:project', 'upstream', ['REQ-0001'], { targetType: 'requirement' })],
-    });
-    const rows = viewRows({
-      ...model,
-      isOpen: (key) => key === 'P-0001' || key === 'P-0001\ndown:task:project\nT-0001',
-    }).rows;
+    const downstream = group('down:task:depends', 'downstream', ['T-0001', 'T-0002']);
+    const upstream = group('up:depends', 'upstream', ['P-0001'], { holderType: 'task', targetType: 'task' });
+    const open = ['P-0001', 'P-0001\ndown:task:depends\nT-0001'];
+    const { rows, wantedHeads, wantedFull } = viewRows(
+      modelOf({ 'P-0001': full([downstream]), 'T-0001': full([upstream]) }, undefined, open),
+    );
     expect(kindsOf(rows)).toEqual(['root', 'group', 'doc', 'group', 'doc', 'doc']);
-    expect(rows[0]).toMatchObject({ expanded: true, expandable: true });
-    expect(rows[1]).toMatchObject({ depth: 1, group: { key: 'down:task:project' }, pending: false });
     expect(docIds(rows, 1)).toEqual(['T-0001', 'T-0002']);
-    // T-0001 展开着：它的组在深一层。
-    expect(rows[3]).toMatchObject({ depth: 2, group: { key: 'up:project' } });
-    expect(docIds(rows, 2)).toEqual(['REQ-0001']);
-    expect(rows[2]).toMatchObject({ expanded: true, expandable: true, cycle: false });
-    // 没展开的 T-0002 底下什么都没有。
-    expect(rows[5]).toMatchObject({ expanded: false, expandable: true, cycle: false });
-    // 键带着分支：同一篇在两处各有各的键。
-    expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length);
-  });
-
-  it('marks a document already on the expansion path as a cycle and does not expand it', () => {
-    const back = group('up:project', 'upstream', ['P-0001'], { targetType: 'project' });
-    const model = modelOf({
-      'P-0001': [group('down:task:project', 'downstream', ['T-0001'])],
-      'T-0001': [back, group('down:task:depends', 'downstream', ['T-0002'])],
-      'T-0002': [back],
-    });
-    const rows = viewRows({ ...model, isOpen: () => true }).rows;
-    const loops = rows.filter((row): row is DocRow => row.kind === 'doc' && row.node.id === 'P-0001');
-    // 两处 P-0001：T-0001 底下那一处和 T-0002 底下那一处，都在展开路径上。
-    expect(loops.map((row) => [row.depth, row.cycle, row.expandable, row.expanded])).toEqual([
-      [2, true, false, false],
-      [3, true, false, false],
-    ]);
+    // T-0001 展开着，它列的这一篇是根上已经有的：标成循环，不再展开。
+    expect(docIds(rows, 2)).toEqual(['P-0001']);
+    const loop = rows.find((row) => row.kind === 'doc' && row.depth === 2);
+    expect(loop).toMatchObject({ cycle: true, expandable: false, expanded: false });
+    // 画出来、可能展开的行都要组头；展开着的行要全的组。
+    expect(wantedHeads).toEqual(['P-0001', 'T-0001', 'T-0002']);
+    expect(wantedFull).toEqual(['P-0001', 'T-0001']);
   });
 
   it('expands each branch on its own: the same document on two branches is two rows', () => {
-    const model = modelOf({
-      'P-0001': [
-        group('down:task:project', 'downstream', ['T-0001']),
-        group('down:task:requirement', 'downstream', ['T-0001'], { field: 'requirement', inbound: [{ collection: 'tasks', type: 'task', field: 'requirement' }] }),
-      ],
-      'T-0001': [group('up:project', 'upstream', ['P-0001'], { targetType: 'project' })],
-    });
-    const first = 'P-0001\ndown:task:project\nT-0001';
-    const rows = viewRows({ ...model, isOpen: (key) => key === 'P-0001' || key === first }).rows;
-    // 第一条分支上的 T-0001 展开着，第二条上的没有：展开的键带着分支，不按编号联动。
-    expect(kindsOf(rows)).toEqual(['root', 'group', 'doc', 'group', 'doc', 'group', 'doc']);
-    expect(rows[2]).toMatchObject({ key: first, expanded: true });
-    expect(rows[6]).toMatchObject({ key: 'P-0001\ndown:task:requirement\nT-0001', expanded: false, expandable: true });
+    const depends = group('down:task:depends', 'downstream', ['T-0001']);
+    const conflict = group('rel:task:conflict', 'related', ['T-0001'], { field: 'conflict' });
+    const own = group('up:depends', 'upstream', ['T-0003'], { holderType: 'task', targetType: 'task' });
+    const { rows, wantedFull } = viewRows(
+      modelOf({ 'P-0001': full([depends, conflict]), 'T-0001': full([own]) }, undefined, [
+        'P-0001',
+        'P-0001\ndown:task:depends\nT-0001',
+      ]),
+    );
+    const shown = rows.filter((row): row is DocRow => row.kind === 'doc' && row.node.id === 'T-0001');
+    expect(shown.map((row) => [row.key, row.expanded])).toEqual([
+      ['P-0001\ndown:task:depends\nT-0001', true],
+      ['P-0001\nrel:task:conflict\nT-0001', false],
+    ]);
+    // 只在展开的那条分支底下画它的组；全的组按编号只要一份。
+    expect(docIds(rows, 2)).toEqual(['T-0003']);
+    expect(wantedFull).toEqual(['P-0001', 'T-0001']);
   });
 
   it('hides an empty group unless it carries a judgment', () => {
-    const plain = group('down:task:project', 'downstream', [], { field: 'project', inbound: [{ collection: 'tasks', type: 'task', field: 'project' }] });
-    const uncovered = group('down:task:requirement', 'downstream', [], {
-      field: 'requirement',
-      inbound: [{ collection: 'tasks', type: 'task', field: 'requirement' }],
-    });
-    const hidden = viewRows({ ...modelOf({ 'P-0001': [plain] }), isOpen: () => true }).rows;
-    expect(kindsOf(hidden)).toEqual(['root']);
-    expect(hidden[0]).toMatchObject({ expandable: false, expanded: false });
-    // 关系写在任务的 requirement 上（derive）：空的下游要画出来，带着“未覆盖”。
-    const shown = viewRows({ ...modelOf({ 'P-0001': [plain, uncovered] }), isOpen: () => true }).rows;
-    expect(kindsOf(shown)).toEqual(['root', 'group']);
-    expect(shown[0]).toMatchObject({ expandable: true });
-    expect(shown[1]).toMatchObject({ group: { key: 'down:task:requirement', total: 0 } });
-    // 找不到的编号也算有东西可画。
-    const broken = viewRows({
-      ...modelOf({ 'P-0001': [group('up:project', 'upstream', [], { missing: ['P-0099'], targetType: 'project' })] }),
-      isOpen: () => true,
-    }).rows;
-    expect(kindsOf(broken)).toEqual(['root', 'group', 'missing']);
+    const plain = group('down:task:depends', 'downstream', []);
+    const withDocs = group('up:depends', 'upstream', ['T-0001'], { holderType: 'project', targetType: 'task' });
+    const { rows } = viewRows(modelOf({ 'P-0001': full([plain, uncovered(), withDocs]) }, undefined, ['P-0001']));
+    expect(rows.filter((row) => row.kind === 'group').map((row) => row.group.key)).toEqual(['down:task:requirement', 'up:depends']);
   });
 
-  it('asks for the rows it is missing: all of what a node points at, the first page of what points at it', () => {
-    const many = Array.from({ length: groupPageSize + 20 }, (_, at) => `T-${String(at + 1).padStart(4, '0')}`);
-    const model = modelOf({
-      'P-0001': [group('up:project', 'upstream', ['REQ-0001', 'REQ-0002'], { targetType: 'requirement' }), group('down:task:project', 'downstream', many)],
-    });
-    const out = viewRows({ ...model, isOpen: () => true, hasRow: (id) => id === 'T-0001' });
-    expect(out.wantedRows).toEqual([
-      'REQ-0001',
-      'REQ-0002',
-      ...many.slice(0, groupPageSize).filter((id) => id !== 'T-0001'),
-    ]);
-    // 列出来的文档的类型都要取它连着的关系；根的类型也要。
-    expect(out.wantedTypes).toEqual(['project', 'requirement', 'task']);
-    // 第一页装不下的写明还有多少篇；上游按编号取的那一头行全都要，没有“还有多少篇”。
-    const more = out.rows.filter((row) => row.kind === 'more');
-    expect(more).toHaveLength(1);
-    expect(more[0]).toMatchObject({ depth: 1, more: 20 });
+  it('asks for the heads of every row that can open, and not for one the engine says has no groups of its own', () => {
+    const listed = group('down:task:depends', 'downstream', ['T-0001', 'T-0009']);
+    listed.items[1] = row('T-0009', 'task', false);
+    const { rows, wantedHeads } = viewRows(modelOf({ 'P-0001': full([listed]) }, undefined, ['P-0001']));
+    expect(wantedHeads).toEqual(['P-0001', 'T-0001']);
+    expect(rows.find((row) => row.kind === 'doc' && row.node.id === 'T-0009')).toMatchObject({ expandable: false });
   });
 
-  it('says so while the relations of a node are still on their way', () => {
-    const rows = viewRows({ ...modelOf({}), isOpen: () => true, groupsOf: () => undefined }).rows;
+  it('says so while only the heads of an open node are here', () => {
+    const { rows, wantedFull } = viewRows(modelOf({ 'P-0001': heads([group('down:task:depends', 'downstream', ['T-0001'])]) }, undefined, ['P-0001']));
     expect(kindsOf(rows)).toEqual(['root', 'note']);
-    expect(rows[1]).toMatchObject({ note: 'loading', depth: 1 });
+    expect(rows[1]).toMatchObject({ note: 'loading' });
+    // 箭头是照组头画的：知道它有东西可展开。
+    expect(rows[0]).toMatchObject({ expandable: true, expanded: true });
+    expect(wantedFull).toEqual(['P-0001']);
   });
 
-  it('does not expand a node whose relations failed', () => {
-    const rows = viewRows({ ...modelOf({}), isOpen: () => true, groupsOf: () => ({ groups: [], error: new Error('nope') }) }).rows;
-    expect(kindsOf(rows)).toEqual(['root']);
-    expect(rows[0]).toMatchObject({ expandable: false, expanded: false });
+  it('keeps the arrow on a node whose groups failed, so that its error is drawn under it', () => {
+    const error = new Error('nope');
+    const { rows } = viewRows(modelOf({ 'P-0001': failed(error) }, undefined, ['P-0001']));
+    expect(kindsOf(rows)).toEqual(['root', 'note']);
+    // 箭头收了的话行就收起，错误画不出来。
+    expect(rows[0]).toMatchObject({ expandable: true, expanded: true });
+    expect(rows[1]).toMatchObject({ note: 'error', error });
+  });
+
+  it('says how many documents are beyond the first page', () => {
+    const paged = group('down:task:depends', 'downstream', ['T-0001', 'T-0002'], { total: 3 });
+    const { rows } = viewRows(modelOf({ 'P-0001': full([paged]) }, undefined, ['P-0001']));
+    expect(rows.at(-1)).toMatchObject({ kind: 'more', more: 1 });
   });
 });

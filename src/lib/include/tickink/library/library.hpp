@@ -156,9 +156,19 @@ public:
     Rendered render(const DocId& id, const std::optional<std::string>& markdown);
     // 链接到这篇文档的文档。第一版是空的，为笔记呈现预留。
     std::vector<std::shared_ptr<const DocumentData>> backlinks(const DocId& id);
+    // 一次追溯请求：哪些节点、怎么分组、第一页多大。pageSize 为 0 是不带行，只要组头。
+    struct TraceRequest {
+        std::vector<DocId> ids;
+        TraceGrouping grouping = TraceGrouping::PerCollection;
+        int pageSize = 0;
+    };
+
     // 一篇文档的追溯：上游、下游、相关各组，每组带篇数、第一页和第一个枚举字段的分布，在同一份快照里算出来。
     // 读的时候现算，不建索引。文档不存在时抛 DOC_NOT_FOUND，pageSize 越界抛 BAD_REQUEST。
-    DocumentTrace trace(const DocId& id, int pageSize, bool refresh);
+    DocumentTrace trace(const DocId& id, int pageSize, bool refresh, TraceGrouping grouping = TraceGrouping::PerCollection);
+    // 一组节点的追溯，规则同一篇的追溯，都在同一份快照里算：顺序照请求，找不到的编号不在结果里。
+    // 一条关系在一个集合里只扫一遍，整批节点共用。pageSize 越界抛 BAD_REQUEST。
+    std::vector<NodeTrace> traces(const TraceRequest& request, bool refresh);
     // 整条关系（一个类型的一个引用字段）：谁指向谁，按被指向的文档分组，带持有方的编号；另有字段没设置的文档、
     // 被指向的类型里没有任何文档指向的文档，和指向不存在编号的引用。by 是那个类型的一个枚举字段时，每组再带
     // 持有方按它的分布。

@@ -198,6 +198,16 @@ export interface DocumentTrace {
   groups: TraceGroup[];
 }
 
+// 一批节点的追溯里的一项（GET /api/doc/traces）：只有组头，组里没有行。
+export interface NodeTrace {
+  id: string;
+  groups: TraceGroup[];
+}
+
+// 按条件取的组（下游、子项、相关的对面那一头）怎么分：持有方的每个集合各一组，或者一条关系一组、入向的各项都列出来。
+// 面板读前者，追溯视图读后者；规则只有引擎里的一份。
+export type TraceGrouping = 'collection' | 'relation';
+
 // 整条关系（GET /api/trace）：谁指向谁。
 export interface RelationTrace {
   relation: {

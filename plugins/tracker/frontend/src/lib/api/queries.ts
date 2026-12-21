@@ -7,10 +7,12 @@ import type {
   Facets,
   FieldValue,
   LibraryInfo,
+  NodeTrace,
   PageResult,
   Presentations,
   RelationTrace,
   Rendered,
+  TraceGrouping,
   TraceRow,
   TypeDef,
 } from './types';
@@ -94,13 +96,36 @@ export function fetchDoc(id: string, lang: string, refresh: boolean, signal?: Ab
   return getJson<Doc>('/api/doc' + queryString({ id, lang, refresh: refresh ? '1' : undefined }), { signal });
 }
 
-// 一篇文档的追溯：上游、下游、相关各组，引擎在同一份快照里算好，一个节点一个请求。行不带显示名，
-// 界面按类型自己排，所以不要语言。
-export function fetchTrace(id: string, refresh: boolean, signal?: AbortSignal): Promise<DocumentTrace> {
-  return getJson<DocumentTrace>('/api/doc/trace' + queryString({ id, refresh: refresh ? '1' : undefined }), { signal });
+// 一篇文档的追溯：上游、下游、相关各组，引擎在同一份快照里算好，一个节点一个请求。groupBy 是按条件取的组
+// 怎么分，不写是每个集合一组。行不带显示名，界面按类型自己排，所以不要语言。
+export function fetchTrace(
+  id: string,
+  refresh: boolean,
+  signal?: AbortSignal,
+  groupBy?: TraceGrouping,
+): Promise<DocumentTrace> {
+  return getJson<DocumentTrace>(
+    '/api/doc/trace' + queryString({ id, groupBy, refresh: refresh ? '1' : undefined }),
+    { signal },
+  );
 }
 
-// 整条关系：谁指向谁，按被指向的文档分组，带持有方的编号。追溯视图每碰到一条关系取一次。by 给了就带持有方
+// 一批节点的组头：只要组，不要行，用来知道画出来的行能不能展开。一次最多 500 个编号，顺序照请求，
+// 找不到的编号不在里面。
+export function fetchTraces(
+  ids: string[],
+  refresh: boolean,
+  signal?: AbortSignal,
+  groupBy?: TraceGrouping,
+): Promise<NodeTrace[]> {
+  const params = new URLSearchParams();
+  for (const id of ids) params.append('id', id);
+  if (groupBy !== undefined) params.set('groupBy', groupBy);
+  if (refresh) params.set('refresh', '1');
+  return getJson<{ items: NodeTrace[] }>('/api/doc/traces?' + params.toString(), { signal }).then((body) => body.items);
+}
+
+// 整条关系：谁指向谁，按被指向的文档分组，带持有方的编号。矩阵视图的一条关系取一次。by 给了就带持有方
 // 按那个枚举字段的分布；cycles 只对 depends 的关系有用。行不带显示名，不要语言。
 export function fetchRelation(
   relation: string,

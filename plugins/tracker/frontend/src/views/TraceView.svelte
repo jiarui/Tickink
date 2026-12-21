@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import type { Collection, PageResult, TraceGroup, TraceRow, TypeDef } from '../lib/api/types';
   import type { TraceView as TraceViewConfig } from '../lib/views/config';
-  import { fetchRelation, fetchTraceRows } from '../lib/api/queries';
+  import { fetchTrace, fetchTraces } from '../lib/api/queries';
   import { errorText, i18n } from '../lib/i18n/index.svelte';
   import { formatCount } from '../lib/format/format';
   import { fieldText, type TitleResolver } from '../lib/format/fieldValue';
@@ -12,13 +12,11 @@
   import type { ListState } from '../lib/state/listState';
   import { docHref } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
-  import { groupsOf as assembleOf } from '../lib/trace/assemble';
-  import { relationsOf, requestOf } from '../lib/trace/graph';
-  import { createTraceGraph } from '../lib/trace/graph.svelte';
   import { distributionOf } from '../lib/trace/judgments';
   import { markOf, tableHref } from '../lib/trace/head';
   import { definitionsOf, type TraceNode } from '../lib/trace/relations';
-  import { viewRows, type NodeGroups, type ViewRow } from '../lib/trace/viewRows';
+  import { createTraceView } from '../lib/trace/view.svelte';
+  import { viewRows, type ViewRow } from '../lib/trace/viewRows';
   import Banner from '../components/Banner.svelte';
   import PopupMenu from '../components/PopupMenu.svelte';
   import TraceGroupHead from '../components/TraceGroupHead.svelte';
@@ -57,8 +55,10 @@
     onResetSort: () => void;
   } = $props();
 
-  const graph = createTraceGraph(fetchRelation, fetchTraceRows);
-  // 展开着的行，按行的键。键带着分支：同一篇在两条分支上是两行，各展各的。数据是按编号共享的，
+  // 组由引擎算好，和面板同一份规则：进来时一批要根行的组头，展开一行取这一行的全的组。按条件取的组一条关系一组，
+  // 面板是每个集合一组。
+  const trace = createTraceView(fetchTraces, (id, force, signal) => fetchTrace(id, force, signal, 'relation'));
+  // 展开着的行，按行的键。键带着分支：同一篇在两条分支上是两行，各展各的。组按编号缓存，
   // 另一处再展开不多发请求。
   let open = $state<Record<string, boolean>>({});
 
@@ -68,26 +68,14 @@
   const currentSort = $derived(base.sort[0]);
   const openCount = $derived(Object.values(open).filter((isOpen) => isOpen).length);
 
-  // 一个节点的各组：它连着的关系都取到了才拼得出来；有一条没取到就是没取到。
-  function groupsOf(node: TraceNode): NodeGroups | undefined {
-    for (const def of relationsOf(node.type, types)) {
-      const failed = graph.failure(def.key);
-      if (failed !== null) return { groups: [], error: failed };
-    }
-    const groups = assembleOf(node, graph, types, collections);
-    return groups === undefined ? undefined : { groups, error: null };
-  }
-
   const roots = $derived(page?.items ?? []);
-  const flattened = $derived(
-    viewRows({ roots, groupsOf, isOpen: (key) => open[key] === true, hasRow: graph.hasRow, types }),
-  );
+  const flattened = $derived(viewRows({ roots, nodeOf: trace.nodeOf, isOpen: (key) => open[key] === true, types }));
   const rows = $derived(flattened.rows);
-  const wantedTypes = $derived(flattened.wantedTypes);
-  const wantedRows = $derived(flattened.wantedRows);
+  const wantedHeads = $derived(flattened.wantedHeads);
+  const wantedFull = $derived(flattened.wantedFull);
 
-  // 关系：根类型一进视图就取；别的类型的行画出来了才取它那几条。每条关系一个请求，同一轮里只取一次。
-  // 保存过、点了“重新读取”就换一轮：在途的不要了，取到的都重取，旧数据留到新的回来为止，不闪一下“载入中”。
+  // 组：画出来的行要组头，展开着的行要全的组，这一轮还没有的才取。保存过、点了“重新读取”就换一轮：在途的不要了，
+  // 取到的都重取，旧数据留到新的回来为止，不闪一下“载入中”。
   // 效应只依赖这几个派生值：多展开一行时它照常重跑，但已经取到的和在途的都不动。
   let lastData = '';
   let lastToken = 0;
@@ -97,22 +85,11 @@
     lastToken = refresh.token;
     const reload = data !== lastData;
     lastData = data;
-    const keys = wantedTypes
-      .flatMap((name) => relationsOf(name, types))
-      .map((def) => ({ key: def.key, request: requestOf(def, types) }));
-    graph.sync(keys, force, reload);
-  });
-
-  // 行：展开一行补一个请求，连同它上游全部目标的行。强制重扫跟着令牌走，同上。
-  let lastRowsToken = 0;
-  $effect(() => {
-    const force = refresh.token !== lastRowsToken;
-    lastRowsToken = refresh.token;
-    graph.wantRows(wantedRows, force);
+    trace.sync(wantedHeads, wantedFull, force, reload);
   });
 
   // 视图关掉：在途的请求都不要了。这个效应不读任何状态，只在销毁时收拾一次。
-  $effect(() => () => graph.close());
+  $effect(() => () => trace.close());
 
   // 文档弹窗关掉后把焦点还给那一行。改过东西时关系和行是重新取数之后才重建的，所以要跟着行看。
   $effect(() => {
@@ -205,9 +182,9 @@
   }
 </script>
 
-{#if graph.rowsError !== null}
+{#if trace.error !== null}
   <Banner tone="error">
-    <p>{errorText(graph.rowsError, i18n.lang)}</p>
+    <p>{errorText(trace.error, i18n.lang)}</p>
     <button type="button" class="button ghost small" onclick={() => refresh.bump()}>{messages.app.retry}</button>
   </Banner>
 {/if}
@@ -263,7 +240,7 @@
           {#if text !== ''}<span class="tree-field">{text}</span>{/if}
         {/each}
       {:else if row.kind === 'group'}
-        <TraceGroupHead group={row.group} node={row.node} {types} {collections} pending={row.pending} />
+        <TraceGroupHead group={row.group} node={row.node} {types} {collections} />
       {:else if row.kind === 'doc'}
         {@const state = stateOf(row.node, row.group)}
         <span class="tree-toggle">

@@ -31,7 +31,10 @@ nlohmann::json toJson(const LibraryInfo& library, std::string_view lang);
 nlohmann::json toJson(const TraceRow& row);
 // 按编号取的一批行，{"items": […]}：不分页，顺序照请求，找不到的编号不在里面。
 nlohmann::json toJson(const std::vector<TraceRow>& rows);
+nlohmann::json toJson(const TraceGroup& group);
 nlohmann::json toJson(const DocumentTrace& trace);
+// 一批节点的追溯，{"items": [{"id", "groups"}]}：顺序照请求，找不到的编号不在里面。
+nlohmann::json toJson(const std::vector<NodeTrace>& traces);
 nlohmann::json toJson(const RelationTrace& trace);
 
 }  // namespace tickink::host
