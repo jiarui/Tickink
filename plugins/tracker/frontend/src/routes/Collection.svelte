@@ -1,20 +1,14 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import type { Collection, Facets, FieldValue, LibraryInfo, PageResult, TypeDef } from '../lib/api/types';
+  import type { Collection, DocSummary, Facets, FieldValue, LibraryInfo, PageResult, TypeDef } from '../lib/api/types';
   import { fetchCollection, fetchDocs, fetchFacets, fetchTypes } from '../lib/api/queries';
   import { isAbort } from '../lib/api/client';
-  import Banner from '../components/Banner.svelte';
+  import CollectionAlerts from '../components/CollectionAlerts.svelte';
+  import CollectionHeader from '../components/CollectionHeader.svelte';
+  import CollectionToolbar from '../components/CollectionToolbar.svelte';
+  import CollectionViews from '../components/CollectionViews.svelte';
   import DocDialog from '../components/DocDialog.svelte';
-  import FilterBar from '../components/FilterBar.svelte';
-  import IssueList from '../components/IssueList.svelte';
-  import Pagination from '../components/Pagination.svelte';
-  import TableView from '../views/TableView.svelte';
-  import BoardView from '../views/BoardView.svelte';
-  import TreeView from '../views/TreeView.svelte';
-  import TraceView from '../views/TraceView.svelte';
-  import MatrixView from '../views/MatrixView.svelte';
-  import ViewTabs from '../components/ViewTabs.svelte';
-  import { errorText, i18n, viewIssueText } from '../lib/i18n/index.svelte';
+  import { i18n } from '../lib/i18n/index.svelte';
   import { collectionHref, docOf, draftId, withDoc } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
   import { rememberCollection } from '../lib/state/prefs';
@@ -26,7 +20,6 @@
     buildSearch,
     clearFilters,
     clone,
-    hasFilters,
     parseListState,
     removeFilter,
     setCondition,
@@ -347,187 +340,80 @@
     dataChanged();
     await router.navigate(collectionHref(withDoc(search, { id, anchor: '' })), { replace: true });
   }
+
+  // 树里给一篇文档新建子项：草稿放进以它编号命名的文件夹，带着它的上下文引用。
+  function createChild(doc: DocSummary, folder: string): void {
+    if (type === null) return;
+    openDraft(buildContextInitial({ type, fields: doc.fields }, type, {}), { folder, mkdir: true });
+  }
 </script>
 
 <section class="page wide collection">
-  <header class="page-header">
-    <div class="page-title">
-      <h1>{collectionName}</h1>
-      {#if collection}
-        <span class="muted">
-          {type?.label ?? collection.type}
-          {#if total > 0}· {messages.list.total(total)}{/if}
-        </span>
-      {/if}
-    </div>
-    <div class="actions">
-      <button type="button" class="button primary" disabled={configError || collection === null} onclick={() => openDraft({})}>
-        {messages.list.newDoc}
-      </button>
-    </div>
-  </header>
+  <CollectionHeader
+    name={collectionName}
+    {collection}
+    {type}
+    {total}
+    {configError}
+    onNew={() => openDraft({})}
+  />
 
-  {#if error !== null}
-    <Banner tone="error" title={messages.app.unexpected}>
-      <p>{errorText(error, i18n.lang)}</p>
-      <button type="button" class="button" onclick={() => refresh.bump()}>{messages.app.retry}</button>
-    </Banner>
-  {/if}
-
-  {#if collection?.configError}
-    <Banner tone="warning" title={messages.home.configError}>
-      <p>{messages.list.configReadonly}</p>
-      <IssueList issues={collection.issues} lang={i18n.lang} />
-    </Banner>
-  {/if}
-
-  {#if parsed.issues.length > 0}
-    <Banner tone="warning" title={messages.list.viewIssues}>
-      <ul class="issues">
-        {#each parsed.issues as issue (issue.code + JSON.stringify(issue.params))}
-          <li class="issue issue-warning">
-            <span class="issue-dot" aria-hidden="true"></span>
-            <span class="issue-text">{viewIssueText(issue.code, issue.params, i18n.lang)}</span>
-          </li>
-        {/each}
-      </ul>
-    </Banner>
-  {/if}
+  <CollectionAlerts
+    {error}
+    {collection}
+    viewIssues={parsed.issues}
+    onRetry={() => refresh.bump()}
+  />
 
   {#if collection === null}
     {#if loading}<p class="muted">{messages.list.loading}</p>{/if}
   {:else}
-    <div class="collection-bar">
-      {#if parsed.views.length > 1 && view !== undefined}
-        <ViewTabs views={parsed.views} current={view.id} hrefFor={viewHref} />
-      {/if}
-      <FilterBar
-        {type}
-        {facets}
-        {collection}
-        list={base}
-        hiddenField={board?.groupBy}
-        hideFolder={tree !== null}
-        resolve={resolveTitle}
-        onQuery={setQuery}
-        onToggleTag={toggleTag}
-        onToggleValue={toggleFieldValue}
-        onCondition={patchCondition}
-        onFolder={setFolder}
-        onRemove={removeOne}
-        onClear={clear}
-      />
-    </div>
+    <CollectionToolbar
+      views={parsed.views}
+      {view}
+      {type}
+      {facets}
+      {collection}
+      list={base}
+      hiddenField={board?.groupBy}
+      hideFolder={tree !== null}
+      resolve={resolveTitle}
+      viewHref={viewHref}
+      onQuery={setQuery}
+      onToggleTag={toggleTag}
+      onToggleValue={toggleFieldValue}
+      onCondition={patchCondition}
+      onFolder={setFolder}
+      onRemove={removeOne}
+      onClear={clear}
+    />
 
-    {#if listError !== null}
-      <Banner tone="error">
-        <p>{errorText(listError, i18n.lang)}</p>
-      </Banner>
-    {/if}
-
-    {#if view === undefined}
-      <p class="muted">{messages.list.viewMissing}</p>
-    {:else if view.type === 'table' || view.type === 'trace' || view.type === 'matrix'}
-      {#if view.type === 'table'}
-        <TableView {type} {view} {page} list={queryState} resolve={resolveTitle} numbering={collection} onSort={sortBy} onOpen={openDoc} />
-      {:else if type !== null}
-        <!-- 追溯视图和矩阵视图：行是列表的一页，筛选、排序、分页同表格；空状态和分页也共用下面那两段。 -->
-        {#key view.id}
-          {#if view.type === 'trace'}
-            <TraceView
-              {type}
-              {view}
-              {page}
-              base={queryState}
-              collections={library?.collections ?? []}
-              {types}
-              version={dataVersion}
-              resolve={resolveTitle}
-              current={opened?.id ?? null}
-              onOpen={openDoc}
-              onSort={sortBy}
-              onResetSort={resetSort}
-            />
-          {:else}
-            <MatrixView
-              {type}
-              {view}
-              {page}
-              base={queryState}
-              collections={library?.collections ?? []}
-              {types}
-              version={dataVersion}
-              resolve={resolveTitle}
-              current={opened?.id ?? null}
-              onOpen={openDoc}
-              onSort={sortBy}
-              onResetSort={resetSort}
-            />
-          {/if}
-        {/key}
-      {/if}
-
-      {#if page !== null && page.items.length === 0}
-        <div class="empty">
-          {#if hasFilters(list)}
-            <p>{messages.list.empty}</p>
-            <button type="button" class="button ghost" onclick={clear}>{messages.list.clear}</button>
-          {:else}
-            <p>{messages.list.emptyCollection}</p>
-            {#if !configError}
-              <button type="button" class="button primary" onclick={() => openDraft({})}>{messages.list.createFirst}</button>
-            {/if}
-          {/if}
-        </div>
-      {:else}
-        <Pagination
-          page={page?.page ?? 1}
-          total={page?.total ?? 0}
-          pageSize={page?.pageSize ?? 50}
-          onPage={(next) => apply(withPage(list, next))}
-        />
-      {/if}
-    {:else if type !== null}
-      {#if view.type === 'tree'}
-        {#key view.id}
-          <TreeView
-            {type}
-            {view}
-            base={queryState}
-            {collection}
-            version={dataVersion}
-            resolve={resolveTitle}
-            tableId={tableView?.id}
-            current={opened?.id ?? null}
-            canCreate={!configError}
-            onOpen={openDoc}
-            onCreateChild={(doc, folder) =>
-              openDraft(buildContextInitial({ type, fields: doc.fields }, type, {}), { folder, mkdir: true })}
-            onCreateIn={(folder, mkdir) => openDraft({}, { folder, mkdir })}
-            onSort={sortBy}
-            onResetSort={resetSort}
-          />
-        {/key}
-      {:else}
-        {#key view.id}
-          <BoardView
-            {type}
-            {view}
-            base={queryState}
-            {facets}
-            version={dataVersion}
-            resolve={resolveTitle}
-            numbering={collection}
-            tableId={tableView?.id}
-            canCreate={!configError}
-            onOpen={openDoc}
-            onCreate={createIn}
-            onSort={sortBy}
-            onResetSort={resetSort}
-          />
-        {/key}
-      {/if}
-    {/if}
+    <CollectionViews
+      {view}
+      {type}
+      {page}
+      list={list}
+      queryState={queryState}
+      {listError}
+      {collection}
+      collections={library?.collections ?? []}
+      {facets}
+      {types}
+      resolve={resolveTitle}
+      version={dataVersion}
+      opened={opened?.id ?? null}
+      tableId={tableView?.id}
+      {configError}
+      onOpen={openDoc}
+      onCreate={createIn}
+      onSort={sortBy}
+      onResetSort={resetSort}
+      onPage={(next) => apply(withPage(list, next))}
+      onClear={clear}
+      onNew={() => openDraft({})}
+      onCreateIn={(folder, mkdir) => openDraft({}, { folder, mkdir })}
+      onCreateChild={createChild}
+    />
 
     {#if opened !== null}
       <DocDialog

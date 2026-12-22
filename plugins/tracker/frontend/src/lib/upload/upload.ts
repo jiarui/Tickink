@@ -59,3 +59,8 @@ export function insertAtCursor(
   const inserted = lead + snippet + tail;
   return { value: before + inserted + after, caret: before.length + inserted.length };
 }
+
+// 上传成功后插进正文的图片引用。方括号会让 alt 提前结束，去掉。
+export function uploadMarkdown(name: string, path: string): string {
+  return `![${name.replace(/[[\]]/g, '')}](${path})`;
+}

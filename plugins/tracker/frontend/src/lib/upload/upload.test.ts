@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { insertAtCursor, isUploadable, uploadName } from './upload';
+import { insertAtCursor, isUploadable, uploadMarkdown, uploadName } from './upload';
 
 describe('upload helpers', () => {
   it('inserts a snippet on its own lines', () => {
@@ -22,5 +22,9 @@ describe('upload helpers', () => {
     expect(isUploadable(new File([], 'a.PDF'))).toBe(true);
     expect(isUploadable(new File([], 'a.exe'))).toBe(false);
     expect(isUploadable(new File([], 'a.svg'))).toBe(false);
+  });
+
+  it('turns an uploaded path into an image reference without brackets in the alt', () => {
+    expect(uploadMarkdown('截图[1].png', '/files/截图[1].png')).toBe('![截图1.png](/files/截图[1].png)');
   });
 });
