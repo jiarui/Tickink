@@ -71,7 +71,9 @@ for ($i = 0; $i -lt 100; $i++) {
     if ($process.HasExited) { throw "server exited early with code $($process.ExitCode)" }
     try {
         $ping = Invoke-Json -Uri "$base/api/ping"
-        if ($ping.api -eq 1) { $ready = $true; break }
+        # 只认应答里带着版本号。接口的主版本升过（1 到 2），写死数字的话升级之后脚本认不出就绪，
+        # 等满一百次报“没就绪”，起好的服务也停不掉。
+        if ($null -ne $ping.api) { $ready = $true; break }
     } catch { Start-Sleep -Milliseconds 100 }
 }
 $watch.Stop()

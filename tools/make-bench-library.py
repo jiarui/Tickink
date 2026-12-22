@@ -188,6 +188,19 @@ views:
     name: { zh-CN: 树, en: Tree }
     show: [state, health]
     sort: { by: id, dir: asc }
+  - view: trace
+    id: trace
+    name: { zh-CN: 追溯, en: Trace }
+    show: [state, health]
+    sort: { by: id, dir: asc }
+  - view: matrix
+    id: matrix
+    name: { zh-CN: 矩阵, en: Matrix }
+    columns: task
+    link: task.project
+    status: state
+    show: [state, health]
+    sort: { by: id, dir: asc }
 """
 
 COLLECTION_YAML = """\
@@ -208,6 +221,7 @@ views:
     order: [todo, doing, done]
     colors: { todo: neutral, doing: warn, done: ok }
     show: [priority, due, assignee, milestone]
+    sort: { by: priority, dir: desc }
   - view: tree
     id: tree
     name: { zh-CN: 树, en: Tree }
@@ -241,6 +255,19 @@ views:
     colors: { draft: neutral, reviewing: warn, accepted: accent, released: ok, rejected: danger }
     show: [priority, milestone, requester]
     sort: { by: priority, dir: desc }
+  - view: trace
+    id: trace
+    name: { zh-CN: 追溯, en: Trace }
+    show: [state, priority]
+    sort: { by: id, dir: asc }
+  - view: matrix
+    id: matrix
+    name: { zh-CN: 矩阵, en: Matrix }
+    columns: task
+    link: task.requirement
+    status: state
+    show: [state, priority]
+    sort: { by: id, dir: asc }
 """
 
 STATES = ("todo", "doing", "done")
