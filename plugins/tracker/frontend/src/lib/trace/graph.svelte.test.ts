@@ -6,7 +6,7 @@ import { createTraceGraph } from './graph.svelte';
 const relationOf = (key: string): RelationTrace => {
   const [type, field] = key.split('.');
   return {
-    relation: { type: type ?? '', field: field ?? '', list: true, targetType: 'task' },
+    relation: { type: type ?? '', field: field ?? '', list: true, targetTypes: ['task'] },
     groups: [{ id: 'T-0001', total: 1, holders: ['T-0002'] }],
     unset: [],
     uncovered: [],

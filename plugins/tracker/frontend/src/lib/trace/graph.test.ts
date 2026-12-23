@@ -14,12 +14,12 @@ const type = (name: string, fields: FieldDef[]): TypeDef => ({ name, label: name
 // 同种子的形状：任务落实需求、依赖任务，需求另有指向任务的相关字段。
 const task = type('task', [
   field('state', { type: 'enum', values: ['todo', 'done'] }),
-  field('requirement', { type: 'ref', of: 'requirement', trace: 'derive' }),
-  field('depends', { type: 'refs', of: 'task', trace: 'depends' }),
+  field('requirement', { type: 'ref', of: ['requirement'], trace: 'derive' }),
+  field('depends', { type: 'refs', of: ['task'], trace: 'depends' }),
 ]);
 const requirement = type('requirement', [
   field('state', { type: 'enum', values: ['draft', 'released'] }),
-  field('tasks', { type: 'refs', of: 'task', trace: 'related' }),
+  field('tasks', { type: 'refs', of: ['task'], trace: 'related' }),
 ]);
 const types = [task, requirement];
 
@@ -35,7 +35,7 @@ describe('what a relation asks for', () => {
     expect(requestOf(named('task.requirement'), types)).toEqual({ by: 'state' });
     expect(requestOf(named('task.depends'), types)).toEqual({ by: 'state', cycles: true });
     // 文件夹里的层级不落在字段上：没有分布可要，也没有环。
-    const hierarchy: RelationDef = { key: 'leaf.@children', holder: 'leaf', field: '@children', target: 'leaf', list: true };
+    const hierarchy: RelationDef = { key: 'leaf.@children', holder: 'leaf', field: '@children', targets: ['leaf'], list: true };
     expect(requestOf(hierarchy, types)).toEqual({});
   });
 });
@@ -43,7 +43,7 @@ describe('what a relation asks for', () => {
 describe('the index of one relation', () => {
   it('is looked up by the document pointed at and by the holder, with what cannot be found and the cycles', () => {
     const relation: RelationTrace = {
-      relation: { type: 'task', field: 'depends', list: true, targetType: 'task', trace: 'depends' },
+      relation: { type: 'task', field: 'depends', list: true, targetTypes: ['task'], trace: 'depends' },
       groups: [
         {
           id: 'T-0001',
@@ -78,11 +78,11 @@ describe('the index of one relation', () => {
       key: 'task.requirement',
       holder: 'task',
       field: 'requirement',
-      target: 'requirement',
+      targets: ['requirement'],
       list: false,
       trace: 'derive',
     });
-    expect(named('task.depends').target).toBe('task');
+    expect(named('task.depends').targets).toEqual(['task']);
     // 不是引用字段、类型或字段读不到、写法不对都是 undefined。
     expect(relationNamed('task.state', types)).toBeUndefined();
     expect(relationNamed('task.nope', types)).toBeUndefined();

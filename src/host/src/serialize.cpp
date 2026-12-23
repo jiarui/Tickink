@@ -67,7 +67,7 @@ nlohmann::json toJson(const TraceGroup& group) {
         {"kind", kind},
         {"holderType", group.holderType},
         {"field", group.field},
-        {"targetType", group.targetType},
+        {"targetTypes", group.targetTypes},
         {"collections", group.collections},
         {"inbound", std::move(inbound)},
         {"ids", group.ids ? nlohmann::json(*group.ids) : nlohmann::json(nullptr)},
@@ -78,6 +78,8 @@ nlohmann::json toJson(const TraceGroup& group) {
     };
     // 只在环上时才带：没有这一项就是不在环上。
     if (group.cycle) out["cycle"] = toJson(*group.cycle);
+    // 只在字段声明了 independent 时才带：没有这一项就是不判。
+    if (group.overlap) out["overlap"] = *group.overlap;
     return out;
 }
 
@@ -121,7 +123,7 @@ nlohmann::json toJson(const RelationTrace& trace) {
         {"type", trace.type},
         {"field", trace.field},
         {"list", trace.list},
-        {"targetType", trace.targetType},
+        {"targetTypes", trace.targetTypes},
     };
     if (trace.trace) relation["trace"] = traceName(*trace.trace);
 
@@ -196,7 +198,7 @@ nlohmann::json toJson(const TypeDef& type, std::string_view lang) {
             {"label", field.labelFor(lang)},
         };
         if (field.default_) entry["default"] = toJson(*field.default_);
-        if (field.of) entry["of"] = *field.of;
+        if (!field.of.empty()) entry["of"] = field.of;
         if (!field.values.empty()) entry["values"] = field.values;
         if (!labels.empty()) entry["labels"] = std::move(labels);
         switch (field.managed) {
@@ -211,9 +213,12 @@ nlohmann::json toJson(const TypeDef& type, std::string_view lang) {
         if (field.placeholder) {
             if (const std::optional<std::string> text = field.placeholder->resolve(lang)) entry["placeholder"] = *text;
         }
-        // 追溯的两个声明同样只送写了的：判断是界面按它们算的，没读到就是不下判断。
+        // 追溯的三个声明同样只送写了的：判断是界面按它们算的，没读到就是不下判断。
         if (field.trace) entry["trace"] = traceName(*field.trace);
         if (field.done) entry["done"] = *field.done;
+        if (field.independent) {
+            entry["independent"] = nlohmann::json{{"by", field.independent->by}, {"from", field.independent->from}};
+        }
         fields.push_back(std::move(entry));
     }
 

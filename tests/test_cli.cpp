@@ -1,12 +1,16 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <filesystem>
 #include <iostream>
 #include <sstream>
+#include <string_view>
 #include <string>
 #include <vector>
 
 #include "support/temp_dir.hpp"
 #include "tickink/host/cli.hpp"
+#include "tickink/host/http.hpp"
+#include "tickink/library/library.hpp"
 #include "tickink/platform/path.hpp"
 
 using namespace tickink;
@@ -14,19 +18,49 @@ using namespace tickink::host;
 
 namespace {
 
-// 跑一次命令行，收下它写到标准输出上的内容。
+// 跑一次命令行，收下它写到标准输出和标准错误上的内容。
 struct Run {
     int code;
     std::string out;
+    std::string err;
 };
 
-Run run(std::vector<std::string> args) {
+// exeDir 是 exe 所在的目录，呈现从它旁边的 plugins/ 加载；不传就是真正的那个。
+// init 的用例把插件放在临时目录里，不往构建目录里写东西。
+Run run(std::vector<std::string> args, const std::filesystem::path& exeDir = {}) {
     std::ostringstream out;
-    std::streambuf* before = std::cout.rdbuf(out.rdbuf());
-    const int code = runCli(args);
-    std::cout.rdbuf(before);
-    return {code, out.str()};
+    std::ostringstream err;
+    std::streambuf* beforeOut = std::cout.rdbuf(out.rdbuf());
+    std::streambuf* beforeErr = std::cerr.rdbuf(err.rdbuf());
+    const int code = runCli(args, exeDir);
+    std::cout.rdbuf(beforeOut);
+    std::cerr.rdbuf(beforeErr);
+    return {code, out.str(), err.str()};
 }
+
+// 一个临时的安装目录，三个呈现。tracker 有两套种子，notes 只有一套（目录名的写法），bare 没有。
+struct Install {
+    test::TempDir dir;
+
+    Install() {
+        const std::string api = std::to_string(kApiVersion);
+        dir.write("plugins/tracker/web/index.html", "<!doctype html>");
+        dir.write("plugins/tracker/manifest.json",
+                  R"({"name":"tracker","version":"0.1.0","requiresApi":)" + api +
+                      R"(,"label":"Tracker","prefix":"/tracker","views":["table"],"default":true,)"
+                      R"("seed":{"alt":"seed-alt","default":"seed"}})");
+        dir.write("plugins/tracker/seed/types/task.yaml", "label: { en: Task }\nfields: {}\n");
+        dir.write("plugins/tracker/seed-alt/types/thing.yaml", "label: { en: Thing }\nfields: {}\n");
+        dir.write("plugins/notes/web/index.html", "<!doctype html>");
+        dir.write("plugins/notes/manifest.json",
+                  R"({"name":"notes","version":"0.1.0","requiresApi":)" + api +
+                      R"(,"label":"Notes","prefix":"/notes","views":["notes.graph"],"seed":"seed"})");
+        dir.write("plugins/notes/seed/types/note.yaml", "label: { en: Note }\nfields: {}\n");
+        dir.write("plugins/bare/web/index.html", "<!doctype html>");
+        dir.write("plugins/bare/manifest.json", R"({"name":"bare","version":"0.1.0","requiresApi":)" + api +
+                                                    R"(,"label":"Bare","prefix":"/bare","views":["bare.graph"]})");
+    }
+};
 
 const char* const kDependsType =
     "fields:\n"
@@ -95,4 +129,169 @@ TEST_CASE("check fails when there is an error beside the cycles") {
 
 TEST_CASE("check without a library path is a usage error") {
     CHECK(run({"check"}).code == 2);
+}
+
+TEST_CASE("init copies the default seed set of every presentation") {
+    Install install;
+    test::TempDir lib;
+    const std::string path = platform::pathToUtf8(lib.file("library"));
+
+    const Run init = run({"init", path}, install.dir.path);
+    CHECK(init.code == 0);
+    CHECK(init.err.empty());
+    CHECK(std::filesystem::exists(lib.file("library/types/task.yaml")));
+    CHECK(std::filesystem::exists(lib.file("library/types/note.yaml")));
+    // 另一套种子不拷。
+    CHECK_FALSE(std::filesystem::exists(lib.file("library/types/thing.yaml")));
+    CHECK(init.out.find("created types/task.yaml\n") != std::string::npos);
+    CHECK(init.out.find("created types/note.yaml\n") != std::string::npos);
+
+    // 再跑一次：已有的文件不覆盖，也没有新文件。
+    const Run again = run({"init", path}, install.dir.path);
+    CHECK(again.code == 0);
+    CHECK(again.out.find("Nothing to add: every seed file is already there.\n") != std::string::npos);
+}
+
+TEST_CASE("init --seed copies that set wherever it exists and names the presentations it skipped") {
+    Install install;
+    test::TempDir lib;
+    const std::string path = platform::pathToUtf8(lib.file("library"));
+
+    const Run init = run({"init", path, "--seed", "alt"}, install.dir.path);
+    CHECK(init.code == 0);
+    CHECK(init.err.empty());
+    CHECK(std::filesystem::exists(lib.file("library/types/thing.yaml")));
+    CHECK_FALSE(std::filesystem::exists(lib.file("library/types/task.yaml")));
+    CHECK_FALSE(std::filesystem::exists(lib.file("library/types/note.yaml")));
+    CHECK(init.out.find("created types/thing.yaml\n") != std::string::npos);
+    // 没有这一套的呈现说一声；本来就没有种子的呈现不提。
+    CHECK(init.out.find("Presentation 'notes' has no seed set 'alt'; skipped.\n") != std::string::npos);
+    CHECK(init.out.find("'bare'") == std::string::npos);
+}
+
+TEST_CASE("init --seed with a name no presentation has fails before creating anything") {
+    Install install;
+    test::TempDir lib;
+    const std::filesystem::path path = lib.file("library");
+
+    const Run init = run({"init", platform::pathToUtf8(path), "--seed", "al"}, install.dir.path);
+    CHECK(init.code == 1);
+    CHECK_FALSE(std::filesystem::exists(path));
+    // 列出每个呈现有的种子集，名字写错了照着改。
+    CHECK(init.err ==
+          "tickink: error: no presentation has a seed set 'al'\n"
+          "  notes: default\n"
+          "  tracker: alt, default\n");
+}
+
+TEST_CASE("init with a bad command line is a usage error") {
+    CHECK(run({"init"}).code == 2);
+    CHECK(run({"init", "x", "--seed"}).code == 2);
+    CHECK(run({"init", "x", "--other"}).code == 2);
+    CHECK(run({"init", "x", "y"}).code == 2);
+}
+
+namespace {
+
+// 一个够导出的小库：T-0001 依赖 T-0002 和找不到的 T-0009，T-0002 不依赖谁，T-0003 的标题里有表格软件在意的字符。
+void makeExportLibrary(const test::TempDir& dir) {
+    dir.write("types/task.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [todo, done] }\n"
+              "  depends: { type: refs, of: task, trace: depends }\n");
+    dir.write("tasks/collection.yaml", kCollection);
+    dir.write("tasks/T-0001.md", task("T-0001", "T-0002, T-0009"));
+    dir.write("tasks/T-0002.md", "---\ntype: task\ntitle: T-0002\nstate: done\n---\n");
+    dir.write("tasks/T-0003.md", "---\ntype: task\ntitle: '=SUM(1,2) | \"a\", b'\n---\n");
+}
+
+bool has(std::string_view text, std::string_view part) {
+    return text.find(part) != std::string_view::npos;
+}
+
+}  // namespace
+
+TEST_CASE("export writes one relation as a Markdown table to standard output") {
+    test::TempDir dir;
+    makeExportLibrary(dir);
+    const std::string path = platform::pathToUtf8(dir.path);
+
+    const Run exported = run({"export", path, "--relation", "task.depends"});
+    CHECK(exported.code == 0);
+    CHECK(exported.err.empty());
+    // 表头说清是哪个库、什么时候导的、哪条关系：库里之后怎么变，这份文件不变，它才可以被评审引用。
+    CHECK(has(exported.out, "# task.depends\n\n- Library: "));
+    CHECK(has(exported.out, "- Engine: tickink " + std::string(host::kTickinkVersion) + "\n"));
+    CHECK(has(exported.out, "- Relation: task.depends (depends)\n"));
+    // 四种行：指向、没被指向、没设置、指向了找不到的编号。状态是持有方的，竖线转义。
+    CHECK(has(exported.out,
+              "| Kind | ID | Title | Other | State |\n|---|---|---|---|---|\n"
+              "| link | T-0002 | T-0002 | T-0001 |  |\n"
+              "| uncovered | T-0001 | T-0001 |  |  |\n"
+              "| uncovered | T-0003 | =SUM(1,2) \\| \"a\", b |  |  |\n"
+              "| unset | T-0002 | T-0002 |  | done |\n"
+              "| unset | T-0003 | =SUM(1,2) \\| \"a\", b |  |  |\n"
+              "| missing | T-0001 | T-0001 | T-0009 |  |\n"));
+}
+
+TEST_CASE("export writes CSV for spreadsheets and refuses to overwrite an existing file") {
+    test::TempDir dir;
+    makeExportLibrary(dir);
+    const std::string path = platform::pathToUtf8(dir.path);
+
+    const Run exported = run({"export", path, "--relation", "task.depends", "--format", "csv"});
+    CHECK(exported.code == 0);
+    // 开头是 BOM，行尾是 CRLF。标题里有逗号和引号的那一段用双引号包起来，里面的引号写成两个；
+    // 以等号开头的在前面加一个单引号，表格软件不会把它当公式。
+    CHECK(has(exported.out, "\xEF\xBB\xBFkind,id,title,other,state\r\n"));
+    CHECK(has(exported.out, "link,T-0002,T-0002,T-0001,\r\n"));
+    CHECK(has(exported.out, "uncovered,T-0003,\"'=SUM(1,2) | \"\"a\"\", b\",,\r\n"));
+    CHECK(has(exported.out, "unset,T-0002,T-0002,,done\r\n"));
+    CHECK(has(exported.out, "missing,T-0001,T-0001,T-0009,\r\n"));
+
+    // 写到文件：成功时说一声；同名的文件已经有了就不覆盖，退出码 1。
+    std::filesystem::create_directories(dir.file("out"));
+    const std::filesystem::path out = dir.file("out/trace.md");
+    const std::string outText = platform::pathToUtf8(out);
+    const Run written = run({"export", path, "--relation", "task.depends", "--out", outText});
+    CHECK(written.code == 0);
+    CHECK(written.out == "Exported task.depends to " + outText + " (6 rows)\n");
+    const std::string first = dir.read("out/trace.md");
+    CHECK(has(first, "# task.depends\n"));
+    // 换行是 LF，不带 BOM。
+    CHECK(first.find('\r') == std::string::npos);
+    CHECK(first.front() == '#');
+    dir.write("out/trace.md", "changed by hand");
+    const Run again = run({"export", path, "--relation", "task.depends", "--out", outText});
+    CHECK(again.code == 1);
+    CHECK(has(again.err, "already exists"));
+    CHECK(dir.read("out/trace.md") == "changed by hand");
+}
+
+TEST_CASE("export with a bad command line or a bad relation fails without writing") {
+    test::TempDir dir;
+    makeExportLibrary(dir);
+    const std::string path = platform::pathToUtf8(dir.path);
+
+    CHECK(run({"export", path}).code == 2);
+    CHECK(run({"export", "--relation", "task.depends"}).code == 2);
+    CHECK(run({"export", path, "--relation", "task.depends", "--format", "html"}).code == 2);
+    CHECK(run({"export", path, "--relation", "depends"}).code == 2);
+    // 库的路径不是目录。
+    CHECK(run({"export", platform::pathToUtf8(dir.file("nope")), "--relation", "task.depends"}).code == 1);
+
+    // 关系写对了但类型或字段不存在：是库的问题，退出码 1，错误在标准错误上。
+    const Run noType = run({"export", path, "--relation", "nope.depends"});
+    CHECK(noType.code == 1);
+    CHECK(has(noType.err, "type does not exist: nope"));
+    CHECK(noType.out.empty());
+    const Run noField = run({"export", path, "--relation", "task.title"});
+    CHECK(noField.code == 1);
+    CHECK(has(noField.err, "not a reference field"));
+    // 要写的文件所在的目录不存在：写不成，也不顺手把目录建出来。
+    const Run nowhere =
+        run({"export", path, "--relation", "task.depends", "--out", platform::pathToUtf8(dir.file("nowhere/trace.md"))});
+    CHECK(nowhere.code == 1);
+    CHECK_FALSE(std::filesystem::exists(dir.file("nowhere")));
 }

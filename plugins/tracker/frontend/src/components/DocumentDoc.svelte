@@ -166,7 +166,7 @@
     if (current === null) return;
     const targets = [
       ...new Set(
-        current.fields.filter((field) => field.type === 'ref' && field.of !== undefined).map((field) => field.of as string),
+        current.fields.filter((field) => field.type === 'ref' && field.of !== undefined).flatMap((field) => field.of ?? []),
       ),
     ];
     const stops = targets.map((target) => loadRefOptions(target, collections));

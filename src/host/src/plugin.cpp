@@ -27,14 +27,19 @@ std::string displayName(const std::filesystem::path& dir) {
 
 // 和内置命令同名的呈现没法用 `tickink <呈现> browser` 启动。
 bool isReservedName(std::string_view name) {
-    return name == "init" || name == "browser" || name == "check" || name == "help" || name == "version";
+    return name == "init" || name == "browser" || name == "check" || name == "export" || name == "help" ||
+           name == "version";
+}
+
+// 小写字母开头，其余是小写字母、数字或连字符。
+bool isLowerName(std::string_view name) {
+    const auto lower = [](char c) { return c >= 'a' && c <= 'z'; };
+    if (name.empty() || !lower(name.front())) return false;
+    return std::all_of(name.begin(), name.end(), [&](char c) { return lower(c) || (c >= '0' && c <= '9') || c == '-'; });
 }
 
 bool isPluginName(std::string_view name) {
-    if (name.empty() || isReservedName(name)) return false;
-    const auto lower = [](char c) { return c >= 'a' && c <= 'z'; };
-    if (!lower(name.front())) return false;
-    return std::all_of(name.begin(), name.end(), [&](char c) { return lower(c) || (c >= '0' && c <= '9') || c == '-'; });
+    return isLowerName(name) && !isReservedName(name);
 }
 
 // 不带前缀的视图类型名，或者“呈现名.视图名”。
@@ -180,17 +185,50 @@ std::optional<Plugin> loadPlugin(const std::filesystem::path& dir, std::string& 
     plugin.web = dir / "web";
     if (!std::filesystem::is_directory(plugin.web, ec)) return fail("the web/ directory is missing");
 
+    // 种子：写一个目录名就是默认的那一套；也可以按名字给好几套，init 时用 --seed 选。
     const auto seed = manifest.find("seed");
     if (seed != manifest.end()) {
-        if (!seed->is_string()) return fail("'seed' must be a directory name");
-        const std::optional<std::string> relative = normalizeConfigPath(seed->get<std::string>());
-        if (!relative) return fail("'seed' must be a relative path inside the plugin directory");
-        plugin.seed = dir / platform::utf8ToPath(*relative);
+        const auto add = [&](const std::string& name, const nlohmann::json& directory) {
+            if (!directory.is_string()) {
+                reason = "'seed' must map a set name to a directory name";
+                return false;
+            }
+            const std::optional<std::string> relative = normalizeConfigPath(directory.get<std::string>());
+            if (!relative) {
+                reason = "'seed' must be a relative path inside the plugin directory";
+                return false;
+            }
+            plugin.seeds.emplace_back(name, dir / platform::utf8ToPath(*relative));
+            return true;
+        };
+        if (seed->is_string()) {
+            if (!add(kDefaultSeed, *seed)) return std::nullopt;
+        } else if (seed->is_object()) {
+            // 不带 --seed 的 init 要知道拷哪一套，所以 default 这一套不能少。
+            bool hasDefault = false;
+            for (auto entry = seed->begin(); entry != seed->end(); ++entry) {
+                if (!isLowerName(entry.key())) return fail("seed set '" + entry.key() + "' is not a lowercase name");
+                if (!add(entry.key(), entry.value())) return std::nullopt;
+                hasDefault = hasDefault || entry.key() == kDefaultSeed;
+            }
+            if (!hasDefault) return fail("the seed sets must include one named '" + std::string(kDefaultSeed) + "'");
+            std::sort(plugin.seeds.begin(), plugin.seeds.end(),
+                      [](const auto& a, const auto& b) { return a.first < b.first; });
+        } else {
+            return fail("'seed' must be a directory name or an object of {set name: directory}");
+        }
     }
     return plugin;
 }
 
 }  // namespace
+
+std::filesystem::path Plugin::seed(std::string_view set) const {
+    for (const auto& [called, directory] : seeds) {
+        if (called == set) return directory;
+    }
+    return {};
+}
 
 const Plugin* PluginSet::byName(std::string_view name) const {
     for (const Plugin& plugin : plugins) {

@@ -136,7 +136,7 @@ std::vector<std::string> membersOf(const std::vector<TraceCycle>& cycles) {
     return out;
 }
 
-// 两组是不是一样：组头、篇数、行、分布、找不到的编号和环。行比编号、子文件夹、状态和能不能展开。
+// 两组是不是一样：组头、篇数、行、分布、找不到的编号、环和重合的篇数。行比编号、子文件夹、状态和能不能展开。
 bool sameGroup(const TraceGroup& a, const TraceGroup& b) {
     const auto rows = [](const std::vector<TraceRow>& items) {
         std::vector<std::string> out;
@@ -153,9 +153,9 @@ bool sameGroup(const TraceGroup& a, const TraceGroup& b) {
         return one->members == other->members && one->path == other->path;
     };
     return a.key == b.key && a.side == b.side && a.kind == b.kind && a.holderType == b.holderType &&
-           a.field == b.field && a.targetType == b.targetType && a.collections == b.collections &&
+           a.field == b.field && a.targetTypes == b.targetTypes && a.collections == b.collections &&
            inboundOf(a) == inboundOf(b) && a.ids == b.ids && a.total == b.total && rows(a.items) == rows(b.items) &&
-           spread(a) == spread(b) && a.missing == b.missing && sameCycle(a.cycle, b.cycle);
+           spread(a) == spread(b) && a.missing == b.missing && sameCycle(a.cycle, b.cycle) && a.overlap == b.overlap;
 }
 
 // 让一句话抛出的错误码，没抛时是空。
@@ -207,7 +207,7 @@ TEST_CASE("the trace of a document lists its upstream, downstream and related gr
     CHECK(requirement.kind == TraceGroup::Kind::Field);
     CHECK(requirement.holderType == "task");
     CHECK(requirement.field == "requirement");
-    CHECK(requirement.targetType == "requirement");
+    CHECK(requirement.targetTypes == list("requirement"));
     CHECK(*requirement.ids == list("REQ-0001"));
     CHECK(requirement.collections == list("requirements"));
     CHECK(requirement.inbound.empty());
@@ -231,7 +231,7 @@ TEST_CASE("the trace of a document lists its upstream, downstream and related gr
 
     const TraceGroup& depends = *groupOf(trace, "up:depends");
     CHECK(depends.holderType == "task");
-    CHECK(depends.targetType == "task");
+    CHECK(depends.targetTypes == list("task"));
     CHECK(*depends.ids == list("T-0002", "T-0009"));
     // 找不到的编号不占篇数，单独报出来。
     CHECK(depends.missing == list("T-0009"));
@@ -246,7 +246,7 @@ TEST_CASE("the trace of a document lists its upstream, downstream and related gr
     CHECK(!notes.ids.has_value());
     CHECK(notes.holderType == "note");
     CHECK(notes.field == "task");
-    CHECK(notes.targetType == "note");
+    CHECK(notes.targetTypes == list("note"));
     CHECK(inboundOf(notes) == list("notes:note:task"));
     CHECK(notes.total == 1);
     CHECK(rowIds(notes.items) == list("N-0001"));
@@ -258,7 +258,7 @@ TEST_CASE("the trace of a document lists its upstream, downstream and related gr
     const TraceGroup& children = *groupOf(trace, "down:@children");
     CHECK(children.kind == TraceGroup::Kind::Children);
     CHECK(children.field.empty());
-    CHECK(children.targetType == "task");
+    CHECK(children.targetTypes == list("task"));
     CHECK(inboundOf(children) == list("tasks:task:"));
     CHECK(rowIds(children.items) == list("T-0005"));
     CHECK(children.items[0].folder == "T-0001");
@@ -275,7 +275,7 @@ TEST_CASE("the trace of a document lists its upstream, downstream and related gr
     // 两头都写了的相关并成一组：自己指向的需求在前，指向自己的在后。
     const TraceGroup& linked = *groupOf(trace, "rel:linked");
     CHECK(linked.holderType == "task");
-    CHECK(linked.targetType == "requirement");
+    CHECK(linked.targetTypes == list("requirement"));
     CHECK(*linked.ids == list("REQ-0001"));
     CHECK(linked.collections == list("requirements"));
     CHECK(inboundOf(linked) == list("requirements:requirement:tasks"));
@@ -286,9 +286,198 @@ TEST_CASE("the trace of a document lists its upstream, downstream and related gr
     const TraceGroup& blocking = *groupOf(trace, "rel:notes:blocking");
     CHECK(blocking.side == TraceGroup::Side::Related);
     CHECK(blocking.holderType == "note");
-    CHECK(blocking.targetType == "note");
+    CHECK(blocking.targetTypes == list("note"));
     CHECK(!blocking.ids.has_value());
     CHECK(rowIds(blocking.items) == list("N-0002"));
+}
+
+TEST_CASE("a relation marked affects groups like a plain reference: the holder lists what it points at, the target sees what points at it") {
+    test::TempDir dir;
+    dir.write("types/requirement.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [draft, released], done: [released] }\n");
+    dir.write("types/report.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [open, closed], done: [closed] }\n"
+              "  items: { type: refs, of: requirement, trace: affects }\n");
+    dir.write("requirements/collection.yaml", std::string("type: requirement\nidPrefix: REQ\n") + kViews);
+    dir.write("reports/collection.yaml", std::string("type: report\nidPrefix: PR\n") + kViews);
+    dir.write("requirements/REQ-0001.md", document("requirement", "REQ-0001", "state: draft\n"));
+    dir.write("reports/PR-0001.md", document("report", "PR-0001", "state: open\nitems: [REQ-0001, REQ-0009]\n"));
+    dir.write("reports/PR-0002.md", document("report", "PR-0002", "state: closed\nitems: [REQ-0001]\n"));
+    Library library(dir.path);
+
+    // 持有方那一头和不写 trace 的有向关系一样：上游组，按编号取。子项那一组和别的文档一样照常有。
+    const DocumentTrace report = library.trace("PR-0001", 50, false);
+    CHECK(keysOf(report) == list("up:items", "down:@children"));
+    const TraceGroup& items = *groupOf(report, "up:items");
+    CHECK(items.side == TraceGroup::Side::Upstream);
+    CHECK(items.targetTypes == list("requirement"));
+    CHECK(*items.ids == list("REQ-0001", "REQ-0009"));
+    CHECK(items.missing == list("REQ-0009"));
+    CHECK(rowIds(items.items) == list("REQ-0001"));
+
+    // 被指向的那一头是下游组：列的是指向它的报告，分布按报告的第一个枚举字段。界面上据此判“还有没做完的”，
+    // 引擎不另存这个判断。
+    const DocumentTrace requirement = library.trace("REQ-0001", 50, false);
+    CHECK(keysOf(requirement) == list("down:reports:items", "down:@children"));
+    const TraceGroup& reports = *groupOf(requirement, "down:reports:items");
+    CHECK(reports.side == TraceGroup::Side::Downstream);
+    CHECK(reports.targetTypes == list("report"));
+    CHECK(reports.total == 2);
+    CHECK(tally(*reports.distribution) == list("open=1", "closed=1", "unset=0"));
+
+    // 整条关系照常给出，标记跟着走；这种关系不找环。
+    const RelationTrace relation = library.relation("report", "items", std::nullopt, true, false);
+    CHECK(relation.trace == std::optional<Trace>(Trace::Affects));
+    REQUIRE(relation.groups.size() == 1);
+    CHECK(relation.groups[0].holders == list("PR-0001", "PR-0002"));
+    CHECK(relation.cycles.empty());
+}
+
+TEST_CASE("a reference whose of lists several types finds its targets in every one of them, and the mixed group is not judged") {
+    test::TempDir dir;
+    dir.write("types/item.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [new, old], done: [old] }\n");
+    dir.write("types/note.yaml", "fields:\n  title: { type: string, required: true }\n");
+    // 指向两个类型：东西和备注。备注没有枚举字段。
+    dir.write("types/report.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [open, closed], done: [closed] }\n"
+              "  items: { type: refs, of: [item, note], trace: affects }\n");
+    dir.write("items/collection.yaml", std::string("type: item\nidPrefix: I\n") + kViews);
+    dir.write("notes/collection.yaml", std::string("type: note\nidPrefix: N\n") + kViews);
+    dir.write("reports/collection.yaml", std::string("type: report\nidPrefix: R\n") + kViews);
+    dir.write("items/I-0001.md", document("item", "I-0001", "state: new\n"));
+    dir.write("items/I-0002.md", document("item", "I-0002", "state: old\n"));
+    dir.write("notes/N-0001.md", document("note", "N-0001"));
+    dir.write("notes/N-0002.md", document("note", "N-0002"));
+    dir.write("reports/R-0001.md",
+              document("report", "R-0001", "state: open\nitems: [I-0001, N-0001, I-0009]\n"));
+    dir.write("reports/R-0002.md", document("report", "R-0002", "state: closed\nitems: [I-0001]\n"));
+    // 指向了列表之外的类型（另一篇报告）：类型对不上。
+    dir.write("reports/R-0003.md", document("report", "R-0003", "items: [R-0001]\n"));
+    Library library(dir.path);
+
+    // 持有方那一头是一组：列的是两个类型的文档，按字段里的顺序；类型混杂，没有分布，行上也没有状态。
+    const DocumentTrace report = library.trace("R-0001", 50, false);
+    const TraceGroup& items = *groupOf(report, "up:items");
+    CHECK(items.targetTypes == list("item", "note"));
+    CHECK(items.collections == list("items", "notes"));
+    CHECK(rowIds(items.items) == list("I-0001", "N-0001"));
+    CHECK(items.items[0].state.empty());
+    CHECK(items.items[1].state.empty());
+    CHECK(items.missing == list("I-0009"));
+    CHECK_FALSE(items.distribution.has_value());
+
+    // 被指向的每一个类型都看得到指向它的报告：组里列的都是报告，只有一个类型，分布照常。
+    const DocumentTrace item = library.trace("I-0001", 50, false);
+    const TraceGroup& itemReports = *groupOf(item, "down:reports:items");
+    CHECK(itemReports.targetTypes == list("report"));
+    CHECK(itemReports.total == 2);
+    CHECK(tally(*itemReports.distribution) == list("open=1", "closed=1", "unset=0"));
+    CHECK(itemReports.items[0].state == "open");
+    const DocumentTrace note = library.trace("N-0001", 50, false);
+    CHECK(groupOf(note, "down:reports:items")->total == 1);
+
+    // 整条关系：被指向的两个类型合在一起看，没被指向的按集合、编号排。
+    const RelationTrace relation = library.relation("report", "items", std::nullopt, false, false);
+    CHECK(relation.targetTypes == list("item", "note"));
+    CHECK(relation.uncovered == list("I-0002", "N-0002"));
+    REQUIRE(relation.groups.size() == 2);
+    CHECK(relation.groups[0].id == "I-0001");
+    CHECK(relation.groups[0].holders == list("R-0001", "R-0002"));
+    CHECK(relation.groups[1].id == "N-0001");
+    CHECK(relation.groups[1].holders == list("R-0001"));
+    // 找不到的两个：一个编号不存在，一个类型对不上。
+    CHECK(relation.missing.size() == 2);
+
+    // 筛选“没被指向的”落在被指向的任何一个类型的集合里都行；别的类型的不行。
+    const auto uncoveredIn = [&](const char* collection) {
+        Query query;
+        query.collection = collection;
+        query.conditions.push_back(Condition{Condition::Op::Uncovered, "report.items", {}, {}, {}});
+        std::vector<std::string> ids;
+        for (const auto& doc : library.query(query, true).items) ids.push_back(doc->id);
+        return ids;
+    };
+    CHECK(uncoveredIn("items") == list("I-0002"));
+    CHECK(uncoveredIn("notes") == list("N-0002"));
+    CHECK(codeOf([&] { uncoveredIn("reports"); }) == errors::kBadRequest);
+
+    // 类型对不上：问题上说清 of 写的是哪几个类型。
+    const auto wrong = library.document("R-0003", true);
+    REQUIRE(wrong != nullptr);
+    const Issue* mismatch = nullptr;
+    for (const Issue& issue : wrong->issues) {
+        if (issue.code == issue_code::kDocRefTypeMismatch) mismatch = &issue;
+    }
+    REQUIRE(mismatch != nullptr);
+    CHECK(mismatch->detail == "referenced document is of type report, not one of: item, note");
+    REQUIRE(mismatch->params.size() == 4);
+    CHECK(mismatch->params[2] == Issue::Param("of", "item, note"));
+}
+
+TEST_CASE("a field with an independent declaration counts the listed documents that share a value with this one") {
+    test::TempDir dir;
+    dir.write("types/item.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  author: { type: strings }\n"
+              "  size: { type: number }\n");
+    dir.write("types/review.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  reviewer: { type: strings }\n"
+              "  reviewed: { type: refs, of: item, independent: { by: reviewer, from: author } }\n"
+              "  mentioned: { type: refs, of: item }\n");
+    dir.write("items/collection.yaml", std::string("type: item\nidPrefix: I\n") + kViews);
+    dir.write("reviews/collection.yaml", std::string("type: review\nidPrefix: R\n") + kViews);
+    dir.write("items/I-0001.md", document("item", "I-0001", "author: [alice]\n"));
+    dir.write("items/I-0002.md", document("item", "I-0002", "author: bob\n"));
+    dir.write("items/I-0003.md", document("item", "I-0003", "author: [carol, dave]\n"));
+    dir.write("items/I-0004.md", document("item", "I-0004"));  // 没有作者
+    dir.write("reviews/R-0001.md",
+              document("review", "R-0001", "reviewer: [alice, erin]\nreviewed: [I-0001, I-0002, I-0009]\n"));
+    dir.write("reviews/R-0002.md", document("review", "R-0002", "reviewer: [dave]\nreviewed: [I-0003]\n"));
+    dir.write("reviews/R-0003.md", document("review", "R-0003", "reviewed: [I-0001]\n"));  // 没有评审人
+    Library library(dir.path);
+
+    // 持有方那一头：列出来的每一篇，拿它的作者和这一篇的评审人比。I-0001 的 alice 也是评审人；
+    // I-0002 的 bob 不是；I-0009 找不到，不算。
+    const DocumentTrace review1 = library.trace("R-0001", 50, false);
+    const TraceGroup& reviewed = *groupOf(review1, "up:reviewed");
+    REQUIRE(reviewed.overlap.has_value());
+    CHECK(*reviewed.overlap == 1);
+    // I-0003 的作者里有 dave。
+    CHECK(library.trace("R-0002", 50, false).groups[0].overlap == std::optional<std::size_t>(1));
+    // 没有评审人：什么都不重合。
+    CHECK(library.trace("R-0003", 50, false).groups[0].overlap == std::optional<std::size_t>(0));
+
+    // 被指向的那一头反过来：指向这一篇的每一篇，拿它的评审人和这一篇的作者比。
+    const DocumentTrace item1 = library.trace("I-0001", 50, false);
+    const TraceGroup& reviews = *groupOf(item1, "down:reviews:reviewed");
+    REQUIRE(reviews.overlap.has_value());
+    CHECK(*reviews.overlap == 1);  // R-0001 的评审人里有 alice；R-0003 没有评审人
+    CHECK(*groupOf(library.trace("I-0003", 50, false), "down:reviews:reviewed")->overlap == 1);  // R-0002 的 dave
+    CHECK(*groupOf(library.trace("I-0002", 50, false), "down:reviews:reviewed")->overlap == 0);
+    CHECK(*groupOf(library.trace("I-0004", 50, false), "down:reviews:reviewed")->overlap == 0);  // 没有作者
+
+    // 没有声明的字段不判：接口上就没有这一项。
+    CHECK_FALSE(groupOf(library.trace("R-0001", 50, false), "up:mentioned")->overlap.has_value());
+    CHECK_FALSE(groupOf(library.trace("I-0001", 50, false), "down:reviews:mentioned")->overlap.has_value());
+    // 声明写错的当作没写：by 不是字段。
+    dir.write("types/review.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  reviewer: { type: strings }\n"
+              "  reviewed: { type: refs, of: item, independent: { by: nobody, from: author } }\n");
+    CHECK_FALSE(groupOf(library.trace("R-0001", 50, true), "up:reviewed")->overlap.has_value());
 }
 
 TEST_CASE("the parent in a numbered folder, missing parents and documents without a number") {
@@ -316,7 +505,7 @@ TEST_CASE("the parent in a numbered folder, missing parents and documents withou
     CHECK(parent.kind == TraceGroup::Kind::Parent);
     CHECK(parent.field.empty());
     CHECK(parent.holderType == "task");
-    CHECK(parent.targetType == "task");
+    CHECK(parent.targetTypes == list("task"));
     CHECK(*parent.ids == list("T-0001"));
     CHECK(parent.collections == list("tasks"));
     CHECK(parent.total == 1);
@@ -392,7 +581,7 @@ TEST_CASE("a reference without of only looks in the document's own collection, o
     // 没写 of 的只认文档自己所在的集合。
     const DocumentTrace note = library.trace("N-0001", 50, false);
     const TraceGroup& sibling = *groupOf(note, "up:sibling");
-    CHECK(sibling.targetType == "note");
+    CHECK(sibling.targetTypes == list("note"));
     CHECK(sibling.collections == list("notes"));
     CHECK(rowIds(sibling.items) == list("N-0002"));
     const DocumentTrace stranger = library.trace("N-0003", 50, false);
@@ -457,7 +646,7 @@ TEST_CASE("the relation of a reference field groups the holders by the document 
     CHECK(relation.type == "task");
     CHECK(relation.field == "depends");
     CHECK(relation.list == true);
-    CHECK(relation.targetType == "task");
+    CHECK(relation.targetTypes == list("task"));
     REQUIRE(relation.trace.has_value());
     CHECK(*relation.trace == Trace::Depends);
     // 按被指向的文档排；持有方是那个类型的各个集合里的，归档的也在。
@@ -491,7 +680,7 @@ TEST_CASE("the relation of a reference field groups the holders by the document 
     // 单个引用，没写 trace，指向别的类型。
     const RelationTrace plain = library.relation("note", "task", std::nullopt, false, false);
     CHECK(plain.list == false);
-    CHECK(plain.targetType == "task");
+    CHECK(plain.targetTypes == list("task"));
     CHECK(!plain.trace.has_value());
     REQUIRE(plain.groups.size() == 1);
     CHECK(plain.groups[0].id == "T-0001");
@@ -533,7 +722,7 @@ TEST_CASE("the folder hierarchy is one relation too: parents with their children
     CHECK(relation.type == "task");
     CHECK(relation.field == "@children");
     CHECK(relation.list == true);
-    CHECK(relation.targetType == "task");
+    CHECK(relation.targetTypes == list("task"));
     CHECK(!relation.trace.has_value());
     // 按上级排；子项按编号排，路径型 id 的也在，和单篇追溯里子项那一组一样。
     REQUIRE(relation.groups.size() == 2);

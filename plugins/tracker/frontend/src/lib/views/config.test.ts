@@ -189,7 +189,7 @@ describe('view configuration', () => {
       fields: [
         ...type.fields,
         { name: 'priority', type: 'enum', required: false, label: 'Priority', values: ['low', 'high'] },
-        { name: 'requirement', type: 'ref', required: false, label: 'Requirement', of: 'requirement', trace: 'derive' },
+        { name: 'requirement', type: 'ref', required: false, label: 'Requirement', of: ['requirement'], trace: 'derive' },
       ],
     };
     const target: TypeDef = {
@@ -314,6 +314,22 @@ describe('view configuration', () => {
           },
         ]);
       }
+    });
+
+    it('takes the rows for any type a relation points at, but not the holder side when it points at several', () => {
+      // 关系指向需求和备注两个类型：行是被指向的那一头时列是持有方，两个类型的集合都画得出来。
+      const subject = { name: 'subject', type: 'ref' as const, required: false, label: 'Subject', of: ['requirement', 'note'] };
+      const wide: TypeDef = { ...holder, fields: [...holder.fields, subject] };
+      const wideTypes = [wide, target, other];
+      for (const rowType of [target, other]) {
+        const parsed = parseViews([{ ...matrix, columns: 'task', link: 'task.subject' }], rowType, withMatrix, 'en', wideTypes);
+        expect(parsed.issues).toEqual([]);
+        expect(parsed.views[0]).toMatchObject({ columns: 'task', link: { holder: 'task', field: 'subject' } });
+      }
+      // 行是持有方时列的类型混杂，画不成矩阵：对不上两头。
+      const asHolder = parseViews([{ ...matrix, columns: 'requirement', link: 'task.subject' }], wide, withMatrix, 'en', wideTypes);
+      expect(asHolder.views).toHaveLength(0);
+      expect(asHolder.issues).toEqual([{ code: 'VIEW_LINK_SIDE', params: { id: 'coverage', link: 'task.subject', type: 'task' } }]);
     });
 
     it('reads colors like a board, over the values of status', () => {

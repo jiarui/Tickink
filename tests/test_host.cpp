@@ -24,10 +24,10 @@ using namespace tickink::host;
 namespace {
 
 const char* const kTrackerManifest =
-    R"({"name":"tracker","version":"0.1.0","requiresApi":2,"label":{"zh-CN":"追踪","en":"Tracker"},"prefix":"/tracker","views":["table","kanban"],"default":true,"seed":"seed"})";
+    R"({"name":"tracker","version":"0.1.0","requiresApi":3,"label":{"zh-CN":"追踪","en":"Tracker"},"prefix":"/tracker","views":["table","kanban"],"default":true,"seed":"seed"})";
 // 非默认呈现要写带前缀的视图类型名，就是它出现在集合配置里的那个名字。
 const char* const kNotesManifest =
-    R"({"name":"notes","version":"0.2.0","requiresApi":2,"label":"Notes","prefix":"/notes","views":["notes.graph"]})";
+    R"({"name":"notes","version":"0.2.0","requiresApi":3,"label":"Notes","prefix":"/notes","views":["notes.graph"]})";
 
 void makePlugin(const test::TempDir& dir, const char* name, const std::string& manifest, bool withWeb = true) {
     // 清单是空的就当这个插件没有清单。
@@ -69,7 +69,11 @@ TEST_CASE("presentations are loaded from the plugins directory") {
     CHECK(tracker->label.resolve("zh-CN") == std::optional<std::string>("追踪"));
     CHECK(tracker->label.resolve("en") == std::optional<std::string>("Tracker"));
     CHECK(std::filesystem::is_directory(tracker->web));
-    CHECK(tracker->seed == dir.file("plugins/tracker/seed"));
+    // 清单里只写一个目录名：它就是 default 那一套。
+    REQUIRE(tracker->seeds.size() == 1);
+    CHECK(tracker->seeds[0].first == kDefaultSeed);
+    CHECK(tracker->seed(kDefaultSeed) == dir.file("plugins/tracker/seed"));
+    CHECK(tracker->seed("other").empty());
 
     // 视图类型认领：不带前缀的归默认呈现，带前缀的归指定呈现。
     CHECK(plugins.defaultPlugin() == tracker);
@@ -79,6 +83,31 @@ TEST_CASE("presentations are loaded from the plugins directory") {
     CHECK(plugins.viewOwner.at("table") == "tracker");
     CHECK(plugins.viewOwner.at("notes.graph") == "notes");
     CHECK(plugins.byName("nope") == nullptr);
+    // 没写 seed 的呈现没有种子。
+    CHECK(plugins.byName("notes")->seeds.empty());
+}
+
+TEST_CASE("a presentation can carry several named seed sets") {
+    test::TempDir dir;
+    makePlugin(dir, "tracker", replaceAll(kTrackerManifest, R"("seed":"seed")",
+                                          R"("seed":{"second":"seed-b","default":"seed","third":"seed-c"})"));
+    dir.write("plugins/tracker/seed/types/one.yaml", "fields: {}");
+
+    std::vector<std::string> errors;
+    const PluginSet plugins = loadPlugins(dir.path / "plugins", errors);
+    REQUIRE(errors.empty());
+    CHECK(plugins.warnings.empty());
+    const Plugin* tracker = plugins.byName("tracker");
+    REQUIRE(tracker != nullptr);
+
+    // 按名字排，和清单里写的顺序无关：报错时列出来的名字是稳定的。
+    REQUIRE(tracker->seeds.size() == 3);
+    CHECK(tracker->seeds[0].first == "default");
+    CHECK(tracker->seeds[0].second == dir.file("plugins/tracker/seed"));
+    CHECK(tracker->seeds[1].first == "second");
+    CHECK(tracker->seeds[1].second == dir.file("plugins/tracker/seed-b"));
+    CHECK(tracker->seeds[2].first == "third");
+    CHECK(tracker->seed("third") == dir.file("plugins/tracker/seed-c"));
 }
 
 TEST_CASE("a plugins directory that does not exist is not an error") {
@@ -102,7 +131,7 @@ TEST_CASE("a presentation with a broken manifest is skipped with a warning") {
         {"missing manifest", "", "no manifest.json"},
         {"invalid json", "{ not json", "not valid JSON"},
         {"not an object", "[1, 2]", "must be a JSON object"},
-        {"api mismatch", replaceAll(good, "\"requiresApi\":2", "\"requiresApi\":3"), "requiresApi is 3"},
+        {"api mismatch", replaceAll(good, "\"requiresApi\":3", "\"requiresApi\":2"), "requiresApi is 2"},
         {"name differs from the directory", replaceAll(good, "\"name\":\"tracker\"", "\"name\":\"other\""),
          "must match the directory name"},
         {"prefix without slash", replaceAll(good, "\"prefix\":\"/tracker\"", "\"prefix\":\"tasks\""), "'prefix' must be"},
@@ -114,6 +143,17 @@ TEST_CASE("a presentation with a broken manifest is skipped with a warning") {
         {"views is not an array", replaceAll(good, "\"views\":[\"table\",\"kanban\"]", "\"views\":\"table\""),
          "'views' must be an array"},
         {"web is missing", good, "web/ directory is missing", false},
+        {"seed is a number", replaceAll(good, "\"seed\":\"seed\"", "\"seed\":3"),
+         "'seed' must be a directory name or an object"},
+        {"seed set is not a directory", replaceAll(good, "\"seed\":\"seed\"", "\"seed\":{\"default\":3}"),
+         "'seed' must map a set name to a directory name"},
+        {"seed sets without default", replaceAll(good, "\"seed\":\"seed\"", "\"seed\":{\"other\":\"seed-o\"}"),
+         "must include one named 'default'"},
+        {"seed set name is not lowercase", replaceAll(good, "\"seed\":\"seed\"", "\"seed\":{\"default\":\"seed\",\"Big\":\"seed-b\"}"),
+         "'Big' is not a lowercase name"},
+        {"seed set directory leaves the plugin",
+         replaceAll(good, "\"seed\":\"seed\"", "\"seed\":{\"default\":\"seed\",\"other\":\"../elsewhere\"}"),
+         "'seed' must be a relative path inside the plugin directory"},
     };
     for (const Case& item : cases) {
         INFO(item.name);
@@ -468,7 +508,10 @@ TEST_CASE("the trace declarations of a type reach the front-end, and only when d
               "  other: { type: ref, of: x, trace: related }\n"                                  // 4
               "  target: { type: ref, of: x }\n"                                                 // 5
               "  never: { type: enum, values: [a], done: [] }\n"                                 // 6
-              "  typo: { type: enum, values: [a, b], done: [nope] }\n");                         // 7
+              "  typo: { type: enum, values: [a, b], done: [nope] }\n"                           // 7
+              "  owner: { type: strings }\n"                                                     // 8
+              "  checked: { type: ref, of: x, independent: { by: owner, from: owner } }\n"       // 9
+              "  unchecked: { type: ref, of: x, independent: { by: nobody, from: owner } }\n");  // 10
     dir.write("xs/collection.yaml",
               "type: x\nidPrefix: X\nviews:\n  - view: table\n    id: list\n    name: { zh-CN: 列表, en: List }\n"
               "    columns: [id, title]\n");
@@ -491,23 +534,130 @@ TEST_CASE("the trace declarations of a type reach the front-end, and only when d
     const nlohmann::json json = nlohmann::json::parse(result->body);
     REQUIRE(json.size() == 1);
     const nlohmann::json& fields = json[0]["fields"];
-    REQUIRE(fields.size() == 6);
+    REQUIRE(fields.size() == 9);
     // 写了的才带出去：没读到就是不下判断。
     CHECK(fields[0]["name"] == "state");
     CHECK(fields[0]["done"] == std::vector<std::string>{"closed"});
     CHECK(fields[0].count("trace") == 0);
     CHECK(fields[1].count("done") == 0);
     CHECK(fields[2]["trace"] == "related");
-    CHECK(fields[2]["of"] == "x");
+    CHECK(fields[2]["of"] == std::vector<std::string>{"x"});
     CHECK(fields[3].count("trace") == 0);
     // 空列表是声明：没有取值算做完。
     CHECK(fields[4]["done"] == std::vector<std::string>{});
     CHECK(fields[4]["done"].is_array());
     // 写错的当作没写：接口上没有它，类型上的警告照常带出去。
     CHECK(fields[5].count("done") == 0);
-    REQUIRE(json[0]["issues"].size() == 1);
+    CHECK(fields[6].count("independent") == 0);
+    CHECK(fields[7]["independent"] == nlohmann::json({{"by", "owner"}, {"from", "owner"}}));
+    CHECK(fields[8].count("independent") == 0);
+    REQUIRE(json[0]["issues"].size() == 2);
     CHECK(json[0]["issues"][0]["code"] == "TYPE_ENUM_DONE_INVALID");
+    CHECK(json[0]["issues"][1]["code"] == "TYPE_FIELD_INDEPENDENT_INVALID");
     CHECK(json[0]["valid"] == true);
+    server.raw().stop();
+    serving.join();
+}
+
+TEST_CASE("the trace of a document carries the overlap of a group only where the field declares independence") {
+    test::TempDir dir;
+    dir.write("types/item.yaml", "fields:\n  title: { type: string, required: true }\n  author: { type: strings }\n");
+    dir.write("types/review.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  reviewer: { type: strings }\n"
+              "  reviewed: { type: refs, of: item, independent: { by: reviewer, from: author } }\n");
+    dir.write("items/collection.yaml",
+              "type: item\nidPrefix: I\nviews:\n  - view: table\n    id: list\n    name: { zh-CN: 列表, en: List }\n"
+              "    columns: [id, title]\n");
+    dir.write("reviews/collection.yaml",
+              "type: review\nidPrefix: R\nviews:\n  - view: table\n    id: list\n    name: { zh-CN: 列表, en: List }\n"
+              "    columns: [id, title]\n");
+    dir.write("items/I-0001.md", "---\ntype: item\ntitle: I-0001\nauthor: alice\n---\n");
+    dir.write("reviews/R-0001.md",
+              "---\ntype: review\ntitle: R-0001\nreviewer: [alice]\nreviewed: [I-0001]\n---\n");
+    Library library(dir.path);
+    PluginSet plugins;
+    HttpServer server(library, plugins);
+    const int port = server.raw().bind_to_any_port("127.0.0.1");
+    REQUIRE(port > 0);
+    server.setPort(port);
+    std::thread serving([&server] { server.raw().listen_after_bind(); });
+    httplib::Client client("127.0.0.1", port);
+    client.set_connection_timeout(std::chrono::milliseconds(2000));
+    httplib::Result result;
+    for (int i = 0; i < 100 && !result; ++i) {
+        result = client.Get("/api/doc/trace?id=R-0001");
+        if (!result) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    REQUIRE(result);
+    CHECK(result->status == 200);
+    const nlohmann::json groups = nlohmann::json::parse(result->body)["groups"];
+    REQUIRE(groups.size() == 2);
+    CHECK(groups[0]["key"] == "up:reviewed");
+    CHECK(groups[0]["overlap"] == 1);
+    // 子项那一组没有字段，不判。
+    CHECK(groups[1].count("overlap") == 0);
+    server.raw().stop();
+    serving.join();
+}
+
+TEST_CASE("the list endpoints filter by an uncovered relation and reject malformed ones") {
+    test::TempDir dir;
+    dir.write("types/task.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [todo, done] }\n"
+              "  depends: { type: refs, of: task }\n");
+    dir.write("tasks/collection.yaml",
+              "type: task\nidPrefix: T\nviews:\n  - view: table\n    id: list\n    name: List\n    columns: [id, title]\n");
+    dir.write("tasks/T-0001.md", "---\ntype: task\ntitle: T-0001\nstate: todo\ndepends: [T-0002]\n---\n");
+    dir.write("tasks/T-0002.md", "---\ntype: task\ntitle: T-0002\nstate: done\n---\n");
+    dir.write("tasks/T-0003.md", "---\ntype: task\ntitle: T-0003\nstate: todo\n---\n");
+    Library library(dir.path);
+    PluginSet plugins;
+    HttpServer server(library, plugins);
+    const int port = server.raw().bind_to_any_port("127.0.0.1");
+    REQUIRE(port > 0);
+    server.setPort(port);
+    std::thread serving([&server] { server.raw().listen_after_bind(); });
+    httplib::Client client("127.0.0.1", port);
+    client.set_connection_timeout(std::chrono::milliseconds(2000));
+    const auto get = [&](const char* path) { return client.Get(path); };
+    const auto json = [](const httplib::Result& res) { return nlohmann::json::parse(res->body); };
+    const auto code = [&](const httplib::Result& res) { return json(res)["code"].get<std::string>(); };
+    httplib::Result ready;
+    for (int i = 0; i < 100 && !ready; ++i) {
+        ready = get("/api/ping");
+        if (!ready) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    REQUIRE(ready);
+
+    // 只有 T-0002 被人指着。同一条关系写两次只算一个条件，值不看。
+    for (const char* path : {"/api/collection/docs?name=tasks&uncovered.task.depends=1",
+                             "/api/collection/docs?name=tasks&uncovered.task.depends=1&uncovered.task.depends=0"}) {
+        const httplib::Result docs = get(path);
+        REQUIRE(docs);
+        REQUIRE(docs->status == 200);
+        const nlohmann::json body = json(docs);
+        CHECK(body["total"] == 2);
+        REQUIRE(body["items"].size() == 2);
+        CHECK(body["items"][0]["id"] == "T-0001");
+        CHECK(body["items"][1]["id"] == "T-0003");
+    }
+    const httplib::Result facets = get("/api/collection/facets?name=tasks&uncovered.task.depends=1");
+    REQUIRE(facets);
+    CHECK(json(facets)["total"] == 2);
+
+    // 写法、类型和字段不对都是 400：条件来自地址栏，是请求写错了。
+    for (const char* path : {"/api/collection/docs?name=tasks&uncovered.depends=1",
+                             "/api/collection/docs?name=tasks&uncovered.nope.depends=1",
+                             "/api/collection/docs?name=tasks&uncovered.task.title=1"}) {
+        const httplib::Result bad = get(path);
+        REQUIRE(bad);
+        CHECK(bad->status == 400);
+        CHECK(code(bad) == errors::kBadRequest);
+    }
     server.raw().stop();
     serving.join();
 }
@@ -561,7 +711,7 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
         CHECK(groups[0]["kind"] == "field");
         CHECK(groups[0]["holderType"] == "task");
         CHECK(groups[0]["field"] == "depends");
-        CHECK(groups[0]["targetType"] == "task");
+        CHECK(groups[0]["targetTypes"] == std::vector<std::string>{"task"});
         CHECK(groups[0]["collections"] == std::vector<std::string>{"tasks"});
         CHECK(groups[0]["inbound"] == nlohmann::json::array());
         CHECK(groups[0]["ids"] == std::vector<std::string>{"T-0002"});
@@ -588,7 +738,7 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
 
         CHECK(groups[1]["key"] == "down:notes:task");
         CHECK(groups[1]["side"] == "downstream");
-        CHECK(groups[1]["targetType"] == "note");
+        CHECK(groups[1]["targetTypes"] == std::vector<std::string>{"note"});
         CHECK(groups[1]["ids"].is_null());
         CHECK(groups[1]["inbound"] == nlohmann::json::array({{{"collection", "notes"}, {"type", "note"}, {"field", "task"}}}));
         CHECK(groups[1]["items"][0]["id"] == "N-0001");
@@ -699,7 +849,7 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
                                      {"type", "task"},
                                      {"field", "depends"},
                                      {"list", true},
-                                     {"targetType", "task"},
+                                     {"targetTypes", nlohmann::json::array({"task"})},
                                      {"trace", "depends"},
                                  }));
         REQUIRE(whole["groups"].size() == 2);
@@ -735,7 +885,7 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
         CHECK(json(derive)["cycles"] == nlohmann::json::array());
         CHECK(json(derive)["relation"]["list"] == false);
         CHECK(json(derive)["relation"]["trace"] == "derive");
-        CHECK(json(derive)["relation"]["targetType"] == "task");
+        CHECK(json(derive)["relation"]["targetTypes"] == std::vector<std::string>{"task"});
         CHECK(json(derive)["groups"][0]["holders"] == std::vector<std::string>{"N-0001"});
 
         CHECK(get("/api/trace")->status == 400);
@@ -832,7 +982,7 @@ TEST_CASE("trace rows come by id, and the folder hierarchy is one relation") {
                                      {"type", "task"},
                                      {"field", "@children"},
                                      {"list", true},
-                                     {"targetType", "task"},
+                                     {"targetTypes", nlohmann::json::array({"task"})},
                                  }));
         CHECK(whole["relation"].count("trace") == 0);
         REQUIRE(whole["groups"].size() == 1);
@@ -1165,7 +1315,7 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         REQUIRE(types);
         CHECK(json(types)[0]["label"] == "Task");
         // 引用字段指向哪个类型也交给界面，它据此决定去哪里找候选值。
-        CHECK(entryOf(json(types)[0]["fields"], "name", "parent")["of"] == "task");
+        CHECK(entryOf(json(types)[0]["fields"], "name", "parent")["of"] == std::vector<std::string>{"task"});
 
         // 渲染：链接目标在引擎里解析好。
         const httplib::Result rendered =

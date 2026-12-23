@@ -209,7 +209,7 @@ describe('traceSnippet', () => {
   };
   const linkedTask: TypeDef = {
     ...taskType,
-    fields: [...taskType.fields, { name: 'project', type: 'ref', required: false, label: '项目', of: 'project' }],
+    fields: [...taskType.fields, { name: 'project', type: 'ref', required: false, label: '项目', of: ['project'] }],
   };
   const memo: TypeDef = {
     name: 'memo',

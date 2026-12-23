@@ -89,6 +89,8 @@ export const zhCN = {
     rangeBoth: (field: string, from: string, to: string) => `${field}：${from} 至 ${to}`,
     rangeFrom: (field: string, from: string) => `${field}：不早于 ${from}`,
     rangeTo: (field: string, to: string) => `${field}：不晚于 ${to}`,
+    // 按判断的条件：没有任何文档沿这条关系指向它（需求没有被任务落实）。
+    uncoveredBy: (holder: string, field: string) => `没有被${holder}的“${field}”指向`,
   },
   doc: {
     saved: '已保存',
@@ -129,8 +131,15 @@ export const zhCN = {
         `${formatCount(done, 'zh-CN')}/${formatCount(total, 'zh-CN')} 完成`,
       // trace: derive 的下游是空的：没有任务落实的需求。
       uncovered: (type: string) => `未覆盖：还没有${type}落实它`,
+      // 未覆盖的徽章旁边：这个集合里所有没被指向的，到表格里看。
+      uncoveredList: '在表格中查看全部',
       // trace: depends 的上游里有没到 done 的。
       blocked: (field: string, n: number) => `阻塞：${field}里还有 ${formatCount(n, 'zh-CN')} 篇没做完`,
+      // trace: affects 的下游里有没到 done 的：指向这一篇的问题报告还有没关闭的。
+      pending: (n: number) => `还有 ${formatCount(n, 'zh-CN')} 篇没做完`,
+      // 字段声明了 independent：这一组里有 n 篇的 theirs 和这一篇的 mine 有一样的值（评审人也是作者）。
+      overlap: (n: number, theirs: string, mine: string) =>
+        `重合：${formatCount(n, 'zh-CN')} 篇的${theirs}和${mine}有一样的值`,
       // 展开路径上已经有这一篇：只列出来，不再展开。
       cycle: '循环',
       // trace: depends 的上游里这一篇在环上：列出环上的文档。和行上的“循环”不是一回事，那个说的是展开路径。
@@ -364,7 +373,9 @@ export const zhCN = {
     TYPE_FIELD_FOCUS_INVALID: (p) =>
       `字段 ${p.field ?? ''} 的 focus 不可用：它只能是 true 或 false，不能写在托管字段上，一个类型里只能有一个字段写它。只影响新建后的焦点。`,
     TYPE_FIELD_TRACE_INVALID: (p) =>
-      `字段 ${p.field ?? ''} 的 trace 不可用：它只能写在 ref 和 refs 字段上，取值只能是 derive、depends 或 related。只影响追溯里的判断。`,
+      `字段 ${p.field ?? ''} 的 trace 不可用：它只能写在 ref 和 refs 字段上，取值只能是 derive、depends、related 或 affects。只影响追溯里的判断。`,
+    TYPE_FIELD_INDEPENDENT_INVALID: (p) =>
+      `字段 ${p.field ?? ''} 的 independent 不可用（${p.independent ?? ''}）：它只能写在 ref 和 refs 字段上，形如 {by: <字段>, from: <字段>}，两个都得是本类型和被指向类型里的字符串或字符串列表字段。只影响追溯里的提醒。`,
     TYPE_ENUM_DONE_INVALID: (p) =>
       `字段 ${p.field ?? ''} 的 done 不可用${p.value !== undefined ? `（${p.value}）` : ''}：它只能是这个枚举字段的取值组成的列表。只影响追溯里的判断。`,
     TYPE_ENUM_NO_VALUES: (p) => `枚举字段 ${p.field ?? ''} 没有取值`,
@@ -452,7 +463,7 @@ export const zhCN = {
     VIEW_LINK_REQUIRED: (p) => `矩阵 ${p.id ?? ''} 没有写 link，或者它不是“类型.字段”`,
     VIEW_LINK_INVALID: (p) => `矩阵 ${p.id ?? ''} 的 link 不成立：${p.link ?? ''} 不是某个类型上的引用字段`,
     VIEW_LINK_SIDE: (p) =>
-      `矩阵 ${p.id ?? ''} 对不上：这个集合的类型是 ${p.type ?? ''}，不在关系 ${p.link ?? ''} 的两头`,
+      `矩阵 ${p.id ?? ''} 对不上：这个集合的类型 ${p.type ?? ''} 得是关系 ${p.link ?? ''} 的两头之一；行是持有方时，关系只能指向一个类型`,
     VIEW_MATRIX_COLUMNS: (p) =>
       `矩阵 ${p.id ?? ''} 的 columns 要写关系另一头的类型 ${p.expected ?? ''}，现在写的是 ${p.columns ?? ''}`,
     VIEW_STATUS_NOT_ENUM: (p) =>

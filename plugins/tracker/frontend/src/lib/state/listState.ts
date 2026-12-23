@@ -9,6 +9,9 @@ export interface ConditionState {
   other: boolean;
   from: string;
   to: string;
+  // 按判断的条件：没有任何文档在这一条关系上指向它。这时 field 写的是关系“<类型>.<字段>”，不是本集合的列。
+  // 只在有这种条件时才写这一项。入口是矩阵和追溯里的“未覆盖”，不在筛选条上现加。
+  uncovered?: boolean;
 }
 
 export interface SortKeyState {
@@ -27,7 +30,7 @@ export interface ListState {
   page: number;
 }
 
-const prefixes = ['in.', 'unset.', 'other.', 'from.', 'to.'];
+const prefixes = ['in.', 'unset.', 'other.', 'from.', 'to.', 'uncovered.'];
 
 function conditionFor(state: ListState, field: string): ConditionState {
   let condition = state.conditions.find((item) => item.field === field);
@@ -38,9 +41,11 @@ function conditionFor(state: ListState, field: string): ConditionState {
   return condition;
 }
 
-// 四种条件都没有的字段，等于没有条件。
+// 五种条件都没有的字段，等于没有条件。
 function isEmpty(item: ConditionState): boolean {
-  return item.values.length === 0 && !item.unset && !item.other && item.from === '' && item.to === '';
+  return (
+    item.values.length === 0 && !item.unset && !item.other && item.from === '' && item.to === '' && !item.uncovered
+  );
 }
 
 export function parseListState(search: string, collection = ''): ListState {
@@ -75,7 +80,8 @@ export function parseListState(search: string, collection = ''): ListState {
     else if (prefix === 'unset.') condition.unset = true;
     else if (prefix === 'other.') condition.other = true;
     else if (prefix === 'from.') condition.from = value;
-    else condition.to = value;
+    else if (prefix === 'to.') condition.to = value;
+    else condition.uncovered = true;  // 值不看：写 1 就行
   }
 
   state.conditions = state.conditions.filter((item) => !isEmpty(item));
@@ -92,6 +98,7 @@ export function filterParams(state: ListState): URLSearchParams {
     if (condition.other) params.set('other.' + condition.field, '1');
     if (condition.from !== '') params.set('from.' + condition.field, condition.from);
     if (condition.to !== '') params.set('to.' + condition.field, condition.to);
+    if (condition.uncovered) params.set('uncovered.' + condition.field, '1');
   }
   if (state.folder) params.set('folder', state.folder);
   for (const key of state.sort) params.append('sort', (key.descending ? '-' : '') + key.field);
@@ -134,6 +141,8 @@ export interface FilterNaming {
   other: string;
   pair: (label: string, value: string) => string;
   range: (field: string, from: string, to: string) => string;
+  // 按判断的条件，field 是关系“<类型>.<字段>”：文字要说清是被谁、沿哪个字段指向的。
+  uncovered: (relation: string) => string;
 }
 
 // 收起时筛选条上列出的条件，一条一个，点一下就去掉（见 removeFilter）。关键字不在这里：搜索框一直在。
@@ -153,6 +162,7 @@ export function activeFilters(state: ListState, naming: FilterNaming): ActiveFil
     if (condition.from !== '' || condition.to !== '') {
       out.push({ key: 'range:' + condition.field, text: naming.range(group, condition.from, condition.to) });
     }
+    if (condition.uncovered) out.push({ key: 'uncovered:' + condition.field, text: naming.uncovered(condition.field) });
   }
   if (state.folder !== undefined) out.push({ key: 'folder', text: naming.pair(naming.group('folder'), state.folder) });
   return out;
@@ -186,6 +196,9 @@ export function removeFilter(state: ListState, key: string): ListState {
       current.from = '';
       current.to = '';
     }
+  } else if (key.startsWith('uncovered:')) {
+    const current = condition(key.slice(10));
+    if (current) current.uncovered = false;
   }
   next.page = 1;
   return dropEmpty(next);

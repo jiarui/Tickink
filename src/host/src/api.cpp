@@ -1,5 +1,6 @@
 #include "tickink/host/http.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <optional>
 #include <string>
@@ -136,6 +137,17 @@ Query parseQuery(const httplib::Request& req) {
             rangeFor(query.conditions, fromField).from = value;
         } else if (auto toField = fieldAfter(key, "to."); !toField.empty()) {
             rangeFor(query.conditions, toField).to = value;
+        } else if (auto relation = fieldAfter(key, "uncovered."); !relation.empty()) {
+            // 值不看，写 1 就行。同一条关系写两次只算一个条件。
+            const bool seen = std::any_of(query.conditions.begin(), query.conditions.end(), [&](const Condition& existing) {
+                return existing.op == Condition::Op::Uncovered && existing.field == relation;
+            });
+            if (!seen) {
+                Condition condition;
+                condition.op = Condition::Op::Uncovered;
+                condition.field = std::string(relation);
+                query.conditions.push_back(std::move(condition));
+            }
         }
     }
 

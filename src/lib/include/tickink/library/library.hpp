@@ -30,7 +30,7 @@ struct Parsed;
 }
 
 // 库接口的主版本。呈现插件的 requiresApi 要和它一致。
-inline constexpr int kApiVersion = 2;
+inline constexpr int kApiVersion = 3;
 
 // 一页最多多少篇：列表、聚合和追溯共用一个上限。
 inline constexpr int kMaxPageSize = 500;

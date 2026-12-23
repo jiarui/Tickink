@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { FieldDef, FieldFacet, TraceGroup, TypeDef } from '../api/types';
-import { blockedOf, countOf, cycleOf, distributionOf, isUncovered, progressOf } from './judgments';
+import {
+  blockedOf,
+  countOf,
+  cycleOf,
+  distributionOf,
+  isUncovered,
+  overlapOf,
+  pendingOf,
+  progressOf,
+} from './judgments';
 
 const field = (name: string, extra: Partial<FieldDef>): FieldDef => ({
   name,
@@ -33,7 +42,7 @@ const group = (partial: Partial<TraceGroup> = {}): TraceGroup => ({
   kind: 'field',
   holderType: 'task',
   field: 'x',
-  targetType: 'task',
+  targetTypes: ['task'],
   collections: [],
   inbound: [],
   ids: null,
@@ -107,7 +116,7 @@ describe('uncovered', () => {
 describe('blocked', () => {
   // 任务依赖任务的上游；extra 给篇数和分布。
   const upstream = (target: TypeDef, extra: Partial<TraceGroup> = {}): TraceGroup =>
-    group({ ...extra, side: 'upstream', field: 'depends', targetType: target.name });
+    group({ ...extra, side: 'upstream', field: 'depends', targetTypes: [target.name] });
 
   it('counts the upstream documents of a depends relation that are not done', () => {
     expect(blockedOf(upstream(task, full()), depends, task)).toBe(2);
@@ -125,6 +134,55 @@ describe('blocked', () => {
     expect(blockedOf(group({ side: 'downstream', field: 'depends' }), depends, task)).toBeUndefined();
     // 别的关系的上游。
     expect(blockedOf(group({ side: 'upstream', field: 'requirement' }), implements_, task)).toBeUndefined();
+  });
+});
+
+describe('pending', () => {
+  // 问题报告指向需求；extra 给篇数和分布。
+  const affects = field('items', { type: 'refs', trace: 'affects' });
+  const report = type('report', [field('state', { type: 'enum', values: ['open', 'closed'], done: ['closed'] })]);
+  const downstream = (listed: TypeDef, extra: Partial<TraceGroup> = {}): TraceGroup =>
+    group({ ...extra, side: 'downstream', field: 'items', holderType: 'report', targetTypes: [listed.name] });
+
+  it('counts the downstream documents of an affects relation that are not done', () => {
+    // 三篇报告：一篇关闭，两篇还开着。
+    const mixed = { total: 3, distribution: facet('state', [['open', 2], ['closed', 1]]) };
+    expect(pendingOf(downstream(report, mixed), affects, report)).toBe(2);
+    expect(pendingOf(downstream(report, { total: 1, distribution: facet('state', [['closed', 1]]) }), affects, report)).toBe(0);
+    // 没有设置状态的也算没做完。
+    expect(pendingOf(downstream(report, { total: 1, distribution: facet('state', [], 1) }), affects, report)).toBe(1);
+    // 接口没有给分布时不判。
+    expect(pendingOf(downstream(report, { total: 1 }), affects, report)).toBeUndefined();
+  });
+
+  it('is not judged without the declaration or outside an affects downstream', () => {
+    // 列的类型第一个枚举字段没有声明 done：只给分布。
+    expect(pendingOf(downstream(task, { total: 3 }), affects, task)).toBeUndefined();
+    // 别的关系的下游：derive 的进展已经在画，不写 trace 的下游只是空的。
+    expect(pendingOf(group({ field: 'requirement' }), implements_, task)).toBeUndefined();
+    expect(pendingOf(group(), field('project', { type: 'ref' }), task)).toBeUndefined();
+    // 持有方那一头的上游是它自己指向的，不是指向它的。
+    expect(pendingOf(group({ side: 'upstream', field: 'items' }), affects, report)).toBeUndefined();
+  });
+});
+
+describe('overlap', () => {
+  // 评审记录指向被评审的东西；声明说评审人不该是作者。
+  const independent = field('reviewed', {
+    type: 'refs',
+    independent: { by: 'reviewer', from: 'author' },
+  });
+
+  it('is the count the engine hung on the group, wherever the field declares independence', () => {
+    expect(overlapOf(group({ overlap: 2 }), independent)).toBe(2);
+    expect(overlapOf(group({ overlap: 0 }), independent)).toBe(0);
+    // 声明了但接口没带这一项（类型刚改过）：不判。
+    expect(overlapOf(group(), independent)).toBeUndefined();
+  });
+
+  it('is not judged without the declaration, whatever the engine sends', () => {
+    expect(overlapOf(group({ overlap: 2 }), field('mentioned', { type: 'refs' }))).toBeUndefined();
+    expect(overlapOf(group({ overlap: 2 }), null)).toBeUndefined();
   });
 });
 

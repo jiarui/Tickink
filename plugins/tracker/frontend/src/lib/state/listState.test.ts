@@ -115,6 +115,7 @@ describe('active filters', () => {
     other: '其他',
     pair: (label, value) => `${label}：${value}`,
     range: (field, from, to) => `${field}：${from || '…'} 至 ${to || '…'}`,
+    uncovered: (relation) => `没有被${relation}指向`,
   };
 
   it('lists every condition except the keyword', () => {
@@ -139,6 +140,31 @@ describe('active filters', () => {
     const [filter] = activeFilters(state, naming);
     expect(filter.key).toBe('tag:a%3Ab%3Dc');
     expect(removeFilter(state, filter.key).tags).toEqual([]);
+  });
+
+  it('round-trips an uncovered relation: the field is the relation, the value is not looked at', () => {
+    const search = '?col=requirements&uncovered.task.requirement=1&in.state=draft';
+    const state = parseListState(search);
+    expect(state.conditions).toEqual([
+      { field: 'task.requirement', values: [], unset: false, other: false, from: '', to: '', uncovered: true },
+      { field: 'state', values: ['draft'], unset: false, other: false, from: '', to: '' },
+    ]);
+    expect(buildSearch(state)).toBe(search);
+    // 写两次只算一个；值不是 1 也算。
+    expect(parseListState('?col=x&uncovered.task.requirement=1&uncovered.task.requirement=0').conditions).toHaveLength(1);
+    // 没有这种条件的字段上不写这一项，地址栏和接口查询里也就没有这个参数。
+    expect(buildQuery(parseListState('?col=x&in.state=draft')).has('uncovered.state')).toBe(false);
+  });
+
+  it('lists an uncovered condition as one chip and removes it alone', () => {
+    const state = parseListState('?col=requirements&uncovered.task.requirement=1&in.state=draft&page=2');
+    const [chip, other] = activeFilters(state, naming);
+    expect(chip).toEqual({ key: 'uncovered:task.requirement', text: '没有被task.requirement指向' });
+    expect(other.key).toBe('in:state=draft');
+    const removed = removeFilter(state, chip.key);
+    expect(removed.conditions.map((item) => item.field)).toEqual(['state']);
+    expect(removed.page).toBe(1);
+    expect(buildSearch(removed)).toBe('?col=requirements&in.state=draft');
   });
 
   it('removes one condition and keeps the rest', () => {

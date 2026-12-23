@@ -24,8 +24,8 @@ const task: TypeDef = {
   fields: [
     { name: 'title', type: 'string', required: true, label: 'Title', placeholder: 'Untitled', focus: true },
     { name: 'state', type: 'enum', required: false, label: 'State', values: ['todo', 'done'], default: 'todo' },
-    { name: 'milestone', type: 'ref', required: false, label: 'Milestone', of: 'milestone' },
-    { name: 'parent', type: 'ref', required: false, label: 'Parent', of: 'task' },
+    { name: 'milestone', type: 'ref', required: false, label: 'Milestone', of: ['milestone'] },
+    { name: 'parent', type: 'ref', required: false, label: 'Parent', of: ['task'] },
   ],
 };
 
@@ -75,7 +75,7 @@ describe('creating a referenced document in place', () => {
 
   it("stays in the document's own collection and folder when the type is the same", () => {
     const inside = { collection: 'milestones', folder: 'Q1', type: milestone };
-    const reference = { name: 'parent', type: 'ref' as const, required: false, label: 'Parent', of: 'milestone' };
+    const reference = { name: 'parent', type: 'ref' as const, required: false, label: 'Parent', of: ['milestone'] };
     const target = quickCreateTarget(reference, inside, [task, milestone], collections);
     expect(target?.collection).toBe('milestones');
     expect(target?.folder).toBe('Q1');
@@ -87,12 +87,18 @@ describe('creating a referenced document in place', () => {
     expect(quickCreateTarget(task.fields[1], doc, [task, milestone], collections)).toBeNull();
   });
 
+  it('offers nothing when the field points at several types', () => {
+    // 指向任务和里程碑：分不清该建成哪一个，不猜。
+    const wide = { name: 'target', type: 'ref' as const, required: false, label: 'Target', of: ['task', 'milestone'] };
+    expect(quickCreateTarget(wide, doc, [task, milestone], collections)).toBeNull();
+  });
+
   it('offers nothing when several collections share the type and the document sits in none of them', () => {
     const split = [collection('tasks', 'task'), collection('milestones', 'milestone'), collection('drafts/milestones', 'milestone')];
     expect(quickCreateTarget(field('milestone'), doc, [task, milestone], split)).toBeNull();
     // 文档自己就在其中一个里时不另猜：建在它里面。
     const inside = { collection: 'drafts/milestones', folder: '', type: milestone };
-    expect(quickCreateTarget({ ...field('milestone'), of: 'milestone' }, inside, [task, milestone], split)?.collection).toBe(
+    expect(quickCreateTarget({ ...field('milestone'), of: ['milestone'] }, inside, [task, milestone], split)?.collection).toBe(
       'drafts/milestones',
     );
   });
@@ -110,7 +116,7 @@ describe('creating a referenced document in place', () => {
         { name: 'owner', type: 'string', required: true, label: 'Owner' },
       ],
     };
-    const reference = { name: 'requirement', type: 'ref' as const, required: false, label: 'Requirement', of: 'requirement' };
+    const reference = { name: 'requirement', type: 'ref' as const, required: false, label: 'Requirement', of: ['requirement'] };
     const own = [collection('tasks', 'task'), collection('requirements', 'requirement')];
     const target = quickCreateTarget(reference, doc, [task, requirement], own);
     // 标题不问（有占位值）；负责人必填又没有占位值，要问，不然建不出来。

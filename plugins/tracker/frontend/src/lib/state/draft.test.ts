@@ -97,7 +97,7 @@ describe('saving a draft', () => {
 describe('what a draft starts with when the list is filtered', () => {
   const linked: TypeDef = {
     ...task,
-    fields: [...task.fields, field('project', { type: 'ref', of: 'project' }), field('requirement', { type: 'ref', of: 'requirement' })],
+    fields: [...task.fields, field('project', { type: 'ref', of: ['project'] }), field('requirement', { type: 'ref', of: ['requirement'] })],
   };
   const filtered = (search: string) => parseListState(search, 'tasks');
 

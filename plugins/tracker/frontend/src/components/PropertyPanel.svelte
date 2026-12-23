@@ -3,6 +3,7 @@
   import { createDoc, fetchDocs } from '../lib/api/queries';
   import { i18n } from '../lib/i18n/index.svelte';
   import { collectionsOfType } from '../lib/refs/titles';
+  import { optionsOf } from '../lib/refs/targets';
   import { dropdownLimit, refOptions } from '../lib/refs/options.svelte';
   import { quickCreateTarget, type QuickTarget } from '../lib/refs/quickCreate';
   import FieldControl from './FieldControl.svelte';
@@ -95,7 +96,11 @@
     timer = setTimeout(() => {
       timer = null;
       // 没写 of 的字段只在文档自己所在的集合里找。一个类型通常只有一个集合，最多问三个。
-      const names = field.of !== undefined ? collectionsOfType(collections, field.of).slice(0, 3) : [collection];
+      // 指向好几个类型的，各类型的集合都问，加起来还是最多三个。
+      const names =
+        field.of === undefined
+          ? [collection]
+          : field.of.flatMap((target) => collectionsOfType(collections, target)).slice(0, 3);
       void Promise.all(
         names.map((name) =>
           fetchDocs({ collection: name, q: query, tags: [], conditions: [], sort: [], page: 1 }, i18n.lang, false).catch(
@@ -121,7 +126,8 @@
   // 标题重复时带上编号，不然在下拉框里分不清。
   function optionsFor(field: FieldDef): Suggestion[] | undefined {
     if (field.type !== 'ref' || field.of === undefined) return undefined;
-    const all = refOptions.get(field.of);
+    // 指向好几个类型时候选值是各类型的并集。
+    const all = optionsOf(field, type.name, refOptions);
     if (all.length > dropdownLimit) return undefined;
     const seen = new Set<string>();
     const repeated = new Set<string>();

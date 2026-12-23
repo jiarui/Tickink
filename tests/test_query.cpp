@@ -558,3 +558,57 @@ TEST_CASE("other on an enum field is the catch-all next to the value lanes") {
     CHECK(rejects(withCondition(Condition::Op::Other, "folder", "")));
     CHECK(rejects(withCondition(Condition::Op::Other, "priority", "")) == false);  // 另一个枚举字段可以
 }
+
+TEST_CASE("an uncovered condition keeps only the documents that nothing points at along one relation") {
+    test::TempDir dir;
+    writeDocs(dir);
+    dir.write("types/leaf.yaml", "fields:\n  title: { type: string, required: true }\n");
+    dir.write("leaves/collection.yaml",
+              "type: leaf\nidPrefix: L\nviews:\n  - view: table\n    id: list\n    name: { zh-CN: 列表, en: List }\n"
+              "    columns: [id, title]\n");
+    Library library(dir.path);
+
+    // 只有 T-0002 被人指着（T-0001 的 depends）。子文件夹里的文档也在其中：判断看的是整条关系。
+    const Query uncovered = withCondition(Condition::Op::Uncovered, "task.depends", "1");
+    CHECK((run(library, uncovered) == std::vector<std::string>{"T-0001", "T-0003", "T-0004", "T-0005"}));
+
+    // 和别的条件是“同时满足”。
+    Query both = uncovered;
+    both.conditions.push_back(Condition{Condition::Op::In, "state", {"todo"}, {}, {}});
+    CHECK((run(library, both) == std::vector<std::string>{"T-0001", "T-0003"}));
+
+    // 聚合也认它：总数和各个维度的计数都只在未被指向的那些里算，它自己不是一个维度。
+    both.collection = "tasks";
+    const Facets facets = library.facets(both, true);
+    CHECK(facets.total == 2);
+    const FieldFacet* priority = facetOf(facets, "priority");
+    REQUIRE(priority != nullptr);
+    CHECK(facetCount(priority->values, "high") == 1);
+    CHECK(facetCount(priority->values, "low") == 1);
+    CHECK(facetCount(priority->values, "urgent") == 0);
+
+    // 保存之后看到的也是保存后的样子：新建一篇指向 T-0003 的任务，T-0003 就不再是未被指向的。
+    library.create("tasks", "",
+                   {{"title", FieldValue::makeString("T-0006")},
+                    {"depends", FieldValue::makeSequence({FieldValue::makeString("T-0003")})}},
+                   std::nullopt);
+    CHECK((run(library, uncovered) == std::vector<std::string>{"T-0001", "T-0004", "T-0005", "T-0006"}));
+
+    // 写法、类型、字段和集合的那一头不对都是 BAD_REQUEST：条件来自地址栏，是请求写错了。
+    const auto rejects = [&](const char* collection, const char* relation) {
+        Query query = withCondition(Condition::Op::Uncovered, relation, "1");
+        query.collection = collection;
+        try {
+            library.query(query, false);
+            return false;
+        } catch (const tickink::Error& e) {
+            return e.code == errors::kBadRequest;
+        }
+    };
+    CHECK(rejects("tasks", "depends"));        // 没写类型
+    CHECK(rejects("tasks", "task."));          // 没写字段
+    CHECK(rejects("tasks", "nope.depends"));   // 类型不存在
+    CHECK(rejects("tasks", "task.title"));     // 不是引用字段
+    CHECK(rejects("leaves", "task.depends"));  // 被查的集合不是这条关系指向的那一头
+    CHECK(rejects("tasks", "task.depends") == false);
+}

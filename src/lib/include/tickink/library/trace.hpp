@@ -25,6 +25,9 @@ public:
     // 整条关系。类型不存在抛 TYPE_NOT_FOUND；字段不存在或者不是引用字段、by 不是枚举字段抛 BAD_REQUEST。
     RelationTrace relation(const std::string& type, const std::string& field, const std::optional<std::string>& by,
                            bool withCycles) const;
+    // 这条关系里没有任何文档指向的：没有任务落实的需求。同一次扫描是整条关系的一部分，给列表上的“未覆盖”筛选用。
+    // 类型不存在抛 TYPE_NOT_FOUND；字段不存在或者不是引用字段抛 BAD_REQUEST。
+    std::vector<DocId> uncovered(const std::string& type, const std::string& field) const;
     // 按编号取追溯里的行，顺序照请求；找不到的编号不在结果里。
     std::vector<TraceRow> traceRows(const std::vector<DocId>& ids, const std::optional<std::string>& by) const;
 

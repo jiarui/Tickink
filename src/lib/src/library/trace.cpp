@@ -28,14 +28,22 @@ bool isRef(const FieldDef& field) {
     return field.type == FieldType::Ref || field.type == FieldType::Refs;
 }
 
-// 引用字段指向哪个类型：写了 of 是它，没写的是字段所在的类型。
-std::string targetOf(const FieldDef& field, const TypeDef& holder) {
-    return field.of ? *field.of : holder.name;
+// 引用字段指向哪些类型：写了 of 是它们，没写的是字段所在的类型（一个）。
+std::vector<std::string> targetsOf(const FieldDef& field, const TypeDef& holder) {
+    return field.of.empty() ? std::vector<std::string>{holder.name} : field.of;
+}
+
+// 引用字段指向的类型是不是只有这一个：没写，或者只写了一个。要选定一个类型才能做的事（相关关系的两头并组、
+// 就地新建、上下文引用）只认这一种；指向好几个类型的分不清是哪个，不猜。
+std::optional<std::string> soleTarget(const FieldDef& field, const TypeDef& holder) {
+    const std::vector<std::string> targets = targetsOf(field, holder);
+    return targets.size() == 1 ? std::optional<std::string>(targets.front()) : std::nullopt;
 }
 
 // 引用字段是不是指向这个类型的文档。
 bool pointsAt(const TypeDef& holder, const FieldDef& field, const std::string& docType) {
-    return targetOf(field, holder) == docType;
+    const std::vector<std::string> targets = targetsOf(field, holder);
+    return std::find(targets.begin(), targets.end(), docType) != targets.end();
 }
 
 // 类型里第一个枚举字段，比如任务的状态。分布、进展和行上的状态都看它。
@@ -47,7 +55,8 @@ const FieldDef* firstEnum(const TypeDef* type) {
     return nullptr;
 }
 
-// 一个引用字段的取值里的编号：单个值算一个，列表逐个算；空白的和重复的去掉，顺序照文件里的。
+// 一个字段取值里的字符串：单个值算一个，列表逐个算；空白的和重复的去掉，顺序照文件里的。
+// 引用字段里它是编号；独立性声明比的字符串字段里，它是每一项。
 std::vector<std::string> idsOf(const frontmatter::KeyBlock* block) {
     std::vector<std::string> out;
     if (block == nullptr) return out;
@@ -68,6 +77,11 @@ std::vector<std::string> idsOf(const frontmatter::KeyBlock* block) {
     return out;
 }
 
+// 两组字符串有没有一样的项。独立性声明比的就是这个：两边都是字符串或字符串列表的字段。
+bool sharesValue(const std::vector<std::string>& one, const std::vector<std::string>& other) {
+    return std::find_first_of(one.begin(), one.end(), other.begin(), other.end()) != one.end();
+}
+
 // 一个类型的全部集合，按名字排。
 std::vector<std::string> collectionsOfType(const LibrarySkeleton& skeleton, const std::string& typeName) {
     std::vector<std::string> out;
@@ -83,18 +97,25 @@ std::vector<std::string> orOwnCollection(std::vector<std::string> names, const s
     return names;
 }
 
-// 按编号取的编号到哪些集合里找：写了 of 的，是它指向的类型的各个集合；没写的只认持有方自己所在的集合。
+// 按编号取的编号到哪些集合里找：写了 of 的，是它指向的各个类型的所有集合，一个类型一个类型按顺序，重复的去掉
+// （一个类型有两个集合、另一个类型也叫这个名字是不可能的：集合名全库唯一）；没写的只认持有方自己所在的集合。
 // 判一个引用找不找得到也是这一条：单篇的追溯、一批节点的追溯和整条关系共用。
 std::vector<std::string> targetCollections(const FieldDef& field, const LibrarySkeleton& skeleton,
                                             const std::string& own) {
-    if (!field.of) return {own};
-    return orOwnCollection(collectionsOfType(skeleton, *field.of), own);
+    if (field.of.empty()) return {own};
+    std::vector<std::string> names;
+    for (const std::string& target : field.of) {
+        for (const std::string& name : collectionsOfType(skeleton, target)) {
+            if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
+        }
+    }
+    return orOwnCollection(std::move(names), own);
 }
 
 // 按条件取时到哪些集合里找持有方：写了 of 的，是持有它的类型的各个集合；没写的只认这一篇自己所在的集合。
 std::vector<std::string> holderCollections(const FieldDef& field, const TypeDef& holder,
                                             const LibrarySkeleton& skeleton, const std::string& own) {
-    if (!field.of) return {own};
+    if (field.of.empty()) return {own};
     return orOwnCollection(collectionsOfType(skeleton, holder.name), own);
 }
 
@@ -162,6 +183,49 @@ Pointing pointingsOf(const LibraryState& state, const std::string& collection, c
     return out;
 }
 
+// 一条关系在持有方的每个集合里各扫一遍，合起来。整条关系和“没有被指向”的筛选共用这一份扫描。
+struct Pointings {
+    // 被指向的文档在快照里的下标 → 指向它的文档的下标，按集合、编号排。文件夹里的层级里被指的是上级。
+    std::map<std::size_t, std::vector<std::size_t>> holders;
+    std::vector<std::size_t> unset;
+    std::vector<RelationTrace::Missing> missing;
+};
+
+Pointings allPointings(const LibraryState& state, const TypeDef& type, const FieldDef* field) {
+    Pointings out;
+    for (const std::string& name : collectionsOfType(*state.skeleton, type.name)) {
+        const Pointing pointing = pointingsOf(state, name, field);
+        for (const auto& [target, list] : pointing.holders) {
+            std::vector<std::size_t>& into = out.holders[target];
+            into.insert(into.end(), list.begin(), list.end());
+        }
+        out.unset.insert(out.unset.end(), pointing.unset.begin(), pointing.unset.end());
+        out.missing.insert(out.missing.end(), pointing.missing.begin(), pointing.missing.end());
+    }
+    return out;
+}
+
+// 这条关系里没有任何文档指向的：被指向的各个类型的集合里，不在 holders 的键上的那些，按集合、编号排。
+// 文件夹里的层级不下判断，不给。
+std::vector<DocId> uncoveredIn(const LibraryState& state, const TypeDef& type, const FieldDef* field,
+                               const Pointings& all) {
+    std::vector<DocId> out;
+    if (field == nullptr) return out;
+    std::vector<std::size_t> found;
+    for (const std::string& target : targetsOf(*field, type)) {
+        for (const std::string& name : collectionsOfType(*state.skeleton, target)) {
+            const auto [begin, end] = state.collectionRange(name);
+            for (std::size_t i = begin; i < end; ++i) {
+                if (!all.holders.contains(i)) found.push_back(i);
+            }
+        }
+    }
+    // 快照里的下标就是“集合、编号”的顺序；指向好几个类型时各类型的集合不是连着的，排一次。
+    std::sort(found.begin(), found.end());
+    for (const std::size_t i : found) out.push_back(state.docs[i]->id);
+    return out;
+}
+
 // 一个节点的各组组头：键、方向、关系写在谁身上、到哪里找。还没有文档。
 std::vector<TraceGroup> groupHeaders(const LibrarySkeleton& skeleton, const DocumentData& node, TraceGrouping grouping) {
     std::vector<TraceGroup> groups;
@@ -180,7 +244,7 @@ std::vector<TraceGroup> groupHeaders(const LibrarySkeleton& skeleton, const Docu
             group.side = side;
             group.holderType = holder.name;
             group.field = field.name;
-            group.targetType = holder.name;
+            group.targetTypes = {holder.name};
             if (grouping == TraceGrouping::PerRelation) {
                 for (const std::string& name : names) {
                     group.inbound.push_back(TraceGroup::Inbound{name, holder.name, field.name});
@@ -205,7 +269,7 @@ std::vector<TraceGroup> groupHeaders(const LibrarySkeleton& skeleton, const Docu
             group.key = "up:" + field.name;
             group.holderType = type->name;
             group.field = field.name;
-            group.targetType = targetOf(field, *type);
+            group.targetTypes = targetsOf(field, *type);
             group.collections = targetCollections(field, skeleton, node.collection);
             group.ids = idsOf(node.find(field.name));
             groups.push_back(std::move(group));
@@ -217,7 +281,7 @@ std::vector<TraceGroup> groupHeaders(const LibrarySkeleton& skeleton, const Docu
                 group.key = "up:@parent";
                 group.kind = TraceGroup::Kind::Parent;
                 group.holderType = type->name;
-                group.targetType = type->name;
+                group.targetTypes = {type->name};
                 group.collections = {node.collection};
                 group.ids = std::vector<std::string>{*parent};
                 groups.push_back(std::move(group));
@@ -246,7 +310,7 @@ std::vector<TraceGroup> groupHeaders(const LibrarySkeleton& skeleton, const Docu
         group.side = TraceGroup::Side::Downstream;
         group.kind = TraceGroup::Kind::Children;
         group.holderType = type->name;
-        group.targetType = type->name;
+        group.targetTypes = {type->name};
         group.inbound.push_back(TraceGroup::Inbound{node.collection, type->name, std::string()});
         groups.push_back(std::move(group));
     }
@@ -258,24 +322,29 @@ std::vector<TraceGroup> groupHeaders(const LibrarySkeleton& skeleton, const Docu
     if (type != nullptr) {
         std::set<const FieldDef*> merged;
         for (const FieldDef* field : relatedOwn) {
-            const std::string target = targetOf(*field, *type);
-            const bool self = target == type->name;
+            const std::vector<std::string> targets = targetsOf(*field, *type);
+            // 指向好几个类型的相关字段分不清该和谁并：只列自己指向的，不和对面那一头并。
+            const std::optional<std::string> target = soleTarget(*field, *type);
+            const bool self = target && *target == type->name;
             const std::size_t ownCount = static_cast<std::size_t>(std::count_if(
-                relatedOwn.begin(), relatedOwn.end(), [&](const FieldDef* own) { return targetOf(*own, *type) == target; }));
+                relatedOwn.begin(), relatedOwn.end(),
+                [&](const FieldDef* own) { return soleTarget(*own, *type) == target; }));
 
             TraceGroup group;
             group.key = "rel:" + field->name;
             group.side = TraceGroup::Side::Related;
             group.holderType = type->name;
             group.field = field->name;
-            group.targetType = target;
+            group.targetTypes = targets;
             group.collections = targetCollections(*field, skeleton, node.collection);
             group.ids = idsOf(node.find(field->name));
-            for (const auto& [holder, theirs] : relatedInbound) {
-                if (holder->name != target || (self ? theirs != field : ownCount != 1)) continue;
-                merged.insert(theirs);
-                for (const std::string& name : holderCollections(*theirs, *holder, skeleton, node.collection)) {
-                    group.inbound.push_back(TraceGroup::Inbound{name, holder->name, theirs->name});
+            if (target) {
+                for (const auto& [holder, theirs] : relatedInbound) {
+                    if (holder->name != *target || (self ? theirs != field : ownCount != 1)) continue;
+                    merged.insert(theirs);
+                    for (const std::string& name : holderCollections(*theirs, *holder, skeleton, node.collection)) {
+                        group.inbound.push_back(TraceGroup::Inbound{name, holder->name, theirs->name});
+                    }
                 }
             }
             groups.push_back(std::move(group));
@@ -301,7 +370,7 @@ Reach reachOf(const LibrarySkeleton& skeleton) {
         for (const FieldDef& field : entry.second.fields) {
             if (!isRef(field)) continue;
             out.withRefs.insert(entry.first);
-            out.pointed.insert(targetOf(field, entry.second));
+            for (const std::string& target : targetsOf(field, entry.second)) out.pointed.insert(target);
         }
     }
     return out;
@@ -352,7 +421,7 @@ Graph graphOf(const LibraryState& state, const TypeDef& type, const FieldDef& fi
             const auto node = graph.indexOf.find(id);
             if (node == graph.indexOf.end()) continue;
             // 没写 of 的引用只认自己所在的集合，和追溯里判找不到是同一条规则：跨集合的引用连不成环。
-            if (!field.of && state.docs[graph.nodes[node->second]]->collection != holder.collection) continue;
+            if (field.of.empty() && state.docs[graph.nodes[node->second]]->collection != holder.collection) continue;
             graph.edges[k].push_back(node->second);
         }
     }
@@ -510,8 +579,8 @@ struct Dependency {
 };
 
 Dependency dependenciesOf(const LibraryState& state, const TypeDef& type, const FieldDef& field) {
-    // 边都从持有方指向目标：两边不是同一个类型时走不回来，成不了环，不必建图。
-    if (targetOf(field, type) != type.name) return {};
+    // 边都从持有方指向目标：目标里没有它自己的类型时走不回来，成不了环，不必建图。
+    if (!pointsAt(type, field, type.name)) return {};
     Dependency out;
     out.graph = graphOf(state, type, field);
     out.parts = components(out.graph);
@@ -596,6 +665,8 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
 
         // 取数：按编号取的逐个编号找，找不到的记下来；按条件取的从扫好的指向里取指向这一篇的那一项。
         std::vector<std::vector<const DocumentData*>> found(count);
+        // 每组里前面几篇是自己指向的（按编号取的那一段），其余是对面指向这一篇的。独立性按这个分两头比。
+        std::vector<std::size_t> ownCount(count, 0);
         for (std::size_t k = 0; k < count; ++k) {
             TraceGroup& group = groups[k];
             if (group.ids) {
@@ -610,6 +681,7 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
                     found[k].push_back(state.docs[hit->second].get());
                 }
             }
+            ownCount[k] = found[k].size();
             for (const TraceGroup::Inbound& inbound : group.inbound) {
                 const auto scan = scans.find({inbound.collection, inbound.field});
                 if (scan == scans.end()) continue;
@@ -630,7 +702,9 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
                 }
                 found[k] = std::move(unique);
             }
-            const FieldDef* stateField = firstEnum(skeleton.type(group.targetType));
+            // 分布、进展看列的文档的类型里第一个枚举字段。指向好几个类型的组里文档类型混杂，没有“第一个”可言，不判。
+            const FieldDef* stateField =
+                group.targetTypes.size() == 1 ? firstEnum(skeleton.type(group.targetTypes.front())) : nullptr;
             if (stateField != nullptr) {
                 EnumCount counter(*stateField);
                 for (const DocumentData* doc : found[k]) counter.add(*doc);
@@ -658,6 +732,31 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
             if (const std::optional<TraceCycle> cycle = cycleFrom(state, computed->second, *state.docs[at], *field)) {
                 group.cycle = *cycle;
             }
+        }
+
+        // 独立性：字段声明了 independent 时，数这一组里两头的字段有一样值的篇数。自己指向的（按编号取的那一段）
+        // 比的是这一篇的 by 和列出来的那篇的 from；对面指向这一篇的反过来，比的是列出来那篇的 by 和这一篇的 from。
+        // 两头都读的相关里同一篇可能出现两次，只算一次。
+        const DocumentData& node = *state.docs[at];
+        for (std::size_t k = 0; k < count; ++k) {
+            const TraceGroup& group = groups[k];
+            if (group.kind != TraceGroup::Kind::Field) continue;
+            const TypeDef* holder = skeleton.type(group.holderType);
+            const FieldDef* field = holder != nullptr ? holder->field(group.field) : nullptr;
+            if (field == nullptr || !field->independent) continue;
+            const Independence& rule = *field->independent;
+            const std::vector<std::string> mine = idsOf(node.find(rule.by));
+            const std::vector<std::string> theirs = idsOf(node.find(rule.from));
+            std::set<const DocumentData*> seen;
+            std::size_t overlap = 0;
+            for (std::size_t i = 0; i < found[k].size(); ++i) {
+                const DocumentData* doc = found[k][i];
+                if (!seen.insert(doc).second) continue;
+                const bool own = i < ownCount[k];
+                const std::vector<std::string> docValues = idsOf(doc->find(own ? rule.from : rule.by));
+                if (sharesValue(own ? mine : theirs, docValues)) ++overlap;
+            }
+            groups[k].overlap = overlap;
         }
 
         out.push_back(NodeTrace{state.docs[at]->id, DocumentTrace{std::move(groups)}});
@@ -706,30 +805,15 @@ RelationTrace TraceService::relation(const std::string& typeName, const std::str
     out.type = typeName;
     out.field = fieldName;
     out.list = children || field->type == FieldType::Refs;
-    out.targetType = children ? typeName : targetOf(*field, *type);
+    out.targetTypes = children ? std::vector<std::string>{typeName} : targetsOf(*field, *type);
     if (field != nullptr) out.trace = field->trace;
 
-    // 被指向的文档 → 持有方。键是文档在快照里的下标：按它排就是按集合、编号排。
-    std::map<std::size_t, std::vector<std::size_t>> holders;
-    for (const std::string& name : collectionsOfType(skeleton, typeName)) {
-        const Pointing pointing = pointingsOf(state, name, field);
-        for (const auto& [target, list] : pointing.holders) {
-            std::vector<std::size_t>& into = holders[target];
-            into.insert(into.end(), list.begin(), list.end());
-        }
-        for (const std::size_t i : pointing.unset) out.unset.push_back(state.docs[i]->id);
-        out.missing.insert(out.missing.end(), pointing.missing.begin(), pointing.missing.end());
-    }
-    // 没有任何文档指向的：被指向的类型的各个集合里，不在 holders 的键上的那些。文件夹里的层级不下判断，不给。
-    if (field != nullptr) {
-        for (const std::string& name : collectionsOfType(skeleton, out.targetType)) {
-            const auto [begin, end] = state.collectionRange(name);
-            for (std::size_t i = begin; i < end; ++i) {
-                if (!holders.contains(i)) out.uncovered.push_back(state.docs[i]->id);
-            }
-        }
-    }
-    for (const auto& [target, list] : holders) {
+    // 被指向的文档 → 持有方，连同没设置字段的和指向了找不到的编号的：一条关系在持有方的每个集合里各扫一遍。
+    const Pointings all = allPointings(state, *type, field);
+    for (const std::size_t i : all.unset) out.unset.push_back(state.docs[i]->id);
+    out.missing = all.missing;
+    out.uncovered = uncoveredIn(state, *type, field, all);
+    for (const auto& [target, list] : all.holders) {
         RelationTrace::Group group;
         group.id = state.docs[target]->id;
         group.total = list.size();
@@ -747,6 +831,21 @@ RelationTrace TraceService::relation(const std::string& typeName, const std::str
         out.cycles = cyclesIn(state, dependenciesOf(state, *type, *field), *field);
     }
     return out;
+}
+
+std::vector<DocId> TraceService::uncovered(const std::string& typeName, const std::string& fieldName) const {
+    const LibraryState& state = *state_;
+    const LibrarySkeleton& skeleton = *state.skeleton;
+    const TypeDef* type = skeleton.type(typeName);
+    if (type == nullptr) {
+        throwError(errors::kTypeNotFound, "type does not exist: " + typeName, {{"type", typeName}});
+    }
+    const FieldDef* field = type->field(fieldName);
+    if (field == nullptr || !isRef(*field)) {
+        throwError(errors::kBadRequest, "'" + fieldName + "' is not a reference field of type '" + typeName + "'",
+                   {{"type", typeName}, {"field", fieldName}});
+    }
+    return uncoveredIn(state, *type, field, allPointings(state, *type, field));
 }
 
 std::vector<TraceRow> TraceService::traceRows(const std::vector<DocId>& ids, const std::optional<std::string>& by) const {

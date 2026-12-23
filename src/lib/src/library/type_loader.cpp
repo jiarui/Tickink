@@ -97,8 +97,16 @@ void parseField(TypeDef& type, const std::string& name, const ConfigValue& def,
     }
 
     if (const ConfigValue* value = def.find("of"); value && !value->isNullish()) {
-        // 指向哪个类型。写得对不对要到所有类型都读齐了才判得准，留给 finalizeState 报。
-        out.of = value->isScalar() ? value->text : std::string();
+        // 指向哪些类型。写一个类型名也行，读成一项。写得对不对要到所有类型都读齐了才判得准，留给 finalizeState 报：
+        // 形状不对和空列表都留一个空名字在那里，报得出这一条。
+        if (value->isScalar()) {
+            out.of.push_back(value->text);
+        } else if (value->isSequence()) {
+            for (const ConfigValue& item : value->sequence) out.of.push_back(item.isScalar() ? item.text : std::string());
+            if (out.of.empty()) out.of.emplace_back();
+        } else {
+            out.of.emplace_back();
+        }
         out.ofLine = Issue::toLine(value->line);
     }
 
@@ -283,7 +291,7 @@ void parseField(TypeDef& type, const std::string& name, const ConfigValue& def,
             out.trace = *parsed;
         } else {
             issues.push_back(Issue::warning(issue_code::kTypeFieldTraceInvalid, file, Issue::toLine(value->line),
-                                            reference ? "'trace' must be derive, depends or related"
+                                            reference ? "'trace' must be derive, depends, related or affects"
                                                       : "'trace' is only meaningful on ref and refs fields")
                                      .with("field", name));
         }
@@ -293,7 +301,7 @@ void parseField(TypeDef& type, const std::string& name, const ConfigValue& def,
         if (out.type != FieldType::Enum) {
             issues.push_back(Issue::warning(issue_code::kTypeEnumDoneInvalid, file, Issue::toLine(value->line),
                                             "'done' only belongs on enum fields")
-                                     .with("field", name));
+                                 .with("field", name));
         } else if (!enumBroken) {
             // 取值表自己有问题时不查：那个错误已经报过，这里也判不了取值在不在表里。
             if (value->isSequence()) {
@@ -319,6 +327,25 @@ void parseField(TypeDef& type, const std::string& name, const ConfigValue& def,
                                                 "'done' must be a list of this field's values")
                                      .with("field", name));
             }
+        }
+    }
+
+    // 独立性声明同 trace 和 done：只影响追溯里的提醒，写错了只是警告、当作没写。这里只认形状，两个字段名
+    // 是不是真的字段要到所有类型读齐了才判得准，留给 finalizeState。
+    if (const ConfigValue* value = def.find("independent"); value && !value->isNullish() && typeKnown) {
+        const bool reference = out.type == FieldType::Ref || out.type == FieldType::Refs;
+        const ConfigValue* by = value->isMapping() ? value->find("by") : nullptr;
+        const ConfigValue* from = value->isMapping() ? value->find("from") : nullptr;
+        const bool named = by != nullptr && from != nullptr && by->isScalar() && from->isScalar() &&
+                           isIdentifier(by->text) && isIdentifier(from->text);
+        out.independentLine = Issue::toLine(value->line);
+        if (named && reference) {
+            out.independent = Independence{by->text, from->text};
+        } else {
+            issues.push_back(Issue::warning(issue_code::kTypeFieldIndependentInvalid, file, Issue::toLine(value->line),
+                                            reference ? "'independent' must be {by: <field>, from: <field>}"
+                                                      : "'independent' is only meaningful on ref and refs fields")
+                                 .with("field", name));
         }
     }
 }

@@ -11,8 +11,10 @@ import {
   mergedHref,
   toneOf,
   unlinkedHref,
+  uncoveredHref,
   type MatrixLink,
 } from './matrix';
+import { uncoveredListState } from './relations';
 
 const field = (name: string, extra: Partial<FieldDef>): FieldDef => ({
   name,
@@ -35,10 +37,10 @@ const task: TypeDef = {
       done: ['done'],
       labels: { todo: 'To do', doing: 'Doing', done: 'Done' },
     }),
-    field('requirement', { type: 'ref', of: 'requirement', trace: 'derive' }),
+    field('requirement', { type: 'ref', of: ['requirement'], trace: 'derive' }),
     field('depends', { type: 'refs', trace: 'depends' }),
     field('conflict', { type: 'refs', trace: 'related' }),
-    field('linked', { type: 'ref', of: 'requirement', trace: 'related' }),
+    field('linked', { type: 'ref', of: ['requirement'], trace: 'related' }),
   ],
 };
 const requirement: TypeDef = {
@@ -48,7 +50,7 @@ const requirement: TypeDef = {
   issues: [],
   fields: [
     field('state', { type: 'enum', values: ['draft', 'released'], done: ['released'] }),
-    field('tasks', { type: 'refs', of: 'task', trace: 'related' }),
+    field('tasks', { type: 'refs', of: ['task'], trace: 'related' }),
   ],
 };
 const types = [task, requirement];
@@ -90,7 +92,7 @@ const relation = (
   rest: Partial<Pick<RelationTrace, 'unset' | 'uncovered' | 'missing'>> = {},
 ): ReturnType<typeof indexRelation> =>
   indexRelation({
-    relation: { type: holder, field: name, list: false, targetType: target },
+    relation: { type: holder, field: name, list: false, targetTypes: [target] },
     groups: Object.entries(groups).map(([id, holders]) => ({ id, total: holders.length, holders })),
     unset: rest.unset ?? [],
     uncovered: rest.uncovered ?? [],
@@ -133,9 +135,35 @@ describe('the relation a matrix is built on', () => {
   });
 
   it('does not merge when there is more than one related field towards that type', () => {
-    const two: TypeDef = { ...task, fields: [...task.fields, field('also', { type: 'ref', of: 'requirement', trace: 'related' })] };
+    const two: TypeDef = { ...task, fields: [...task.fields, field('also', { type: 'ref', of: ['requirement'], trace: 'related' })] };
     const link = linkOf(view('task', 'linked', 'requirement'), two, [two, requirement]);
     expect(link?.relations.map((def) => def.key)).toEqual(['task.linked']);
+  });
+
+  it('takes a relation that points at several types with the rows on the pointed-at side only', () => {
+    // 任务的事项指向需求和任务两个类型。
+    const wide: TypeDef = {
+      ...task,
+      fields: [...task.fields, field('subject', { type: 'refs', of: ['requirement', 'task'], trace: 'affects' })],
+    };
+    const all = [wide, requirement];
+    // 行是被指向的一头：列是持有方；指向的不止一个，没有“那一个”目标。
+    const ofTargets = linkOf(view('task', 'subject', 'task'), requirement, all);
+    expect(ofTargets).toMatchObject({ rowsHold: false, target: null, holder: { name: 'task' } });
+    expect(ofTargets?.targets.map((item) => item.name)).toEqual(['requirement', 'task']);
+    // 行是持有方而关系指向好几个类型：列的类型混杂，拼不出矩阵。持有的类型自己也在指向的那几个里，也一样。
+    expect(linkOf(view('task', 'subject', 'requirement'), wide, all)).toBeNull();
+    // 行所在的类型不在关系指向的那几个里。
+    const note: TypeDef = { name: 'note', label: 'Note', valid: true, issues: [], fields: [] };
+    expect(linkOf(view('task', 'subject', 'task'), note, [...all, note])).toBeNull();
+    // 指向的类型读不到也拼不出。
+    expect(linkOf(view('task', 'subject', 'task'), requirement, [wide])).toBeNull();
+
+    // 格子照常读：指向这一行的持有方落在格子里。
+    const link = ofTargets as MatrixLink;
+    const index = relation('task', 'subject', 'requirement', { 'REQ-0001': ['T-0001', 'T-0002'] });
+    const model = buildMatrix([doc('REQ-0001', 'requirement')], link, [index], collections);
+    expect(cellsOf(model.rows[0]!)).toEqual({ 'T-0001': ['T-0001'], 'T-0002': ['T-0002'] });
   });
 });
 
@@ -223,7 +251,7 @@ describe('a matrix with the rows on the holder side', () => {
       side: 'upstream',
       holderType: 'task',
       field: 'requirement',
-      targetType: 'requirement',
+      targetTypes: ['requirement'],
       inbound: [],
     });
     expect(model.mergedGroup.collections).toEqual(['requirements']);
@@ -396,5 +424,15 @@ describe('the links into the table view', () => {
     );
     // 持有方的集合没有表格视图就没有链接。
     expect(unlinkedHref(link, types, [{ name: 'tasks', type: 'task', views: [] }], 'en')).toBeUndefined();
+  });
+
+  it('from the list of the uncovered: the relation as the condition, in the first collection of the pointed-to type with a table', () => {
+    const link = linkOf(view('task', 'requirement', 'task'), requirement, types) as MatrixLink;
+    const href = search(uncoveredHref(link, requirement, types, collections, 'en')) ?? '';
+    expect(href).toContain('/c?col=requirements');
+    expect(href).toContain('uncovered.task.requirement=1');
+    expect(buildSearch(uncoveredListState(link, 'requirements'))).toBe('?col=requirements&uncovered.task.requirement=1');
+    // 被指向的类型的集合没有表格视图就没有链接。
+    expect(uncoveredHref(link, requirement, types, [{ name: 'requirements', type: 'requirement', views: [] }], 'en')).toBeUndefined();
   });
 });

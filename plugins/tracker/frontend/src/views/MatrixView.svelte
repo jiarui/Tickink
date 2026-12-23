@@ -21,6 +21,7 @@
     mergedHref,
     toneOf,
     unlinkedHref,
+    uncoveredHref,
     type LegendEntry,
     type MatrixRow,
   } from '../lib/trace/matrix';
@@ -238,8 +239,14 @@
   }
 
   const unlinkedTable = $derived(link === null ? undefined : unlinkedHref(link, types, collections, i18n.lang));
-  // 列头写的是哪一头：行是持有方时列是被指向的类型，反过来也是。
-  const columnType = $derived(link === null ? '' : (link.rowsHold ? link.target : link.holder).label);
+  // “未覆盖”的清单超过 50 篇时，剩下的到表格里看：带着“没有被指向”的条件落到行所在的类型的集合里。
+  const uncoveredTable = $derived(
+    link === null || type === null ? undefined : uncoveredHref(link, type, types, collections, i18n.lang),
+  );
+  // 列头写的是哪一头：行是持有方时列是被指向的类型，反过来也是。行是持有方时关系只指向一个类型。
+  const columnType = $derived(
+    link === null ? '' : (link.rowsHold ? (link.target ?? link.holder) : link.holder).label,
+  );
 </script>
 
 {#if failure !== null}
@@ -329,6 +336,11 @@
     {#if opened === 'unlinked' && unlinkedTable !== undefined}
       <p class="tree-more">
         <a href={unlinkedTable} onclick={(event) => openTable(event, unlinkedTable)}>{messages.board.showInTable}</a>
+      </p>
+    {/if}
+    {#if opened === 'uncovered' && uncoveredTable !== undefined}
+      <p class="tree-more">
+        <a href={uncoveredTable} onclick={(event) => openTable(event, uncoveredTable)}>{messages.board.showInTable}</a>
       </p>
     {/if}
   </section>

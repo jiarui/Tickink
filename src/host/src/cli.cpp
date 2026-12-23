@@ -1,9 +1,11 @@
 #include "tickink/host/cli.hpp"
 
 #include <charconv>
+#include <ctime>
 #include <filesystem>
 #include <functional>
 #include <iostream>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -15,11 +17,13 @@
 #include "tickink/host/http.hpp"
 #include "tickink/host/instance.hpp"
 #include "tickink/host/plugin.hpp"
+#include "tickink/library/library.hpp"
 #include "tickink/model/error.hpp"
 #include "tickink/model/issue.hpp"
 #include "tickink/model/query.hpp"
 #include "tickink/model/trace.hpp"
 #include "tickink/model/types.hpp"
+#include "tickink/platform/file.hpp"
 #include "tickink/platform/path.hpp"
 #include "tickink/platform/process.hpp"
 #include "tickink/platform/system.hpp"
@@ -37,11 +41,13 @@ constexpr int kCheckPageSize = 500;
 int usage() {
     std::cout << "TickInk " << kTickinkVersion << "\n\n"
               << "Usage:\n"
-              << "  tickink init <path>                  Create a library skeleton\n"
+              << "  tickink init <path> [--seed <name>]  Create a library skeleton from one seed set per presentation\n"
               << "  tickink browser <path> [options]     Serve a library and open it in the browser\n"
               << "  tickink <presentation> browser <path> [options]\n"
               << "                                       Open one presentation in particular\n"
               << "  tickink check <path>                 Check configuration and documents, print the problems\n"
+              << "  tickink export <path> --relation <type>.<field> [--format markdown|csv] [--out <file>]\n"
+              << "                                       Write one trace relation as a table\n"
               << "  tickink --version | --help\n\n"
               << "Options for browser:\n"
               << "  --port <n>   Listen on this port; if it is taken, stop instead of picking another\n"
@@ -88,6 +94,20 @@ std::filesystem::path resolvePath(const std::string& text) {
     return path.lexically_normal();
 }
 
+// UTC 的 YYYY-MM-DDTHH:MM:SSZ，导出的表头上写它。
+std::string utcNow() {
+    const std::time_t now = std::time(nullptr);
+    std::tm parts{};
+#ifdef _WIN32
+    gmtime_s(&parts, &now);
+#else
+    gmtime_r(&now, &parts);
+#endif
+    char buffer[32] = {};
+    std::strftime(buffer, sizeof buffer, "%Y-%m-%dT%H:%M:%SZ", &parts);
+    return buffer;
+}
+
 // 把种子目录拷进知识库。只建缺失的文件，已有的不覆盖。
 void copySeed(const std::filesystem::path& from, const std::filesystem::path& to, const std::string& rel,
               std::vector<std::string>& created, std::vector<std::string>& errors) {
@@ -115,15 +135,24 @@ void copySeed(const std::filesystem::path& from, const std::filesystem::path& to
 }
 
 int runInit(const std::filesystem::path& exeDir, const std::vector<std::string>& args) {
-    if (args.size() != 1) return usageError("init needs the path of a library");
-
-    const std::filesystem::path root = resolvePath(args[0]);
-    std::error_code ec;
-    std::filesystem::create_directories(root, ec);
-    if (!std::filesystem::is_directory(root, ec)) {
-        std::cerr << "tickink: error: cannot create the directory " << platform::displayPath(root) << '\n';
-        return kFailed;
+    // tickink init <path> [--seed <name>]。--seed 选每个呈现的那一套种子，不写是 default 那一套。
+    std::optional<std::string> path;
+    std::optional<std::string> set;
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        if (args[i] == "--seed" && i + 1 < args.size()) {
+            set = args[++i];
+        } else if (args[i] == "--seed") {
+            return usageError("--seed needs the name of a seed set");
+        } else if (args[i].starts_with("--")) {
+            return usageError("unknown option '" + args[i] + "' for init");
+        } else if (!path) {
+            path = args[i];
+        } else {
+            return usageError("init needs the path of one library");
+        }
     }
+    if (!path) return usageError("init needs the path of a library");
+    const std::string wanted = set.value_or(kDefaultSeed);
 
     // 种子放在插件的目录里，宿主只负责拷贝：库和宿主都不该知道 task 是什么。
     std::vector<std::string> errors;
@@ -134,12 +163,41 @@ int runInit(const std::filesystem::path& exeDir, const std::vector<std::string>&
         return kFailed;
     }
 
-    std::vector<std::string> created;
+    // 要的那一套一个呈现都没有：多半是名字写错了。这时连目录都不建，列出现有的名字。
     bool anySeed = false;
+    std::vector<std::string> skipped;
+    std::vector<std::string> sets;
     for (const Plugin& plugin : plugins.plugins) {
-        if (plugin.seed.empty()) continue;
+        if (plugin.seeds.empty()) continue;
+        std::string names;
+        for (const auto& entry : plugin.seeds) names += names.empty() ? entry.first : ", " + entry.first;
+        sets.push_back("  " + plugin.name + ": " + names);
+        if (plugin.seed(wanted).empty()) {
+            skipped.push_back(plugin.name);
+            continue;
+        }
         anySeed = true;
-        copySeed(plugin.seed, root, std::string(), created, errors);
+    }
+    if (!anySeed && set) {
+        std::cerr << "tickink: error: no presentation has a seed set '" << wanted << "'\n";
+        if (sets.empty()) sets.push_back("  no presentation has a seed");
+        for (const std::string& line : sets) std::cerr << line << '\n';
+        return kFailed;
+    }
+
+    const std::filesystem::path root = resolvePath(*path);
+    std::error_code ec;
+    std::filesystem::create_directories(root, ec);
+    if (!std::filesystem::is_directory(root, ec)) {
+        std::cerr << "tickink: error: cannot create the directory " << platform::displayPath(root) << '\n';
+        return kFailed;
+    }
+
+    std::vector<std::string> created;
+    for (const Plugin& plugin : plugins.plugins) {
+        const std::filesystem::path seed = plugin.seed(wanted);
+        if (seed.empty()) continue;
+        copySeed(seed, root, std::string(), created, errors);
     }
     printErrors(errors);
 
@@ -150,6 +208,10 @@ int runInit(const std::filesystem::path& exeDir, const std::vector<std::string>&
         std::cout << "Nothing to add: every seed file is already there.\n";
     } else {
         for (const std::string& file : created) std::cout << "  created " << file << '\n';
+    }
+    // 没有这一套的呈现照常跳过，说一声：选的那一套只装在几个呈现里是常事，漏掉一个也看得见。
+    for (const std::string& name : skipped) {
+        std::cout << "Presentation '" << name << "' has no seed set '" << wanted << "'; skipped.\n";
     }
     return errors.empty() ? 0 : kFailed;
 }
@@ -378,28 +440,202 @@ int runCheck(const std::vector<std::string>& args) {
     }
 }
 
+// 导出里的一行：一条关系的一端。kind 是 link（被指向的 ← 持有方）、uncovered、unset、missing 之一。
+struct ExportRow {
+    const char* kind;
+    std::string id;     // 这一行的主角：link 和 uncovered 是被指向的那一篇，其余是持有方
+    std::string title;
+    std::string other;  // link 是持有方的编号，missing 是它指向的、找不到的编号
+    std::string state;  // 持有方按它第一个枚举字段的取值；被指向的那一头没有
+};
+
+// CSV 的一个单元格。带逗号、引号或换行的用双引号包起来，里面的双引号写成两个。
+// 以 = + - @ 开头的先加一个单引号：表格软件会把它们当公式执行，而标题是用户写的。
+std::string csvCell(std::string_view text) {
+    std::string out;
+    if (!text.empty() && (text.front() == '=' || text.front() == '+' || text.front() == '-' || text.front() == '@')) {
+        out += '\'';
+    }
+    out += text;
+    if (out.find_first_of(",\"\r\n") == std::string::npos) return out;
+    std::string quoted = "\"";
+    for (char c : out) {
+        if (c == '"') quoted += '"';
+        quoted += c;
+    }
+    return quoted + '"';
+}
+
+// Markdown 表格的一个单元格：竖线转义，换行写成 <br>。
+std::string tableCell(std::string_view text) {
+    std::string out;
+    for (char c : text) {
+        if (c == '|') out += "\\|";
+        else if (c == '\n') out += "<br>";
+        else if (c != '\r') out += c;
+    }
+    return out;
+}
+
+std::string exportCsv(const std::vector<ExportRow>& rows) {
+    // 开头的 BOM：表格软件靠它认出 UTF-8，不然中文标题是乱码。行尾按 RFC 4180 用 CRLF。
+    std::string out = "\xEF\xBB\xBFkind,id,title,other,state\r\n";
+    for (const ExportRow& row : rows) {
+        out += csvCell(row.kind);
+        out += ',';
+        out += csvCell(row.id);
+        out += ',';
+        out += csvCell(row.title);
+        out += ',';
+        out += csvCell(row.other);
+        out += ',';
+        out += csvCell(row.state);
+        out += "\r\n";
+    }
+    return out;
+}
+
+std::string exportMarkdown(const std::vector<ExportRow>& rows, const std::string& relation, const std::string& kind,
+                           const std::string& library) {
+    std::string out = "# " + tableCell(relation) + "\n\n";
+    out += "- Library: " + tableCell(library) + "\n";
+    out += "- Exported: " + utcNow() + "\n";
+    out += "- Engine: tickink " + std::string(kTickinkVersion) + "\n";
+    out += "- Relation: " + tableCell(relation) + " (" + kind + ")\n\n";
+    out += "| Kind | ID | Title | Other | State |\n|---|---|---|---|---|\n";
+    for (const ExportRow& row : rows) {
+        out += "| " + tableCell(row.kind) + " | " + tableCell(row.id) + " | " + tableCell(row.title) + " | " +
+               tableCell(row.other) + " | " + tableCell(row.state) + " |\n";
+    }
+    return out;
+}
+
+// tickink export <path> --relation <type>.<field> [--format markdown|csv] [--out <file>]
+// 把一条整条关系写成一张表。数据全部来自追溯接口用的那两个方法，读一遍就写出来：之后库再怎么变，这份文件不变，
+// 它才可以被评审引用。写到标准输出，或者 --out 指的文件（已有同名文件时不覆盖）。
+int runExport(const std::vector<std::string>& args) {
+    std::optional<std::string> path;
+    std::optional<std::string> relation;
+    std::optional<std::string> out;
+    std::string format = "markdown";
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        if (args[i] == "--relation" && i + 1 < args.size()) {
+            relation = args[++i];
+        } else if (args[i] == "--out" && i + 1 < args.size()) {
+            out = args[++i];
+        } else if (args[i] == "--format" && i + 1 < args.size()) {
+            format = args[++i];
+        } else if (args[i].starts_with("--")) {
+            return usageError("option '" + args[i] + "' is unknown or needs a value");
+        } else if (!path) {
+            path = args[i];
+        } else {
+            return usageError("export needs the path of one library");
+        }
+    }
+    if (!path || !relation) return usageError("export needs the path of a library and --relation <type>.<field>");
+    if (format != "markdown" && format != "csv") return usageError("--format must be markdown or csv");
+    const std::size_t dot = relation->find('.');
+    if (dot == std::string::npos || dot == 0 || dot + 1 == relation->size()) {
+        return usageError("--relation is written as <type>.<field>");
+    }
+    const std::string type = relation->substr(0, dot);
+    const std::string field = relation->substr(dot + 1);
+    const std::filesystem::path root = resolvePath(*path);
+
+    try {
+        Library library(root);
+        const RelationTrace trace = library.relation(type, field, std::nullopt, false, true);
+
+        // 标题和状态按编号另取，一次取全（接口上分批的上限是给地址栏用的，这里不分批）。
+        // 状态取持有方类型里第一个枚举字段的取值。
+        std::optional<std::string> by;
+        for (const TypeDef& definition : library.types(false)) {
+            if (definition.name != type) continue;
+            for (const FieldDef& column : definition.fields) {
+                if (column.type == FieldType::Enum) {
+                    by = column.name;
+                    break;
+                }
+            }
+        }
+        std::vector<std::string> ids;
+        for (const RelationTrace::Group& group : trace.groups) {
+            ids.push_back(group.id);
+            ids.insert(ids.end(), group.holders.begin(), group.holders.end());
+        }
+        ids.insert(ids.end(), trace.uncovered.begin(), trace.uncovered.end());
+        ids.insert(ids.end(), trace.unset.begin(), trace.unset.end());
+        for (const RelationTrace::Missing& missing : trace.missing) ids.push_back(missing.id);
+        std::map<std::string, TraceRow> looked;
+        for (const TraceRow& row : library.traceRows(ids, by, true)) looked.emplace(row.id, row);
+        // 找不到的编号不在 looked 里：退回只写编号，没有标题也没有状态。
+        const auto title = [&](const std::string& id) {
+            const auto hit = looked.find(id);
+            return hit != looked.end() ? hit->second.title : std::string();
+        };
+        const auto state = [&](const std::string& id) {
+            const auto hit = looked.find(id);
+            return hit != looked.end() ? hit->second.state : std::string();
+        };
+
+        std::vector<ExportRow> rows;
+        for (const RelationTrace::Group& group : trace.groups) {
+            for (const std::string& holder : group.holders) {
+                rows.push_back({"link", group.id, title(group.id), holder, state(holder)});
+            }
+        }
+        for (const std::string& id : trace.uncovered) rows.push_back({"uncovered", id, title(id), std::string(), std::string()});
+        for (const std::string& id : trace.unset) rows.push_back({"unset", id, title(id), std::string(), state(id)});
+        for (const RelationTrace::Missing& missing : trace.missing) {
+            rows.push_back({"missing", missing.id, title(missing.id), missing.ref, state(missing.id)});
+        }
+        const std::string kind = trace.trace ? std::string(traceName(*trace.trace)) : "directed";
+        const std::string text = format == "csv" ? exportCsv(rows)
+                                                 : exportMarkdown(rows, *relation, kind, platform::displayPath(root));
+
+        if (!out) {
+            // 原样写：CSV 自己带着 CRLF，文本模式下 Windows 会再翻一次。
+            platform::useBinaryStdout();
+            std::cout << text;
+            return 0;
+        }
+        const std::error_code written = platform::createNewFile(platform::utf8ToPath(*out), text);
+        if (written) {
+            if (platform::isFileExistsError(written)) std::cerr << "tickink: error: " << *out << " already exists; export does not overwrite\n";
+            else std::cerr << "tickink: error: cannot write " << *out << ": " << written.message() << '\n';
+            return kFailed;
+        }
+        std::cout << "Exported " << *relation << " to " << *out << " (" << rows.size() << " rows)\n";
+        return 0;
+    } catch (const tickink::Error& e) {
+        return failWith(e);
+    }
+}
+
 }  // namespace
 
-int runCli(const std::vector<std::string>& args) {
+int runCli(const std::vector<std::string>& args, const std::filesystem::path& exeDir) {
     if (args.empty()) return usage();
     const std::string& first = args[0];
     const std::vector<std::string> rest(args.begin() + 1, args.end());
+    const std::filesystem::path exe = exeDir.empty() ? platform::executableDirectory() : exeDir;
 
     if (first == "--help" || first == "-h" || first == "help") return usage();
     if (first == "--version" || first == "-v") {
         std::cout << "tickink " << kTickinkVersion << '\n';
         return 0;
     }
-    if (first == "init") return runInit(platform::executableDirectory(), rest);
-    if (first == "browser") return runBrowser(platform::executableDirectory(), rest, std::string());
+    if (first == "init") return runInit(exe, rest);
+    if (first == "browser") return runBrowser(exe, rest, std::string());
     if (first == "check") return runCheck(rest);
+    if (first == "export") return runExport(rest);
 
     // tickink <呈现> browser <path>
-    const std::filesystem::path exeDir = platform::executableDirectory();
     std::vector<std::string> ignored;
-    const PluginSet plugins = loadPlugins(exeDir / "plugins", ignored);
+    const PluginSet plugins = loadPlugins(exe / "plugins", ignored);
     if (rest.size() >= 2 && rest[0] == "browser" && plugins.byName(first) != nullptr) {
-        return runBrowser(exeDir, std::vector<std::string>(rest.begin() + 1, rest.end()), first);
+        return runBrowser(exe, std::vector<std::string>(rest.begin() + 1, rest.end()), first);
     }
 
     std::string names;

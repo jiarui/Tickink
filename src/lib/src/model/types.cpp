@@ -32,12 +32,13 @@ std::string_view traceName(Trace trace) {
         case Trace::Derive: return "derive";
         case Trace::Depends: return "depends";
         case Trace::Related: return "related";
+        case Trace::Affects: return "affects";
     }
     return "derive";
 }
 
 std::optional<Trace> parseTrace(std::string_view name) {
-    static const Trace kinds[] = {Trace::Derive, Trace::Depends, Trace::Related};
+    static const Trace kinds[] = {Trace::Derive, Trace::Depends, Trace::Related, Trace::Affects};
     for (const Trace trace : kinds) {
         if (traceName(trace) == name) return trace;
     }

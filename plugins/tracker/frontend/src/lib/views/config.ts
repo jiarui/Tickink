@@ -1,5 +1,6 @@
 import type { FieldDef, TypeDef } from '../api/types';
 import { localized } from '../i18n/localized';
+import { targetsOf } from '../refs/targets';
 
 export interface ViewSort {
   field: string;
@@ -343,12 +344,14 @@ function parseMatrix(
     return null;
   }
   // 行是集合自己的类型，它得是关系的两头之一；列是另一头。自指的关系两头都是它，行按持有方算。
-  const target = field.of ?? holder.name;
-  if (type === null || (type.name !== holder.name && type.name !== target)) {
+  // 关系指向好几个类型时，行只能是被指向的那一头（列是持有方）：行是持有方的话列的类型混杂，画不成矩阵。
+  const targets = targetsOf(field, holder.name);
+  const rowsHold = type !== null && type.name === holder.name;
+  if (type === null || (type !== null && !rowsHold && !targets.includes(type.name)) || (rowsHold && targets.length !== 1)) {
     issues.push({ code: 'VIEW_LINK_SIDE', params: { id: head.id, link, type: type?.name ?? '' } });
     return null;
   }
-  const columns = type.name === holder.name ? target : holder.name;
+  const columns = rowsHold ? (targets[0] ?? '') : holder.name;
   if (item.columns !== columns) {
     issues.push({
       code: 'VIEW_MATRIX_COLUMNS',

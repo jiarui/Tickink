@@ -57,7 +57,9 @@ struct TraceGroup {
     Kind kind = Kind::Field;
     std::string holderType;  // 关系写在哪个类型上；文件夹里的上级和子项是这一篇自己的类型
     std::string field;       // 关系落在哪个字段上；上级和子项为空
-    std::string targetType;  // 列的文档的类型：分布、进展、阻塞看它
+    // 列的文档的类型：分布、进展、阻塞看它。引用字段的 of 可以写好几个类型，所以是一个列表；不止一个时
+    // 列的文档类型混杂，没有“第一个枚举字段”可言，不下判断。入向的组列的都是持有方，只有一个。
+    std::vector<std::string> targetTypes;
     // 按编号取：这一篇的字段里写着哪些编号，要列的就是它们，顺序照字段里的；找不到的在 missing 里。
     // 上游、文件夹里的上级和相关自己这一头是这一种。
     std::optional<std::vector<std::string>> ids;
@@ -73,6 +75,9 @@ struct TraceGroup {
     std::vector<std::string> missing;
     // trace: depends 的上游：这一篇在环上时，它所在的那个环。
     std::optional<TraceCycle> cycle;
+    // 字段声明了 independent 时才有：这一组里，持有方的 by 和被指向方的 from 有一样值的篇数。
+    // 读的时候按此刻的文件算，不写进文件，也不挂成文档的问题：它取决于两篇文档，重扫的快路只重建改过的那一篇。
+    std::optional<std::size_t> overlap;
 };
 
 struct DocumentTrace {
@@ -114,7 +119,7 @@ struct RelationTrace {
     std::string type;   // 关系写在哪个类型上
     std::string field;
     bool list = false;  // refs 是列表，ref 是单个
-    std::string targetType;  // 指向哪个类型：写了 of 是它，没写是它自己的类型
+    std::vector<std::string> targetTypes;  // 指向哪些类型：写了 of 是它们，没写是它自己的类型
     std::optional<Trace> trace;
 
     std::vector<Group> groups;  // 按被指向的文档排

@@ -5,6 +5,7 @@
   import type { TitleResolver } from '../lib/format/fieldValue';
   import { otherCount } from '../lib/board/board';
   import { refOptions } from '../lib/refs/options.svelte';
+  import { optionsOf, relationParts } from '../lib/refs/targets';
   import { searchTitles } from '../lib/refs/titles';
   import {
     activeFilters,
@@ -16,6 +17,7 @@
 
   let {
     type,
+    types = [],
     facets,
     collection,
     list,
@@ -31,6 +33,8 @@
     onClear,
   }: {
     type: TypeDef | null;
+    // 库里全部的类型：按判断的条件写的是别的关系“<类型>.<字段>”，片上的文字要用它们的显示名。
+    types?: TypeDef[];
     facets: Facets | null;
     collection: Collection;
     list: ListState;
@@ -137,6 +141,15 @@
         : from !== ''
           ? messages.list.rangeFrom(field, from)
           : messages.list.rangeTo(field, to),
+    // “<类型>.<字段>”：说清是被哪个类型的哪个字段指向的。类型或字段读不到时退回名字。
+    uncovered: (relation) => {
+      const parts = relationParts(relation);
+      const holderName = parts?.holder ?? relation;
+      const fieldName = parts?.field ?? '';
+      const holder = types.find((item) => item.name === holderName);
+      const field = holder?.fields.find((item) => item.name === fieldName);
+      return messages.list.uncoveredBy(holder?.label ?? holderName, field?.label ?? fieldName);
+    },
   });
   const active = $derived(activeFilters(list, naming));
   // 面板里有没有东西可筛：标签、取值片、日期或先搜再选的入口，一样都没有就不画筛选片。
@@ -307,7 +320,7 @@
             oninput={(event) => (pickText = { ...pickText, [field.name]: event.currentTarget.value })}
           />
           <div class="chips">
-            {#each searchTitles(refOptions.get(field.of ?? ''), pickText[field.name] ?? '', 8) as option (option.value)}
+            {#each searchTitles(optionsOf(field, type?.name ?? '', refOptions), pickText[field.name] ?? '', 8) as option (option.value)}
               <button
                 type="button"
                 class="chip"

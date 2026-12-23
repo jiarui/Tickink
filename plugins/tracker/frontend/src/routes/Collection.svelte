@@ -86,12 +86,12 @@
   const total = $derived(page?.total ?? facets?.total ?? 0);
   // 开在这个集合页上的文档。
   const opened = $derived(docOf(search));
-  // 单个 ref 字段指向的类型。候选值取回来后，表格、卡片和筛选片就能把编号换成标题。
+  // 单个 ref 字段指向的类型，一个字段可以指向好几个。候选值取回来后，表格、卡片和筛选片就能把编号换成标题。
   const refTargets = $derived([
     ...new Set(
       (type?.fields ?? [])
         .filter((field) => field.type === 'ref' && field.of !== undefined)
-        .map((field) => field.of as string),
+        .flatMap((field) => field.of ?? []),
     ),
   ]);
 
@@ -372,6 +372,7 @@
       views={parsed.views}
       {view}
       {type}
+      {types}
       {facets}
       {collection}
       list={base}

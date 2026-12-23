@@ -1,6 +1,7 @@
 // 设置页的纯逻辑：把库、类型和呈现清单三份数据汇总成页面要显示的行与问题。
 // 不 import Svelte，也不发请求；这样跨集合汇总、片段生成都能在 Vitest 里覆盖。
 import type { Collection, LibraryInfo, Presentations, TypeDef } from '../api/types';
+import { targetsOf } from '../refs/targets';
 import { implementedViews as frontendViews, parseViews, type ViewIssue } from '../views/config';
 
 export interface OverviewView {
@@ -107,7 +108,9 @@ export function isLinked(type: TypeDef | null, types: TypeDef[]): boolean {
   if (type === null) return false;
   const isRef = (field: TypeDef['fields'][number]): boolean => field.type === 'ref' || field.type === 'refs';
   if (type.fields.some(isRef)) return true;
-  return types.some((holder) => holder.fields.some((field) => isRef(field) && (field.of ?? holder.name) === type.name));
+  return types.some((holder) =>
+    holder.fields.some((field) => isRef(field) && targetsOf(field, holder.name).includes(type.name)),
+  );
 }
 
 function buildCollection(

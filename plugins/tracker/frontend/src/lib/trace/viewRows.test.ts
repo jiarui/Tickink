@@ -24,9 +24,9 @@ const task: TypeDef = {
   issues: [],
   fields: [
     field('state', { type: 'enum', values: ['todo', 'done'], done: ['done'] }),
-    field('project', { type: 'ref', of: 'project' }),
-    field('requirement', { type: 'ref', of: 'requirement', trace: 'derive' }),
-    field('depends', { type: 'refs', of: 'task', trace: 'depends' }),
+    field('project', { type: 'ref', of: ['project'] }),
+    field('requirement', { type: 'ref', of: ['requirement'], trace: 'derive' }),
+    field('depends', { type: 'refs', of: ['task'], trace: 'depends' }),
   ],
 };
 const types = [project, task];
@@ -65,7 +65,7 @@ const group = (key: string, side: TraceGroup['side'], ids: string[], extra: Part
     kind: 'field',
     holderType: downstream ? 'task' : 'project',
     field: 'depends',
-    targetType: 'task',
+    targetTypes: ['task'],
     collections: ['tasks'],
     inbound: downstream ? [{ collection: 'tasks', type: 'task', field: 'depends' }] : [],
     ids: downstream ? null : [...ids],
@@ -129,7 +129,7 @@ describe('the rows of the trace view', () => {
 
   it('under an open root puts a group line and its documents, each one deeper when it is open too', () => {
     const downstream = group('down:task:depends', 'downstream', ['T-0001', 'T-0002']);
-    const upstream = group('up:depends', 'upstream', ['P-0001'], { holderType: 'task', targetType: 'task' });
+    const upstream = group('up:depends', 'upstream', ['P-0001'], { holderType: 'task', targetTypes: ['task'] });
     const open = ['P-0001', 'P-0001\ndown:task:depends\nT-0001'];
     const { rows, wantedHeads, wantedFull } = viewRows(
       modelOf({ 'P-0001': full([downstream]), 'T-0001': full([upstream]) }, undefined, open),
@@ -148,7 +148,7 @@ describe('the rows of the trace view', () => {
   it('expands each branch on its own: the same document on two branches is two rows', () => {
     const depends = group('down:task:depends', 'downstream', ['T-0001']);
     const conflict = group('rel:task:conflict', 'related', ['T-0001'], { field: 'conflict' });
-    const own = group('up:depends', 'upstream', ['T-0003'], { holderType: 'task', targetType: 'task' });
+    const own = group('up:depends', 'upstream', ['T-0003'], { holderType: 'task', targetTypes: ['task'] });
     const { rows, wantedFull } = viewRows(
       modelOf({ 'P-0001': full([depends, conflict]), 'T-0001': full([own]) }, undefined, [
         'P-0001',
@@ -167,7 +167,7 @@ describe('the rows of the trace view', () => {
 
   it('hides an empty group unless it carries a judgment', () => {
     const plain = group('down:task:depends', 'downstream', []);
-    const withDocs = group('up:depends', 'upstream', ['T-0001'], { holderType: 'project', targetType: 'task' });
+    const withDocs = group('up:depends', 'upstream', ['T-0001'], { holderType: 'project', targetTypes: ['task'] });
     const { rows } = viewRows(modelOf({ 'P-0001': full([plain, uncovered(), withDocs]) }, undefined, ['P-0001']));
     expect(rows.filter((row) => row.kind === 'group').map((row) => row.group.key)).toEqual(['down:task:requirement', 'up:depends']);
   });

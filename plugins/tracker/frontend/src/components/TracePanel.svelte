@@ -17,6 +17,7 @@
     definitionsOf,
     draftTargetOf,
     quickTargetOf,
+    typeLabelOf,
     type GroupDefs,
     type TraceNode,
   } from '../lib/trace/relations';
@@ -247,7 +248,8 @@
             </p>
           {:else if row.kind === 'note'}
             {@const group = row.group}
-            {@const target = group === null ? '' : (definitionsOf(group, types).target?.label ?? group.targetType)}
+            {@const defs = group === null ? null : definitionsOf(group, types)}
+            {@const target = defs !== null && group !== null ? typeLabelOf(defs, group, ' / ') : ''}
             <p class="trace-note">
               {row.note === 'unset'
                 ? messages.list.unset

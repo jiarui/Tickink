@@ -52,7 +52,9 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     CHECK(tracker->prefix == "/tracker");
     CHECK(tracker->isDefault);
     CHECK(tracker->views == std::vector<std::string>{"table", "kanban", "tree", "trace", "matrix"});
-    CHECK(tracker->seed == dir.file("plugins/tracker/seed"));
+    // 清单里只写一个目录名：它就是 default 那一套，下一轮加第二套时这里和暂存脚本一起改。
+    REQUIRE(tracker->seeds.size() == 1);
+    CHECK(tracker->seed(host::kDefaultSeed) == dir.file("plugins/tracker/seed"));
 
     // 种子拷进知识库，和 tickink init 一样是整棵目录：类型和集合都要没有错误。
     std::filesystem::create_directories(dir.file("lib"));
@@ -117,21 +119,21 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     const FieldDef* milestone = type->field("milestone");
     REQUIRE(milestone != nullptr);
     CHECK(milestone->type == FieldType::Ref);
-    CHECK(milestone->of == std::optional<std::string>("milestone"));
+    CHECK(milestone->of == std::vector<std::string>{"milestone"});
     const FieldDef* depends = type->field("depends");
     REQUIRE(depends != nullptr);
     CHECK(depends->type == FieldType::Refs);
-    CHECK(depends->of == std::optional<std::string>("task"));
+    CHECK(depends->of == std::vector<std::string>{"task"});
     // 任务用单个引用指向需求，和里程碑一样。
     const FieldDef* requirement = type->field("requirement");
     REQUIRE(requirement != nullptr);
     CHECK(requirement->type == FieldType::Ref);
-    CHECK(requirement->of == std::optional<std::string>("requirement"));
+    CHECK(requirement->of == std::vector<std::string>{"requirement"});
     // 这项工作计入哪个项目。三处项目引用各自独立，引擎不比较它们。
     const FieldDef* taskProject = type->field("project");
     REQUIRE(taskProject != nullptr);
     CHECK(taskProject->type == FieldType::Ref);
-    CHECK(taskProject->of == std::optional<std::string>("project"));
+    CHECK(taskProject->of == std::vector<std::string>{"project"});
     // 追溯的声明：任务落实它指向的需求，等它依赖的任务；项目只是一条有向的关系，不下判断。
     // 它们只影响界面上的判断，种子写对了，所以类型上没有警告。
     CHECK(type->field("requirement")->trace == std::optional<Trace>(Trace::Derive));
@@ -156,7 +158,7 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     REQUIRE(milestoneType->field("title")->placeholder.has_value());
     CHECK(milestoneType->field("due")->ask);
     REQUIRE(milestoneType->field("project") != nullptr);
-    CHECK(milestoneType->field("project")->of == std::optional<std::string>("project"));
+    CHECK(milestoneType->field("project")->of == std::vector<std::string>{"project"});
 
     // 需求：状态只管需求自己的生命周期，五个取值；目标版本就是里程碑；优先级在新建的表单里问，
     // 不然在任务里就地新建需求时没有要问的字段。
@@ -173,9 +175,9 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     // “不做”的需求不算做完：已上线才是。
     CHECK(requirementType->field("state")->done == std::vector<std::string>{"released"});
     REQUIRE(requirementType->field("milestone") != nullptr);
-    CHECK(requirementType->field("milestone")->of == std::optional<std::string>("milestone"));
+    CHECK(requirementType->field("milestone")->of == std::vector<std::string>{"milestone"});
     REQUIRE(requirementType->field("project") != nullptr);
-    CHECK(requirementType->field("project")->of == std::optional<std::string>("project"));
+    CHECK(requirementType->field("project")->of == std::vector<std::string>{"project"});
 
     // 项目：标题在就地新建的表单里问，所以不写占位值，建出来的项目有自己的名字。健康度是人的判断，没有默认值。
     const std::optional<TypeDef> projectType = library.type("project", false);

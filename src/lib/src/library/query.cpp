@@ -2,8 +2,10 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
+#include "tickink/library/trace.hpp"
 #include "tickink/library/validate.hpp"
 #include "tickink/model/error.hpp"
 #include "tickink/model/issue.hpp"
@@ -59,9 +61,12 @@ void validateQuery(const Query& query, const TypeDef& type) {
         throwError(errors::kBadRequest, "pageSize must be between 1 and " + std::to_string(kMaxPageSize));
     }
     for (const Condition& condition : query.conditions) {
+        // 按判断的条件写的不是本集合的列，是“类型.字段”的关系：由 judge 按全库的类型校验。
+        if (condition.op == Condition::Op::Uncovered) continue;
         const Column column = columnOf(condition.field, type);
         bool ok = true;
         switch (condition.op) {
+            case Condition::Op::Uncovered: break;  // 上面已经放过，这里到不了
             case Condition::Op::Unset: ok = true; break;
             case Condition::Op::Other: ok = isEnum(column); break;
             // strings 既是列表又认 in：筛选片上多选时，命中其中任意一个就算。
@@ -123,6 +128,7 @@ bool conditionHolds(const DocumentData& doc, const Column& column, const Conditi
                 }
                 return false;
             case Condition::Op::Range: return false;
+            case Condition::Op::Uncovered: return false;
         }
     }
 
@@ -138,7 +144,8 @@ bool conditionHolds(const DocumentData& doc, const Column& column, const Conditi
                 // folder 是相对集合根的路径，空即“在集合根”；id 每篇都有，永远不会是未设置。
                 return column.kind == Column::Kind::Folder && text.empty();
             case Condition::Op::Other:
-            case Condition::Op::Contains: return false;
+            case Condition::Op::Contains:
+            case Condition::Op::Uncovered: return false;
         }
     }
 
@@ -206,13 +213,65 @@ bool conditionHolds(const DocumentData& doc, const Column& column, const Conditi
             return (condition.from.empty() || text >= condition.from) && (condition.to.empty() || text <= condition.to);
         case Condition::Op::Contains:
         case Condition::Op::Unset:
-        case Condition::Op::Other: return false;
+        case Condition::Op::Other:
+        // 按判断的条件不在这里判：matches 把它交给 judge 算好的编号集合，走不到这个函数。
+        case Condition::Op::Uncovered: return false;
     }
     return false;
 }
 
-// skip 是一个字段名：不算它上面的条件。聚合时用它把“自己这个维度”摘出去。
-bool matches(const DocumentData& doc, const TypeDef& type, const Query& query, std::string_view skip) {
+// 按判断的条件：先算成编号集合，再按集合筛。判断取决于别的文档，读的时候现算，同一次请求里的筛选、排序和
+// 聚合共用这一份。
+struct Judged {
+    std::string relation;                     // 条件里写的“类型.字段”
+    std::unordered_set<std::string> ids;      // 满足判断的那些
+};
+
+// 查询里每个“没有被指向”的条件各算一份。写法、类型、字段和集合的那一头不对都是 BAD_REQUEST：它来自地址栏，
+// 是请求写错了，不是库配置错了。
+std::vector<Judged> judge(std::shared_ptr<const LibraryState> state, const CollectionDef& collection, const Query& query) {
+    std::vector<Judged> out;
+    for (const Condition& condition : query.conditions) {
+        if (condition.op != Condition::Op::Uncovered) continue;
+        const std::size_t dot = condition.field.find('.');
+        if (dot == std::string::npos || dot == 0 || dot + 1 == condition.field.size()) {
+            throwError(errors::kBadRequest, "an uncovered condition is written as uncovered.<type>.<field>",
+                       {{"condition", condition.field}});
+        }
+        const std::string typeName = condition.field.substr(0, dot);
+        const std::string fieldName = condition.field.substr(dot + 1);
+        const TypeDef* holder = state->skeleton->type(typeName);
+        if (holder == nullptr) {
+            throwError(errors::kBadRequest, "unknown type '" + typeName + "' in condition 'uncovered." + condition.field + "'",
+                       {{"condition", condition.field}, {"type", typeName}});
+        }
+        const FieldDef* field = holder->field(fieldName);
+        if (field == nullptr || (field->type != FieldType::Ref && field->type != FieldType::Refs)) {
+            throwError(errors::kBadRequest,
+                       "'" + fieldName + "' is not a reference field of type '" + typeName + "' in condition 'uncovered." +
+                           condition.field + "'",
+                       {{"condition", condition.field}, {"type", typeName}, {"field", fieldName}});
+        }
+        // 只有被这条关系指向的那一头筛得出“没有被指向”：别的集合里的文档压根不在它的范围里。
+        const std::vector<std::string> targets =
+            field->of.empty() ? std::vector<std::string>{typeName} : field->of;
+        if (std::find(targets.begin(), targets.end(), collection.typeName) == targets.end()) {
+            throwError(errors::kBadRequest,
+                       "collection '" + collection.name + "' is of type '" + collection.typeName +
+                           "', which is not what '" + condition.field + "' points at",
+                       {{"condition", condition.field}, {"collection", collection.name}});
+        }
+        Judged judged;
+        judged.relation = condition.field;
+        for (const std::string& id : TraceService(state).uncovered(typeName, fieldName)) judged.ids.insert(id);
+        out.push_back(std::move(judged));
+    }
+    return out;
+}
+
+// skip 是一个字段名：不算它上面的条件。聚合时用它把“自己这个维度”摘出去。judged 是 judge 算好的编号集合。
+bool matches(const DocumentData& doc, const TypeDef& type, const Query& query, std::string_view skip,
+             const std::vector<Judged>& judged) {
     if (!query.keyword.empty() && !asciiContainsIgnoreCase(doc.title, query.keyword) &&
         !asciiContainsIgnoreCase(doc.id, query.keyword)) {
         return false;
@@ -220,8 +279,12 @@ bool matches(const DocumentData& doc, const TypeDef& type, const Query& query, s
     if (!query.folder.empty() && doc.folder != query.folder) return false;
     if (skip != "tags" && !containsAll(doc.tags, query.tags)) return false;
     for (const Condition& condition : query.conditions) {
+        if (condition.op == Condition::Op::Uncovered) continue;
         if (condition.field == skip) continue;
         if (!conditionHolds(doc, columnOf(condition.field, type), condition)) return false;
+    }
+    for (const Judged& item : judged) {
+        if (item.ids.find(doc.id) == item.ids.end()) return false;
     }
     return true;
 }
@@ -303,12 +366,13 @@ Page<std::shared_ptr<const DocSummary>> Library::query(const Query& query, bool 
     const TypeDef* type = state->type(collection.typeName);
     const TypeDef& fields = type != nullptr ? *type : kNoType;
     validateQuery(query, fields);
+    const std::vector<Judged> judged = judge(state, collection, query);
 
     const auto [begin, end] = state->collectionRange(query.collection);
 
     std::vector<std::shared_ptr<const DocumentData>> found;
     for (std::size_t i = begin; i < end; ++i) {
-        if (matches(*state->docs[i], fields, query, std::string_view())) found.push_back(state->docs[i]);
+        if (matches(*state->docs[i], fields, query, std::string_view(), judged)) found.push_back(state->docs[i]);
     }
 
     // 次级键固定是 id 升序，翻页才不会重复或漏行。
@@ -351,14 +415,15 @@ Facets Library::facets(const Query& query, bool refresh) {
     const TypeDef* type = state->type(collection.typeName);
     const TypeDef& fields = type != nullptr ? *type : kNoType;
     validateQuery(query, fields);
+    const std::vector<Judged> judged = judge(state, collection, query);
 
     const auto [begin, end] = state->collectionRange(query.collection);
 
-    // 除某个维度之外的其余条件。
+    // 除某个维度之外的其余条件。按判断的条件不是维度，每一遍都算。
     const auto count = [&](std::string_view skip, const auto& onDoc) {
         for (std::size_t i = begin; i < end; ++i) {
             const DocumentData& doc = *state->docs[i];
-            if (matches(doc, fields, query, skip)) onDoc(doc);
+            if (matches(doc, fields, query, skip, judged)) onDoc(doc);
         }
     };
 
@@ -397,7 +462,7 @@ Facets Library::facets(const Query& query, bool refresh) {
         std::vector<std::string_view> seen;
         for (std::size_t i = begin; i < end && !tooMany; ++i) {
             const DocumentData& doc = *state->docs[i];
-            if (!matches(doc, fields, query, field.name)) continue;
+            if (!matches(doc, fields, query, field.name, judged)) continue;
             const frontmatter::KeyBlock* block = doc.find(field.name);
             if (block == nullptr || block->value.isNullish()) {
                 ++facet.unset;

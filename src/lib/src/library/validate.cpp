@@ -90,6 +90,13 @@ bool ofIsReported(const TypeDef& type, std::string_view field) {
     });
 }
 
+// 一个字段的 of 写的几个类型名，拼成一段给问题和接口用。
+std::string joinTypes(const std::vector<std::string>& types) {
+    std::string out;
+    for (const std::string& type : types) out += out.empty() ? type : ", " + type;
+    return out;
+}
+
 // 按类型校验字段。调用处已经保证类型有效、文档的结构没有问题。
 void validateFields(DocumentData& doc, const TypeDef& type, const std::unordered_map<std::string, int>& numberCount,
                     const std::unordered_map<std::string, std::string>& numberTypes) {
@@ -122,7 +129,8 @@ void validateFields(DocumentData& doc, const TypeDef& type, const std::unordered
             const std::vector<std::string> refs =
                 field.type == FieldType::Ref ? std::vector<std::string>{value.text} : *value.stringList();
             // 字段的 of 自己有问题时类型上已经报过，不再按 of 校验这条引用。
-            const bool checkOf = field.of && !ofIsReported(type, field.name);
+            const bool checkOf = !field.of.empty() && !ofIsReported(type, field.name);
+            const std::string expected = joinTypes(field.of);
             for (const std::string& ref : refs) {
                 const auto it = numberCount.find(ref);
                 if (it == numberCount.end() || it->second != 1) {
@@ -132,14 +140,16 @@ void validateFields(DocumentData& doc, const TypeDef& type, const std::unordered
                                          .with("ref", ref));
                     continue;
                 }
-                // 编号对、类型不对。of 的意思是“指向这个类型的文档”，手输错了前缀时没有别的提示。
+                // 编号对、类型不对。of 的意思是“指向这些类型的文档”，手输错了前缀时没有别的提示。
                 const auto owner = numberTypes.find(ref);
-                if (checkOf && owner != numberTypes.end() && owner->second != *field.of) {
+                if (checkOf && owner != numberTypes.end() &&
+                    std::find(field.of.begin(), field.of.end(), owner->second) == field.of.end()) {
                     issues.push_back(Issue::warning(issue_code::kDocRefTypeMismatch, doc.path, line,
-                                                    "referenced document is of type " + owner->second + ", not " + *field.of)
+                                                    "referenced document is of type " + owner->second + ", not one of: " +
+                                                        expected)
                                          .with("field", field.name)
                                          .with("ref", ref)
-                                         .with("of", *field.of)
+                                         .with("of", expected)
                                          .with("actual", owner->second));
                 }
             }
@@ -333,23 +343,73 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
     LibrarySkeleton& shape = *built;
     shape.types = std::move(collected.types);
 
-    // ref 和 refs 的 of 指向哪个类型。只是警告：它只影响界面上的补全，写错了不该让集合变只读。
+    // ref 和 refs 的 of 指向哪些类型。只是警告：它只影响界面上的补全，写错了不该让集合变只读。
     for (auto& entry : shape.types) {
         TypeDef& type = entry.second;
         for (const FieldDef& field : type.fields) {
-            if (!field.of) continue;
+            if (field.of.empty()) continue;
             std::string detail;
             if (field.type != FieldType::Ref && field.type != FieldType::Refs) {
                 detail = "'of' is only meaningful on ref and refs fields";
-            } else if (field.of->empty() || !isIdentifier(*field.of)) {
-                detail = "'of' must be a type name";
-            } else if (shape.types.count(*field.of) == 0) {
-                detail = "'of' names a type that does not exist: " + *field.of;
+            } else {
+                // 几个类型名里有一个不对，整份 of 当作没写：留着一半的话，界面会在它认得的那几个类型里给补全，
+                // 用户看不出还有几个是写错的。
+                for (const std::string& target : field.of) {
+                    if (target.empty() || !isIdentifier(target)) {
+                        detail = "'of' must be a list of type names";
+                        break;
+                    }
+                    if (shape.types.count(target) == 0) {
+                        detail = "'of' names a type that does not exist: " + target;
+                        break;
+                    }
+                }
             }
             if (detail.empty()) continue;
             type.issues.push_back(Issue::warning(issue_code::kTypeFieldOfInvalid, type.file, field.ofLine, std::move(detail))
                                       .with("field", field.name)
-                                      .with("of", *field.of));
+                                      .with("of", joinTypes(field.of)));
+        }
+    }
+
+    // independent 的两个字段名：by 得是本类型的 string 或 strings 字段，from 得是被指向的每一个类型的。
+    // 被指向的类型要等所有类型读齐了才找得到，所以也留到这里判。of 指向的类型不存在时那一条上面已经报过，
+    // 这里不再报一遍。
+    const auto isText = [](const TypeDef& type, const std::string& name) {
+        const FieldDef* field = type.field(name);
+        return field != nullptr && (field->type == FieldType::String || field->type == FieldType::Strings);
+    };
+    for (auto& entry : shape.types) {
+        TypeDef& type = entry.second;
+        for (FieldDef& field : type.fields) {
+            if (!field.independent) continue;
+            // 没写 of 的引用指向自己的类型。
+            std::vector<std::string> targets = field.of.empty() ? std::vector<std::string>{type.name} : field.of;
+            if (std::any_of(targets.begin(), targets.end(),
+                            [&](const std::string& target) { return shape.types.count(target) == 0; })) {
+                continue;
+            }
+            std::string detail;
+            std::string which;
+            if (!isText(type, field.independent->by)) {
+                detail = "'by' must be a string or strings field of the same type";
+                which = field.independent->by;
+            } else {
+                for (const std::string& target : targets) {
+                    if (isText(shape.types.at(target), field.independent->from)) continue;
+                    detail = "'from' must be a string or strings field of every pointed-to type";
+                    which = field.independent->from;
+                    break;
+                }
+            }
+            if (detail.empty()) continue;
+            // 当作没写：留着一半的话，追溯会拿一个不存在的字段去比，次次都是零重合，像是很独立。
+            field.independent.reset();
+            type.issues
+                .push_back(Issue::warning(issue_code::kTypeFieldIndependentInvalid, type.file, field.independentLine,
+                                          std::move(detail))
+                               .with("field", field.name)
+                               .with("independent", which));
         }
     }
 

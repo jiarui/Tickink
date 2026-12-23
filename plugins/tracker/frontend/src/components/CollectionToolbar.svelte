@@ -10,6 +10,7 @@
     views,
     view,
     type,
+    types,
     facets,
     collection,
     list,
@@ -28,6 +29,8 @@
     views: ViewConfig[];
     view: ViewConfig | undefined;
     type: TypeDef | null;
+    // 库里全部的类型，给筛选条写按判断的条件用的。
+    types?: TypeDef[];
     facets: Facets | null;
     collection: Collection;
     list: ListState;
@@ -51,6 +54,7 @@
   {/if}
   <FilterBar
     {type}
+    {types}
     {facets}
     {collection}
     {list}

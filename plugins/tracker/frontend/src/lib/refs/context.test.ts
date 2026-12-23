@@ -9,7 +9,8 @@ const field = (name: string, extra: Partial<FieldDef> = {}): FieldDef => ({
   label: name,
   ...extra,
 });
-const ref = (name: string, of?: string): FieldDef => field(name, { type: 'ref', of });
+const ref = (name: string, of?: string): FieldDef =>
+  field(name, of === undefined ? { type: 'ref' } : { type: 'ref', of: [of] });
 const type = (name: string, fields: FieldDef[]): TypeDef => ({ name, label: name, valid: true, issues: [], fields });
 
 // 种子里和上下文有关的字段。parent 是指向自己这个类型的引用，任务和项目上各放一个。
@@ -29,7 +30,7 @@ const task = type('task', [
   ref('project', 'project'),
   ref('milestone', 'milestone'),
   ref('requirement', 'requirement'),
-  field('depends', { type: 'refs', of: 'task' }),
+  field('depends', { type: 'refs', of: ['task'] }),
   ref('parent', 'task'),
 ]);
 
@@ -89,6 +90,17 @@ describe('references carried from the document a new one is created from', () =>
 
   it('does not carry reference lists', () => {
     expect(carried(task, { depends: ['T-0009'] }, task)).toEqual({});
+  });
+
+  it('does not carry a reference that points at several types', () => {
+    // 两边都指向项目和里程碑：分不清带过去算哪一种归属。
+    const of = ['project', 'milestone'];
+    const wideSource = type('requirement', [field('title'), field('project', { type: 'ref', of })]);
+    const wideTarget = type('task', [field('title'), field('project', { type: 'ref', of })]);
+    expect(carried(wideSource, { project: 'P-0001' }, wideTarget)).toEqual({});
+    // 一边指向好几个类型，另一边只指向其中一个：也不是同一个归属。
+    expect(carried(wideSource, { project: 'P-0001' }, task)).toEqual({});
+    expect(carried(requirement, { project: 'P-0001' }, wideTarget)).toEqual({});
   });
 });
 

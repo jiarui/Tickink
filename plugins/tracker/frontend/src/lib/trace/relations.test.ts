@@ -7,9 +7,11 @@ import {
   quickTargetOf,
   tableCollectionsOf,
   tableSideOf,
+  typeLabelOf,
   type LibraryShape,
   type TraceNode,
 } from './relations';
+import { tableHref } from './head';
 
 const field = (name: string, extra: Partial<FieldDef>): FieldDef => ({
   name,
@@ -35,16 +37,16 @@ const collection = (name: string, typeName: string): LibraryShape => ({
 
 // 形状照着种子：任务落实需求、依赖任务，需求的冲突是双向的。
 const task = type('task', 'Task', [
-  field('requirement', { type: 'ref', of: 'requirement', label: 'Requirement', trace: 'derive' }),
-  field('depends', { type: 'refs', of: 'task', label: 'Depends on', trace: 'depends' }),
+  field('requirement', { type: 'ref', of: ['requirement'], label: 'Requirement', trace: 'derive' }),
+  field('depends', { type: 'refs', of: ['task'], label: 'Depends on', trace: 'depends' }),
   field('guardian', { type: 'ref', label: 'Guardian' }),
 ]);
 const requirement = type('requirement', 'Requirement', [
-  field('conflict', { type: 'ref', of: 'requirement', label: 'Conflicts with', trace: 'related' }),
-  field('project', { type: 'ref', of: 'project', label: 'Project' }),
+  field('conflict', { type: 'ref', of: ['requirement'], label: 'Conflicts with', trace: 'related' }),
+  field('project', { type: 'ref', of: ['project'], label: 'Project' }),
 ]);
 const testcase = type('testcase', 'Test case', [
-  field('covers', { type: 'refs', of: 'requirement', label: 'Covers' }),
+  field('covers', { type: 'refs', of: ['requirement'], label: 'Covers' }),
 ]);
 
 const types = [task, requirement, testcase];
@@ -69,7 +71,7 @@ const group = (partial: Partial<TraceGroup> = {}): TraceGroup => ({
   kind: 'field',
   holderType: 'task',
   field: 'depends',
-  targetType: 'task',
+  targetTypes: ['task'],
   collections: [],
   inbound: [{ collection: 'tasks', type: 'task', field: 'depends' }],
   ids: null,
@@ -84,7 +86,7 @@ const downstream = (collection: string, holder: TypeDef, name: string): TraceGro
     key: `down:${collection}:${name}`,
     holderType: holder.name,
     field: name,
-    targetType: holder.name,
+    targetTypes: [holder.name],
     inbound: [{ collection, type: holder.name, field: name }],
   });
 const upstream = (name: string, extra: Partial<TraceGroup> = {}): TraceGroup =>
@@ -95,7 +97,7 @@ const children = (holder: TypeDef, collection: string): TraceGroup =>
     kind: 'children',
     holderType: holder.name,
     field: '',
-    targetType: holder.name,
+    targetTypes: [holder.name],
     inbound: [{ collection, type: holder.name, field: '' }],
   });
 
@@ -104,18 +106,28 @@ describe('what the actions of a group do', () => {
 
   it('finds the definitions of the group in the types, and nothing when a type cannot be read', () => {
     const single = downstream('tasks', task, 'requirement');
-    expect(definitionsOf(single, types)).toEqual({ holder: task, field: task.fields[0], target: task });
+    expect(definitionsOf(single, types)).toEqual({ holder: task, field: task.fields[0], target: task, targets: [task] });
     // 上级和子项没有字段；类型读不到的那几项是 null。
     expect(definitionsOf(children(requirement, 'requirements'), types)).toEqual({
       holder: requirement,
       field: null,
       target: requirement,
+      targets: [requirement],
     });
-    expect(definitionsOf({ ...single, holderType: 'gone', field: 'nope', targetType: 'gone' }, types)).toEqual({
+    expect(definitionsOf({ ...single, holderType: 'gone', field: 'nope', targetTypes: ['gone'] }, types)).toEqual({
       holder: null,
       field: null,
       target: null,
+      targets: [],
     });
+
+    // 指向好几个类型的组：读得到的类型都在，但没有“那一个”；读不到的略过。标题把几个类型连起来。
+    const both: TraceGroup = { ...single, targetTypes: ['requirement', 'task', 'gone'] };
+    expect(definitionsOf(both, types)).toEqual({ holder: task, field: task.fields[0], target: null, targets: [requirement, task] });
+    expect(typeLabelOf(definitionsOf(both, types), both, ' / ')).toBe('Requirement / Task');
+    // 类型都读不到时退回类型的名字。
+    const gone: TraceGroup = { ...single, targetTypes: ['gone'] };
+    expect(typeLabelOf(definitionsOf(gone, types), gone, ' / ')).toBe('gone');
   });
 
   it('opens a draft that points back at the document, in the collection the holder type lives in', () => {
@@ -129,14 +141,14 @@ describe('what the actions of a group do', () => {
     const list = downstream('testcases', testcase, 'covers');
     expect(draftTargetOf(list, definitionsOf(list, types), doc, collections)?.initial).toEqual({ covers: ['REQ-001'] });
     // 上游和相关自己这一头是按编号取的，走另一条路，不开草稿。
-    const up = upstream('project', { holderType: 'requirement', targetType: 'project' });
+    const up = upstream('project', { holderType: 'requirement', targetTypes: ['project'] });
     expect(draftTargetOf(up, definitionsOf(up, types), doc, collections)).toBeNull();
     const related = group({
       key: 'rel:conflict',
       side: 'related',
       holderType: 'requirement',
       field: 'conflict',
-      targetType: 'requirement',
+      targetTypes: ['requirement'],
       collections: ['requirements'],
       inbound: [{ collection: 'requirements', type: 'requirement', field: 'conflict' }],
       ids: [],
@@ -156,7 +168,7 @@ describe('what the actions of a group do', () => {
   });
 
   it('gives no draft when the holder type has several collections and the document is in none of them', () => {
-    const holder = type('holder', 'Holder', [field('requirement', { type: 'ref', of: 'requirement' })]);
+    const holder = type('holder', 'Holder', [field('requirement', { type: 'ref', of: ['requirement'] })]);
     const group = downstream('holders/a', holder, 'requirement');
     const defs = definitionsOf(group, [holder]);
     // 只有一个集合时建在它的根目录；有两个又分不清该建在哪个时不给。
@@ -211,7 +223,7 @@ describe('where "show in table" leads', () => {
   const doc = node({ id: 'T-0001', type: 'task' });
 
   it('carries the condition of a batch of numbers, or of the folder', () => {
-    const need = upstream('requirement', { holderType: 'task', targetType: 'requirement', ids: ['REQ-001'], collections: ['requirements'] });
+    const need = upstream('requirement', { holderType: 'task', targetTypes: ['requirement'], ids: ['REQ-001'], collections: ['requirements'] });
     expect(groupListState(need, doc, types, 'requirements')).toEqual({
       collection: 'requirements',
       q: '',
@@ -261,12 +273,29 @@ describe('where "show in table" leads', () => {
     expect(groupListState(several, doc, types, 'tasks')).toBeNull();
   });
 
+  it('gives no address into the table when the listed documents come from several types', () => {
+    const tables = [
+      { name: 'requirements', type: 'requirement', views: [{ view: 'table', id: 'list', name: 'List', columns: ['id'] }] },
+      { name: 'testcases', type: 'testcase', views: [{ view: 'table', id: 'list', name: 'List', columns: ['id'] }] },
+    ];
+    // 指向需求和测试用例两个类型的引用：条件带得出来，但只能进其中一个集合，其余的在那张表里看不见。
+    const wide = upstream('subject', {
+      ids: ['REQ-001', 'T-0001'],
+      targetTypes: ['requirement', 'testcase'],
+      collections: ['requirements', 'testcases'],
+    });
+    expect(tableHref(wide, doc, types, tables, 'en')).toBeUndefined();
+    // 只指向一个类型时照常落到它的集合。
+    const single = upstream('subject', { ids: ['REQ-001'], targetTypes: ['requirement'], collections: ['requirements'] });
+    expect(tableHref(single, doc, types, tables, 'en')).toContain('col=requirements');
+  });
+
   it('follows the end of a two-way relation that holds the documents, and gives up when both do', () => {
     const ticket = type('ticket', 'Ticket', [
-      field('relates', { type: 'ref', of: 'issue', label: 'Relates', trace: 'related' }),
+      field('relates', { type: 'ref', of: ['issue'], label: 'Relates', trace: 'related' }),
     ]);
     const issue = type('issue', 'Issue', [
-      field('tickets', { type: 'ref', of: 'ticket', label: 'Tickets', trace: 'related' }),
+      field('tickets', { type: 'ref', of: ['ticket'], label: 'Tickets', trace: 'related' }),
     ]);
     const both = [ticket, issue];
     const me = node({ id: 'T-0001', type: 'ticket', collection: 'tickets' });
@@ -277,7 +306,7 @@ describe('where "show in table" leads', () => {
         side: 'related',
         holderType: 'ticket',
         field: 'relates',
-        targetType: 'issue',
+        targetTypes: ['issue'],
         collections: ['issues'],
         inbound: [{ collection: 'issues', type: 'issue', field: 'tickets' }],
         ids: ['T-0009'],

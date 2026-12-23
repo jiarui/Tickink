@@ -348,15 +348,33 @@ Get-ChildItem -Recurse -Filter *.md | Where-Object { $_.FullName -notmatch '\\\.
     type: ref
     of: requirement
     trace: related        # 双向的：写一头就够，两头读到同一组
+  items:
+    type: refs
+    of: requirement
+    trace: affects        # 持有方作用于被指向方（问题报告指出需求的缺陷）：指向它的报告里还有没做完的
+  reviewed:
+    type: refs
+    of: requirement
+    independent: { by: reviewer, from: author }   # 评审人不该是被评审那一篇的作者：重合的篇数提醒人来看
 ```
 
-- `trace` 只能写在 `ref`/`refs` 字段上，取值是 `derive`、`depends`、`related` 三个；不写就是有向的关系，引用指向上游。
+- `trace` 只能写在 `ref`/`refs` 字段上，取值是 `derive`、`depends`、`related`、`affects` 四个；不写就是有向的关系，引用指向上游。
 - `done` 只能写在 `enum` 字段上，取值要在它的 `values` 里；空列表也是声明（没有取值算做完）。看板到现在不知道
   哪个取值算完成，这里同样不猜：没写 `done` 的只有各取值的分布，没有比例，也不判阻塞。
 - 两个写错了只是警告（`TYPE_FIELD_TRACE_INVALID`、`TYPE_ENUM_DONE_INVALID`），写错的那个当作没写，类型照常可用。
+- `independent` 也只能写在 `ref`/`refs` 字段上，`by` 是本类型的字符串或字符串列表字段，`from` 是被指向类型的。引擎在追溯里
+  数这一组里两个字段有一样值的篇数，组头上提醒；它只认字面，分不出两个人是不是同一个人，所以只提醒。写错了只是警告
+  （`TYPE_FIELD_INDEPENDENT_INVALID`），当作没写。
+- `of` 可以写一串类型名（`of: [requirement, design]`），表示指向其中任何一种。候选值是各类型的并集；追溯两头照常看得见，
+  但混着几个类型的那个组不给分布、不下判断；就地新建、上下文引用和相关关系的两头并组只认只指向一个类型的字段。
 
-组头上是关系的名字、篇数、第一个枚举字段的分布，以及轮得到它的判断：进展（“2/3 完成”）、未覆盖、阻塞，
-以及依赖成环（`trace: depends` 的上游里这一篇在环上时，列出环上的文档）。没挂来处还没有。
+组头上是关系的名字、篇数、第一个枚举字段的分布，以及轮得到它的判断：进展（“2/3 完成”）、未覆盖、阻塞、还没做完
+（`trace: affects` 的下游里有没到 `done` 的）、重合（声明了 `independent` 的组里有一样值的篇数），以及依赖成环
+（`trace: depends` 的上游里这一篇在环上时，列出环上的文档）。没挂来处还没有。
+
+“未覆盖”的徽章和矩阵顶上“未覆盖”的清单旁边都有“在表格中查看”：带着 `uncovered.<类型>.<字段>` 的条件落到集合的表格视图里，
+地址栏里带着它，刷新、分享都能回到同一页；筛选条的常驻行里它是一条能点掉的片。命令行 `tickink export <库>
+--relation <类型>.<字段> [--format csv] [--out <文件>]` 把这条关系写成一张表，给评审引用。
 
 依赖成环时 `tickink check` 也报：文档的问题打印完之后，对每个 `trace: depends` 的关系找一遍环，一个环一行警告
 `[DOC_REF_CYCLE]`，挂在环的入口那一篇上。只有环不算失败，退出码还是 0。整条关系也有接口：

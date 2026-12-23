@@ -4,6 +4,7 @@
 // 引用是“这篇属于哪里”，其余字段是这篇文档自己的属性，所以只有引用带。它不写成类型文件里的提示：
 // 带过去的只是草稿里的初值，保存之前看得见、改得掉，不像占位值那样直接写进文件。
 import type { FieldDef, FieldValue, TypeDef } from '../api/types';
+import { soleTargetOf } from './targets';
 
 // 新文档从哪篇文档带上下文：它的类型，和界面上当前的值（含还没存完的改动）。
 export interface ContextSource {
@@ -11,22 +12,23 @@ export interface ContextSource {
   fields: Record<string, FieldValue>;
 }
 
-// 能带过去的只有写了 of 的单个引用。引用列表是“这篇和哪些篇有关系”，不是归属；没写 of 的引用指向文档
-// 自己所在的集合，换个类型就对不上。
-function carries(field: FieldDef): boolean {
-  return field.type === 'ref' && field.of !== undefined;
+// 能带过去的只有写了 of、并且只指向一个类型的单个引用。引用列表是“这篇和哪些篇有关系”，不是归属；没写 of 的引用
+// 指向文档自己所在的集合，换个类型就对不上；指向好几个类型的分不清带过去算哪一种归属。
+function carriedTarget(field: FieldDef): string | undefined {
+  return field.type === 'ref' && field.of !== undefined ? soleTargetOf(field, '') : undefined;
 }
 
-// 上下文引用：目标类型的每个引用字段，源类型里有同名、同 of 的，并且填了值，就带过去。
+// 上下文引用：目标类型的每个引用字段，源类型里有同名、指向同一个类型的，并且填了值，就带过去。
 export function contextInitial(source: ContextSource, target: TypeDef | null): Record<string, FieldValue> {
   const out: Record<string, FieldValue> = {};
   const from = source.type;
   if (from === null || target === null) return out;
   for (const field of target.fields) {
+    const carried = carriedTarget(field);
     // 指向源类型自己的引用不带：parent 这类字段带过去，子项的上级就成了上级的上级。
-    if (!carries(field) || field.of === from.name) continue;
+    if (carried === undefined || carried === from.name) continue;
     const origin = from.fields.find((item) => item.name === field.name);
-    if (origin === undefined || !carries(origin) || origin.of !== field.of) continue;
+    if (origin === undefined || carriedTarget(origin) !== carried) continue;
     const value = source.fields[field.name];
     if (typeof value === 'string' && value.trim() !== '') out[field.name] = value;
   }

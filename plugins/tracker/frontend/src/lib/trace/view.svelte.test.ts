@@ -10,7 +10,7 @@ const groupsOf = (round: number, withRows: boolean): TraceGroup[] => {
     kind,
     holderType: 'task',
     field,
-    targetType: 'task',
+    targetTypes: ['task'],
     collections: ['tasks'],
     inbound: side === 'upstream' ? [] : [{ collection: 'tasks', type: 'task', field }],
     ids: side === 'upstream' ? [] : null,

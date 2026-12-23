@@ -22,15 +22,56 @@ export interface TraceNode {
 export interface GroupDefs {
   holder: TypeDef | null;
   field: FieldDef | null;
+  // 组里列的文档的类型，读得到的那些。引用字段的 of 可以写好几个，所以是一个列表。
+  targets: TypeDef[];
+  // 只指向一个类型时它是什么；指向好几个时是 null：分布、进展、就地新建这些要选定一个类型的事看它。
   target: TypeDef | null;
 }
 
 export function definitionsOf(group: TraceGroup, types: TypeDef[]): GroupDefs {
   const holder = types.find((item) => item.name === group.holderType) ?? null;
+  const targets = group.targetTypes.flatMap((name) => {
+    const found = types.find((item) => item.name === name);
+    return found === undefined ? [] : [found];
+  });
   return {
     holder,
     field: holder?.fields.find((item) => item.name === group.field) ?? null,
-    target: types.find((item) => item.name === group.targetType) ?? null,
+    targets,
+    target: group.targetTypes.length === 1 ? (targets[0] ?? null) : null,
+  };
+}
+
+// 组里列的文档的类型的名字，给组头的标题用：几个就用“、”连起来。类型读不到时退回类型的名字。
+export function typeLabelOf(defs: GroupDefs, group: TraceGroup, separator: string): string {
+  if (defs.targets.length > 0) return defs.targets.map((item) => item.label).join(separator);
+  return group.targetTypes.join(separator);
+}
+
+// “未覆盖”的清单条件：没有任何文档沿这条关系指向它。字段写的是关系“<类型>.<字段>”，条件落在被指向的那一头的
+// 集合里。矩阵顶上的清单和追溯面板里的“未覆盖”徽章都从这里进表格。
+export function uncoveredListState(
+  relation: { holder: { name: string }; field: { name: string } },
+  collection: string,
+): ListState {
+  return {
+    collection,
+    q: '',
+    tags: [],
+    conditions: [
+      {
+        field: `${relation.holder.name}.${relation.field.name}`,
+        values: [],
+        unset: false,
+        other: false,
+        from: '',
+        to: '',
+        uncovered: true,
+      },
+    ],
+    folder: undefined,
+    sort: [],
+    page: 1,
   };
 }
 

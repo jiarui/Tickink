@@ -10,8 +10,11 @@
 
 namespace tickink::host {
 
+// 不带 --seed 的 init 拷的那一套种子的名字。
+inline constexpr char kDefaultSeed[] = "default";
+
 // 一个呈现插件，也就是 exe 旁边 plugins/<名称>/ 的内容。宿主对它只做三件事：
-// 读 manifest.json，把 web/ 当静态文件提供，init 时拷贝 seed/。
+// 读 manifest.json，把 web/ 当静态文件提供，init 时拷贝种子。
 struct Plugin {
     std::string name;
     std::string version;
@@ -20,8 +23,13 @@ struct Plugin {
     std::vector<std::string> views;  // 清单里认领的视图类型名
     bool isDefault = false;
     std::filesystem::path dir;
-    std::filesystem::path web;   // web/
-    std::filesystem::path seed;  // 种子目录；没有种子时为空
+    std::filesystem::path web;  // web/
+    // 种子集：名字到目录，按名字排。清单里只写一个目录名时，它就是 default 那一套；没有种子的插件这里是空的。
+    // 一个呈现可以有好多套：同一种视图配不同的一组类型和集合，init 时按名字选一套。
+    std::vector<std::pair<std::string, std::filesystem::path>> seeds;
+
+    // 名字叫 set 的那一套的目录；没有这一套时是空路径。
+    std::filesystem::path seed(std::string_view set) const;
 };
 
 struct PluginSet {

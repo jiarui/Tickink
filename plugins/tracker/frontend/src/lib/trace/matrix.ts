@@ -3,10 +3,11 @@
 // 格子是什么色调。判断只沿类型文件里声明过的关系下，同追溯面板。不认识 Svelte 和消息表。
 import type { Collection, DocSummary, FieldDef, TraceGroup, TypeDef } from '../api/types';
 import { collectionsOfType } from '../refs/titles';
+import { soleTargetOf, targetsOf } from '../refs/targets';
 import type { BoardTone, MatrixView } from '../views/config';
 import { relationNamed, type RelationDef, type RelationIndex } from './graph';
 import { tableViewHref, tableHref } from './head';
-import type { TraceNode } from './relations';
+import { uncoveredListState, type TraceNode } from './relations';
 
 // 最多画这么多列，多出来的并成一列。
 export const columnLimit = 100;
@@ -15,7 +16,11 @@ export const columnLimit = 100;
 export interface MatrixLink {
   holder: TypeDef;
   field: FieldDef;
-  target: TypeDef;
+  // 关系指向的各个类型，都读得到才有这条链接。
+  targets: TypeDef[];
+  // 只指向一个类型时它是谁。行是持有方时列就是它，所以那时一定有；行是被指向的一头而关系指向好几个类型时是 null，
+  // 列是持有方，用不上它。
+  target: TypeDef | null;
   // 行是写关系的这一头（集合的类型就是持有方）：格子和行是同一篇文档。否则行是被指向的一头，格子和列是同一篇。
   // 自指的关系两头都是集合的类型，行按持有方算。
   rowsHold: boolean;
@@ -26,29 +31,40 @@ export interface MatrixLink {
   relations: RelationDef[];
 }
 
-// 关系所在的类型里，指向那个类型的相关字段有几个。
+// 关系所在的类型里，只指向那个类型的相关字段有几个。指向好几个类型的不算：分不清它指回来的是哪个。
 function relatedCount(holder: TypeDef, target: string): number {
   return holder.fields.filter(
     (field) =>
-      (field.type === 'ref' || field.type === 'refs') && field.trace === 'related' && (field.of ?? holder.name) === target,
+      (field.type === 'ref' || field.type === 'refs') &&
+      field.trace === 'related' &&
+      soleTargetOf(field, holder.name) === target,
   ).length;
 }
 
-// 视图配置里的那条关系。类型读不到时是 null。
+// 视图配置里的那条关系。类型读不到、行所在的类型不在关系的两头时是 null。
 // 相关的关系两头都读：对面那一头写了相关字段指回来的，并进来。两头都写了只算一条：这边指向那个类型的相关字段
 // 恰好一个时才并；多于一个就分不清该并给谁，不并。并法同单篇追溯。
 export function linkOf(view: MatrixView, rowType: TypeDef | null, types: TypeDef[]): MatrixLink | null {
   const holder = types.find((item) => item.name === view.link.holder) ?? null;
   if (rowType === null || holder === null) return null;
   const field = holder.fields.find((item) => item.name === view.link.field);
-  const target = types.find((item) => item.name === (field?.of ?? holder.name)) ?? null;
   const own = relationNamed(`${holder.name}.${view.link.field}`, types);
-  if (field === undefined || target === null || own === undefined) return null;
+  if (field === undefined || own === undefined) return null;
+  const targets = targetsOf(field, holder.name).map((name) => types.find((item) => item.name === name) ?? null);
+  // 关系指向的类型读不到，或者行所在的类型不在两头：画不成。
+  if (targets.some((target) => target === null)) return null;
+  const rowsHold = rowType.name === holder.name;
+  if (!rowsHold && rowType.name !== holder.name && !own.targets.includes(rowType.name)) return null;
+  // 只指向一个类型时它是谁。
+  const target = targets.length === 1 ? (targets[0] ?? null) : null;
+  // 行是持有方时列是被指向的类型：不止一个就画不成，列的类型得只有一个。
+  if (rowsHold && target === null) return null;
 
   const relations: RelationDef[] = [own];
-  if (field.trace === 'related' && target.name !== holder.name && relatedCount(holder, target.name) === 1) {
+  // 两头都写了的相关才并；指向好几个类型的不并，同 relatedCount。
+  if (field.trace === 'related' && target !== null && target.name !== holder.name && relatedCount(holder, target.name) === 1) {
     for (const counterpart of target.fields) {
-      if (counterpart.trace !== 'related' || (counterpart.of ?? target.name) !== holder.name) continue;
+      if (counterpart.trace !== 'related' || soleTargetOf(counterpart, target.name) !== holder.name) continue;
       const def = relationNamed(`${target.name}.${counterpart.name}`, types);
       if (def !== undefined) relations.push(def);
     }
@@ -56,8 +72,9 @@ export function linkOf(view: MatrixView, rowType: TypeDef | null, types: TypeDef
   return {
     holder,
     field,
+    targets: targets.filter((item): item is TypeDef => item !== null),
     target,
-    rowsHold: rowType.name === holder.name,
+    rowsHold,
     status: holder.fields.find((item) => item.name === view.status),
     colors: view.colors,
     relations,
@@ -116,23 +133,23 @@ export function buildMatrix(
   collections: Pick<Collection, 'name' | 'type'>[],
 ): MatrixModel {
   // 一行的格子。行是持有方时读它指向的，是被指向的一头时读指向它的。自指的相关两头都是它，两头都读；
-  // 自指的有向关系（依赖）只读持有方这一头，行里列出它指向的。
+  // 自指的有向关系（依赖）只读持有方这一头，行里列出它指向的。关系指向好几个类型时，行所在的类型得在它们里面。
   const cellsOf = (doc: DocSummary): Map<string, string[]> => {
     const cells = new Map<string, string[]>();
     link.relations.forEach((def, at) => {
       const index = indexes[at];
-      const readsTarget = def.holder !== def.target || def.trace === 'related';
+      const readsTarget = def.trace === 'related' || def.holder !== doc.type;
       if (def.holder === doc.type) {
         for (const column of index.byHolder.get(doc.id) ?? []) push(cells, column, doc.id);
       }
-      if (readsTarget && def.target === doc.type) {
+      if (readsTarget && def.targets.includes(doc.type)) {
         for (const holder of index.byTarget.get(doc.id) ?? []) push(cells, holder, holder);
       }
     });
     return cells;
   };
-  // 列是哪一头：行是持有方，列就是被指向的；反过来也是。
-  const columnType = link.rowsHold ? link.target.name : link.holder.name;
+  // 列是哪一头：行是持有方，列就是被指向的（那时关系只指向一个类型）；反过来就是持有方。
+  const columnType = link.rowsHold ? (link.target?.name ?? link.holder.name) : link.holder.name;
   // 一列在全库里有几篇连着它：本页的格子数一样多时，多的排前面。自指的关系两头都是列的类型，数它指向的。
   const totalOf = (id: string): number =>
     link.relations.reduce((sum, def, at) => {
@@ -182,37 +199,42 @@ export function buildMatrix(
   // 并成一列的格子上“在表格中查看”的组：行是持有方时是上游（按编号，ids 在调用时按行填），列是被指向的那一头时
   // 是下游（按条件，落在持有方的各个集合里）。
   const holderCollections = collectionsOfType(collections, link.holder.name);
-  const mergedGroup: TraceGroup = link.rowsHold
-    ? {
-        key: 'matrix',
-        side: 'upstream',
-        kind: 'field',
-        holderType: link.holder.name,
-        field: link.field.name,
-        targetType: link.target.name,
-        collections: collectionsOfType(collections, link.target.name),
-        inbound: [],
-        ids: [],
-        total: 0,
-        items: [],
-        distribution: null,
-        missing: [],
-      }
-    : {
-        key: 'matrix',
-        side: 'downstream',
-        kind: 'field',
-        holderType: link.holder.name,
-        field: link.field.name,
-        targetType: link.holder.name,
-        collections: [],
-        inbound: holderCollections.map((name) => ({ collection: name, type: link.holder.name, field: link.field.name })),
-        ids: null,
-        total: 0,
-        items: [],
-        distribution: null,
-        missing: [],
-      };
+  const mergedGroup: TraceGroup =
+    link.rowsHold && link.target !== null
+      ? {
+          key: 'matrix',
+          side: 'upstream',
+          kind: 'field',
+          holderType: link.holder.name,
+          field: link.field.name,
+          targetTypes: [link.target.name],
+          collections: collectionsOfType(collections, link.target.name),
+          inbound: [],
+          ids: [],
+          total: 0,
+          items: [],
+          distribution: null,
+          missing: [],
+        }
+      : {
+          key: 'matrix',
+          side: 'downstream',
+          kind: 'field',
+          holderType: link.holder.name,
+          field: link.field.name,
+          targetTypes: [link.holder.name],
+          collections: [],
+          inbound: holderCollections.map((name) => ({
+            collection: name,
+            type: link.holder.name,
+            field: link.field.name,
+          })),
+          ids: null,
+          total: 0,
+          items: [],
+          distribution: null,
+          missing: [],
+        };
 
   return {
     rows,
@@ -260,6 +282,19 @@ export function unlinkedHref(
     page: 1,
   });
   return tableViewHref(collections, collectionsOfType(collections, link.holder.name), link.holder, types, lang, state);
+}
+
+// 矩阵顶上“未覆盖”的清单在表格里看：行所在的类型的集合里第一个有表格视图的，带上“没有被指向”的条件。
+// 关系指向好几个类型时清单是合在一起的，表格却是一个集合的，所以按行的类型落，不按关系的目标。
+export function uncoveredHref(
+  link: MatrixLink,
+  rowType: TypeDef,
+  types: TypeDef[],
+  collections: Pick<Collection, 'name' | 'type' | 'views'>[],
+  lang: string,
+): string | undefined {
+  const state = (collection: string) => uncoveredListState(link, collection);
+  return tableViewHref(collections, collectionsOfType(collections, rowType.name), rowType, types, lang, state);
 }
 
 // 格子的色调。none 是没有值：空心的小方块，不是一个色调。

@@ -164,11 +164,15 @@ TEST_CASE("system keys cannot be declared as fields") {
     REQUIRE(find(type.issues, issue_code::kTypeFieldNameInvalid) != nullptr);
 }
 
-TEST_CASE("'of' says which type a reference points at, and is checked against the other types") {
+TEST_CASE("'of' says which types a reference points at, and is checked against the other types") {
     const FieldDef reference = field("{ type: ref, of: milestone }").fields[0];
-    CHECK(reference.of == std::optional<std::string>("milestone"));
+    CHECK(reference.of == std::vector<std::string>{"milestone"});
     CHECK(reference.ofLine == 2);
-    CHECK_FALSE(field("{ type: ref }").fields[0].of.has_value());
+    // 写一个类型名也行，读成一项；写好几个就是列表，顺序照文件里的。
+    CHECK(field("{ type: refs, of: [task, milestone] }").fields[0].of == std::vector<std::string>{"task", "milestone"});
+    CHECK(field("{ type: refs, of: [] }").fields[0].of == std::vector<std::string>{""});
+    CHECK(field("{ type: ref, of: { task: milestone } }").fields[0].of == std::vector<std::string>{""});
+    CHECK(field("{ type: ref }").fields[0].of.empty());
 
     // 只读一个类型文件时判不了对错：指向的类型在不在，要到全库的类型都读齐才知道。
     CHECK(field("{ type: string, of: milestone }").issues.empty());
@@ -181,7 +185,10 @@ TEST_CASE("'of' says which type a reference points at, and is checked against th
               "  depends: { type: refs, of: task }\n"        // 3
               "  owner: { type: string, of: task }\n"        // 4
               "  parent: { type: ref, of: nope }\n"          // 5
-              "  other: { type: ref, of: [a] }\n");          // 6
+              "  other: { type: ref, of: [task, nope] }\n"   // 6
+              "  mixed: { type: refs, of: [task, 3-Cats] }\n"  // 7
+              "  empty: { type: ref, of: [] }\n"             // 8
+              "  both: { type: refs, of: [task, milestone] }\n");  // 9
     dir.write("tasks/collection.yaml", test::kTasksCollection);
     Library library(dir.path);
 
@@ -189,7 +196,8 @@ TEST_CASE("'of' says which type a reference points at, and is checked against th
     REQUIRE(task.has_value());
     // 只是警告：它只影响界面上的补全，类型照常可用。
     CHECK(task->valid());
-    CHECK(task->field("milestone")->of == std::optional<std::string>("milestone"));
+    CHECK(task->field("milestone")->of == std::vector<std::string>{"milestone"});
+    CHECK(task->field("both")->of == std::vector<std::string>{"task", "milestone"});
 
     const auto param = [](const Issue& issue, std::string_view key) {
         for (const auto& [name, value] : issue.params) {
@@ -214,19 +222,31 @@ TEST_CASE("'of' says which type a reference points at, and is checked against th
     REQUIRE(parent != nullptr);
     CHECK(param(*parent, "of") == "nope");
 
-    const Issue* other = warning("other");  // 不是类型名
+    // 列表里有一个不对，整份 of 当作没写；问题上带着整份写法。
+    const Issue* other = warning("other");
     REQUIRE(other != nullptr);
-    CHECK(other->line == 6);
+    CHECK(param(*other, "of") == "task, nope");
+    CHECK(other->detail == "'of' names a type that does not exist: nope");
+
+    const Issue* mixed = warning("mixed");  // 其中一个不是类型名
+    REQUIRE(mixed != nullptr);
+    CHECK(param(*mixed, "of") == "task, 3-Cats");
+    CHECK(mixed->line == 7);
+
+    const Issue* empty = warning("empty");  // 空列表等于没写对
+    REQUIRE(empty != nullptr);
+    CHECK(empty->detail == "'of' must be a list of type names");
 
     CHECK(warning("milestone") == nullptr);
     CHECK(warning("depends") == nullptr);
+    CHECK(warning("both") == nullptr);
 
     // 警告也进配置问题的汇总，tickink check 和设置页靠它。
     std::size_t reported = 0;
     for (const Issue& issue : library.info(true).issues) {
         if (issue.code == issue_code::kTypeFieldOfInvalid) ++reported;
     }
-    CHECK(reported == 3);
+    CHECK(reported == 5);
 }
 
 TEST_CASE("declared sections are single-line titles, and bad ones only warn") {
@@ -359,9 +379,11 @@ TEST_CASE("'trace' says what kind of relation a reference is, and bad ones only 
     CHECK(traceOf("{ type: ref, trace: derive }") == std::optional<Trace>(Trace::Derive));
     CHECK(traceOf("{ type: refs, trace: depends }") == std::optional<Trace>(Trace::Depends));
     CHECK(traceOf("{ type: ref, trace: related }") == std::optional<Trace>(Trace::Related));
+    CHECK(traceOf("{ type: refs, trace: affects }") == std::optional<Trace>(Trace::Affects));
     CHECK(traceOf("{ type: ref }") == std::nullopt);
     CHECK(traceOf("{ type: ref, trace: ~ }") == std::nullopt);  // 没写值等于没写
     CHECK(traceName(Trace::Related) == "related");
+    CHECK(traceName(Trace::Affects) == "affects");
 
     struct Case {
         const char* name;
@@ -467,6 +489,89 @@ TEST_CASE("'done' lists the enum values that count as finished, and bad ones onl
         if (issue.code == issue_code::kTypeEnumDoneInvalid) ++reported;
     }
     CHECK(reported == 1);
+}
+
+TEST_CASE("'independent' names the two fields whose values should not overlap, and bad ones only warn") {
+    const FieldDef reviewed = field("{ type: refs, independent: { by: reviewer, from: author } }").fields[0];
+    REQUIRE(reviewed.independent.has_value());
+    CHECK(reviewed.independent->by == "reviewer");
+    CHECK(reviewed.independent->from == "author");
+    CHECK(reviewed.independentLine == 2);
+    CHECK_FALSE(field("{ type: ref }").fields[0].independent.has_value());
+
+    // 形状不对的，单个类型文件里就判得了。
+    struct Case {
+        const char* name;
+        const char* definition;
+    };
+    const Case cases[] = {
+        {"not a mapping", "{ type: ref, independent: reviewer }"},
+        {"by is missing", "{ type: ref, independent: { from: author } }"},
+        {"from is not a field name", "{ type: ref, independent: { by: reviewer, from: [author] } }"},
+        {"on a string field", "{ type: string, independent: { by: reviewer, from: author } }"},
+    };
+    for (const Case& item : cases) {
+        INFO(item.name);
+        const TypeDef bad = field(item.definition);
+        REQUIRE(bad.issues.size() == 1);
+        CHECK(bad.issues[0].code == issue_code::kTypeFieldIndependentInvalid);
+        CHECK(bad.issues[0].severity == Issue::Severity::Warning);
+        // 只是警告：类型照常可用，写错的声明当作没写。
+        CHECK(bad.valid());
+        CHECK_FALSE(bad.fields[0].independent.has_value());
+    }
+
+    // 两个字段名是不是真的字段，要到所有类型读齐了才判得准：by 是本类型的，from 是被指向的那个类型的。
+    test::TempDir dir;
+    dir.write("types/item.yaml", "fields:\n  author: { type: strings }\n  size: { type: number }\n");
+    dir.write("types/review.yaml",
+              "fields:\n"                                                                            // 1
+              "  reviewer: { type: strings }\n"                                                      // 2
+              "  ok: { type: refs, of: item, independent: { by: reviewer, from: author } }\n"        // 3
+              "  no_by: { type: refs, of: item, independent: { by: checker, from: author } }\n"       // 4
+              "  no_from: { type: refs, of: item, independent: { by: reviewer, from: owner } }\n"     // 5
+              "  not_text: { type: refs, of: item, independent: { by: reviewer, from: size } }\n"     // 6
+              "  no_of: { type: refs, independent: { by: reviewer, from: reviewer } }\n"              // 7
+              "  bad_of: { type: refs, of: nope, independent: { by: checker, from: author } }\n");    // 8
+    Library library(dir.path);
+    const std::optional<TypeDef> review = library.type("review", true);
+    REQUIRE(review.has_value());
+    CHECK(review->valid());
+    REQUIRE(review->field("ok")->independent.has_value());
+    CHECK(review->field("ok")->independent->from == "author");
+
+    const auto param = [](const Issue& issue, std::string_view key) {
+        for (const auto& [name, value] : issue.params) {
+            if (name == key) return value;
+        }
+        return std::string();
+    };
+    std::vector<const Issue*> warnings;
+    for (const Issue& issue : review->issues) {
+        if (issue.code == issue_code::kTypeFieldIndependentInvalid) warnings.push_back(&issue);
+    }
+    REQUIRE(warnings.size() == 3);
+    // 每条说清是哪一个名字不对。
+    CHECK(param(*warnings[0], "field") == "no_by");
+    CHECK(param(*warnings[0], "independent") == "checker");
+    CHECK(param(*warnings[1], "field") == "no_from");
+    CHECK(param(*warnings[1], "independent") == "owner");
+    CHECK(param(*warnings[2], "field") == "not_text");
+    CHECK(param(*warnings[2], "independent") == "size");
+    CHECK(warnings[0]->line > 0);
+    // 没写 of 的引用指向自己的类型：from 在本类型里找得住，是声明。
+    CHECK(review->field("no_of")->independent.has_value());
+    // of 指向的类型不存在时上面已经为 of 报过，这里不再报一遍。
+    for (const Issue& issue : review->issues) {
+        if (param(issue, "field") == "bad_of") CHECK(issue.code == issue_code::kTypeFieldOfInvalid);
+    }
+
+    // 警告也进配置问题的汇总，tickink check 和设置页靠它。
+    std::size_t reported = 0;
+    for (const Issue& issue : library.info(true).issues) {
+        if (issue.code == issue_code::kTypeFieldIndependentInvalid) ++reported;
+    }
+    CHECK(reported == 3);
 }
 
 TEST_CASE("attachment directories are validated") {

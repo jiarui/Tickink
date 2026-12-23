@@ -22,7 +22,7 @@ const group = (key: string, extra: Partial<TraceGroup> = {}): TraceGroup => ({
   kind: key.endsWith('@children') ? 'children' : key.endsWith('@parent') ? 'parent' : 'field',
   holderType: 'task',
   field: '',
-  targetType: 'task',
+  targetTypes: ['task'],
   collections: ['tasks'],
   inbound: [],
   ids: key.startsWith('up:') ? [] : null,

@@ -13,8 +13,9 @@ export interface Issue {
 export type FieldType = 'string' | 'strings' | 'number' | 'boolean' | 'date' | 'datetime' | 'enum' | 'ref' | 'refs';
 
 // 追溯里一条关系算哪一种：derive 是持有方落实被指向方（任务实现需求），depends 是持有方等被指向方
-// （任务依赖任务），related 是双向的、不分上下游（需求互相冲突）。
-export type TraceKind = 'derive' | 'depends' | 'related';
+// （任务依赖任务），related 是双向的、不分上下游（需求互相冲突），affects 是持有方作用于被指向方
+// （问题报告指出需求的缺陷）。
+export type TraceKind = 'derive' | 'depends' | 'related' | 'affects';
 
 export interface FieldDef {
   name: string;
@@ -25,8 +26,9 @@ export interface FieldDef {
   values?: string[];
   labels?: Record<string, string>;
   managed?: 'created' | 'updated';
-  // ref / refs 指向的类型。选值时从这个类型的各个集合里找候选。
-  of?: string;
+  // ref / refs 指向的类型，可以有好几个（文件里只写一个时也读成一项）。选值时从这些类型的各个集合里找候选。
+  // 没写时没有这一项：只在文档自己所在的集合里找。
+  of?: string[];
   // 新建的三个提示，写在类型文件的字段上。引擎只校验形状，怎么用在这里定；没读到就是不问、不占位、不聚焦。
   // 新建的表单里问这个字段。
   ask?: boolean;
@@ -34,11 +36,14 @@ export interface FieldDef {
   placeholder?: string;
   // 直接新建之后焦点落在这一栏并全选。一个类型里最多一个字段有它。
   focus?: boolean;
-  // 追溯的两个声明。没读到就是不下判断：看得见关系不需要声明。
+  // 追溯的三个声明。没读到就是不下判断：看得见关系不需要声明。
   // ref / refs 上：这条关系在追溯里算哪一种。不写就是有向的关系，引用指向上游。
   trace?: TraceKind;
-  // enum 上：哪些取值算做完。进展和阻塞只认它；空列表也是声明，没有取值算做完。
+  // enum 上：哪些取值算做完。进展、阻塞和还没做完只认它；空列表也是声明，没有取值算做完。
   done?: string[];
+  // ref / refs 上：持有方的 by 字段和被指向方的 from 字段不该有一样的值（评审人不该是作者）。
+  // 引擎分不出两个人是不是同一个人，只在追溯里数重合的篇数，提醒人来看。
+  independent?: { by: string; from: string };
 }
 
 export interface TypeDef {
@@ -175,8 +180,9 @@ export interface TraceGroup {
   // 关系写在哪个类型的哪个字段上；上级和子项的字段是空串。
   holderType: string;
   field: string;
-  // 列的文档的类型：分布、进展、阻塞看它。
-  targetType: string;
+  // 列的文档的类型：分布、进展、阻塞看它。引用字段的 of 可以写好几个类型，所以是一个列表；不止一个时列的文档
+  // 类型混杂，没有“第一个枚举字段”可言，引擎不给分布、界面不下判断。入向的组列的都是持有方，只有一个。
+  targetTypes: string[];
   // 按编号取时，编号到哪些集合里找。
   collections: string[];
   // 按条件取：下游、子项和相关的对面那一头。相关的两头都写了时，ids 和 inbound 同时有。
@@ -193,6 +199,8 @@ export interface TraceGroup {
   missing: string[];
   // trace: depends 的上游：这一篇在环上时才有。
   cycle?: TraceCycle;
+  // 字段声明了 independent 时才有：这一组里两头的字段有一样值的篇数。没有这一项就是不判。
+  overlap?: number;
 }
 
 export interface DocumentTrace {
@@ -218,7 +226,8 @@ export interface RelationTrace {
     // refs 是列表，ref 是单个。
     list: boolean;
     // 指向哪个类型：写了 of 是它，没写是它自己的类型。
-    targetType: string;
+    // 指向哪些类型：写了 of 是它们，没写是关系自己的类型。
+    targetTypes: string[];
     trace?: TraceKind;
   };
   // 按被指向的文档分组、排序。

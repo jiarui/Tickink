@@ -22,11 +22,20 @@ std::optional<FieldType> parseFieldType(std::string_view name);
 enum class Managed : std::uint8_t { None, Created, Updated };
 
 // 引用字段在追溯里算哪一种关系。不写就是有向的关系：引用指向上游。
-// 持有方落实被指向方（任务实现需求）、持有方等被指向方（任务依赖任务）、双向不分上下游（需求互相冲突）。
-enum class Trace : std::uint8_t { Derive, Depends, Related };
+// 持有方落实被指向方（任务实现需求）、持有方等被指向方（任务依赖任务）、双向不分上下游（需求互相冲突）、
+// 持有方作用于被指向方（问题报告指出需求的缺陷）。最后这种的分组和不写 trace 的有向关系一样，差别只在下判断：
+// 被指向的那一篇要看得到“指向它的里面还有没做完的”。
+enum class Trace : std::uint8_t { Derive, Depends, Related, Affects };
 
 std::string_view traceName(Trace trace);
 std::optional<Trace> parseTrace(std::string_view name);
+
+// 引用字段上的独立性声明：持有方的 by 字段不该和被指向方的 from 字段有一样的值，比如评审人不该是作者。
+// 引擎分不出两个人是不是同一个人，只在追溯里数重合的篇数，提醒人来看。
+struct Independence {
+    std::string by;
+    std::string from;
+};
 
 struct FieldDef {
     std::string name;
@@ -37,8 +46,9 @@ struct FieldDef {
     std::vector<std::pair<std::string, LocalizedText>> labels;  // enum 取值 → 显示名
     std::optional<LocalizedText> label;
     Managed managed = Managed::None;
-    // ref / refs 指向的类型。不写时，界面上的补全只在文档自己所在的集合里找。
-    std::optional<std::string> of;
+    // ref / refs 指向的类型，可以有好几个（空的是没写）。没写时，界面上的补全只在文档自己所在的集合里找，
+    // 追溯也只认它。只写一个类型时文件里可以不写成列表。
+    std::vector<std::string> of;
     int ofLine = 0;  // 'of' 所在的行，从 1 数；报问题用
     // 新建时的三个提示。引擎自己不读它们，只校验、按界面语言送到接口上；怎么用由界面决定，
     // 所以写错了只是警告，不让类型失效。
@@ -52,6 +62,10 @@ struct FieldDef {
     std::optional<Trace> trace;
     // 写在 enum 上：哪些取值算做完。空列表也是声明（没有取值算做完），所以用 optional 区分没写。
     std::optional<std::vector<std::string>> done;
+    // 写在 ref / refs 上：持有方的哪个字段和被指向方的哪个字段不该有一样的值。同 trace 和 done，引擎只校验
+    // 它的形状、按原样送到接口上；重合的篇数是追溯读的时候现算的。
+    std::optional<Independence> independent;
+    int independentLine = 0;  // 'independent' 所在的行，从 1 数；报问题用
 
     // 显示名。回退顺序：当前语言、英文、字段名。
     std::string labelFor(std::string_view lang) const;

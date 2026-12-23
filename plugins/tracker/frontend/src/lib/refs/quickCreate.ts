@@ -27,8 +27,14 @@ export function quickCreateTarget(
   collections: Pick<Collection, 'name' | 'type'>[],
 ): QuickTarget | null {
   if (field.type !== 'ref') return null;
-  const type = field.of === undefined ? doc.type : types.find((item) => item.name === field.of);
-  if (type === undefined) return null;
+  // 指向好几个类型的分不清该建成哪一个：不给“新建…”。
+  const type =
+    field.of === undefined
+      ? doc.type
+      : field.of.length === 1
+        ? (types.find((item) => item.name === field.of?.[0]) ?? null)
+        : null;
+  if (type === null) return null;
   const names = collectionsOfType(collections, type.name);
   const same = names.includes(doc.collection);
   // 好几个集合都是这个类型、当前集合又不在其中时，分不清该建在哪个：不到那个集合的页面上去建，就不给。

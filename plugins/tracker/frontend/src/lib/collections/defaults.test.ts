@@ -27,7 +27,7 @@ const task: TypeDef = {
     field('state', { type: 'enum', values: ['todo', 'done'] }),
     field('priority', { type: 'enum', values: ['low', 'high'] }),
     field('due', { type: 'date' }),
-    field('milestone', { type: 'ref', of: 'milestone' }),
+    field('milestone', { type: 'ref', of: ['milestone'] }),
     field('assignee', { type: 'strings' }),
     field('created', { type: 'datetime', managed: 'created' }),
   ],

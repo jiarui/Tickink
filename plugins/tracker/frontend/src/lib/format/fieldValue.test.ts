@@ -10,8 +10,8 @@ const type: TypeDef = {
   fields: [
     { name: 'title', type: 'string', required: true, label: 'Title' },
     { name: 'state', type: 'enum', required: false, label: 'State', values: ['todo'], labels: { todo: 'To do' } },
-    { name: 'milestone', type: 'ref', required: false, label: 'Milestone', of: 'milestone' },
-    { name: 'depends', type: 'refs', required: false, label: 'Depends', of: 'task' },
+    { name: 'milestone', type: 'ref', required: false, label: 'Milestone', of: ['milestone'] },
+    { name: 'depends', type: 'refs', required: false, label: 'Depends', of: ['task'] },
     { name: 'assignee', type: 'strings', required: false, label: 'Assignee' },
   ],
 };

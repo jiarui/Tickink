@@ -1,14 +1,15 @@
 // 矩阵视图的关系索引。整条关系（GET /api/trace）一条关系一个请求，这里把一份响应排成查得动的表。
 // 纯逻辑，不认识 Svelte 和消息表。
 import type { FieldDef, FieldFacet, RelationTrace, TraceCycle, TraceKind, TypeDef } from '../api/types';
+import { targetsOf } from '../refs/targets';
 
 export interface RelationDef {
   // 请求里 relation 的写法：“类型.字段”。
   key: string;
   holder: string;
   field: string;
-  // 指向哪个类型：写了 of 是它，没写是字段所在的类型。
-  target: string;
+  // 指向哪些类型：写了 of 是它们，没写是字段所在的类型。
+  targets: string[];
   list: boolean;
   trace?: TraceKind;
 }
@@ -23,17 +24,12 @@ function isRef(field: FieldDef): boolean {
   return field.type === 'ref' || field.type === 'refs';
 }
 
-// 引用字段指向哪个类型：写了 of 是它，没写的是字段所在的类型。
-function targetOf(holder: TypeDef, field: FieldDef): string {
-  return field.of ?? holder.name;
-}
-
 function defOf(holder: TypeDef, field: FieldDef): RelationDef {
   const def: RelationDef = {
     key: `${holder.name}.${field.name}`,
     holder: holder.name,
     field: field.name,
-    target: targetOf(holder, field),
+    targets: targetsOf(field, holder.name),
     list: field.type === 'refs',
   };
     if (field.trace !== undefined) def.trace = field.trace;
