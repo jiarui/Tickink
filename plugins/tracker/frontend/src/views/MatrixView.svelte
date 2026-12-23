@@ -66,7 +66,7 @@
   const graph = createTraceGraph(fetchRelation, (ids, force, signal) =>
     fetchTraceRows(ids, force, signal, view.status === '' ? undefined : view.status),
   );
-  // 点开的那一个数：未覆盖、没挂来处、断链。一次只开一个。
+  // 点开的那一个数：未覆盖、无来源、断链。一次只开一个。
   let opened = $state<'uncovered' | 'unlinked' | 'broken' | null>(null);
   // 清单一次最多列这么多篇，多出来的写明还有多少。
   const listLimit = 50;
@@ -428,6 +428,7 @@
                     class:tone-warn={tone === 'warn'}
                     class:tone-danger={tone === 'danger'}
                     class:tone-neutral={tone === 'neutral'}
+                    class:tone-dropped={tone === 'dropped'}
                     tabindex="-1"
                     href={docHref(holder)}
                     title={cellText(holder, row)}

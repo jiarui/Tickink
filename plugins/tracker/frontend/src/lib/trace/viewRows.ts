@@ -2,7 +2,7 @@
 // 组由引擎算好，这里只决定哪些行画出来、哪些节点的组还要取。和树形视图、追溯面板同一个做法：组件只管画行，
 // 不递归。纯逻辑，不认识 Svelte 和消息表。
 import type { DocSummary, TraceGroup, TraceRow, TypeDef } from '../api/types';
-import { blockedOf, cycleOf, isUncovered } from './judgments';
+import { blockedOf, cycleOf, isUncovered, isUnsourced, stateOfFields } from './judgments';
 import { definitionsOf, type TraceNode } from './relations';
 
 // 一个节点的组。只有组头时 full 是 false：篇数、分布和找不到的编号都在，行没有，够判断能不能展开。
@@ -59,13 +59,16 @@ export function viewRows(model: ViewModel): ViewRows {
   const wantedHeads = new Set<string>();
   const wantedFull = new Set<string>();
 
-  // 这一组值不值得画：有文档、有找不到的编号，或者带着判断（未覆盖、阻塞、依赖成环）。
+  // 这一组值不值得画：有文档、有找不到的编号，或者带着判断（未覆盖、无来源、阻塞、依赖成环）。
   // 空的组不画：视图里每一行都列全了空的组，一路展开下去全是噪音。
   const shows = (group: TraceGroup): boolean => {
     if (group.total > 0 || group.missing.length > 0) return true;
     const defs = definitionsOf(group, model.types);
     return (
-      isUncovered(group, defs.field) || (blockedOf(group, defs.field, defs.target) ?? 0) > 0 || cycleOf(group, defs.field) !== undefined
+      isUncovered(group, defs.field) ||
+      isUnsourced(group, defs.field) ||
+      (blockedOf(group, defs.field, defs.target) ?? 0) > 0 ||
+      cycleOf(group, defs.field) !== undefined
     );
   };
   // 一个节点底下有没有可画的。组头还没取到时先当有：展开的箭头先画着，取到了再说。组没取到的也当有：
@@ -117,7 +120,14 @@ export function viewRows(model: ViewModel): ViewRows {
 
   for (const doc of model.roots) {
     wantedHeads.add(doc.id);
-    const node: TraceNode = { id: doc.id, type: doc.type, collection: doc.collection, folder: doc.folder };
+    // 根行的状态从手里的字段算：作废的一篇，它的组头上不再给它下判断。展开出来的行由引擎送状态。
+    const node: TraceNode = {
+      id: doc.id,
+      type: doc.type,
+      collection: doc.collection,
+      folder: doc.folder,
+      state: stateOfFields(model.types.find((item) => item.name === doc.type) ?? null, doc.fields),
+    };
     const canOpen = expandable(node.id);
     const expanded = canOpen && model.isOpen(doc.id);
     rows.push({ kind: 'root', key: doc.id, doc, expandable: canOpen, expanded });

@@ -11,11 +11,14 @@ import { childFolderOf, type Numbering } from '../tree/tree';
 export type LibraryShape = Pick<Collection, 'name' | 'type'> & Numbering;
 
 // 面板上的一个节点：正在打开的那一篇，或者展开出来的紧凑的行。操作只认这几样。
+// state 是这一篇在第一个枚举字段上的值：作废的判断看它，这一篇作废了组头上就不再给它下判断。
+// 引擎送的行里有它（TraceRow.state）；根行由调用方从整篇的字段算。
 export interface TraceNode {
   id: string;
   type: string;
   collection: string;
   folder: string;
+  state?: string;
 }
 
 // 一组里关系和目标的定义，从类型里按名字找出来。类型读不到的那几项是 null。
@@ -69,6 +72,23 @@ export function uncoveredListState(
         uncovered: true,
       },
     ],
+    folder: undefined,
+    sort: [],
+    page: 1,
+  };
+}
+
+// “无来源”的清单条件：这个字段没有设置的。条件落在持有方的集合里。矩阵顶上的清单和追溯面板里的
+// “无来源”徽章都从这里进表格。
+export function unsetListState(
+  relation: { field: { name: string } },
+  collection: string,
+): ListState {
+  return {
+    collection,
+    q: '',
+    tags: [],
+    conditions: [{ field: relation.field.name, values: [], unset: true, other: false, from: '', to: '' }],
     folder: undefined,
     sort: [],
     page: 1,

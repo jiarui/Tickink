@@ -75,3 +75,62 @@ describe('the overlap text on a group head', () => {
     expect(headOf(group(), definitionsOf(group(), plain), zhCN.doc.trace, hlr).overlap).toBe('');
   });
 });
+
+// 照着种子里需求的样子：发布算做完，作废的需求不参与判断。
+const requirement = type('requirement', '需求', [
+  field('state', '状态', {
+    type: 'enum',
+    values: ['draft', 'released', 'withdrawn'],
+    done: ['released'],
+    dropped: ['withdrawn'],
+  }),
+]);
+
+// 一组列出两篇需求：一篇草稿一篇作废。引擎给的 active 是不作废的那一篇。
+const listed = group({
+  side: 'upstream',
+  holderType: 'requirement',
+  field: 'up',
+  targetTypes: ['requirement'],
+  ids: ['REQ-0001', 'REQ-0002'],
+  total: 2,
+  active: 1,
+  distribution: { field: 'state', values: [{ value: 'draft', count: 1 }, { value: 'withdrawn', count: 1 }], unset: 0 },
+});
+
+describe('the dropped documents of a group', () => {
+  it('are reminded about, but left out of the progress denominator', () => {
+    const view = headOf(listed, definitionsOf(listed, [requirement]), zhCN.doc.trace, review);
+    expect(view.dropped).toBe(1);
+    // 两篇里作废的不算：分母是 1，做完的是 0。
+    expect(view.progress).toBe('0/1 完成');
+  });
+
+  it('give a withdrawn document no judgments of its own, but the reminders stay', () => {
+    // 这一篇是需求（组的 holderType 那一头），它的状态是作废的那个取值。
+    const view = headOf(listed, definitionsOf(listed, [requirement]), zhCN.doc.trace, requirement, 'withdrawn');
+    expect(view.progress).toBe('');
+    expect(view.uncovered).toBe(false);
+    expect(view.unsourced).toBe(false);
+    expect(view.blocked).toBe(0);
+    expect(view.pending).toBe(0);
+    expect(view.overlap).toBe('');
+    expect(view.cycle).toBe('');
+    // “作废”的提醒是照实说的，照旧。
+    expect(view.dropped).toBe(1);
+  });
+});
+
+describe('the unsourced badge', () => {
+  const deriveUp = type('hlr', '高层需求', [field('up', '来处', { type: 'ref', of: ['hlr'], trace: 'derive' })]);
+
+  it('marks an upstream derive group whose field is empty', () => {
+    const g = group({ side: 'upstream', holderType: 'hlr', field: 'up', targetTypes: ['hlr'], ids: [], total: 0 });
+    expect(headOf(g, definitionsOf(g, [deriveUp]), zhCN.doc.trace, deriveUp).unsourced).toBe(true);
+  });
+
+  it('does not mark a group that has ids, even when they are broken', () => {
+    const g = group({ side: 'upstream', holderType: 'hlr', field: 'up', targetTypes: ['hlr'], ids: ['X-0001'], missing: ['X-0001'] });
+    expect(headOf(g, definitionsOf(g, [deriveUp]), zhCN.doc.trace, deriveUp).unsourced).toBe(false);
+  });
+});

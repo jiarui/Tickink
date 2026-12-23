@@ -491,6 +491,91 @@ TEST_CASE("'done' lists the enum values that count as finished, and bad ones onl
     CHECK(reported == 1);
 }
 
+TEST_CASE("'dropped' lists the enum values that are withdrawn, and bad ones only warn") {
+    using Values = std::optional<std::vector<std::string>>;
+    const auto droppedOf = [](const std::string& definition) { return field(definition).fields[0].dropped; };
+    CHECK(droppedOf("{ type: enum, values: [a, b], dropped: [b] }") == Values(std::vector<std::string>{"b"}));
+    // 重复的取值只算一次。
+    CHECK(droppedOf("{ type: enum, values: [a, b], dropped: [a, a] }") == Values(std::vector<std::string>{"a"}));
+    // 空列表也是声明：没有取值算作废。
+    CHECK(droppedOf("{ type: enum, values: [a, b], dropped: [] }") == Values(std::vector<std::string>{}));
+    CHECK(droppedOf("{ type: enum, values: [a, b] }") == std::nullopt);
+    CHECK(droppedOf("{ type: enum, values: [a, b], dropped: ~ }") == std::nullopt);
+
+    // 写在非枚举字段上。
+    const TypeDef text = field("{ type: string, dropped: [a] }");
+    REQUIRE(text.issues.size() == 1);
+    CHECK(text.issues[0].code == issue_code::kTypeEnumDroppedInvalid);
+    CHECK(text.issues[0].severity == Issue::Severity::Warning);
+    CHECK(text.valid());
+    CHECK_FALSE(text.fields[0].dropped.has_value());
+
+    // 不是列表。
+    const TypeDef scalar = field("{ type: enum, values: [a], dropped: a }");
+    REQUIRE(scalar.issues.size() == 1);
+    CHECK(scalar.issues[0].code == issue_code::kTypeEnumDroppedInvalid);
+    CHECK(scalar.issues[0].line == 2);
+    CHECK_FALSE(scalar.fields[0].dropped.has_value());
+
+    // 有取值不在取值表里：报到那一项，整份当作没写。
+    const TypeDef outside = loadType(
+        "x",
+        "fields:\n"                    // 1
+        "  f:\n"                       // 2
+        "    type: enum\n"             // 3
+        "    values: [a, b]\n"         // 4
+        "    dropped: [a, nope]\n",    // 5
+        "types/x.yaml");
+    CHECK(outside.valid());
+    REQUIRE(outside.issues.size() == 1);
+    CHECK(outside.issues[0].code == issue_code::kTypeEnumDroppedInvalid);
+    CHECK(outside.issues[0].severity == Issue::Severity::Warning);
+    CHECK(outside.issues[0].line == 5);
+    REQUIRE(outside.issues[0].params.size() == 2);
+    CHECK(outside.issues[0].params[0] == Issue::Param("field", "f"));
+    CHECK(outside.issues[0].params[1] == Issue::Param("value", "nope"));
+    CHECK_FALSE(outside.fields[0].dropped.has_value());
+
+    // 和 done 列了同一个取值：判断就说不清了，整份 dropped 当作没写，报到那个取值。
+    const TypeDef clash = loadType(
+        "x",
+        "fields:\n"                    // 1
+        "  f:\n"                       // 2
+        "    type: enum\n"             // 3
+        "    values: [a, b]\n"         // 4
+        "    done: [b]\n"              // 5
+        "    dropped: [a, b]\n",       // 6
+        "types/x.yaml");
+    CHECK(clash.valid());
+    REQUIRE(clash.issues.size() == 1);
+    CHECK(clash.issues[0].code == issue_code::kTypeEnumDroppedInvalid);
+    CHECK(clash.issues[0].severity == Issue::Severity::Warning);
+    CHECK(clash.issues[0].line == 6);
+    REQUIRE(clash.issues[0].params.size() == 2);
+    CHECK(clash.issues[0].params[0] == Issue::Param("field", "f"));
+    CHECK(clash.issues[0].params[1] == Issue::Param("value", "b"));
+    REQUIRE(clash.fields[0].done.has_value());
+    CHECK_FALSE(clash.fields[0].dropped.has_value());
+
+    // 取值表自己有问题、字段的类型没读出来时都不查：那个错误已经报过一遍。
+    const TypeDef noValues = field("{ type: enum, dropped: [a] }");
+    REQUIRE(noValues.issues.size() == 1);
+    CHECK(noValues.issues[0].code == issue_code::kTypeEnumNoValues);
+    const TypeDef unknown = field("{ dropped: [a] }");
+    REQUIRE(unknown.issues.size() == 1);
+    CHECK(unknown.issues[0].code == issue_code::kTypeFieldInvalid);
+
+    // 警告也进配置问题的汇总。
+    test::TempDir dir2;
+    dir2.write("types/x.yaml", "fields:\n  f: { type: string, dropped: [a] }\n");
+    Library library2(dir2.path);
+    std::size_t reported = 0;
+    for (const Issue& issue : library2.info(true).issues) {
+        if (issue.code == issue_code::kTypeEnumDroppedInvalid) ++reported;
+    }
+    CHECK(reported == 1);
+}
+
 TEST_CASE("'independent' names the two fields whose values should not overlap, and bad ones only warn") {
     const FieldDef reviewed = field("{ type: refs, independent: { by: reviewer, from: author } }").fields[0];
     REQUIRE(reviewed.independent.has_value());

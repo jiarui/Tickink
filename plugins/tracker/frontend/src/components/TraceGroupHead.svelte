@@ -5,7 +5,7 @@
   import { formatCount } from '../lib/format/format';
   import { router } from '../lib/router/router.svelte';
   import { definitionsOf, type TraceNode, typeLabelOf } from '../lib/trace/relations';
-  import { groupTitle, headOf, markOf, tableHref, uncoveredHrefOf } from '../lib/trace/head';
+  import { groupTitle, headOf, markOf, tableHref, unsourcedHrefOf, uncoveredHrefOf } from '../lib/trace/head';
 
   // 追溯的一组的组头：方向标记、关系的名字、篇数、分布和判断，加上“在表格中查看”。文档下的面板和集合上的
   // 追溯视图共用。组头上的操作（“新建”那一类）由用它的地方经 children 放进来；没有就不画。
@@ -25,12 +25,14 @@
 
   const messages = $derived(i18n.messages);
   const defs = $derived(definitionsOf(group, types));
-  // 这一篇自己的类型：重合的文字要点明它上面比的是哪个字段，defs 里只有关系和列出来那一侧的类型。
+  // 这一篇自己的类型和它带着的状态：重合的文字要点明它上面比的是哪个字段，defs 里只有关系和列出来那一侧的
+  // 类型；作废的判断看状态，作废的一篇不再给它下判断。
   const nodeType = $derived(types.find((item) => item.name === node.type) ?? null);
-  const view = $derived(headOf(group, defs, messages.doc.trace, nodeType));
+  const view = $derived(headOf(group, defs, messages.doc.trace, nodeType, node.state ?? ''));
   const href = $derived(tableHref(group, node, types, collections, i18n.lang));
-  // 未覆盖的组是空的：普通的那条链接带不出东西，另给一条到这个集合里所有没被指向的。
+  // 未覆盖的组是空的：普通的那条链接带不出东西，另给一条到这个集合里所有没被指向的。无来源的组一样。
   const uncoveredHref = $derived(uncoveredHrefOf(group, node, defs, types, collections, i18n.lang));
+  const unsourcedHref = $derived(unsourcedHrefOf(group, node, defs, types, collections, i18n.lang));
   // 方向标记是图形：读屏和悬停时说全称。
   const sideText = $derived(
     group.side === 'upstream'
@@ -59,14 +61,25 @@
       <span class="badge enum">{entry.label} {formatCount(entry.hits, i18n.lang)}</span>
     {/if}
   {/each}
+  <!-- 作废的照实列在组里：提醒一声，进展的分母里没有它们。 -->
+  {#if view.dropped > 0}
+    <span class="badge enum trace-dropped">{messages.doc.trace.dropped(view.dropped)}</span>
+  {/if}
   <!-- 未覆盖的组是空的，没有进展可画：说明它没有被谁落实。 -->
   {#if view.uncovered}
     <span class="badge warn">{messages.doc.trace.uncovered(typeLabelOf(defs, group, ' / '))}</span>
     {#if uncoveredHref !== undefined}
-      <a href={uncoveredHref} onclick={(event) => openTable(event, uncoveredHref)}>{messages.doc.trace.uncoveredList}</a>
+      <a href={uncoveredHref} onclick={(event) => openTable(event, uncoveredHref)}>{messages.doc.trace.showAll}</a>
     {/if}
   {:else if view.progress !== ''}
     <span class="badge trace-progress">{view.progress}</span>
+  {/if}
+  <!-- 无来源的组也是空的：这一篇没有写它的来处，徽章旁边同样给一条到“字段未设置”的清单的链接。 -->
+  {#if view.unsourced}
+    <span class="badge warn">{messages.doc.trace.unsourced}</span>
+    {#if unsourcedHref !== undefined}
+      <a href={unsourcedHref} onclick={(event) => openTable(event, unsourcedHref)}>{messages.doc.trace.showAll}</a>
+    {/if}
   {/if}
   {#if view.blocked > 0}
     <span class="badge danger">{messages.doc.trace.blocked(defs.field?.label ?? '', view.blocked)}</span>

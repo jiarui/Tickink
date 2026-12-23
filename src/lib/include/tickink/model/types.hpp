@@ -62,6 +62,9 @@ struct FieldDef {
     std::optional<Trace> trace;
     // 写在 enum 上：哪些取值算做完。空列表也是声明（没有取值算做完），所以用 optional 区分没写。
     std::optional<std::vector<std::string>> done;
+    // 写在 enum 上：哪些取值算作废。作废的文档不参与任何判断：不在进展的分母里，不算没做完，
+    // 也不替谁补上覆盖。和 done 是同一种形状的声明，检查共用一份；两边列了同一个取值时整份当作没写。
+    std::optional<std::vector<std::string>> dropped;
     // 写在 ref / refs 上：持有方的哪个字段和被指向方的哪个字段不该有一样的值。同 trace 和 done，引擎只校验
     // 它的形状、按原样送到接口上；重合的篇数是追溯读的时候现算的。
     std::optional<Independence> independent;

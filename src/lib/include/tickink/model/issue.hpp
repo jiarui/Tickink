@@ -59,6 +59,7 @@ inline constexpr std::string_view kTypeFieldFocusInvalid = "TYPE_FIELD_FOCUS_INV
 // 追溯的三个声明写错了：写错的那个当作没写，只是警告。
 inline constexpr std::string_view kTypeFieldTraceInvalid = "TYPE_FIELD_TRACE_INVALID";
 inline constexpr std::string_view kTypeEnumDoneInvalid = "TYPE_ENUM_DONE_INVALID";
+inline constexpr std::string_view kTypeEnumDroppedInvalid = "TYPE_ENUM_DROPPED_INVALID";
 inline constexpr std::string_view kTypeFieldIndependentInvalid = "TYPE_FIELD_INDEPENDENT_INVALID";
 inline constexpr std::string_view kTypeEnumNoValues = "TYPE_ENUM_NO_VALUES";
 inline constexpr std::string_view kTypeEnumDuplicateValue = "TYPE_ENUM_DUPLICATE_VALUE";

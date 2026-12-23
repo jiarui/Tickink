@@ -5,10 +5,14 @@ import {
   countOf,
   cycleOf,
   distributionOf,
+  droppedOf,
+  isDropped,
   isUncovered,
+  isUnsourced,
   overlapOf,
   pendingOf,
   progressOf,
+  stateOfFields,
 } from './judgments';
 
 const field = (name: string, extra: Partial<FieldDef>): FieldDef => ({
@@ -28,6 +32,10 @@ const task = type('task', [
 const milestone = type('milestone', [field('title', { required: true })]);
 // 声明了 done 但一个取值都不算做完。
 const never = type('never', [field('state', { type: 'enum', values: ['open'], done: [] })]);
+// 照着种子里需求的样子：发布算做完，作废的需求不参与判断。
+const withdrawn = type('req', [
+  field('state', { type: 'enum', values: ['draft', 'released', 'withdrawn'], done: ['released'], dropped: ['withdrawn'] }),
+]);
 
 const facet = (name: string, values: [string, number][], unset = 0): FieldFacet => ({
   field: name,
@@ -94,6 +102,49 @@ describe('progress', () => {
       total: 2,
     });
   });
+
+  it('leaves the dropped documents out of the denominator', () => {
+    // 三篇里一篇作废：分母是没作废的 2。
+    expect(
+      progressOf(
+        withdrawn,
+        group({
+          total: 3,
+          active: 2,
+          distribution: facet('state', [['released', 1], ['withdrawn', 1], ['draft', 1]]),
+        }),
+      ),
+    ).toEqual({ done: 1, total: 2 });
+    // 旧接口没有 active：当作全作数。
+    expect(
+      progressOf(
+        withdrawn,
+        group({ total: 3, distribution: facet('state', [['released', 1], ['withdrawn', 1], ['draft', 1]]) }),
+      ),
+    ).toEqual({ done: 1, total: 3 });
+  });
+});
+
+describe('dropped', () => {
+  it('reads the value against the first enum field\'s dropped declaration', () => {
+    expect(isDropped('withdrawn', withdrawn)).toBe(true);
+    expect(isDropped('draft', withdrawn)).toBe(false);
+    // 没有值的和类型没声明 dropped 的都不算。
+    expect(isDropped('', withdrawn)).toBe(false);
+    expect(isDropped('withdrawn', task)).toBe(false);
+    expect(isDropped('withdrawn', null)).toBe(false);
+  });
+
+  it('counts the dropped documents of a group from the distribution', () => {
+    expect(
+      droppedOf(withdrawn, group({ total: 3, distribution: facet('state', [['withdrawn', 1], ['draft', 2]]) })),
+    ).toBe(1);
+    expect(droppedOf(withdrawn, group({ total: 2, distribution: facet('state', [['draft', 2]]) }))).toBe(0);
+    // 类型没有声明 dropped。
+    expect(droppedOf(task, full())).toBe(0);
+    // 分布对不上时不猜。
+    expect(droppedOf(withdrawn, group({ distribution: facet('priority', [['low', 1]]) }))).toBe(0);
+  });
 });
 
 describe('uncovered', () => {
@@ -110,6 +161,30 @@ describe('uncovered', () => {
     expect(isUncovered(group({ side: 'upstream', field: 'requirement' }), implements_)).toBe(false);
     // 子项和文件夹里的上级没有字段。
     expect(isUncovered(group({ kind: 'children', field: '' }), null)).toBe(false);
+  });
+
+  it('still counts as uncovered when only withdrawn documents point at it', () => {
+    // 引擎送的组里作废的照实列着（total 是 2），但没有不作废的指向它（active 是 0）。
+    expect(isUncovered(group({ field: 'requirement', total: 2, active: 0 }), implements_)).toBe(true);
+  });
+});
+
+describe('unsourced', () => {
+  it('is an empty upstream of a derive relation: the source was never written', () => {
+    expect(isUnsourced(group({ side: 'upstream', field: 'requirement', ids: [] }), implements_)).toBe(true);
+  });
+
+  it('is not judged when the field has ids, on other sides, or without the declaration', () => {
+    // 写了编号：哪怕都找不到，那是断链，文档的问题。
+    expect(
+      isUnsourced(group({ side: 'upstream', field: 'requirement', ids: ['X-0001'], missing: ['X-0001'] }), implements_),
+    ).toBe(false);
+    // 下游是未覆盖那一头。
+    expect(isUnsourced(group({ field: 'requirement', ids: [] }), implements_)).toBe(false);
+    // 没有声明成 derive 的关系。
+    expect(isUnsourced(group({ side: 'upstream', ids: [] }), field('project', { type: 'ref' }))).toBe(false);
+    // 子项和文件夹里的上级没有字段。
+    expect(isUnsourced(group({ side: 'upstream', kind: 'parent', field: '', ids: [] }), null)).toBe(false);
   });
 });
 
@@ -151,6 +226,14 @@ describe('pending', () => {
     expect(pendingOf(downstream(report, { total: 1, distribution: facet('state', [['closed', 1]]) }), affects, report)).toBe(0);
     // 没有设置状态的也算没做完。
     expect(pendingOf(downstream(report, { total: 1, distribution: facet('state', [], 1) }), affects, report)).toBe(1);
+    // 作废的不算：它不参与判断，三篇里一篇作废、一篇开着，没做完的只有开着那篇。
+    expect(
+      pendingOf(
+        downstream(withdrawn, { total: 3, active: 2, distribution: facet('state', [['withdrawn', 1], ['draft', 2]]) }),
+        affects,
+        withdrawn,
+      ),
+    ).toBe(2);
     // 接口没有给分布时不判。
     expect(pendingOf(downstream(report, { total: 1 }), affects, report)).toBeUndefined();
   });
@@ -207,5 +290,13 @@ describe('the shape of the counts', () => {
     expect(countOf(null, 'todo')).toBe(0);
     expect(distributionOf(task)?.name).toBe('state');
     expect(distributionOf(milestone)).toBeUndefined();
+  });
+
+  it('takes the state value of the whole document\'s fields', () => {
+    expect(stateOfFields(withdrawn, { state: 'withdrawn' })).toBe('withdrawn');
+    // 没写、写的不是字符串、类型没有枚举字段，都是没有状态。
+    expect(stateOfFields(withdrawn, {})).toBe('');
+    expect(stateOfFields(withdrawn, { state: 3 })).toBe('');
+    expect(stateOfFields(milestone, { title: 'x' })).toBe('');
   });
 });

@@ -337,6 +337,77 @@ TEST_CASE("a relation marked affects groups like a plain reference: the holder l
     CHECK(relation.cycles.empty());
 }
 
+TEST_CASE("a dropped document is still listed but takes no part in the judgments") {
+    test::TempDir dir;
+    // 状态声明了作废：进行中的算作废。依赖字段带独立性声明，比的是两头的评审人。
+    dir.write("types/task.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [todo, doing, done], done: [done], dropped: [doing] }\n"
+              "  reviewer: { type: strings }\n"
+              "  depends: { type: refs, of: task, trace: depends, independent: { by: reviewer, from: reviewer } }\n");
+    dir.write("tasks/collection.yaml", std::string("type: task\nidPrefix: T\n") + kViews);
+    // 作废，指向 T-0002：不算覆盖。
+    dir.write("tasks/T-0001.md", document("task", "T-0001", "state: doing\nreviewer: [同一个人]\ndepends: [T-0002]\n"));
+    dir.write("tasks/T-0002.md", document("task", "T-0002", "state: todo\nreviewer: [同一个人]\n"));
+    // 作废，依赖没写：不算没设置。
+    dir.write("tasks/T-0003.md", document("task", "T-0003", "state: doing\n"));
+    dir.write("tasks/T-0004.md", document("task", "T-0004", "state: todo\ndepends: []\n"));
+    // 作废的在环上：它一走，环就散了。
+    dir.write("tasks/T-0005.md", document("task", "T-0005", "state: doing\ndepends: [T-0006]\n"));
+    dir.write("tasks/T-0006.md", document("task", "T-0006", "state: todo\ndepends: [T-0005]\n"));
+    Library library(dir.path);
+
+    // 整条关系：作废的目标不算未覆盖；作废的持有方不算没设置，但照实列在组里。
+    const RelationTrace relation = library.relation("task", "depends", std::nullopt, false, false);
+    // T-0002 和 T-0006 只被作废的指着，T-0004 谁也没指：三个都在未覆盖里；T-0003 自己作废，不在。
+    CHECK(relation.uncovered == list("T-0002", "T-0004", "T-0006"));
+    CHECK(relation.unset == list("T-0002", "T-0004"));
+    REQUIRE(relation.groups.size() == 3);
+    // T-0005 是作废的持有方：组里有它，只是它不作数。
+    const RelationTrace::Group* toSix = nullptr;
+    const RelationTrace::Group* toFive = nullptr;
+    for (const RelationTrace::Group& group : relation.groups) {
+        if (group.id == "T-0006") toSix = &group;
+        if (group.id == "T-0005") toFive = &group;
+    }
+    REQUIRE(toSix != nullptr);
+    CHECK(toSix->holders == list("T-0005"));
+    REQUIRE(toFive != nullptr);
+    CHECK(toFive->holders == list("T-0006"));
+
+    // 作废的那篇在环上：环散了，谁都不在环上。
+    CHECK(library.relation("task", "depends", std::nullopt, true, false).cycles.empty());
+
+    // 单篇：T-0006 指着作废的 T-0005，列出来，但不作数（active 是 0），也没有环。
+    const DocumentTrace fromSix = library.trace("T-0006", 50, false);
+    const TraceGroup* up = groupOf(fromSix, "up:depends");
+    REQUIRE(up != nullptr);
+    CHECK(rowIds(up->items) == list("T-0005"));
+    CHECK(up->total == 1);
+    CHECK(up->active == 0);
+    CHECK_FALSE(up->cycle.has_value());
+
+    // T-0002 被作废的 T-0001 指着：组里列出来，进展的分母是 0，独立性也不拿作废的那篇比。
+    const DocumentTrace fromTwo = library.trace("T-0002", 50, false);
+    const TraceGroup* down = groupOf(fromTwo, "down:tasks:depends");
+    REQUIRE(down != nullptr);
+    CHECK(rowIds(down->items) == list("T-0001"));
+    CHECK(down->total == 1);
+    CHECK(down->active == 0);
+    // 分布照实数：作废的也在。
+    REQUIRE(down->distribution.has_value());
+    CHECK(tally(*down->distribution) == list("todo=0", "doing=1", "done=0", "unset=0"));
+    REQUIRE(down->overlap.has_value());
+    CHECK(*down->overlap == 0);
+
+    // 这一篇自己作废：独立性整个不下，overlap 连这一项都没有。
+    const DocumentTrace fromOne = library.trace("T-0001", 50, false);
+    const TraceGroup* own = groupOf(fromOne, "up:depends");
+    REQUIRE(own != nullptr);
+    CHECK_FALSE(own->overlap.has_value());
+}
+
 TEST_CASE("a reference whose of lists several types finds its targets in every one of them, and the mixed group is not judged") {
     test::TempDir dir;
     dir.write("types/item.yaml",

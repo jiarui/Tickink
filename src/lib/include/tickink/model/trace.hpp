@@ -68,6 +68,8 @@ struct TraceGroup {
     // 按条件取：下游、子项和相关的对面那一头。相关的两头都写了时，ids 和 inbound 同时有。
     std::vector<Inbound> inbound;
     std::size_t total = 0;  // 不含找不到的编号
+    // 其中不作废的篇数。作废的文档照实列在组里，但不参与任何判断：进展、没做完这些的分母是它。
+    std::size_t active = 0;
     std::vector<TraceRow> items;  // 第一页
     // 列的文档的类型里第一个枚举字段的分布：取值按声明顺序，没出现的也在。类型没有枚举字段时没有。
     std::optional<FieldFacet> distribution;

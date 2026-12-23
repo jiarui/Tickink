@@ -36,11 +36,13 @@ export interface FieldDef {
   placeholder?: string;
   // 直接新建之后焦点落在这一栏并全选。一个类型里最多一个字段有它。
   focus?: boolean;
-  // 追溯的三个声明。没读到就是不下判断：看得见关系不需要声明。
+  // 追溯的声明。没读到就是不下判断：看得见关系不需要声明。
   // ref / refs 上：这条关系在追溯里算哪一种。不写就是有向的关系，引用指向上游。
   trace?: TraceKind;
   // enum 上：哪些取值算做完。进展、阻塞和还没做完只认它；空列表也是声明，没有取值算做完。
   done?: string[];
+  // enum 上：哪些取值算作废。作废的文档不参与任何判断：不在进展的分母里，不算没做完，也不替谁补上覆盖。
+  dropped?: string[];
   // ref / refs 上：持有方的 by 字段和被指向方的 from 字段不该有一样的值（评审人不该是作者）。
   // 引擎分不出两个人是不是同一个人，只在追溯里数重合的篇数，提醒人来看。
   independent?: { by: string; from: string };
@@ -191,6 +193,8 @@ export interface TraceGroup {
   ids: string[] | null;
   // 一共几篇，不含找不到的编号。
   total: number;
+  // 其中不作废的篇数：作废的文档照实列在组里，但不参与任何判断。旧接口没有这一项，当作全作数。
+  active?: number;
   // 第一页。
   items: TraceRow[];
   // 列的文档的类型里第一个枚举字段的分布，按整组算：取值按声明顺序，没出现的也在。没有枚举字段时是 null。

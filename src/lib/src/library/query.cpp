@@ -116,7 +116,7 @@ bool containsAll(const std::vector<std::string>& list, const std::vector<std::st
     return true;
 }
 
-bool conditionHolds(const DocumentData& doc, const Column& column, const Condition& condition) {
+bool conditionHolds(const DocumentData& doc, const TypeDef& type, const Column& column, const Condition& condition) {
     if (column.kind == Column::Kind::Tags) {
         switch (condition.op) {
             case Condition::Op::Unset: return doc.tags.empty();
@@ -151,9 +151,13 @@ bool conditionHolds(const DocumentData& doc, const Column& column, const Conditi
 
     const frontmatter::KeyBlock* block = doc.find(column.field->name);
     if (condition.op == Condition::Op::Unset) {
+        // 引用字段上的“没设置”是无来源这个判断：作废的文档不参与判断，不算它，表格里的清单和数字才对得上。
         // strings 的空列表等于没有取值。
+        const bool reference = column.field->type == FieldType::Ref || column.field->type == FieldType::Refs;
+        if (reference && isDropped(&type, doc)) return false;
+        // 空列表等于没有取值：strings 一直是这样，refs 的空依赖列表也是没设置，和追溯里的口径一致。
         return block == nullptr || block->value.isNullish() ||
-               (isStrings(column) && block->value.isSequence() && block->value.sequence.empty());
+               (isList(column) && block->value.isSequence() && block->value.sequence.empty());
     }
     if (condition.op == Condition::Op::Other) {
         // 兜底：没有值，或者值不在取值表里。看板的“其他”一栏用它，这样每个文档都落在某一栏里。
@@ -281,7 +285,7 @@ bool matches(const DocumentData& doc, const TypeDef& type, const Query& query, s
     for (const Condition& condition : query.conditions) {
         if (condition.op == Condition::Op::Uncovered) continue;
         if (condition.field == skip) continue;
-        if (!conditionHolds(doc, columnOf(condition.field, type), condition)) return false;
+        if (!conditionHolds(doc, type, columnOf(condition.field, type), condition)) return false;
     }
     for (const Judged& item : judged) {
         if (item.ids.find(doc.id) == item.ids.end()) return false;

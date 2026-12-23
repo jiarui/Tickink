@@ -265,7 +265,7 @@
         {#if state !== ''}<span class="badge enum">{state}</span>{/if}
         {#if row.cycle}
           <!-- 展开路径上已经有这一篇：只列出来，不再展开，免得绕回来。 -->
-          <span class="badge trace-cycle">{messages.doc.trace.cycle}</span>
+          <span class="badge trace-cycle">{messages.doc.trace.loopBack}</span>
         {/if}
         {#if row.node.hasErrors}
           <span class="row-flag" title={messages.list.errorRow} aria-label={messages.list.errorRow}>!</span>

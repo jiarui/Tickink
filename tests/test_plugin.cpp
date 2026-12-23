@@ -215,8 +215,9 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     REQUIRE(state != nullptr);
     CHECK(state->values == std::vector<std::string>{"draft", "reviewing", "accepted", "released", "rejected"});
     CHECK(requirementType->field("priority")->ask);
-    // “不做”的需求不算做完：已上线才是。
+    // “不做”的需求不算做完：已上线才是。它算作废：不参与任何判断。
     CHECK(requirementType->field("state")->done == std::vector<std::string>{"released"});
+    CHECK(requirementType->field("state")->dropped == std::vector<std::string>{"rejected"});
     REQUIRE(requirementType->field("milestone") != nullptr);
     CHECK(requirementType->field("milestone")->of == std::vector<std::string>{"milestone"});
     REQUIRE(requirementType->field("project") != nullptr);
@@ -274,24 +275,26 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
     };
 
     // 有状态的类型，第一个枚举字段是带 done 的状态：追溯里的分布、进展、阻塞、还没做完都看它。
+    // 走到头的另一头在 dropped 里：作废的文档不参与任何判断。
     struct Status {
         const char* type;
         const char* field;
         std::vector<std::string> done;
+        std::vector<std::string> dropped;
     };
     const Status statuses[] = {
-        {"plan", "state", {"approved"}},
-        {"standard", "state", {"approved"}},
-        {"hlr", "state", {"approved"}},
-        {"llr", "state", {"approved"}},
-        {"component", "state", {"approved"}},
-        {"code_unit", "state", {"done"}},
-        {"test_case", "state", {"approved"}},
-        {"test_procedure", "state", {"approved"}},
-        {"test_result", "verdict", {"pass"}},
-        {"review", "result", {"pass"}},
-        {"problem_report", "state", {"closed", "rejected"}},
-        {"sqa_record", "state", {"closed"}},
+        {"plan", "state", {"approved"}, {"superseded"}},
+        {"standard", "state", {"approved"}, {"superseded"}},
+        {"hlr", "state", {"approved"}, {"withdrawn"}},
+        {"llr", "state", {"approved"}, {"withdrawn"}},
+        {"component", "state", {"approved"}, {"withdrawn"}},
+        {"code_unit", "state", {"done"}, {}},
+        {"test_case", "state", {"approved"}, {"rejected"}},
+        {"test_procedure", "state", {"approved"}, {"rejected"}},
+        {"test_result", "verdict", {"pass"}, {}},
+        {"review", "result", {"pass"}, {}},
+        {"problem_report", "state", {"closed"}, {"rejected"}},
+        {"sqa_record", "state", {"closed"}, {}},
     };
     for (const Status& status : statuses) {
         INFO(status.type);
@@ -302,6 +305,7 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
         REQUIRE(firstEnum != type->fields.end());
         CHECK(firstEnum->name == status.field);
         CHECK(firstEnum->done == status.done);
+        CHECK(firstEnum->dropped == (status.dropped.empty() ? std::nullopt : std::optional(status.dropped)));
     }
     // 剩下三个没有状态：系统需求归系统过程管，加载件没有做完一说，目标是被指的那一头。
     for (const char* name : {"sysreq", "load", "objective"}) CHECK(fieldOf(name, "title").type == FieldType::String);
@@ -351,25 +355,34 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
     CHECK(fieldOf("test_case", "objectives").trace == std::optional<Trace>(Trace::Derive));
 
     SECTION("the judgments come out of the declared relations") {
-        // 一条链的头两环，外加三件要被看出来的事：没人落实的系统需求、评审人就是作者的评审、打开的问题报告。
+        // 一条链的头两环，外加五件要被看出来的事：没人落实的系统需求、评审人就是作者的评审、打开的问题报告，
+        // 以及两件要被放过的事：撤销的高层需求、判定不成立的问题报告。
         dir.write("lib/sysreqs/SYSREQ-001.md", document("sysreq", "已落实的系统需求"));
         dir.write("lib/sysreqs/SYSREQ-002.md", document("sysreq", "没人落实的需求"));
         dir.write("lib/hlrs/HLR-001.md",
                   document("hlr", "高层需求", "state: approved\nsource: [SYSREQ-001]\nauthor: zhangsan\n"));
+        // 撤销的：它指向 SYSREQ-002，但不作数；也没有评审记录指向它，它自己也不算未覆盖。
+        dir.write("lib/hlrs/HLR-002.md",
+                  document("hlr", "撤销的高层需求", "state: withdrawn\nsource: [SYSREQ-002]\nauthor: zhangsan\n"));
         dir.write("lib/reviews/RVW-001.md",
                   document("review", "自评", "result: pass\nmethod: review\nreviewer: [zhangsan]\ntarget: [HLR-001]\n"));
         dir.write("lib/reviews/RVW-002.md",
                   document("review", "同行的评审", "result: fail\nmethod: review\nreviewer: [lisi]\ntarget: [HLR-001]\n"));
         dir.write("lib/problem_reports/PR-001.md",
                   document("problem_report", "算错了", "state: open\naffects: [HLR-001]\nfound_in: [RVW-002]\n"));
+        dir.write("lib/problem_reports/PR-002.md",
+                  document("problem_report", "不成立", "state: rejected\naffects: [HLR-001]\nfound_in: [RVW-002]\n"));
         CHECK(library.info(true).issues.empty());
 
-        // 整条关系：被指向的是 001，没被指向的 002 在 uncovered 里。
+        // 整条关系：被指向的是 001 和 002。002 只被撤销的高层需求指着——作废的不算覆盖，002 仍未覆盖。
         const RelationTrace allocated = library.relation("hlr", "source", std::nullopt, false, true);
-        REQUIRE(allocated.groups.size() == 1);
-        CHECK(allocated.groups.front().id == "SYSREQ-001");
+        REQUIRE(allocated.groups.size() == 2);
         REQUIRE(allocated.uncovered.size() == 1);
         CHECK(allocated.uncovered.front() == "SYSREQ-002");
+
+        // 撤销的高层需求不算未覆盖：没有评审记录指向它，它也不在未覆盖的清单里。
+        const RelationTrace reviewed = library.relation("review", "target", std::nullopt, false, true);
+        CHECK(reviewed.uncovered.empty());
 
         // 筛选和整条关系对得上：带上 uncovered 条件的列表里只有它。
         Query query;
@@ -394,12 +407,15 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
         CHECK(reviews->distribution->field == "result");
         CHECK(countOf(*reviews->distribution, "pass") == 1);
         CHECK(countOf(*reviews->distribution, "fail") == 1);
-        // 问题报告一组一篇，还在打开。“还有几篇没做完”是界面上按分布算的，引擎给的是分布。
+        // 问题报告一组两篇：一篇打开一篇判定不成立。“还有几篇没做完”是界面上按分布和 active 算的，
+        // 引擎给的是分布和不作废的篇数：作废的那篇不算还没做完。
         const TraceGroup* reports = groupOf(trace, TraceGroup::Side::Downstream, "affects");
         REQUIRE(reports != nullptr);
-        CHECK(reports->total == 1);
+        CHECK(reports->total == 2);
+        CHECK(reports->active == 1);
         REQUIRE(reports->distribution.has_value());
         CHECK(countOf(*reports->distribution, "open") == 1);
+        CHECK(countOf(*reports->distribution, "rejected") == 1);
     }
 }
 

@@ -175,7 +175,12 @@ describe('a matrix with the rows on the pointed-at side', () => {
     missing: [{ id: 'T-0004', ref: 'REQ-0099' }],
   });
   const model = buildMatrix(
-    [doc('REQ-0001', 'requirement'), doc('REQ-0002', 'requirement'), doc('REQ-0003', 'requirement')],
+    [
+      doc('REQ-0001', 'requirement'),
+      doc('REQ-0002', 'requirement'),
+      doc('REQ-0003', 'requirement'),
+      doc('REQ-0004', 'requirement'),
+    ],
     link,
     [index],
     collections,
@@ -185,6 +190,7 @@ describe('a matrix with the rows on the pointed-at side', () => {
     expect(model.rows.map(cellsOf)).toEqual([
       { 'T-0001': ['T-0001'], 'T-0002': ['T-0002'] },
       { 'T-0001': ['T-0001'] },
+      {},
       {},
     ]);
     expect(model.rows.every((row) => row.overflow.size === 0)).toBe(true);
@@ -205,11 +211,13 @@ describe('a matrix with the rows on the pointed-at side', () => {
     expect(model.broken).toEqual([{ holder: 'T-0004', ref: 'REQ-0099' }]);
   });
 
-  it('marks the rows nobody points at as uncovered, and nothing else', () => {
+  it('marks the rows the engine calls uncovered, and nothing else', () => {
+    // REQ-0004 的格子在页面上是空的（指着它的全是作废的任务），但引擎没有把它算进未覆盖：行旗标跟着引擎走。
     expect(model.rows.map((row) => [row.uncovered, row.unlinked])).toEqual([
       [false, false],
       [false, false],
       [true, false],
+      [false, false],
     ]);
   });
 
@@ -270,7 +278,7 @@ describe('a matrix over a relation a type points at itself', () => {
       { id: 'T-0001', count: 2 },
       { id: 'T-0002', count: 1 },
     ]);
-    // 依赖不是 derive：不判未覆盖和没挂来处。
+    // 依赖不是 derive：不判未覆盖和无来源。
     expect(model.derive).toBe(false);
     expect(model.uncovered).toEqual([]);
     expect(model.unlinked).toEqual([]);
@@ -332,6 +340,13 @@ describe('too many columns', () => {
 describe('the tones of the cells', () => {
   const status = task.fields[0]!;
   const priority = field('priority', { type: 'enum', values: ['low', 'high'] });
+  // 照着需求的样子：发布算做完，作废的不参与判断。
+  const withdrawn = field('state', {
+    type: 'enum',
+    values: ['draft', 'released', 'withdrawn'],
+    done: ['released'],
+    dropped: ['withdrawn'],
+  });
 
   it('are ok for the values declared done, neutral for the rest, danger outside the value list, hollow without a value', () => {
     expect(toneOf(status, {}, 'done')).toBe('ok');
@@ -342,6 +357,14 @@ describe('the tones of the cells', () => {
     expect(toneOf(priority, {}, 'low')).toBe('neutral');
     // 类型没有枚举字段：格子的状态总是空的。
     expect(toneOf(undefined, {}, '')).toBe('none');
+  });
+
+  it('dim the values declared dropped: they take no part in the judgments', () => {
+    expect(toneOf(withdrawn, {}, 'withdrawn')).toBe('dropped');
+    expect(toneOf(withdrawn, {}, 'released')).toBe('ok');
+    expect(toneOf(withdrawn, {}, 'draft')).toBe('neutral');
+    // 视图配置的颜色仍然优先。
+    expect(toneOf(withdrawn, { withdrawn: 'warn' }, 'withdrawn')).toBe('warn');
   });
 
   it('take the colours of the view first', () => {

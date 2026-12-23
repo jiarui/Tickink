@@ -503,7 +503,7 @@ TEST_CASE("the trace declarations of a type reach the front-end, and only when d
     dir.write("types/x.yaml",
               "label: 东西\n"
               "fields:\n"  // 1
-              "  state: { type: enum, values: [open, closed], done: [closed], default: open }\n"  // 2
+              "  state: { type: enum, values: [open, closed, voided], done: [closed], dropped: [voided], default: open }\n"  // 2
               "  kind: { type: enum, values: [a, b], default: a }\n"                             // 3
               "  other: { type: ref, of: x, trace: related }\n"                                  // 4
               "  target: { type: ref, of: x }\n"                                                 // 5
@@ -538,8 +538,10 @@ TEST_CASE("the trace declarations of a type reach the front-end, and only when d
     // 写了的才带出去：没读到就是不下判断。
     CHECK(fields[0]["name"] == "state");
     CHECK(fields[0]["done"] == std::vector<std::string>{"closed"});
+    CHECK(fields[0]["dropped"] == std::vector<std::string>{"voided"});
     CHECK(fields[0].count("trace") == 0);
     CHECK(fields[1].count("done") == 0);
+    CHECK(fields[1].count("dropped") == 0);
     CHECK(fields[2]["trace"] == "related");
     CHECK(fields[2]["of"] == std::vector<std::string>{"x"});
     CHECK(fields[3].count("trace") == 0);
@@ -716,6 +718,8 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
         CHECK(groups[0]["inbound"] == nlohmann::json::array());
         CHECK(groups[0]["ids"] == std::vector<std::string>{"T-0002"});
         CHECK(groups[0]["total"] == 1);
+        // 组里没有作废的：全部都作数。
+        CHECK(groups[0]["active"] == 1);
         // 行是紧凑的，不带字段、问题、rev 和路径。
         REQUIRE(groups[0]["items"].size() == 1);
         CHECK(groups[0]["items"][0]["id"] == "T-0002");
@@ -752,6 +756,7 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
         CHECK(groups[3]["key"] == "down:@children");
         CHECK(groups[3]["kind"] == "children");
         CHECK(groups[3]["total"] == 0);
+        CHECK(groups[3]["active"] == 0);
         CHECK(groups[3]["items"] == nlohmann::json::array());
 
         // 找不到的编号在 missing 里，不占篇数。

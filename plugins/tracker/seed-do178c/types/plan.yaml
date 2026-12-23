@@ -15,8 +15,10 @@ fields:
     type: enum
     values: [draft, reviewing, approved, superseded]
     default: draft
-    # 追溯里的进展只认它：批准了才算做完。被新版取代的那一份不再是当前的计划，不算做完。
+    # 追溯里的进展只认它：批准了才算做完。
     done: [approved]
+    # 被新版取代的那一份作废：不参与任何判断，进展的分母里没有它，也不算还没做完。
+    dropped: [superseded]
     labels:
       draft: { zh-CN: 草稿, en: Draft }
       reviewing: { zh-CN: 评审中, en: In review }

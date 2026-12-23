@@ -7,7 +7,7 @@ import { soleTargetOf, targetsOf } from '../refs/targets';
 import type { BoardTone, MatrixView } from '../views/config';
 import { relationNamed, type RelationDef, type RelationIndex } from './graph';
 import { tableViewHref, tableHref } from './head';
-import { uncoveredListState, type TraceNode } from './relations';
+import { uncoveredListState, unsetListState, type TraceNode } from './relations';
 
 // 最多画这么多列，多出来的并成一列。
 export const columnLimit = 100;
@@ -88,7 +88,8 @@ export interface MatrixRow {
   cells: ReadonlyMap<string, readonly string[]>;
   // 并进“其余”那一列的格子：列的编号 → 持有方。
   overflow: ReadonlyMap<string, readonly string[]>;
-  // 行是被指向的一头、一个格子都没有（未覆盖）；行是持有方、字段没有设置（没挂来处）。都只在 trace: derive 下判。
+  // 行是被指向的一头、没有不作废的文档指向它（未覆盖）；行是持有方、字段没有设置（无来源）。
+  // 都只在 trace: derive 下判，读的是引擎算好的清单。
   uncovered: boolean;
   unlinked: boolean;
 }
@@ -110,7 +111,7 @@ export interface MatrixModel {
   columns: MatrixColumn[];
   // 并成一列的列数，没有并的是 0。
   merged: number;
-  // 只在 trace: derive 的关系上判未覆盖和没挂来处。
+  // 只在 trace: derive 的关系上判未覆盖和无来源。
   derive: boolean;
   uncovered: readonly string[];
   unlinked: readonly string[];
@@ -175,6 +176,12 @@ export function buildMatrix(
 
   const derive = link.field.trace === 'derive';
   const own = indexes[0];
+  // 顶上的三个数是整条关系的。行旗标各看各的那一头，读引擎算好的清单，不按格子重算：
+  // 格子只看得见本页的列，作废的文档也不在其中。
+  const uncoveredList = derive ? own.uncovered : [];
+  const unlinkedList = derive ? own.unset : [];
+  const rowUncovered = derive && !link.rowsHold ? own.uncovered : [];
+  const rowUnlinked = derive && link.rowsHold ? own.unset : [];
   const rows: MatrixRow[] = docs.map((doc, at) => {
     const rowCells = cells[at];
     const overflow = new Map([...rowCells].filter(([column]) => !shown.has(column)));
@@ -183,9 +190,8 @@ export function buildMatrix(
       node: { id: doc.id, type: doc.type, collection: doc.collection, folder: doc.folder },
       cells: rowCells,
       overflow,
-      uncovered: derive && !link.rowsHold && rowCells.size === 0,
-      // 字段没有设置：关系里既没有它指向的，也没有它指向了却找不到的。
-      unlinked: derive && link.rowsHold && rowCells.size === 0 && !own.byHolder.has(doc.id) && !own.missing.has(doc.id),
+      uncovered: rowUncovered.includes(doc.id),
+      unlinked: rowUnlinked.includes(doc.id),
     };
   });
 
@@ -241,8 +247,8 @@ export function buildMatrix(
     columns,
     merged: sorted.length - columns.length,
     derive,
-    uncovered: derive ? own.uncovered : [],
-    unlinked: derive ? own.unset : [],
+    uncovered: uncoveredList,
+    unlinked: unlinkedList,
     broken,
     mergedGroup,
   };
@@ -265,22 +271,14 @@ export function mergedHref(
   return tableHref({ ...model.mergedGroup, ids, total: ids.length }, row.node, types, collections, lang);
 }
 
-// “没挂来处”的清单在表格里看：持有方的集合里第一个有表格视图的，带“字段未设置”的条件。
+// “无来源”的清单在表格里看：持有方的集合里第一个有表格视图的，带“字段未设置”的条件。
 export function unlinkedHref(
   link: MatrixLink,
   types: TypeDef[],
   collections: Pick<Collection, 'name' | 'type' | 'views'>[],
   lang: string,
 ): string | undefined {
-  const state = (collection: string) => ({
-    collection,
-    q: '',
-    tags: [],
-    conditions: [{ field: link.field.name, values: [], unset: true, other: false, from: '', to: '' }],
-    folder: undefined,
-    sort: [],
-    page: 1,
-  });
+  const state = (collection: string) => unsetListState(link, collection);
   return tableViewHref(collections, collectionsOfType(collections, link.holder.name), link.holder, types, lang, state);
 }
 
@@ -297,18 +295,18 @@ export function uncoveredHref(
   return tableViewHref(collections, collectionsOfType(collections, rowType.name), rowType, types, lang, state);
 }
 
-// 格子的色调。none 是没有值：空心的小方块，不是一个色调。
-export type CellTone = BoardTone | 'none';
+// 格子的色调。none 是没有值：空心的小方块，不是一个色调。dropped 是作废的取值：它不参与判断，比中性再淡一层。
+export type CellTone = BoardTone | 'none' | 'dropped';
 
-// 格子的色调：视图配置的 colors 里写了的用它。没写时 status 里声明成 done 的取值是 ok，其余是 neutral：
-// 做完的和没做完的要一眼分得开，强调色和 ok 两个绿太近。取值表之外的是 danger（那些文档本来就是错的），
-// 没有值是 none。
+// 格子的色调：视图配置的 colors 里写了的用它。没写时 status 里声明成 done 的取值是 ok，声明成 dropped 的取值
+// 是 dropped，其余是 neutral：做完的和没做完的要一眼分得开，强调色和 ok 两个绿太近。取值表之外的是 danger
+// （那些文档本来就是错的），没有值是 none。
 export function toneOf(status: FieldDef | undefined, colors: Record<string, BoardTone>, value: string): CellTone {
   const configured = colors[value];
   if (configured !== undefined) return configured;
   if (value === '') return 'none';
   if (status === undefined || !(status.values ?? []).includes(value)) return 'danger';
-  return status.done?.includes(value) === true ? 'ok' : 'neutral';
+  return status.dropped?.includes(value) === true ? 'dropped' : (status.done?.includes(value) === true ? 'ok' : 'neutral');
 }
 
 export interface LegendEntry {

@@ -10,6 +10,11 @@
 namespace tickink {
 
 struct LibraryState;
+struct DocumentData;
+
+// 这一篇是不是作废了：类型里第一个枚举字段声明了 dropped、这一篇在这个字段上的值又在列表里才算，
+// 没值的当作没作废。作废的文档不参与任何判断；单篇的追溯、整条关系和按判断筛选共用这一份。
+bool isDropped(const TypeDef* type, const DocumentData& doc);
 
 // 一份快照上的追溯只读视图：关系图、环和各组的结果都从快照现算，不改也不缓存快照。
 // Library 只负责取快照并转发；测试可以拿一份现成的快照直接用它，不必建整库。

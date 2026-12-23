@@ -1939,6 +1939,13 @@ a.tree-title:hover {
   --dot: var(--danger);
 }
 
+/* 作废的取值不参与判断：和中性同色，再淡一层，一眼知道它不算数。 */
+.matrix-swatch.tone-dropped,
+.matrix-dot.tone-dropped > span {
+  --dot: var(--muted);
+  opacity: 0.45;
+}
+
 /* 没有值的格子是空心的。 */
 .matrix-swatch.none,
 .matrix-dot.none > span {

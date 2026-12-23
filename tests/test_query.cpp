@@ -612,3 +612,34 @@ TEST_CASE("an uncovered condition keeps only the documents that nothing points a
     CHECK(rejects("leaves", "task.depends"));  // 被查的集合不是这条关系指向的那一头
     CHECK(rejects("tasks", "task.depends") == false);
 }
+
+TEST_CASE("a dropped document stays out of the uncovered and unset judgments") {
+    test::TempDir dir;
+    dir.write("types/task.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [todo, doing, done], done: [done], dropped: [doing] }\n"
+              "  depends: { type: refs, of: task, trace: depends }\n");
+    dir.write("tasks/collection.yaml",
+              "type: task\nidPrefix: T\nviews:\n  - view: table\n    id: list\n    name: { zh-CN: 列表, en: List }\n"
+              "    columns: [id, title]\n");
+    // 作废的一篇指向 T-0002：不算覆盖。
+    dir.write("tasks/T-0001.md", test::task("T-0001", "state: doing\ndepends: [T-0002]\n"));
+    dir.write("tasks/T-0002.md", test::task("T-0002", "state: todo\n"));
+    // 作废的一篇依赖没写：不算无来源。
+    dir.write("tasks/T-0003.md", test::task("T-0003", "state: doing\n"));
+    dir.write("tasks/T-0004.md", test::task("T-0004", "state: todo\ndepends: []\n"));
+    Library library(dir.path);
+
+    // T-0002 只被作废的 T-0001 指着，T-0004 谁也没指：两个都未覆盖；作废的 T-0001、T-0003 不在清单里。
+    const Query uncovered = withCondition(Condition::Op::Uncovered, "task.depends", "1");
+    CHECK((run(library, uncovered) == std::vector<std::string>{"T-0002", "T-0004"}));
+
+    // 依赖没写的是 T-0002 和 T-0004；T-0003 也没写，但它是作废的，不算无来源。
+    const Query unset = withCondition(Condition::Op::Unset, "depends", "");
+    CHECK((run(library, unset) == std::vector<std::string>{"T-0002", "T-0004"}));
+
+    // 普通筛选不看作废：作废只是不参与判断，按状态筛照样筛得出来。
+    const Query doing = withCondition(Condition::Op::In, "state", "doing");
+    CHECK((run(library, doing) == std::vector<std::string>{"T-0001", "T-0003"}));
+}

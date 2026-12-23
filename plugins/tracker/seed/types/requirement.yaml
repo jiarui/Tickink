@@ -17,8 +17,10 @@ fields:
     type: enum
     values: [draft, reviewing, accepted, released, rejected]
     default: draft
-    # 追溯里的进展只认它：已上线才算做完。“不做”的需求不算做完，所以不列在里面。
+    # 追溯里的进展只认它：已上线才算做完。
     done: [released]
+    # “不做”的需求作废：不参与任何判断——进展的分母里没有它，也不需要任务来实现它。
+    dropped: [rejected]
     labels:
       draft: { zh-CN: 草稿, en: Draft }
       reviewing: { zh-CN: 评审中, en: In review }

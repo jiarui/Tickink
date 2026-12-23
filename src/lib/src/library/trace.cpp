@@ -55,6 +55,22 @@ const FieldDef* firstEnum(const TypeDef* type) {
     return nullptr;
 }
 
+}  // namespace
+
+// 见 library/trace.hpp 的声明。作废和行上的状态看同一个字段：类型里第一个枚举字段。没值的当作没作废。
+bool isDropped(const TypeDef* type, const DocumentData& doc) {
+    const FieldDef* stateField = firstEnum(type);
+    if (stateField == nullptr || !stateField->dropped) return false;
+    if (const frontmatter::KeyBlock* block = doc.find(stateField->name);
+        block != nullptr && block->value.isScalar()) {
+        return std::find(stateField->dropped->begin(), stateField->dropped->end(), block->value.text) !=
+               stateField->dropped->end();
+    }
+    return false;
+}
+
+namespace {
+
 // 一个字段取值里的字符串：单个值算一个，列表逐个算；空白的和重复的去掉，顺序照文件里的。
 // 引用字段里它是编号；独立性声明比的字符串字段里，它是每一项。
 std::vector<std::string> idsOf(const frontmatter::KeyBlock* block) {
@@ -150,6 +166,8 @@ Pointing pointingsOf(const LibraryState& state, const std::string& collection, c
     const std::vector<std::string> where =
         field != nullptr ? targetCollections(*field, *state.skeleton, collection) : std::vector<std::string>();
     const CollectionDef* def = state.collection(collection);
+    // 同一个集合里的文档都是同一个类型：作废的判断只查一次类型。
+    const TypeDef* holder = def != nullptr ? state.skeleton->type(def->typeName) : nullptr;
     for (std::size_t i = begin; i < end; ++i) {
         const DocumentData& doc = *state.docs[i];
         if (field == nullptr) {
@@ -166,7 +184,8 @@ Pointing pointingsOf(const LibraryState& state, const std::string& collection, c
         }
         const std::vector<std::string> ids = idsOf(doc.find(field->name));
         if (ids.empty()) {
-            out.unset.push_back(i);
+            // 作废的文档照实列在组里，但判断不认它：没有来源不算无来源。
+            if (!isDropped(holder, doc)) out.unset.push_back(i);
             continue;
         }
         for (const std::string& wanted : ids) {
@@ -214,9 +233,17 @@ std::vector<DocId> uncoveredIn(const LibraryState& state, const TypeDef& type, c
     std::vector<std::size_t> found;
     for (const std::string& target : targetsOf(*field, type)) {
         for (const std::string& name : collectionsOfType(*state.skeleton, target)) {
+            const CollectionDef* def = state.collection(name);
+            const TypeDef* targetType = def != nullptr ? state.skeleton->type(def->typeName) : nullptr;
             const auto [begin, end] = state.collectionRange(name);
             for (std::size_t i = begin; i < end; ++i) {
-                if (!all.holders.contains(i)) found.push_back(i);
+                // 作废的文档不参与判断：它不需要被谁落实，也不替别人补上覆盖。
+                if (isDropped(targetType, *state.docs[i])) continue;
+                const auto holders = all.holders.find(i);
+                const bool covered = holders != all.holders.end() &&
+                                     std::any_of(holders->second.begin(), holders->second.end(),
+                                                 [&](std::size_t h) { return !isDropped(&type, *state.docs[h]); });
+                if (!covered) found.push_back(i);
             }
         }
     }
@@ -409,6 +436,8 @@ Graph graphOf(const LibraryState& state, const TypeDef& type, const FieldDef& fi
     for (const std::string& name : collectionsOfType(*state.skeleton, type.name)) {
         const auto [begin, end] = state.collectionRange(name);
         for (std::size_t i = begin; i < end; ++i) {
+            // 作废的文档不参与判断：它不在环上，指向它和从它出发的边都跟着消失。
+            if (isDropped(&type, *state.docs[i])) continue;
             graph.indexOf.emplace(state.docs[i]->id, graph.nodes.size());
             graph.nodes.push_back(i);
         }
@@ -703,14 +732,20 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
                 found[k] = std::move(unique);
             }
             // 分布、进展看列的文档的类型里第一个枚举字段。指向好几个类型的组里文档类型混杂，没有“第一个”可言，不判。
-            const FieldDef* stateField =
-                group.targetTypes.size() == 1 ? firstEnum(skeleton.type(group.targetTypes.front())) : nullptr;
+            const TypeDef* targetType =
+                group.targetTypes.size() == 1 ? skeleton.type(group.targetTypes.front()) : nullptr;
+            const FieldDef* stateField = firstEnum(targetType);
             if (stateField != nullptr) {
                 EnumCount counter(*stateField);
                 for (const DocumentData* doc : found[k]) counter.add(*doc);
                 group.distribution = counter.finish();
             }
             group.total = found[k].size();
+            // 作废的文档照实列在组里，但不参与任何判断：进展这些的分母是没作废的那些。
+            group.active = static_cast<std::size_t>(std::count_if(found[k].begin(), found[k].end(),
+                                                                  [&](const DocumentData* doc) {
+                                                                      return !isDropped(targetType, *doc);
+                                                                  }));
             // 只要组头的不带行。
             const std::size_t shown =
                 request.pageSize > 0 ? (std::min)(found[k].size(), static_cast<std::size_t>(request.pageSize)) : 0;
@@ -738,12 +773,14 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
         // 比的是这一篇的 by 和列出来的那篇的 from；对面指向这一篇的反过来，比的是列出来那篇的 by 和这一篇的 from。
         // 两头都读的相关里同一篇可能出现两次，只算一次。
         const DocumentData& node = *state.docs[at];
+        // 这一篇自己作废了就不判：作废的文档不参与任何判断。
+        const bool nodeDropped = isDropped(skeleton.type(node.typeName), node);
         for (std::size_t k = 0; k < count; ++k) {
             const TraceGroup& group = groups[k];
             if (group.kind != TraceGroup::Kind::Field) continue;
             const TypeDef* holder = skeleton.type(group.holderType);
             const FieldDef* field = holder != nullptr ? holder->field(group.field) : nullptr;
-            if (field == nullptr || !field->independent) continue;
+            if (field == nullptr || !field->independent || nodeDropped) continue;
             const Independence& rule = *field->independent;
             const std::vector<std::string> mine = idsOf(node.find(rule.by));
             const std::vector<std::string> theirs = idsOf(node.find(rule.from));
@@ -752,6 +789,8 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
             for (std::size_t i = 0; i < found[k].size(); ++i) {
                 const DocumentData* doc = found[k][i];
                 if (!seen.insert(doc).second) continue;
+                // 列出来的作废文档不比：它不参与判断，出现在组里只是照实列出。
+                if (isDropped(skeleton.type(doc->typeName), *doc)) continue;
                 const bool own = i < ownCount[k];
                 const std::vector<std::string> docValues = idsOf(doc->find(own ? rule.from : rule.by));
                 if (sharesValue(own ? mine : theirs, docValues)) ++overlap;

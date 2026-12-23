@@ -297,36 +297,59 @@ void parseField(TypeDef& type, const std::string& name, const ConfigValue& def,
         }
     }
 
-    if (const ConfigValue* value = def.find("done"); value && !value->isNullish() && typeKnown) {
+    // done 和 dropped 是同一种声明：写在 enum 上，列出哪些取值算“到头了”（done 是做完，dropped 是作废）。
+    // 形状检查共用一份，写错了只是警告、整份当作没写。取值表自己有问题时不查：那个错误已经报过，
+    // 这里也判不了取值在不在表里。有一项不在表里，整份当作没写：留下半份的话，界面会按剩下的取值
+    // 算出一个像是真的比例。返回值是声明的行号，没写时为 0，给两个声明之间的交叉检查用。
+    const auto readTerminal = [&](const char* key, std::optional<std::vector<std::string>> FieldDef::*slot,
+                                  std::string_view code) -> int {
+        const ConfigValue* value = def.find(key);
+        if (value == nullptr || value->isNullish() || !typeKnown) return 0;
+        const int line = Issue::toLine(value->line);
         if (out.type != FieldType::Enum) {
-            issues.push_back(Issue::warning(issue_code::kTypeEnumDoneInvalid, file, Issue::toLine(value->line),
-                                            "'done' only belongs on enum fields")
+            issues.push_back(Issue::warning(code, file, line,
+                                            std::string("'") + key + "' only belongs on enum fields")
                                  .with("field", name));
         } else if (!enumBroken) {
-            // 取值表自己有问题时不查：那个错误已经报过，这里也判不了取值在不在表里。
             if (value->isSequence()) {
-                std::vector<std::string> done;
+                std::vector<std::string> listed;
                 bool usable = true;
                 for (const ConfigValue& entry : value->sequence) {
                     const std::string item = entry.isScalar() ? entry.text : std::string();
                     const bool known = entry.isScalar() && out.valueIndex(item) >= 0;
-                    if (known && std::find(done.begin(), done.end(), item) == done.end()) done.push_back(item);
+                    if (known && std::find(listed.begin(), listed.end(), item) == listed.end()) listed.push_back(item);
                     if (!known) {
-                        // 有一项不对，整份当作没写：留下半份的话，界面会按剩下的取值算出一个像是真的比例。
                         usable = false;
-                        issues.push_back(Issue::warning(issue_code::kTypeEnumDoneInvalid, file,
-                                                        Issue::toLine(entry.line),
-                                                        "'done' lists a value that is not one of this field's values")
+                        issues.push_back(Issue::warning(code, file, Issue::toLine(entry.line),
+                                                        std::string("'") + key +
+                                                            "' lists a value that is not one of this field's values")
                                              .with("field", name)
                                              .with("value", item));
                     }
                 }
-                if (usable) out.done = std::move(done);
+                if (usable) out.*slot = std::move(listed);
             } else {
-                issues.push_back(Issue::warning(issue_code::kTypeEnumDoneInvalid, file, Issue::toLine(value->line),
-                                                "'done' must be a list of this field's values")
+                issues.push_back(Issue::warning(code, file, line,
+                                                std::string("'") + key + "' must be a list of this field's values")
                                      .with("field", name));
             }
+        }
+        return line;
+    };
+    readTerminal("done", &FieldDef::done, issue_code::kTypeEnumDoneInvalid);
+    const int droppedLine = readTerminal("dropped", &FieldDef::dropped, issue_code::kTypeEnumDroppedInvalid);
+
+    // 一个取值既是做完又是作废的话，判断就说不清了：整份 dropped 当作没写。
+    if (out.done && out.dropped) {
+        const auto clash = std::find_if(out.dropped->begin(), out.dropped->end(), [&](const std::string& item) {
+            return std::find(out.done->begin(), out.done->end(), item) != out.done->end();
+        });
+        if (clash != out.dropped->end()) {
+            issues.push_back(Issue::warning(issue_code::kTypeEnumDroppedInvalid, file, droppedLine,
+                                            "'done' and 'dropped' share the value '" + *clash + "'; 'dropped' is ignored")
+                                 .with("field", name)
+                                 .with("value", *clash));
+            out.dropped.reset();
         }
     }
 

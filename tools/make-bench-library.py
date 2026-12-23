@@ -82,6 +82,7 @@ fields:
     values: [draft, reviewing, accepted, released, rejected]
     default: draft
     done: [released]
+    dropped: [rejected]
     label: { zh-CN: 状态, en: State }
   priority:
     type: enum

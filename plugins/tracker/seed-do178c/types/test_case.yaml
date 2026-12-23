@@ -15,8 +15,10 @@ fields:
     type: enum
     values: [draft, reviewing, approved, rejected]
     default: draft
-    # 追溯里的进展只认它：批准了才算做完。不采用的用例不会再执行，不算做完。
+    # 追溯里的进展只认它：批准了才算做完。
     done: [approved]
+    # 不采用的用例作废：不参与任何判断，进展的分母里没有它，也不需要它来验证什么。
+    dropped: [rejected]
     labels:
       draft: { zh-CN: 草稿, en: Draft }
       reviewing: { zh-CN: 评审中, en: In review }

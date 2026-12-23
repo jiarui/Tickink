@@ -15,9 +15,12 @@ fields:
     type: enum
     values: [open, in_progress, resolved, closed, rejected]
     default: open
-    # 追溯里的“还没做完”只认它：关闭了、或者判定不成立才算做完。解决了还没关闭的、延后处理的都不算，
+    # 追溯里的“还没做完”只认它：关闭了才算做完。解决了还没关闭的、延后处理的都不算，
     # 审定时它们要写进完成总结。
-    done: [closed, rejected]
+    done: [closed]
+    # 判定不成立的问题报告作废：它指出的缺陷不再存在，不参与任何判断——不算还没做完，
+    # 进展的分母里也没有它。
+    dropped: [rejected]
     labels:
       open: { zh-CN: 打开, en: Open }
       in_progress: { zh-CN: 处理中, en: In progress }

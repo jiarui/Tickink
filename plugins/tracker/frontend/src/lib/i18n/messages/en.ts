@@ -126,18 +126,24 @@ export const en: Messages = {
       noneChildren: 'No sub-items yet.',
       progress: (done: number, total: number) => `${formatCount(done, 'en')}/${formatCount(total, 'en')} done`,
       uncovered: (type: string) => `Not covered: no ${type} implements it yet`,
-      // 未覆盖的徽章旁边：这个集合里所有没被指向的，到表格里看。
-      uncoveredList: 'See all in the table',
+      // trace: derive 的上游是空的：这一篇没有写它的来处。
+      unsourced: 'No source',
+      // 未覆盖和无来源的徽章旁边：这个集合里所有没被指向的、所有没写来处的，到表格里看。
+      showAll: 'See all in the table',
       blocked: (field: string, n: number) =>
         `Blocked: ${counted(n, 'en', '# document', '# documents')} in “${field}” ${n === 1 ? 'is' : 'are'} not done yet`,
       // trace: affects 的下游里有没到 done 的：指向这一篇的问题报告还有没关闭的。
-      pending: (n: number) => `${counted(n, 'en', '# document', '# documents')} ${n === 1 ? 'is' : 'are'} not done yet`,
+      pending: (n: number) =>
+        `${counted(n, 'en', '# document', '# documents')} pointing here ${n === 1 ? 'is' : 'are'} not done yet`,
+      // 这一组里有作废的：它们照实列在组里，只是不参与判断。
+      dropped: (n: number) => `Dropped ${formatCount(n, 'en')}`,
       // 字段声明了 independent：这一组里有 n 篇的 theirs 和这一篇的 mine 有一样的值（评审人也是作者）。
       overlap: (n: number, theirs: string, mine: string) =>
         `Overlap: ${counted(n, 'en', '# document', '# documents')} ${n === 1 ? 'shares' : 'share'} a “${theirs}” with the “${mine}” here`,
-      cycle: 'Cycle',
+      // 展开路径上已经有这一篇：只列出来，不再展开。
+      loopBack: 'Looped',
       // This document sits on a dependency cycle: the documents of the cycle. Not the same as the
-      // row's "Cycle", which is about the expansion path.
+      // row's "Looped", which is about the expansion path.
       depCycle: (ids: string[]) => `Dependency cycle: ${formatList(ids, 'en')}`,
       missing: 'Document not found',
       create: (type: string) => `New ${type}`,
@@ -375,6 +381,8 @@ export const en: Messages = {
       `The 'independent' of ${p.field ?? ''} cannot be used (${p.independent ?? ''}): it only belongs on ref and refs fields, is written {by: <field>, from: <field>}, and both must be string or string-list fields of this type and of the pointed-to type. Only the reminder in the trace is affected.`,
     TYPE_ENUM_DONE_INVALID: (p) =>
       `The 'done' of ${p.field ?? ''} cannot be used${p.value !== undefined ? ` (${p.value})` : ''}: it must be a list of this enum field's values. Only the judgments in the trace are affected.`,
+    TYPE_ENUM_DROPPED_INVALID: (p) =>
+      `The 'dropped' of ${p.field ?? ''} cannot be used${p.value !== undefined ? ` (${p.value})` : ''}: it must be a list of this enum field's values, and a value listed on both sides makes the whole 'dropped' declaration ignored. Only the judgments in the trace are affected.`,
     TYPE_ENUM_NO_VALUES: (p) => `Enum field ${p.field ?? ''} has no values`,
     TYPE_ENUM_VALUE_INVALID: (p) => `Invalid enum value: ${p.value ?? ''}`,
     TYPE_ENUM_VALUE_AMBIGUOUS: (p) => `Enum value ${p.value ?? ''} is ambiguous with booleans or null`,

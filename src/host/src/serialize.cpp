@@ -72,6 +72,7 @@ nlohmann::json toJson(const TraceGroup& group) {
         {"inbound", std::move(inbound)},
         {"ids", group.ids ? nlohmann::json(*group.ids) : nlohmann::json(nullptr)},
         {"total", group.total},
+        {"active", group.active},
         {"items", std::move(items)},
         {"distribution", toJson(group.distribution)},
         {"missing", group.missing},
@@ -216,6 +217,7 @@ nlohmann::json toJson(const TypeDef& type, std::string_view lang) {
         // 追溯的三个声明同样只送写了的：判断是界面按它们算的，没读到就是不下判断。
         if (field.trace) entry["trace"] = traceName(*field.trace);
         if (field.done) entry["done"] = *field.done;
+        if (field.dropped) entry["dropped"] = *field.dropped;
         if (field.independent) {
             entry["independent"] = nlohmann::json{{"by", field.independent->by}, {"from", field.independent->from}};
         }

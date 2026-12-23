@@ -11,7 +11,7 @@
   import type { QuickTarget } from '../lib/refs/quickCreate';
   import type { CreateTarget } from '../lib/state/draft';
   import { createTracePanel } from '../lib/trace/panel.svelte';
-  import { distributionOf } from '../lib/trace/judgments';
+  import { distributionOf, isUnsourced, stateOfFields } from '../lib/trace/judgments';
   import { tableHref } from '../lib/trace/head';
   import {
     definitionsOf,
@@ -57,9 +57,15 @@
   const panel = createTracePanel(fetchTrace);
 
   const messages = $derived(i18n.messages);
-  // 正在打开的这一篇。追溯由引擎按快照算，只用它的编号、类型和位置。
+  // 正在打开的这一篇。追溯由引擎按快照算，只用它的编号、类型和位置；状态从手里的字段算，作废的判断看它。
   const rootId = $derived(doc.id);
-  const root: TraceNode = $derived({ id: doc.id, type: doc.type, collection: doc.collection, folder: doc.folder });
+  const root: TraceNode = $derived({
+    id: doc.id,
+    type: doc.type,
+    collection: doc.collection,
+    folder: doc.folder,
+    state: stateOfFields(types.find((item) => item.name === doc.type) ?? null, doc.fields),
+  });
   // 换了一篇文档、保存过、点了“重新读取”：这些都要重取，而且之前取过的都算旧了。显示名在这里按类型排，
   // 切换语言不用重取。
   const baseStamp = $derived(JSON.stringify([rootId, doc.type, doc.collection, doc.folder, version, refresh.token]));
@@ -226,7 +232,7 @@
               {#if state !== ''}<span class="badge enum">{state}</span>{/if}
               {#if row.cycle}
                 <!-- 展开路径上已经有这一篇：只列出来，不再展开，免得绕回来。 -->
-                <span class="badge trace-cycle">{messages.doc.trace.cycle}</span>
+                <span class="badge trace-cycle">{messages.doc.trace.loopBack}</span>
               {/if}
               {#if row.node.hasErrors}
                 <span class="row-flag" title={messages.list.errorRow} aria-label={messages.list.errorRow}>!</span>
@@ -250,15 +256,19 @@
             {@const group = row.group}
             {@const defs = group === null ? null : definitionsOf(group, types)}
             {@const target = defs !== null && group !== null ? typeLabelOf(defs, group, ' / ') : ''}
-            <p class="trace-note">
-              {row.note === 'unset'
-                ? messages.list.unset
-                : row.note === 'loading'
-                  ? messages.list.loading
-                  : row.note === 'noneChildren'
-                    ? messages.doc.trace.noneChildren
-                    : messages.doc.trace.none(target)}
-            </p>
+            {#if row.note === 'unset' && defs !== null && group !== null && isUnsourced(group, defs.field)}
+              <!-- 无来源已经在组头上提醒了，不再画一遍“未设置”。 -->
+            {:else}
+              <p class="trace-note">
+                {row.note === 'unset'
+                  ? messages.list.unset
+                  : row.note === 'loading'
+                    ? messages.list.loading
+                    : row.note === 'noneChildren'
+                      ? messages.doc.trace.noneChildren
+                      : messages.doc.trace.none(target)}
+              </p>
+            {/if}
           {:else if row.kind === 'error'}
             <p class="trace-note trace-error">
               {errorText(row.error, i18n.lang)}
