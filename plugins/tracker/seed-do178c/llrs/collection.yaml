@@ -1,0 +1,79 @@
+# llrs 集合（DO-178C 那一套）：低层需求。
+# 编号由下面三行定义：LLR 加所在的各级文件夹加三位序号，在集合根上是 LLR-001，在 FPA 里是 LLR-FPA-001。
+# 层级靠文件夹搭：在树里“新建文件夹”，每一级是一个分组；进了编号的文件夹只能用大写字母和数字。
+# 低层需求可以有好几层：一篇需求的子项放在和它同名的文件夹里（LLR-001 旁边是 LLR-001/），子项的编号接在
+# 上级后面：LLR-001-001。
+# 源码单元用 implements 字段指向这里的一篇，测试用例用 covers 指向这里的一篇，评审记录和问题报告也指向这里的一篇。
+type: llr
+idPrefix: LLR
+idFormat: "{prefix}-{folder}-{number}"
+idWidth: 3
+defaultView: tree
+views:
+  # 和文档同名的文件夹是它的子项，树把它折叠进那一篇的行；别的文件夹照常是分组节点。
+  # show 是行上除编号、标题之外显示的字段。
+  - view: tree
+    id: tree
+    name: { zh-CN: 树, en: Tree }
+    show: [state, component]
+    sort: { by: id, dir: asc }
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, state, source, component, author, tags]
+    sort: { by: id, dir: asc }
+  - view: kanban
+    id: board
+    name: { zh-CN: 看板, en: Board }
+    groupBy: state
+    order: [draft, reviewing, approved, withdrawn]
+    # colors 给取值配色，用在列头的计数上。色调只能是 neutral、accent、ok、warn、danger。
+    colors: { draft: neutral, reviewing: warn, approved: ok, withdrawn: neutral }
+    show: [component]
+    sort: { by: id, dir: asc }
+  # 追溯视图：行是低层需求，展开一行是它的上游（高层需求、所在组件）、实现它的源码、覆盖它的测试用例、评审记录、
+  # 指出它缺陷的问题报告和同名文件夹里的子项，每一篇都能再展开。
+  - view: trace
+    id: trace
+    name: { zh-CN: 追溯, en: Trace }
+    show: [state, component]
+    sort: { by: id, dir: asc }
+  # 下面四个矩阵视图都是行是低层需求，差别只在列是哪一类文档。格子的颜色见各自的 colors。
+  # 高层需求：行是持有方（来源写在这一篇上），所以顶上有“没挂来处”：不指向任何高层需求的低层需求就是派生需求。
+  - view: matrix
+    id: matrix_source
+    name: { zh-CN: 高层需求, en: High-level requirements }
+    columns: hlr
+    link: llr.source
+    status: state
+    colors: { draft: neutral, reviewing: warn, approved: ok, withdrawn: neutral }
+    show: [state, component]
+    sort: { by: id, dir: asc }
+  # 源码单元、测试用例、评审记录：行是被指向的那一头，顶上的“未覆盖”是没有被实现、没有被测试、没有被评审的低层需求。
+  - view: matrix
+    id: matrix_code
+    name: { zh-CN: 源码单元, en: Source code }
+    columns: code_unit
+    link: code_unit.implements
+    status: state
+    colors: { todo: neutral, doing: warn, done: ok }
+    show: [state, component]
+    sort: { by: id, dir: asc }
+  - view: matrix
+    id: matrix_case
+    name: { zh-CN: 测试用例, en: Test cases }
+    columns: test_case
+    link: test_case.covers
+    status: state
+    colors: { draft: neutral, reviewing: warn, approved: ok, rejected: neutral }
+    show: [state, component]
+    sort: { by: id, dir: asc }
+  - view: matrix
+    id: matrix_review
+    name: { zh-CN: 评审记录, en: Reviews }
+    columns: review
+    link: review.target
+    status: result
+    colors: { pass: ok, fail: danger }
+    show: [state, component]
+    sort: { by: id, dir: asc }

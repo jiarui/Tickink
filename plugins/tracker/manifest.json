@@ -6,5 +6,5 @@
   "prefix": "/tracker",
   "views": ["table", "kanban", "tree", "trace", "matrix"],
   "default": true,
-  "seed": "seed"
+  "seed": { "default": "seed", "do178c": "seed-do178c" }
 }

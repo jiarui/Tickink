@@ -1,0 +1,51 @@
+# 测试用例的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
+# 评审和分析不在这里：它们记在评审记录里。测试写成三步：用例说要验什么，规程说怎么做，结果说做出来什么。
+label: { zh-CN: 测试用例, en: Test case }
+sections: [目的, 前置条件与输入, 预期结果, 判定准则]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+  # 状态排在其余枚举字段的前面：追溯里的分布和进展、看板的分组，看的都是类型里第一个枚举字段。
+  state:
+    type: enum
+    values: [draft, reviewing, approved, rejected]
+    default: draft
+    # 追溯里的进展只认它：批准了才算做完。不采用的用例不会再执行，不算做完。
+    done: [approved]
+    labels:
+      draft: { zh-CN: 草稿, en: Draft }
+      reviewing: { zh-CN: 评审中, en: In review }
+      approved: { zh-CN: 已批准, en: Approved }
+      rejected: { zh-CN: 不采用, en: Rejected }
+    label: { zh-CN: 状态, en: State }
+  # 正常范围测试看软件在需求规定的输入和条件下做得对不对，鲁棒性测试看它扛不扛得住需求没规定的输入和条件。
+  category:
+    type: enum
+    values: [normal_range, robustness]
+    labels:
+      normal_range: { zh-CN: 正常范围, en: Normal range }
+      robustness: { zh-CN: 鲁棒性, en: Robustness }
+    label: { zh-CN: 类别, en: Category }
+  # 这个用例覆盖哪些需求。高层和低层需求都可以指向：of 写成类型列表，候选值是两个类型合在一起的。
+  # trace: derive 让需求那一头判断有没有被测试覆盖（一条用例都没指向它的需求是未覆盖的）。
+  covers:
+    type: refs
+    of: [hlr, llr]
+    trace: derive
+    label: { zh-CN: 覆盖的需求, en: Covers }
+  # 这个用例为哪些目标提供证据。评审记录和测试用例都没指向的目标，在目标集合的矩阵顶上列出来。
+  objectives:
+    type: refs
+    of: objective
+    trace: derive
+    label: { zh-CN: 对应目标, en: Objectives }
+  # 作者可以有好几位。
+  author:
+    type: strings
+    label: { zh-CN: 作者, en: Author }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

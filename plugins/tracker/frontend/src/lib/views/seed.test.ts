@@ -4,15 +4,17 @@ import manifest from '../../../../manifest.json';
 import type { FieldType, TypeDef } from '../api/types';
 import { implementedViews, parseViews } from './config';
 
-// 种子的视图配置归呈现管，tickink check 查不到它：库只保证它是合法的 YAML。这里读种子的原文，
+// 种子的视图配置归呈现管，tickink check 查不到它：库只保证它是合法的 YAML。这里读每一套种子的原文，
 // 用集合页同一个解析器过一遍，默认视图写坏了 npm test 就过不了，不用等打开界面才发现。
-// 文件按路径找，新增种子集合或类型时不用改这里。
-const collectionFiles = import.meta.glob<string>('../../../../seed/*/collection.yaml', {
+// 文件按路径找，新增一套种子、一个集合或类型时不用改这里。插件可以带好几套种子，各在一个目录里，
+// 比如 seed 和 seed-do178c；矩阵视图的 link 写在别的类型上，解析时要同一套种子里的全部类型。
+const pluginRoot = '../../../../';
+const collectionFiles = import.meta.glob<string>('../../../../seed*/*/collection.yaml', {
   query: '?raw',
   import: 'default',
   eager: true,
 });
-const typeFiles = import.meta.glob<string>('../../../../seed/types/*.yaml', {
+const typeFiles = import.meta.glob<string>('../../../../seed*/types/*.yaml', {
   query: '?raw',
   import: 'default',
   eager: true,
@@ -29,10 +31,16 @@ interface SeedType {
   fields?: Record<string, SeedField>;
 }
 
-// parseViews 只看字段的名称、类型、枚举的取值和引用指向的类型，这里只投影这几样。
-function typeNamed(name: string): TypeDef {
-  const raw = typeFiles[`../../../../seed/types/${name}.yaml`];
-  if (raw === undefined) throw new Error(`the seed has no type '${name}'`);
+// 一个文件属于哪套种子：路径上插件目录之后、下一个斜杠之前的那一段目录。
+function seedOf(path: string): string {
+  return path.slice(0, path.indexOf('/', pluginRoot.length) + 1);
+}
+
+const seedDirs = [...new Set([...Object.keys(collectionFiles), ...Object.keys(typeFiles)].map(seedOf))].sort();
+
+function typeNamed(seed: string, name: string): TypeDef {
+  const raw = typeFiles[`${seed}types/${name}.yaml`];
+  if (raw === undefined) throw new Error(`the seed ${seed} has no type '${name}'`);
   const parsed = YAML.parse(raw) as SeedType;
   return {
     name,
@@ -50,32 +58,51 @@ function typeNamed(name: string): TypeDef {
   };
 }
 
-const seedTypeNames = Object.keys(typeFiles).map((path) => path.slice(path.lastIndexOf('/') + 1, -'.yaml'.length));
-// 矩阵视图的 link 写在别的类型上：解析时要全部的类型。
-const seedTypes = seedTypeNames.map(typeNamed);
+function typesOf(seed: string): TypeDef[] {
+  const prefix = `${seed}types/`;
+  return Object.keys(typeFiles)
+    .filter((path) => path.startsWith(prefix))
+    .map((path) => path.slice(prefix.length, -'.yaml'.length))
+    .map((name) => typeNamed(seed, name));
+}
+
+// 清单是暂存和 init 的唯一出处：磁盘上的每一套都得在清单里，清单里的每一套都得有目录。
+const seedSpec = (manifest as { seed: string | Record<string, string> }).seed;
+const namedSeeds: Record<string, string> = typeof seedSpec === 'string' ? { default: seedSpec } : seedSpec;
 
 const languages = ['zh-CN', 'en'] as const;
 
-describe('the seed that tickink init copies into a library', () => {
+describe('the seeds that tickink init copies into a library', () => {
   it('declares exactly the view types this presentation implements', () => {
     expect([...manifest.views].sort()).toEqual([...implementedViews].sort());
   });
 
-  it('is found: at least one collection and one type', () => {
-    expect(Object.keys(collectionFiles).length).toBeGreaterThan(0);
-    expect(Object.keys(typeFiles).length).toBeGreaterThan(0);
+  it('lists a directory for every seed set in the manifest, and no directory without one', () => {
+    const onDisk = seedDirs.map((dir) => dir.slice(pluginRoot.length, -1)).sort();
+    expect(Object.values(namedSeeds).sort()).toEqual(onDisk);
+    expect(Object.keys(namedSeeds)).toContain('default');
   });
 
-  it.each(Object.entries(collectionFiles))('%s parses into usable views', (_path, raw) => {
-    const config = YAML.parse(raw) as { type: string; defaultView?: string; views: { id: string }[] };
-    const type = typeNamed(config.type);
-    const ids = config.views.map((view) => view.id);
-    for (const lang of languages) {
-      const parsed = parseViews(config.views, type, implementedViews, lang, seedTypes);
-      expect(parsed.issues, lang).toEqual([]);
-      expect(parsed.views.map((view) => view.id), lang).toEqual(ids);
-    }
-    // 默认视图得是配置里真有的那一个，不然每次打开都落到第一个视图上。
-    if (config.defaultView !== undefined) expect(ids).toContain(config.defaultView);
+  describe.each(seedDirs)('%s', (seed) => {
+    const types = typesOf(seed);
+    const collections = Object.entries(collectionFiles).filter(([path]) => path.startsWith(seed));
+
+    it('is found: at least one collection and one type', () => {
+      expect(collections.length).toBeGreaterThan(0);
+      expect(types.length).toBeGreaterThan(0);
+    });
+
+    it.each(collections)('%s parses into usable views', (_path, raw) => {
+      const config = YAML.parse(raw) as { type: string; defaultView?: string; views: { id: string }[] };
+      const type = typeNamed(seed, config.type);
+      const ids = config.views.map((view) => view.id);
+      for (const lang of languages) {
+        const parsed = parseViews(config.views, type, implementedViews, lang, types);
+        expect(parsed.issues, lang).toEqual([]);
+        expect(parsed.views.map((view) => view.id), lang).toEqual(ids);
+      }
+      // 默认视图得是配置里真有的那一个，不然每次打开都落到第一个视图上。
+      if (config.defaultView !== undefined) expect(ids).toContain(config.defaultView);
+    });
   });
 });

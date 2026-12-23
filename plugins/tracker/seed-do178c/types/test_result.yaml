@@ -1,0 +1,44 @@
+# 测试结果的种子文件（DO-178C 那一套）：一份规程的一次执行。tickink init 会把它拷进知识库，已有文件不覆盖。
+# 重测就是再记一篇：同一条规程的新结果指向同一个规程，指向新的加载件。
+label: { zh-CN: 测试结果, en: Test result }
+sections: [执行记录, 实际结果, 偏差说明]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+  # 判定排在最前面：追溯里的分布和进展、看板的分组，看的都是类型里第一个枚举字段。
+  # 必填、没有默认值：通过还是不通过只能由执行的人写，不替他选一个。
+  verdict:
+    type: enum
+    values: [pass, fail]
+    required: true
+    # 追溯里的进展只认它：通过的才算做完。不通过的要开问题报告，在问题报告里跟到关闭。
+    done: [pass]
+    labels:
+      pass: { zh-CN: 通过, en: Pass }
+      fail: { zh-CN: 不通过, en: Fail }
+    label: { zh-CN: 判定, en: Verdict }
+  # 这一份结果是哪条规程的一次执行。
+  # trace: derive 让规程那一头判断有没有被执行过（一条结果都没指向它的规程是未覆盖的），并算结果的通过比例。
+  procedure:
+    type: ref
+    of: test_procedure
+    trace: derive
+    label: { zh-CN: 测试规程, en: Procedure }
+  # 测的是哪个加载件：验证结果要写明被测的配置项或软件版本。只是归属，不下判断。
+  load:
+    type: ref
+    of: load
+    label: { zh-CN: 被测加载件, en: Load under test }
+  executed:
+    type: date
+    label: { zh-CN: 执行日期, en: Executed }
+  # 记录结果的人。字段名和别的类型一样叫 author：评审记录上的独立性提醒按字段名找被评审那一篇的作者。
+  author:
+    type: strings
+    label: { zh-CN: 记录人, en: Recorded by }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

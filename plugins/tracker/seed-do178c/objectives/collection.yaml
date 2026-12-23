@@ -1,0 +1,46 @@
+# objectives 集合（DO-178C 那一套）：Annex A 里的目标，前缀加三位序号。种子不带目标的原文，照手头的标准自己填，
+# 只填本项目的软件等级适用的那些。
+# 评审记录和测试用例各有一个 objectives 字段指向这里的一篇：有证据的目标和没有证据的目标在矩阵上一眼分得开。
+type: objective
+idPrefix: OBJ
+idWidth: 3
+defaultView: list
+views:
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, process, level, reference, tags]
+    sort: { by: id, dir: asc }
+  - view: kanban
+    id: board
+    name: { zh-CN: 看板, en: Board }
+    groupBy: process
+    order: [planning, development, verification, scm, sqa, liaison]
+    show: [level, reference]
+    sort: { by: id, dir: asc }
+  # 追溯视图：行是目标，展开一行是提供证据的评审记录和测试用例（都是下游），每一篇都能再展开。
+  - view: trace
+    id: trace
+    name: { zh-CN: 追溯, en: Trace }
+    show: [process, level]
+    sort: { by: id, dir: asc }
+  # 下面两个矩阵视图都是行是目标（被指向的那一头），一格一篇提供证据的文档。顶上的“未覆盖”是没有证据的目标，
+  # “没挂来处”是没有指向任何目标的评审记录和测试用例。
+  - view: matrix
+    id: matrix_review
+    name: { zh-CN: 评审证据, en: Review evidence }
+    columns: review
+    link: review.objectives
+    status: result
+    colors: { pass: ok, fail: danger }
+    show: [process, level]
+    sort: { by: id, dir: asc }
+  - view: matrix
+    id: matrix_case
+    name: { zh-CN: 测试证据, en: Test evidence }
+    columns: test_case
+    link: test_case.objectives
+    status: state
+    colors: { draft: neutral, reviewing: warn, approved: ok, rejected: neutral }
+    show: [process, level]
+    sort: { by: id, dir: asc }

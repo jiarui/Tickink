@@ -4,12 +4,16 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "support/temp_dir.hpp"
+#include "tickink/host/cli.hpp"
 #include "tickink/host/http.hpp"
 #include "tickink/host/plugin.hpp"
 #include "tickink/library/library.hpp"
+#include "tickink/model/query.hpp"
+#include "tickink/model/trace.hpp"
 #include "tickink/model/types.hpp"
 #include "tickink/platform/path.hpp"
 
@@ -21,17 +25,17 @@ std::filesystem::path sourcePlugin() {
     return platform::utf8ToPath(TICKINK_SOURCE_PLUGINS_DIR);
 }
 
-}  // namespace
-
-TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
+// 照暂存插件之后的样子搭一个安装目录：真实的清单（版本占位符换成引擎的版本）和两套种子。
+// web/ 只补一个占位文件，加载时要求它存在。
+void stagePlugin(const test::TempDir& dir) {
     const std::filesystem::path source = sourcePlugin();
     REQUIRE(std::filesystem::is_directory(source));
 
-    test::TempDir dir;
-    // 用真实的 manifest 和种子；web/ 只补一个占位文件，加载时要求它存在。
     std::filesystem::create_directories(dir.file("plugins/tracker/web"));
     std::filesystem::copy_file(source / "manifest.json", dir.file("plugins/tracker/manifest.json"));
     std::filesystem::copy(source / "seed", dir.file("plugins/tracker/seed"), std::filesystem::copy_options::recursive);
+    std::filesystem::copy(source / "seed-do178c", dir.file("plugins/tracker/seed-do178c"),
+                          std::filesystem::copy_options::recursive);
     dir.write("plugins/tracker/web/index.html", "<!doctype html>");
     // 版本不在源码的清单里：暂存插件时 CMake 把 @TICKINK_VERSION@ 换成 project() 的版本，这里照做。
     std::string manifest = dir.read("plugins/tracker/manifest.json");
@@ -40,6 +44,44 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     REQUIRE(at != std::string::npos);
     manifest.replace(at, placeholder.size(), host::kTickinkVersion);
     dir.write("plugins/tracker/manifest.json", manifest);
+}
+
+// 一篇文档：frontmatter 里是 type、title 和调用方给的字段。
+std::string document(std::string_view type, std::string_view title, std::string_view fields = {}) {
+    std::string out = "---\ntype: ";
+    out += type;
+    out += "\ntitle: ";
+    out += title;
+    out += '\n';
+    out += fields;
+    if (!fields.empty() && fields.back() != '\n') out += '\n';
+    out += "---\n正文\n";
+    return out;
+}
+
+// 一篇追溯里落在某个字段上的那一组，没有时是 nullptr。
+const TraceGroup* groupOf(const DocumentTrace& trace, TraceGroup::Side side, std::string_view field) {
+    for (const TraceGroup& group : trace.groups) {
+        if (group.side == side && group.kind == TraceGroup::Kind::Field && group.field == field) return &group;
+    }
+    return nullptr;
+}
+
+// 分布里某个取值的篇数。
+std::size_t countOf(const FieldFacet& distribution, std::string_view value) {
+    for (const FacetValue& entry : distribution.values) {
+        if (entry.value == value) return entry.count;
+    }
+    return 0;
+}
+
+}  // namespace
+
+TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
+    const std::filesystem::path source = sourcePlugin();
+    test::TempDir dir;
+    // 用真实的 manifest 和两套种子搭一个安装目录。
+    stagePlugin(dir);
 
     std::vector<std::string> errors;
     const host::PluginSet plugins = host::loadPlugins(dir.file("plugins"), errors);
@@ -52,9 +94,10 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     CHECK(tracker->prefix == "/tracker");
     CHECK(tracker->isDefault);
     CHECK(tracker->views == std::vector<std::string>{"table", "kanban", "tree", "trace", "matrix"});
-    // 清单里只写一个目录名：它就是 default 那一套，下一轮加第二套时这里和暂存脚本一起改。
-    REQUIRE(tracker->seeds.size() == 1);
+    // 清单里列着两套：默认的任务追踪，和 DO-178C 的那一套。
+    REQUIRE(tracker->seeds.size() == 2);
     CHECK(tracker->seed(host::kDefaultSeed) == dir.file("plugins/tracker/seed"));
+    CHECK(tracker->seed("do178c") == dir.file("plugins/tracker/seed-do178c"));
 
     // 种子拷进知识库，和 tickink init 一样是整棵目录：类型和集合都要没有错误。
     std::filesystem::create_directories(dir.file("lib"));
@@ -204,4 +247,176 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     CHECK(firstEnum->done == std::vector<std::string>{"completed"});
     // 健康度不是第一个枚举字段，也没有声明哪些取值算做完。
     CHECK(health->done == std::nullopt);
+}
+
+TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
+    const std::filesystem::path source = sourcePlugin();
+    test::TempDir dir;
+    // 种子拷进知识库，同 tickink init 一样是整棵目录。
+    std::filesystem::copy(source / "seed-do178c", dir.file("lib"), std::filesystem::copy_options::recursive);
+
+    Library library(dir.file("lib"));
+    const LibraryInfo info = library.info(true);
+    // of、trace、independent 写错都只是警告，类型和集合照样能用。所以不只要求没有错误，还要求一条警告都没有。
+    CHECK(info.issues.empty());
+    CHECK(info.collections.size() == 15);
+    for (const CollectionDef& collection : info.collections) CHECK_FALSE(collection.configError);
+
+    // 某个类型的某个字段：类型得在、得有效、没有警告，字段得在。
+    const auto fieldOf = [&](const char* holder, const char* name) {
+        const std::optional<TypeDef> type = library.type(holder, false);
+        REQUIRE(type.has_value());
+        CHECK(type->valid());
+        CHECK(type->issues.empty());
+        const FieldDef* field = type->field(name);
+        REQUIRE(field != nullptr);
+        return *field;
+    };
+
+    // 有状态的类型，第一个枚举字段是带 done 的状态：追溯里的分布、进展、阻塞、还没做完都看它。
+    struct Status {
+        const char* type;
+        const char* field;
+        std::vector<std::string> done;
+    };
+    const Status statuses[] = {
+        {"plan", "state", {"approved"}},
+        {"standard", "state", {"approved"}},
+        {"hlr", "state", {"approved"}},
+        {"llr", "state", {"approved"}},
+        {"component", "state", {"approved"}},
+        {"code_unit", "state", {"done"}},
+        {"test_case", "state", {"approved"}},
+        {"test_procedure", "state", {"approved"}},
+        {"test_result", "verdict", {"pass"}},
+        {"review", "result", {"pass"}},
+        {"problem_report", "state", {"closed", "rejected"}},
+        {"sqa_record", "state", {"closed"}},
+    };
+    for (const Status& status : statuses) {
+        INFO(status.type);
+        const std::optional<TypeDef> type = library.type(status.type, false);
+        REQUIRE(type.has_value());
+        const auto firstEnum = std::find_if(type->fields.begin(), type->fields.end(),
+                                            [](const FieldDef& field) { return field.type == FieldType::Enum; });
+        REQUIRE(firstEnum != type->fields.end());
+        CHECK(firstEnum->name == status.field);
+        CHECK(firstEnum->done == status.done);
+    }
+    // 剩下三个没有状态：系统需求归系统过程管，加载件没有做完一说，目标是被指的那一头。
+    for (const char* name : {"sysreq", "load", "objective"}) CHECK(fieldOf(name, "title").type == FieldType::String);
+
+    // 六条追溯链各声明一次，都是 derive：被指向的那一头据此判断有没有被落实、被实现、被覆盖、被执行。
+    struct Link {
+        const char* holder;
+        const char* field;
+        std::vector<std::string> of;
+    };
+    const Link chains[] = {
+        {"hlr", "source", {"sysreq"}},
+        {"llr", "source", {"hlr"}},
+        {"code_unit", "implements", {"llr"}},
+        {"test_case", "covers", {"hlr", "llr"}},
+        {"test_procedure", "cases", {"test_case"}},
+        {"test_result", "procedure", {"test_procedure"}},
+    };
+    for (const Link& link : chains) {
+        INFO(link.holder << '.' << link.field);
+        const FieldDef field = fieldOf(link.holder, link.field);
+        CHECK(field.of == link.of);
+        CHECK(field.trace == std::optional<Trace>(Trace::Derive));
+    }
+
+    // 评审记录指向可以被评审的九种类型，独立性提醒比的是评审人和被评审那一篇的作者。被指向的每个类型都得有
+    // author 字段，少一个就是一条警告，上面已经要求一条都没有。
+    const FieldDef target = fieldOf("review", "target");
+    CHECK(target.of == std::vector<std::string>{"hlr",         "llr",          "component", "code_unit",
+                                                "test_case",   "test_procedure", "test_result", "plan",
+                                                "standard"});
+    CHECK(target.trace == std::optional<Trace>(Trace::Derive));
+    REQUIRE(target.independent.has_value());
+    CHECK(target.independent->by == "reviewer");
+    CHECK(target.independent->from == "author");
+    for (const std::string& name : target.of) CHECK(fieldOf(name.c_str(), "author").type == FieldType::Strings);
+
+    // 问题报告作用在它指向的那一篇上：affects 的方向和 derive 相反，被指向的那一头看得到还有几篇没做完。
+    const FieldDef affects = fieldOf("problem_report", "affects");
+    CHECK(affects.of == std::vector<std::string>{"sysreq",    "hlr",         "llr",        "component",
+                                                 "code_unit", "test_case",   "test_procedure", "plan",
+                                                 "standard"});
+    CHECK(affects.trace == std::optional<Trace>(Trace::Affects));
+
+    // 目标的证据有两处：评审记录和测试用例。
+    CHECK(fieldOf("review", "objectives").trace == std::optional<Trace>(Trace::Derive));
+    CHECK(fieldOf("test_case", "objectives").trace == std::optional<Trace>(Trace::Derive));
+
+    SECTION("the judgments come out of the declared relations") {
+        // 一条链的头两环，外加三件要被看出来的事：没人落实的系统需求、评审人就是作者的评审、打开的问题报告。
+        dir.write("lib/sysreqs/SYSREQ-001.md", document("sysreq", "已落实的系统需求"));
+        dir.write("lib/sysreqs/SYSREQ-002.md", document("sysreq", "没人落实的需求"));
+        dir.write("lib/hlrs/HLR-001.md",
+                  document("hlr", "高层需求", "state: approved\nsource: [SYSREQ-001]\nauthor: zhangsan\n"));
+        dir.write("lib/reviews/RVW-001.md",
+                  document("review", "自评", "result: pass\nmethod: review\nreviewer: [zhangsan]\ntarget: [HLR-001]\n"));
+        dir.write("lib/reviews/RVW-002.md",
+                  document("review", "同行的评审", "result: fail\nmethod: review\nreviewer: [lisi]\ntarget: [HLR-001]\n"));
+        dir.write("lib/problem_reports/PR-001.md",
+                  document("problem_report", "算错了", "state: open\naffects: [HLR-001]\nfound_in: [RVW-002]\n"));
+        CHECK(library.info(true).issues.empty());
+
+        // 整条关系：被指向的是 001，没被指向的 002 在 uncovered 里。
+        const RelationTrace allocated = library.relation("hlr", "source", std::nullopt, false, true);
+        REQUIRE(allocated.groups.size() == 1);
+        CHECK(allocated.groups.front().id == "SYSREQ-001");
+        REQUIRE(allocated.uncovered.size() == 1);
+        CHECK(allocated.uncovered.front() == "SYSREQ-002");
+
+        // 筛选和整条关系对得上：带上 uncovered 条件的列表里只有它。
+        Query query;
+        query.collection = "sysreqs";
+        Condition condition;
+        condition.op = Condition::Op::Uncovered;
+        condition.field = "hlr.source";
+        condition.values.push_back("1");
+        query.conditions.push_back(std::move(condition));
+        const Page<std::shared_ptr<const DocSummary>> page = library.query(query, true);
+        REQUIRE(page.items.size() == 1);
+        CHECK(page.items.front()->id == "SYSREQ-002");
+
+        // 高层需求那一篇的追溯。评审记录一组两篇、通过一篇，重合一篇：RVW-001 的评审人 zhangsan 也是作者。
+        const DocumentTrace trace = library.trace("HLR-001", 50, true);
+        const TraceGroup* reviews = groupOf(trace, TraceGroup::Side::Downstream, "target");
+        REQUIRE(reviews != nullptr);
+        CHECK(reviews->total == 2);
+        REQUIRE(reviews->overlap.has_value());
+        CHECK(*reviews->overlap == 1);
+        REQUIRE(reviews->distribution.has_value());
+        CHECK(reviews->distribution->field == "result");
+        CHECK(countOf(*reviews->distribution, "pass") == 1);
+        CHECK(countOf(*reviews->distribution, "fail") == 1);
+        // 问题报告一组一篇，还在打开。“还有几篇没做完”是界面上按分布算的，引擎给的是分布。
+        const TraceGroup* reports = groupOf(trace, TraceGroup::Side::Downstream, "affects");
+        REQUIRE(reports != nullptr);
+        CHECK(reports->total == 1);
+        REQUIRE(reports->distribution.has_value());
+        CHECK(countOf(*reports->distribution, "open") == 1);
+    }
+}
+
+TEST_CASE("tickink init --seed do178c copies only that seed set") {
+    test::TempDir dir;
+    stagePlugin(dir);
+    const std::filesystem::path lib = dir.file("lib");
+    // runCli 的第二个参数是 exe 所在的目录：指到临时目录，插件就从它的 plugins/ 里加载。
+    CHECK(host::runCli({"init", platform::pathToUtf8(lib), "--seed", "do178c"}, dir.path) == 0);
+    // 拷进去的是 DO-178C 那一套，默认那一套一个文件都没有。
+    CHECK(std::filesystem::exists(lib / "types/review.yaml"));
+    CHECK(std::filesystem::exists(lib / "reviews/collection.yaml"));
+    CHECK_FALSE(std::filesystem::exists(lib / "types/task.yaml"));
+    CHECK_FALSE(std::filesystem::exists(lib / "tasks"));
+
+    Library library(lib);
+    const LibraryInfo info = library.info(true);
+    CHECK(info.issues.empty());
+    CHECK(info.collections.size() == 15);
 }

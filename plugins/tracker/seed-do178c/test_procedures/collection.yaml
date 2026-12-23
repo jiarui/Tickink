@@ -1,0 +1,48 @@
+# test_procedures 集合（DO-178C 那一套）：测试规程，前缀加三位序号。
+# 测试结果用 procedure 字段指向这里的一篇，评审记录和问题报告也指向这里的一篇。
+type: test_procedure
+idPrefix: TP
+idWidth: 3
+defaultView: list
+views:
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, state, environment, author, tags]
+    sort: { by: id, dir: asc }
+  - view: kanban
+    id: board
+    name: { zh-CN: 看板, en: Board }
+    groupBy: state
+    order: [draft, reviewing, approved, rejected]
+    # colors 给取值配色，用在列头的计数上。色调只能是 neutral、accent、ok、warn、danger。
+    colors: { draft: neutral, reviewing: warn, approved: ok, rejected: neutral }
+    show: [environment]
+    sort: { by: id, dir: asc }
+  # 追溯视图：行是测试规程，展开一行是它的上游（测试用例）、它的测试结果、评审记录、指出它缺陷的问题报告
+  # （都是下游），每一篇都能再展开。
+  - view: trace
+    id: trace
+    name: { zh-CN: 追溯, en: Trace }
+    show: [state, environment]
+    sort: { by: id, dir: asc }
+  # 测试结果：行是测试规程（被指向的那一头），列是它的测试结果，按判定着色。顶上的“未覆盖”是一次都没执行过的规程。
+  - view: matrix
+    id: matrix_result
+    name: { zh-CN: 测试结果, en: Test results }
+    columns: test_result
+    link: test_result.procedure
+    status: verdict
+    colors: { pass: ok, fail: danger }
+    show: [state, environment]
+    sort: { by: id, dir: asc }
+  # 评审记录：顶上的“未覆盖”是没有被评审过的测试规程。
+  - view: matrix
+    id: matrix_review
+    name: { zh-CN: 评审记录, en: Reviews }
+    columns: review
+    link: review.target
+    status: result
+    colors: { pass: ok, fail: danger }
+    show: [state, environment]
+    sort: { by: id, dir: asc }

@@ -1,0 +1,50 @@
+# code 集合（DO-178C 那一套）：源码单元，也就是代码仓库里的一个文件或模块在知识库里的索引，前缀加三位序号。
+# 低层需求那一头靠源码单元的 implements 字段看得出有没有被实现。评审记录和问题报告也指向这里的一篇。
+type: code_unit
+idPrefix: SRC
+idWidth: 3
+defaultView: list
+views:
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, state, path, component, author, tags]
+    sort: { by: id, dir: asc }
+  - view: kanban
+    id: board
+    name: { zh-CN: 看板, en: Board }
+    groupBy: state
+    order: [todo, doing, done]
+    # colors 给取值配色，用在列头的计数上。色调只能是 neutral、accent、ok、warn、danger。
+    colors: { todo: neutral, doing: warn, done: ok }
+    show: [component]
+    sort: { by: id, dir: asc }
+  # 追溯视图：行是源码单元，展开一行是它的上游（实现的需求、所在组件）、评审记录和指出它缺陷的问题报告（下游），
+  # 每一篇都能再展开。
+  - view: trace
+    id: trace
+    name: { zh-CN: 追溯, en: Trace }
+    show: [state, component]
+    sort: { by: id, dir: asc }
+  # 矩阵视图，行是源码单元，一格一篇源码单元，按它的状态着色。
+  # 低层需求：行是持有方（implements 写在这一篇上），所以顶上有“没挂来处”：没指向任何需求的源码，
+  # 也就是实现了没写进文档的功能的代码。
+  - view: matrix
+    id: matrix_llr
+    name: { zh-CN: 低层需求, en: Low-level requirements }
+    columns: llr
+    link: code_unit.implements
+    status: state
+    colors: { todo: neutral, doing: warn, done: ok }
+    show: [state, component]
+    sort: { by: id, dir: asc }
+  # 评审记录：行是被指向的那一头，顶上的“未覆盖”是没有被评审过的源码单元。
+  - view: matrix
+    id: matrix_review
+    name: { zh-CN: 评审记录, en: Reviews }
+    columns: review
+    link: review.target
+    status: result
+    colors: { pass: ok, fail: danger }
+    show: [state, component]
+    sort: { by: id, dir: asc }

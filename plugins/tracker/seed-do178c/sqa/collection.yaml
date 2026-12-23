@@ -1,0 +1,28 @@
+# sqa 集合（DO-178C 那一套）：软件质量保证过程的记录，前缀加三位序号。
+# 检查依据指向计划和标准；那两篇在它们自己的追溯里列出这一篇。
+type: sqa_record
+idPrefix: SQA
+idWidth: 3
+defaultView: list
+views:
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, state, kind, auditor, tags]
+    sort: { by: id, dir: asc }
+  - view: kanban
+    id: board
+    name: { zh-CN: 看板, en: Board }
+    groupBy: state
+    order: [open, closed]
+    # colors 给取值配色，用在列头的计数上。色调只能是 neutral、accent、ok、warn、danger。
+    colors: { open: warn, closed: ok }
+    show: [kind, auditor]
+    sort: { by: id, dir: asc }
+  # 追溯视图：行是质量保证记录，展开一行是它的检查依据（上游）、评审它的评审记录和指出它缺陷的问题报告（都是下游），
+  # 每一篇都能再展开。
+  - view: trace
+    id: trace
+    name: { zh-CN: 追溯, en: Trace }
+    show: [state, kind]
+    sort: { by: id, dir: asc }

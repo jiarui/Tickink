@@ -1,0 +1,26 @@
+# 分配给软件的系统需求的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
+# 系统需求归系统过程管，这里只记分配给软件的那一部分，给高层需求当来源。所以它没有状态字段：
+# 软件这一边不推进它的生命周期，它换了版本由系统过程另发。
+label: { zh-CN: 系统需求, en: System requirement }
+sections: [需求描述, 分配说明, 安全性考虑]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+  # 和安全相关的需求要单独看得见：落实它的高层需求、覆盖它的测试用例都是审定时的关注点。
+  safety:
+    type: boolean
+    label: { zh-CN: 安全相关, en: Safety-related }
+  # 这条需求没被满足时可能的失效条件，可以写好几条。
+  failure:
+    type: strings
+    label: { zh-CN: 失效条件, en: Failure conditions }
+  # 在系统需求文档里的出处，比如文档编号和章节。
+  document:
+    type: strings
+    label: { zh-CN: 文档出处, en: Document reference }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

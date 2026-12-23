@@ -1,0 +1,42 @@
+# 低层需求的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
+# 低层需求可以有好几层：下一层放在上一层同名的子项文件夹里（LLR-001 旁边是 LLR-001/），在树里“新建子项”。
+label: { zh-CN: 低层需求, en: Low-level requirement }
+sections: [需求描述, 派生理由]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+  # 状态排在其余枚举字段的前面：追溯里的分布和进展、看板的分组，看的都是类型里第一个枚举字段。
+  state:
+    type: enum
+    values: [draft, reviewing, approved, withdrawn]
+    default: draft
+    # 追溯里的进展只认它：批准了才算做完。撤销的需求不再是需求，不算做完。
+    done: [approved]
+    labels:
+      draft: { zh-CN: 草稿, en: Draft }
+      reviewing: { zh-CN: 评审中, en: In review }
+      approved: { zh-CN: 已批准, en: Approved }
+      withdrawn: { zh-CN: 已撤销, en: Withdrawn }
+    label: { zh-CN: 状态, en: State }
+  # 这条需求细化哪些高层需求。trace: derive 的意思和高层需求上的来源一样：高层需求那一头据此判断有没有
+  # 被细化，没挂来源的低层需求是派生需求，多半来自架构上的决定，派生理由要写清。
+  source:
+    type: refs
+    of: hlr
+    trace: derive
+    label: { zh-CN: 来源, en: Allocated from }
+  # 实现这条需求的架构组件。只是归属，不下判断：打开那个组件，追溯里列得出它的低层需求。
+  component:
+    type: ref
+    of: component
+    label: { zh-CN: 所在组件, en: Component }
+  # 作者可以有好几位。评审记录上的独立性提醒拿它和评审人比：评审人不该是被评审那一篇的作者。
+  author:
+    type: strings
+    label: { zh-CN: 作者, en: Author }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

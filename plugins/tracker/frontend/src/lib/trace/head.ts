@@ -54,14 +54,16 @@ export interface HeadView {
   overlap: string;
 }
 
-// 组头的分布、进展和判断。
-export function headOf(group: TraceGroup, defs: GroupDefs, trace: Trace): HeadView {
+// 组头的分布、进展和判断。nodeType 是这一篇自己的类型：重合的文字要点明这一篇上比的是哪个字段，而它不在
+// defs 里，defs 说的是关系和列出来那一侧。
+export function headOf(group: TraceGroup, defs: GroupDefs, trace: Trace, nodeType: TypeDef | null): HeadView {
   const dist = distributionOf(defs.target);
   const progress = progressOf(defs.target, group);
   const blocked = blockedOf(group, defs.field, defs.target);
   const pending = pendingOf(group, defs.field, defs.target);
   const cycle = cycleOf(group, defs.field);
   // 重合的文字要说清是哪两个字段：自己指向的比的是这一篇的 by 和列出来那篇的 from，对面指向这一篇的反过来。
+  // 列出来那一侧的类型在 defs 里：自己指向的是被指向的那一头，对面指向的是持有方。
   const rule = defs.field?.independent;
   const overlap = overlapOf(group, defs.field) ?? 0;
   let overlapText = '';
@@ -69,10 +71,9 @@ export function headOf(group: TraceGroup, defs: GroupDefs, trace: Trace): HeadVi
     const label = (type: TypeDef | null, name: string) => type?.fields.find((item) => item.name === name)?.label ?? name;
     const own = group.ids !== null;
     const listed = own ? defs.target : defs.holder;
-    const here = own ? defs.holder : defs.target;
     const listedField = own ? rule.from : rule.by;
     const hereField = own ? rule.by : rule.from;
-    overlapText = trace.overlap(overlap, label(listed, listedField), label(here, hereField));
+    overlapText = trace.overlap(overlap, label(listed, listedField), label(nodeType, hereField));
   }
   return {
     values: (dist?.values ?? []).map((value) => ({

@@ -1,0 +1,61 @@
+# 评审和分析的记录的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
+# 验证的办法有三种：评审、分析和测试。测试记在测试用例、测试规程和测试结果里，评审和分析记在这里。
+# 一份记录可以评审好几篇，所以被评审对象是引用列表。
+label: { zh-CN: 评审记录, en: Review record }
+sections: [评审依据, 检查记录, 意见与结论]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+  # 结论排在最前面：追溯里的分布和进展、看板的分组，看的都是类型里第一个枚举字段。
+  # 必填、没有默认值：通过还是不通过只能由评审人写。
+  result:
+    type: enum
+    values: [pass, fail]
+    required: true
+    # 追溯里的进展只认它：通过的才算做完。
+    done: [pass]
+    labels:
+      pass: { zh-CN: 通过, en: Pass }
+      fail: { zh-CN: 不通过, en: Fail }
+    label: { zh-CN: 结论, en: Result }
+  # 评审是定性的评估，分析给出可重复的证据；方法写在验证计划里。
+  method:
+    type: enum
+    values: [review, analysis]
+    labels:
+      review: { zh-CN: 评审, en: Review }
+      analysis: { zh-CN: 分析, en: Analysis }
+    label: { zh-CN: 方法, en: Method }
+  # 评审人可以有好几位。
+  reviewer:
+    type: strings
+    label: { zh-CN: 评审人, en: Reviewer }
+  # 被评审的那几篇。of 列出可以被评审的类型：两种需求、架构组件、源码、测试的用例规程和结果、计划和标准。
+  # trace: derive 让被评审的那一头判断有没有被评审过（一条记录都没指向它的需求是未覆盖的），并算评审的通过比例。
+  # independent 说的是评审人不该是被评审那一篇的作者。引擎只按字面比名字，同一个人换一种写法它认不出来，
+  # 所以只在组头上提醒，不拦也不记。
+  target:
+    type: refs
+    of: [hlr, llr, component, code_unit, test_case, test_procedure, test_result, plan, standard]
+    trace: derive
+    independent: { by: reviewer, from: author }
+    label: { zh-CN: 被评审对象, en: Reviewed item }
+  # 这份记录为哪些目标提供证据。评审记录和测试用例都没指向的目标，在目标集合的矩阵顶上列出来。
+  objectives:
+    type: refs
+    of: objective
+    trace: derive
+    label: { zh-CN: 对应目标, en: Objectives }
+  reviewed_on:
+    type: date
+    label: { zh-CN: 评审日期, en: Review date }
+  # 被评审的是哪一版：文档在版本管理里的提交或标签。
+  revision:
+    type: string
+    label: { zh-CN: 受审版本, en: Reviewed revision }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

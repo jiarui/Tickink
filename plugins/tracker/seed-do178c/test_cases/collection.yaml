@@ -1,0 +1,48 @@
+# test_cases 集合（DO-178C 那一套）：测试用例，前缀加三位序号。
+# 测试规程用 cases 字段指向这里的一篇，评审记录和问题报告也指向这里的一篇。
+type: test_case
+idPrefix: TC
+idWidth: 3
+defaultView: list
+views:
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, state, category, author, tags]
+    sort: { by: id, dir: asc }
+  - view: kanban
+    id: board
+    name: { zh-CN: 看板, en: Board }
+    groupBy: state
+    order: [draft, reviewing, approved, rejected]
+    # colors 给取值配色，用在列头的计数上。色调只能是 neutral、accent、ok、warn、danger。
+    colors: { draft: neutral, reviewing: warn, approved: ok, rejected: neutral }
+    show: [category]
+    sort: { by: id, dir: asc }
+  # 追溯视图：行是测试用例，展开一行是它的上游（覆盖的需求、对应的目标）、实现它的测试规程、评审记录、
+  # 指出它缺陷的问题报告（都是下游），每一篇都能再展开。
+  - view: trace
+    id: trace
+    name: { zh-CN: 追溯, en: Trace }
+    show: [state, category]
+    sort: { by: id, dir: asc }
+  # 下面两个矩阵视图都是行是测试用例（被指向的那一头），一格一篇列那一侧的文档，顶上的“未覆盖”是还没有测试规程、
+  # 还没有被评审的用例。
+  - view: matrix
+    id: matrix_procedure
+    name: { zh-CN: 测试规程, en: Test procedures }
+    columns: test_procedure
+    link: test_procedure.cases
+    status: state
+    colors: { draft: neutral, reviewing: warn, approved: ok, rejected: neutral }
+    show: [state, category]
+    sort: { by: id, dir: asc }
+  - view: matrix
+    id: matrix_review
+    name: { zh-CN: 评审记录, en: Reviews }
+    columns: review
+    link: review.target
+    status: result
+    colors: { pass: ok, fail: danger }
+    show: [state, category]
+    sort: { by: id, dir: asc }

@@ -1,0 +1,54 @@
+# 问题报告的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
+# 变更不另做类型：问题报告里写清影响评估、纠正措施和验证记录。过程里把变更单分开的项目，见 README 里怎么拆。
+label: { zh-CN: 问题报告, en: Problem report }
+sections: [问题描述, 影响评估, 纠正措施, 验证记录]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+  # 状态排在最前面：追溯里的分布、看板的分组，看的都是类型里第一个枚举字段。
+  state:
+    type: enum
+    values: [open, in_progress, resolved, closed, rejected]
+    default: open
+    # 追溯里的“还没做完”只认它：关闭了、或者判定不成立才算做完。解决了还没关闭的、延后处理的都不算，
+    # 审定时它们要写进完成总结。
+    done: [closed, rejected]
+    labels:
+      open: { zh-CN: 打开, en: Open }
+      in_progress: { zh-CN: 处理中, en: In progress }
+      resolved: { zh-CN: 已解决, en: Resolved }
+      closed: { zh-CN: 已关闭, en: Closed }
+      rejected: { zh-CN: 不成立, en: Rejected }
+    label: { zh-CN: 状态, en: State }
+  # 问题分三类：软件的表现异常，过程不符合计划和标准，寿命周期数据有缺陷。
+  category:
+    type: enum
+    values: [anomaly, process, data]
+    labels:
+      anomaly: { zh-CN: 软件异常, en: Product anomaly }
+      process: { zh-CN: 过程不符合, en: Process non-compliance }
+      data: { zh-CN: 数据缺陷, en: Data deficiency }
+    label: { zh-CN: 类别, en: Category }
+  # 报告人可以有好几位。
+  reporter:
+    type: strings
+    label: { zh-CN: 报告人, en: Reporter }
+  # 要修改的那些数据项，或者要改的过程所依据的计划和标准。指向系统需求是把问题反馈给系统过程。
+  # trace: affects 的方向和 derive 相反：问题报告作用在它指向的那一篇上，那一头看得到“还有几篇问题报告没做完”。
+  # 这个关系没有“未覆盖”：一篇数据项没有被任何问题报告指向，是好事。
+  affects:
+    type: refs
+    of: [sysreq, hlr, llr, component, code_unit, test_case, test_procedure, plan, standard]
+    trace: affects
+    label: { zh-CN: 影响对象, en: Affects }
+  # 问题是在哪里发现的：某一次评审、某一份测试结果，或者某一个加载件上。只是来龙去脉，不下判断。
+  found_in:
+    type: refs
+    of: [review, test_result, load]
+    label: { zh-CN: 发现于, en: Found in }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

@@ -39,6 +39,9 @@ tickink browser my-library     # 起服务并打开浏览器，默认地址 http
 
 同一个知识库同一时间只能有一个实例。手工改了文件之后，界面要等到下一次跳转或手动刷新才看到。
 
+追踪插件带两套种子：默认的任务追踪，和按 DO-178C 的寿命周期数据配的 `do178c`（`tickink init <目录> --seed do178c`）。
+类型、追溯关系和怎么裁剪的清单在 [plugins/tracker/README.md](plugins/tracker/README.md) 的最后一节。
+
 用 Scoop 装的，升级前先停掉在跑的服务（Ctrl+C）：`tickink.exe` 在运行时 `scoop update tickink` 会被跳过。升级后 `scoop cleanup tickink` 清掉旧版本。
 
 ## 知识库长什么样

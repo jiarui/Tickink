@@ -1,0 +1,28 @@
+# reviews 集合（DO-178C 那一套）：评审和分析的记录，前缀加三位序号。
+# 被评审的那一篇在它自己的追溯里列出这一篇，并判断有没有被评审过、评审人是不是作者。
+type: review
+idPrefix: RVW
+idWidth: 3
+defaultView: list
+views:
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, result, method, reviewer, reviewed_on, tags]
+    sort: { by: id, dir: desc }
+  - view: kanban
+    id: board
+    name: { zh-CN: 看板, en: Board }
+    groupBy: result
+    order: [pass, fail]
+    # colors 给取值配色，用在列头的计数上。色调只能是 neutral、accent、ok、warn、danger。
+    colors: { pass: ok, fail: danger }
+    show: [method, reviewer, reviewed_on]
+    sort: { by: id, dir: desc }
+  # 追溯视图：行是评审记录，展开一行是它的被评审对象、对应的目标（都是上游）、评审它的评审记录和指出它缺陷的
+  # 问题报告（都是下游）。被评审对象可以指向好几个类型，这一组里是几个类型混在一起的文档，不下判断。
+  - view: trace
+    id: trace
+    name: { zh-CN: 追溯, en: Trace }
+    show: [result, method]
+    sort: { by: id, dir: desc }

@@ -1,0 +1,45 @@
+# 测试规程的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
+label: { zh-CN: 测试规程, en: Test procedure }
+sections: [测试环境, 操作步骤, 结果记录方法]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+  # 状态排在其余枚举字段的前面：追溯里的分布和进展、看板的分组，看的都是类型里第一个枚举字段。
+  state:
+    type: enum
+    values: [draft, reviewing, approved, rejected]
+    default: draft
+    # 追溯里的进展只认它：批准了才算做完。不采用的规程不会再执行，不算做完。
+    done: [approved]
+    labels:
+      draft: { zh-CN: 草稿, en: Draft }
+      reviewing: { zh-CN: 评审中, en: In review }
+      approved: { zh-CN: 已批准, en: Approved }
+      rejected: { zh-CN: 不采用, en: Rejected }
+    label: { zh-CN: 状态, en: State }
+  # 规程在哪一级环境上执行。
+  environment:
+    type: enum
+    values: [host, emulator, target]
+    labels:
+      host: { zh-CN: 宿主机, en: Host }
+      emulator: { zh-CN: 仿真器, en: Emulator }
+      target: { zh-CN: 目标机, en: Target }
+    label: { zh-CN: 测试环境, en: Environment }
+  # 这份规程实现哪些测试用例。一个用例可以有好几份规程，比如同一个用例在宿主机和目标机上各执行一次。
+  # trace: derive 让用例那一头判断有没有写成规程（一条规程都没指向它的用例是未覆盖的）。
+  cases:
+    type: refs
+    of: test_case
+    trace: derive
+    label: { zh-CN: 测试用例, en: Test cases }
+  # 作者可以有好几位。
+  author:
+    type: strings
+    label: { zh-CN: 作者, en: Author }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

@@ -1,0 +1,28 @@
+# problem_reports 集合（DO-178C 那一套）：问题报告，前缀加三位序号。
+# 被指向的那一篇在它自己的追溯里列出这一篇，组头上写着还有几篇问题报告没做完。
+type: problem_report
+idPrefix: PR
+idWidth: 3
+defaultView: list
+views:
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, state, category, reporter, tags]
+    sort: { by: id, dir: desc }
+  - view: kanban
+    id: board
+    name: { zh-CN: 看板, en: Board }
+    groupBy: state
+    order: [open, in_progress, resolved, closed, rejected]
+    # colors 给取值配色，用在列头的计数上。色调只能是 neutral、accent、ok、warn、danger。
+    colors: { open: danger, in_progress: warn, resolved: accent, closed: ok, rejected: neutral }
+    show: [category, reporter]
+    sort: { by: id, dir: desc }
+  # 追溯视图：行是问题报告，展开一行是它的影响对象和发现于哪些记录（都是上游）、评审它的评审记录（下游），
+  # 每一篇都能再展开。影响对象可以指向好几个类型，这一组里是几个类型混在一起的文档，不下判断。
+  - view: trace
+    id: trace
+    name: { zh-CN: 追溯, en: Trace }
+    show: [state, category]
+    sort: { by: id, dir: desc }

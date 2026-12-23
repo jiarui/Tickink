@@ -1,0 +1,39 @@
+# 软件标准的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
+# 需求、设计、代码三种标准合成一个类型，用 kind 区分。
+label: { zh-CN: 标准, en: Standard }
+sections: [范围, 约定与规则, 偏差处理]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+  # 状态排在其余枚举字段的前面：追溯里的分布和进展、看板的分组，看的都是类型里第一个枚举字段。
+  state:
+    type: enum
+    values: [draft, reviewing, approved, superseded]
+    default: draft
+    # 追溯里的进展只认它：批准了才算做完。被新版取代的那一份不再是当前的标准，不算做完。
+    done: [approved]
+    labels:
+      draft: { zh-CN: 草稿, en: Draft }
+      reviewing: { zh-CN: 评审中, en: In review }
+      approved: { zh-CN: 已批准, en: Approved }
+      superseded: { zh-CN: 已被取代, en: Superseded }
+    label: { zh-CN: 状态, en: State }
+  # 不写默认值：是哪一种标准由写的人定。
+  kind:
+    type: enum
+    values: [requirements, design, code]
+    labels:
+      requirements: { zh-CN: 需求标准, en: Requirements standard }
+      design: { zh-CN: 设计标准, en: Design standard }
+      code: { zh-CN: 代码标准, en: Code standard }
+    label: { zh-CN: 种类, en: Kind }
+  # 作者可以有好几位。评审记录上的独立性提醒拿它和评审人比：评审人不该是被评审那一篇的作者。
+  author:
+    type: strings
+    label: { zh-CN: 作者, en: Author }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

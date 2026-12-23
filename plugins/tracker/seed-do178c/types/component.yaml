@@ -1,0 +1,49 @@
+# 软件架构里一个组件的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
+# 组件可以分层：子组件放在和它同名的文件夹里（CMP-001 旁边是 CMP-001/），在树里“新建子项”，拿自己的编号。
+label: { zh-CN: 架构组件, en: Architecture component }
+sections: [职责与结构, 接口与数据流, 资源与调度, 设计决策, 沿用情况]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+  # 状态排在其余枚举字段的前面：追溯里的分布和进展、看板的分组，看的都是类型里第一个枚举字段。
+  state:
+    type: enum
+    values: [draft, reviewing, approved, withdrawn]
+    default: draft
+    # 追溯里的进展只认它：批准了才算做完。
+    done: [approved]
+    labels:
+      draft: { zh-CN: 草稿, en: Draft }
+      reviewing: { zh-CN: 评审中, en: In review }
+      approved: { zh-CN: 已批准, en: Approved }
+      withdrawn: { zh-CN: 已撤销, en: Withdrawn }
+    label: { zh-CN: 状态, en: State }
+  # 组件是新开发的，还是沿用了以前开发好的软件。沿用的要在“沿用情况”里写明取自哪个基线。
+  origin:
+    type: enum
+    values: [new, reused, modified]
+    labels:
+      new: { zh-CN: 新开发, en: New }
+      reused: { zh-CN: 原样沿用, en: Reused as is }
+      modified: { zh-CN: 沿用并修改, en: Reused with changes }
+    label: { zh-CN: 开发方式, en: Development }
+  # 分区这类架构手段会改变一部分组件的软件等级。不写默认值：等级由系统过程分配，不替它猜。
+  level:
+    type: enum
+    values: [a, b, c, d]
+    labels:
+      a: { zh-CN: A 级, en: Level A }
+      b: { zh-CN: B 级, en: Level B }
+      c: { zh-CN: C 级, en: Level C }
+      d: { zh-CN: D 级, en: Level D }
+    label: { zh-CN: 软件等级, en: Software level }
+  # 作者可以有好几位。评审记录上的独立性提醒拿它和评审人比：评审人不该是被评审那一篇的作者。
+  author:
+    type: strings
+    label: { zh-CN: 作者, en: Author }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

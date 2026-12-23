@@ -1,0 +1,38 @@
+# plans 集合（DO-178C 那一套）：软件寿命周期计划，五种计划都在这里，前缀加三位序号。
+# 评审记录用 target 字段指向这里的一篇，问题报告用 affects 指向这里的一篇。
+type: plan
+idPrefix: PLN
+idWidth: 3
+defaultView: list
+views:
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, state, kind, author, tags]
+    sort: { by: id, dir: asc }
+  - view: kanban
+    id: board
+    name: { zh-CN: 看板, en: Board }
+    groupBy: state
+    order: [draft, reviewing, approved, superseded]
+    # colors 给取值配色，用在列头的计数上。色调只能是 neutral、accent、ok、warn、danger。
+    colors: { draft: neutral, reviewing: warn, approved: ok, superseded: neutral }
+    show: [kind, author]
+    sort: { by: id, dir: asc }
+  # 追溯视图：行是计划，展开一行是它的评审记录、指出它缺陷的问题报告和检查它的质量保证记录（都是下游），
+  # 每一篇都能再展开。
+  - view: trace
+    id: trace
+    name: { zh-CN: 追溯, en: Trace }
+    show: [state, kind]
+    sort: { by: id, dir: asc }
+  # 矩阵视图：行是计划，列是评审记录，一格一篇记录，按评审的结论着色。顶上的“未覆盖”是没有被评审过的计划。
+  - view: matrix
+    id: matrix
+    name: { zh-CN: 矩阵, en: Matrix }
+    columns: review
+    link: review.target
+    status: result
+    colors: { pass: ok, fail: danger }
+    show: [state, kind]
+    sort: { by: id, dir: asc }

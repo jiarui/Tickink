@@ -1,0 +1,41 @@
+# 计划的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
+# 五种计划合成一个类型，用 kind 区分：它们的字段一模一样，分开写就是五份相同的类型文件。
+label: { zh-CN: 计划, en: Plan }
+sections: [目的与范围, 过程定义, 职责与独立性, 转换准则, 工具与环境]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+  # 状态排在其余枚举字段的前面：追溯里的分布和进展、看板的分组，看的都是类型里第一个枚举字段。
+  state:
+    type: enum
+    values: [draft, reviewing, approved, superseded]
+    default: draft
+    # 追溯里的进展只认它：批准了才算做完。被新版取代的那一份不再是当前的计划，不算做完。
+    done: [approved]
+    labels:
+      draft: { zh-CN: 草稿, en: Draft }
+      reviewing: { zh-CN: 评审中, en: In review }
+      approved: { zh-CN: 已批准, en: Approved }
+      superseded: { zh-CN: 已被取代, en: Superseded }
+    label: { zh-CN: 状态, en: State }
+  # 不写默认值：是哪一种计划由写的人定，不替他选一个。
+  kind:
+    type: enum
+    values: [psac, sdp, svp, scm, sqa]
+    labels:
+      psac: { zh-CN: 软件审定计划, en: PSAC }
+      sdp: { zh-CN: 软件开发计划, en: SDP }
+      svp: { zh-CN: 软件验证计划, en: SVP }
+      scm: { zh-CN: 软件构管计划, en: SCM plan }
+      sqa: { zh-CN: 软件质量保证计划, en: SQA plan }
+    label: { zh-CN: 种类, en: Kind }
+  # 作者可以有好几位。评审记录上的独立性提醒拿它和评审人比：评审人不该是被评审那一篇的作者。
+  author:
+    type: strings
+    label: { zh-CN: 作者, en: Author }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

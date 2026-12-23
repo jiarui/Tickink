@@ -1,0 +1,35 @@
+# 加载件的种子文件（DO-178C 那一套）：可执行目标码的一个版本，也就是加载进目标机的那一份。
+# tickink init 会把它拷进知识库，已有文件不覆盖。
+# 目标码本身不进知识库，这里记它的标识。测试结果用 load 字段指向这里的一篇，回答“测的是哪个版本”。
+label: { zh-CN: 加载件, en: Load }
+sections: [构建记录, 加载说明, 已知缺陷]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+  # 状态排在其余枚举字段的前面：看板的分组看的是类型里第一个枚举字段。加载件没有“做完”一说，不写 done。
+  state:
+    type: enum
+    values: [candidate, released, retired]
+    default: candidate
+    labels:
+      candidate: { zh-CN: 候选, en: Candidate }
+      released: { zh-CN: 已发布, en: Released }
+      retired: { zh-CN: 已退役, en: Retired }
+    label: { zh-CN: 状态, en: State }
+  # 软件配置标识里的版本号。
+  version:
+    type: string
+    label: { zh-CN: 版本, en: Version }
+  built:
+    type: date
+    label: { zh-CN: 构建日期, en: Build date }
+  # 这一个加载件对应的配置基线：软件配置索引里的编号，或者代码仓库的标签。
+  baseline:
+    type: string
+    label: { zh-CN: 配置基线, en: Baseline }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

@@ -1,0 +1,38 @@
+# test_results 集合（DO-178C 那一套）：测试结果，一条规程的一次执行一篇，前缀加三位序号。
+# 评审记录和问题报告指向这里的一篇。
+type: test_result
+idPrefix: TR
+idWidth: 3
+defaultView: list
+views:
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, verdict, procedure, load, executed, author, tags]
+    sort: { by: id, dir: asc }
+  - view: kanban
+    id: board
+    name: { zh-CN: 看板, en: Board }
+    groupBy: verdict
+    order: [pass, fail]
+    # colors 给取值配色，用在列头的计数上。色调只能是 neutral、accent、ok、warn、danger。
+    colors: { pass: ok, fail: danger }
+    show: [procedure, load, executed]
+    sort: { by: id, dir: asc }
+  # 追溯视图：行是测试结果，展开一行是它的上游（测试规程、被测加载件）、评审记录和在这个结果上发现的问题报告
+  # （都是下游），每一篇都能再展开。
+  - view: trace
+    id: trace
+    name: { zh-CN: 追溯, en: Trace }
+    show: [verdict, load]
+    sort: { by: id, dir: asc }
+  # 矩阵视图：行是测试结果，列是评审记录，一格一篇记录，按评审的结论着色。顶上的“未覆盖”是没有被评审过的测试结果。
+  - view: matrix
+    id: matrix
+    name: { zh-CN: 矩阵, en: Matrix }
+    columns: review
+    link: review.target
+    status: result
+    colors: { pass: ok, fail: danger }
+    show: [verdict, load]
+    sort: { by: id, dir: asc }

@@ -1,0 +1,37 @@
+# standards 集合（DO-178C 那一套）：需求、设计和代码三种软件标准，前缀加三位序号。
+# 评审记录用 target 字段指向这里的一篇，问题报告用 affects 指向这里的一篇，质量保证记录用 concerns 指向这里的一篇。
+type: standard
+idPrefix: STD
+idWidth: 3
+defaultView: list
+views:
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, state, kind, author, tags]
+    sort: { by: id, dir: asc }
+  - view: kanban
+    id: board
+    name: { zh-CN: 看板, en: Board }
+    groupBy: state
+    order: [draft, reviewing, approved, superseded]
+    # colors 给取值配色，用在列头的计数上。色调只能是 neutral、accent、ok、warn、danger。
+    colors: { draft: neutral, reviewing: warn, approved: ok, superseded: neutral }
+    show: [kind, author]
+    sort: { by: id, dir: asc }
+  # 追溯视图：行是标准，展开一行是它的评审记录、指出它缺陷的问题报告和以它为依据的质量保证记录（都是下游）。
+  - view: trace
+    id: trace
+    name: { zh-CN: 追溯, en: Trace }
+    show: [state, kind]
+    sort: { by: id, dir: asc }
+  # 矩阵视图：行是标准，列是评审记录，一格一篇记录，按评审的结论着色。顶上的“未覆盖”是没有被评审过的标准。
+  - view: matrix
+    id: matrix
+    name: { zh-CN: 矩阵, en: Matrix }
+    columns: review
+    link: review.target
+    status: result
+    colors: { pass: ok, fail: danger }
+    show: [state, kind]
+    sort: { by: id, dir: asc }

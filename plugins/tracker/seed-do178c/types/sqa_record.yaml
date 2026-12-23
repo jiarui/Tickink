@@ -1,0 +1,42 @@
+# 质量保证记录的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
+# 过程审计、过程评审、会议纪要、批准的偏离和软件符合性审查合成一个类型，用 kind 区分。
+label: { zh-CN: 质量保证记录, en: SQA record }
+sections: [审计范围, 检查记录, 发现与结论, 纠正措施]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+  # 状态排在最前面：看板的分组看的是类型里第一个枚举字段。发现的问题都处理完才关闭。
+  state:
+    type: enum
+    values: [open, closed]
+    default: open
+    done: [closed]
+    labels:
+      open: { zh-CN: 进行中, en: Open }
+      closed: { zh-CN: 已关闭, en: Closed }
+    label: { zh-CN: 状态, en: State }
+  kind:
+    type: enum
+    values: [audit, process_review, minutes, deviation, conformity]
+    labels:
+      audit: { zh-CN: 过程审计, en: Process audit }
+      process_review: { zh-CN: 过程评审, en: Process review }
+      minutes: { zh-CN: 会议纪要, en: Meeting minutes }
+      deviation: { zh-CN: 偏离记录, en: Process deviation }
+      conformity: { zh-CN: 符合性审查, en: Conformity review }
+    label: { zh-CN: 种类, en: Kind }
+  # 做检查的质量保证人员，可以有好几位。
+  auditor:
+    type: strings
+    label: { zh-CN: 质量保证人员, en: Auditor }
+  # 依据哪些计划和标准做的检查。只是来龙去脉，不下判断。
+  concerns:
+    type: refs
+    of: [plan, standard]
+    label: { zh-CN: 检查依据, en: Audited against }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

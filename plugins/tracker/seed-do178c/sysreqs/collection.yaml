@@ -1,0 +1,29 @@
+# sysreqs 集合（DO-178C 那一套）：分配给软件的系统需求，前缀加三位序号。
+# 高层需求用 source 字段指向这里的一篇，问题报告用 affects 指向这里的一篇（把问题反馈给系统过程）。
+type: sysreq
+idPrefix: SYSREQ
+idWidth: 3
+defaultView: list
+views:
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, safety, failure, document, tags]
+    sort: { by: id, dir: asc }
+  # 追溯视图：行是系统需求，展开一行是落实它的高层需求（下游）和指出它缺陷的问题报告（下游），每一篇都能再展开。
+  - view: trace
+    id: trace
+    name: { zh-CN: 追溯, en: Trace }
+    show: [safety]
+    sort: { by: id, dir: asc }
+  # 矩阵视图：行是系统需求，列是落实它的高层需求，一格一篇需求，按需求的状态着色。审计用：顶上的三个数点开是
+  # 未覆盖的系统需求（没有一条高层需求指向它）、没挂来处的高层需求（派生需求，不指向任何系统需求）和断链的引用。
+  - view: matrix
+    id: matrix
+    name: { zh-CN: 矩阵, en: Matrix }
+    columns: hlr
+    link: hlr.source
+    status: state
+    colors: { draft: neutral, reviewing: warn, approved: ok, withdrawn: neutral }
+    show: [safety]
+    sort: { by: id, dir: asc }

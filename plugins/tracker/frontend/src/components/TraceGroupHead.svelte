@@ -25,7 +25,9 @@
 
   const messages = $derived(i18n.messages);
   const defs = $derived(definitionsOf(group, types));
-  const view = $derived(headOf(group, defs, messages.doc.trace));
+  // 这一篇自己的类型：重合的文字要点明它上面比的是哪个字段，defs 里只有关系和列出来那一侧的类型。
+  const nodeType = $derived(types.find((item) => item.name === node.type) ?? null);
+  const view = $derived(headOf(group, defs, messages.doc.trace, nodeType));
   const href = $derived(tableHref(group, node, types, collections, i18n.lang));
   // 未覆盖的组是空的：普通的那条链接带不出东西，另给一条到这个集合里所有没被指向的。
   const uncoveredHref = $derived(uncoveredHrefOf(group, node, defs, types, collections, i18n.lang));

@@ -1,0 +1,50 @@
+# 源码单元的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
+# 代码本身在代码仓库里，不进知识库。这里记的是“哪一段代码”的索引：它在仓库的哪里、实现哪些需求、属于哪个组件。
+label: { zh-CN: 源码单元, en: Source code unit }
+sections: [功能说明, 依赖关系, 备注]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+  # 状态排在其余枚举字段的前面：追溯里的分布和进展、看板的分组，看的都是类型里第一个枚举字段。
+  state:
+    type: enum
+    values: [todo, doing, done]
+    default: todo
+    # 追溯里的进展只认它：编写完成才算做完。
+    done: [done]
+    labels:
+      todo: { zh-CN: 待编写, en: To do }
+      doing: { zh-CN: 编写中, en: In progress }
+      done: { zh-CN: 已完成, en: Done }
+    label: { zh-CN: 状态, en: State }
+  # 在代码仓库里的路径。
+  path:
+    type: string
+    label: { zh-CN: 仓库路径, en: Repository path }
+  # 这段代码实现哪些低层需求。
+  # trace: derive 让低层需求那一头判断有没有被实现。反过来，没指向任何需求的源码在矩阵顶上列成“没挂来处”：
+  # 那正是实现了没写进文档的功能的代码，每一篇都得说清楚。
+  implements:
+    type: refs
+    of: llr
+    trace: derive
+    label: { zh-CN: 实现的需求, en: Implements }
+  # 这段代码属于哪个架构组件。只是归属，不下判断。
+  component:
+    type: ref
+    of: component
+    label: { zh-CN: 所在组件, en: Component }
+  # 含停用代码的单元：设计描述里要有保证它不会被意外启用的手段。
+  deactivated:
+    type: boolean
+    label: { zh-CN: 含停用代码, en: Contains deactivated code }
+  # 作者可以有好几位。评审记录上的独立性提醒拿它和评审人比：评审人不该是被评审那一篇的作者。
+  author:
+    type: strings
+    label: { zh-CN: 作者, en: Author }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

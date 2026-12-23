@@ -1,0 +1,27 @@
+# loads 集合（DO-178C 那一套）：加载件，也就是可执行目标码的一个版本，前缀加三位序号。
+# 测试结果用 load 字段指向这里的一篇，问题报告用 found_in 指向这里的一篇。
+type: load
+idPrefix: LOAD
+idWidth: 3
+defaultView: list
+views:
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, state, version, built, baseline, tags]
+    sort: { by: id, dir: asc }
+  - view: kanban
+    id: board
+    name: { zh-CN: 看板, en: Board }
+    groupBy: state
+    order: [candidate, released, retired]
+    # colors 给取值配色，用在列头的计数上。色调只能是 neutral、accent、ok、warn、danger。
+    colors: { candidate: neutral, released: ok, retired: neutral }
+    show: [version, built]
+    sort: { by: id, dir: asc }
+  # 追溯视图：行是加载件，展开一行是它的测试结果、在它上面发现的问题报告（都是下游），每一篇都能再展开。
+  - view: trace
+    id: trace
+    name: { zh-CN: 追溯, en: Trace }
+    show: [state, built]
+    sort: { by: id, dir: asc }

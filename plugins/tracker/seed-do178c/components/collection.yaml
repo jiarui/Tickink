@@ -1,0 +1,46 @@
+# components 集合（DO-178C 那一套）：软件架构里的组件，前缀加三位序号。
+# 子组件放在和组件同名的文件夹里（CMP-001 旁边是 CMP-001/），在树里“新建子项”，拿自己的编号。
+# 低层需求和源码单元用 component 字段指向这里的一篇，评审记录和问题报告也指向这里的一篇。
+type: component
+idPrefix: CMP
+idWidth: 3
+defaultView: tree
+views:
+  # 和文档同名的文件夹是它的子项，树把它折叠进那一篇的行；别的文件夹照常是分组节点。
+  # show 是行上除编号、标题之外显示的字段。
+  - view: tree
+    id: tree
+    name: { zh-CN: 树, en: Tree }
+    show: [state, level, origin]
+    sort: { by: id, dir: asc }
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, state, level, origin, author, tags]
+    sort: { by: id, dir: asc }
+  - view: kanban
+    id: board
+    name: { zh-CN: 看板, en: Board }
+    groupBy: state
+    order: [draft, reviewing, approved, withdrawn]
+    # colors 给取值配色，用在列头的计数上。色调只能是 neutral、accent、ok、warn、danger。
+    colors: { draft: neutral, reviewing: warn, approved: ok, withdrawn: neutral }
+    show: [level, origin]
+    sort: { by: id, dir: asc }
+  # 追溯视图：行是组件，展开一行是它的低层需求、源码单元、评审记录、指出它缺陷的问题报告（都是下游）
+  # 和同名文件夹里的子组件，每一篇都能再展开。
+  - view: trace
+    id: trace
+    name: { zh-CN: 追溯, en: Trace }
+    show: [state, level]
+    sort: { by: id, dir: asc }
+  # 矩阵视图：行是组件，列是评审记录，一格一篇记录，按评审的结论着色。顶上的“未覆盖”是没有被评审过的组件。
+  - view: matrix
+    id: matrix
+    name: { zh-CN: 矩阵, en: Matrix }
+    columns: review
+    link: review.target
+    status: result
+    colors: { pass: ok, fail: danger }
+    show: [state, level]
+    sort: { by: id, dir: asc }

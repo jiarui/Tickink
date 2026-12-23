@@ -1,0 +1,40 @@
+# 目标的种子文件（DO-178C 那一套）：Annex A 里的一个目标。tickink init 会把它拷进知识库，已有文件不覆盖。
+# 种子只给空的类型和集合，不附带目标的原文：标准有版权，照手头的标准自己填，只填本项目的软件等级适用的那些。
+# 它记的是证据在哪，不是合规本身：标准自己也说 Annex A 的表不该当检查单用。
+label: { zh-CN: 目标, en: Objective }
+sections: [目标描述, 适用性, 输出与证据]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+  # 所属过程排在最前面：看板按它分组，哪个过程还没有证据一眼看得到。
+  process:
+    type: enum
+    values: [planning, development, verification, scm, sqa, liaison]
+    labels:
+      planning: { zh-CN: 计划过程, en: Planning }
+      development: { zh-CN: 开发过程, en: Development }
+      verification: { zh-CN: 验证过程, en: Verification }
+      scm: { zh-CN: 构管过程, en: Configuration management }
+      sqa: { zh-CN: 质量保证过程, en: Quality assurance }
+      liaison: { zh-CN: 审定联络过程, en: Certification liaison }
+    label: { zh-CN: 所属过程, en: Process }
+  # 这个目标适用的最低软件等级：等级比它高的都要满足。
+  level:
+    type: enum
+    values: [a, b, c, d]
+    labels:
+      a: { zh-CN: A 级, en: Level A }
+      b: { zh-CN: B 级, en: Level B }
+      c: { zh-CN: C 级, en: Level C }
+      d: { zh-CN: D 级, en: Level D }
+    label: { zh-CN: 最低适用等级, en: Lowest applicable level }
+  # 在标准里的位置，比如 A-3 的第 1 个目标。
+  reference:
+    type: string
+    label: { zh-CN: 出处, en: Reference }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }
