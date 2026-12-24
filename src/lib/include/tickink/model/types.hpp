@@ -13,9 +13,10 @@
 namespace tickink {
 
 // Strings 是字符串列表（比如负责人），和 Refs 之于 Ref 的关系一样。
-// 第十种是 condition：值是一段文字“<判断> <对象>”，比如 undone task、uncovered hlr.source。
+// 第十种是 judgment：值是一段文字“<判断> <对象>”，比如 undone task、uncovered hlr.source。
 // 追溯里按这个判断的清单空不空算这篇文档的条件满不满足。对象指向什么只看形状，对不对要到全库的类型读齐才知道。
-enum class FieldType : std::uint8_t { String, Strings, Number, Boolean, Date, Datetime, Enum, Ref, Refs, Condition };
+// condition 是旧类型文件里的兼容别名，读进来也是 judgment，对外一律规范成 judgment。
+enum class FieldType : std::uint8_t { String, Strings, Number, Boolean, Date, Datetime, Enum, Ref, Refs, Judgment };
 
 std::string_view fieldName(FieldType type);
 std::optional<FieldType> parseFieldType(std::string_view name);
@@ -32,7 +33,7 @@ enum class Trace : std::uint8_t { Derive, Depends, Related, Affects };
 std::string_view traceName(Trace trace);
 std::optional<Trace> parseTrace(std::string_view name);
 
-// condition 字段的值说的是哪一种判断。对象是一个类型名（没做完、没通过）或一条关系“类型.字段”（其余五种）。
+// judgment 字段的值说的是哪一种判断。对象是一个类型名（没做完、没通过）或一条关系“类型.字段”（其余五种）。
 // 种类是封闭的七个：每种的清单由追溯里的一份算法给，界面上按种类出下拉框，所以不做解析器、不放开写法。
 // unreferenced 只看有没有未作废的引用指过来；uncovered 只沿 trace: derive 看合格的持有方，两者不共用准入。
 enum class Judgment : std::uint8_t { Undone, Unpassed, Uncovered, Unset, Unreferenced, Overlap, Cycle };
@@ -40,7 +41,35 @@ enum class Judgment : std::uint8_t { Undone, Unpassed, Uncovered, Unset, Unrefer
 std::string_view judgmentName(Judgment kind);
 std::optional<Judgment> parseJudgment(std::string_view name);
 
-// 一条条件的对象：判断的种类，和它落在哪个类型（没做完）或哪条关系（其余四种）上。没做完时 field 是空的。
+// 判断的对象对不上时的原因。求值和文档警告共用这一个枚举，reason 文案各有一项，新增原因时编译期逼着补齐。
+enum class JudgmentProblem : std::uint8_t {
+    Type,
+    Field,
+    Done,
+    Verdict,
+    Dropped,
+    Derive,
+    Evidence,
+    Depends,
+    SelfType,
+    Independent,
+};
+
+std::string_view judgmentProblemName(JudgmentProblem problem);
+
+// 判断的对象在字段值里的形状：类型名，或者“类型.字段”的关系。
+enum class JudgmentShape : std::uint8_t { Type, Relation };
+
+JudgmentShape judgmentShape(Judgment kind);
+
+// 判断的一个合法对象候选。value 是写进字段的值，label 是按界面语言排好的名字。
+struct JudgmentOption {
+    Judgment kind = Judgment::Undone;
+    std::string value;
+    std::string label;
+};
+
+// 一条判断的对象：判断的种类，和它落在哪个类型（没做完、没通过）或哪条关系（其余五种）上。没做完时 field 是空的。
 struct JudgmentTarget {
     Judgment kind = Judgment::Undone;
     std::string type;

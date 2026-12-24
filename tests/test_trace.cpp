@@ -94,10 +94,10 @@ std::vector<std::string> rowIds(const std::vector<TraceRow>& rows) {
     return out;
 }
 
-// 一行的求值写成 true、false、unjudged；类型里没有 condition 字段时是 none。
+// 一行的求值写成 true、false、unjudged；类型里没有（或有多个）judgment 字段时是 none。
 std::string verdictText(const TraceRow& row) {
-    if (!row.hasCondition) return "none";
-    return row.met ? (*row.met ? "true" : "false") : "unjudged";
+    if (!row.judgment) return "none";
+    return row.judgment->met ? (*row.judgment->met ? "true" : "false") : "unjudged";
 }
 
 // 一组的求值写成“满足,不满足,未判”；没有时是 none。
@@ -1337,7 +1337,10 @@ TEST_CASE("evidence separates the edge that exists from the qualified support, a
     criterion("CRT-0006", "condition: uncovered bad.item\n");
 
     Library library(dir.path);
-    const auto verdict = [&](const char* id) { return library.traceRows(list(id), std::nullopt, true)[0].met; };
+    const auto verdict = [&](const char* id) {
+        const auto rows = library.traceRows(list(id), std::nullopt, true);
+        return rows[0].judgment ? rows[0].judgment->met : std::nullopt;
+    };
     const auto met = [&](bool value) { return std::optional<bool>(value); };
     CHECK(verdict("CRT-0001") == met(false));  // N-0001、N-0003 只有草稿覆盖
     CHECK(verdict("CRT-0002") == met(true));   // 但两条边都存在，没有任何目标未被指向
@@ -1429,12 +1432,12 @@ TEST_CASE("evidence separates the edge that exists from the qualified support, a
 
 TEST_CASE("a condition is met only when the list of its judgment is empty and there was something to judge") {
     test::TempDir dir;
-    // condition2 是第二个 condition 字段：只是普通值，不参与判断。
+    // condition2 是普通的字符串字段：只有 judgment 字段参与判断。
     dir.write("types/criterion.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  condition: { type: condition }\n"
-              "  condition2: { type: condition }\n");
+              "  condition: { type: judgment }\n"
+              "  condition2: { type: string }\n");
     dir.write("types/item.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
@@ -1446,7 +1449,7 @@ TEST_CASE("a condition is met only when the list of its judgment is empty and th
               "  title: { type: string, required: true }\n"
               "  state: { type: enum, role: lifecycle, values: [open, closed, voided], dropped: [voided] }\n"
               "  items: { type: refs, of: [item, note], trace: derive }\n");
-    // reviewed 带 independent，waits 是一条不指向自己类型的依赖：cycle 写在它上头，走不回来，清单是空的。
+    // reviewed 带 independent，waits 是一条不指向自己类型的依赖：cycle 写在它上头走不回来，这个判断不适用。
     dir.write("types/review.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
@@ -1484,7 +1487,10 @@ TEST_CASE("a condition is met only when the list of its judgment is empty and th
     dir.write("criteria/CRT-0014.md", document("criterion", "第二个字段", "condition2: undone item\n"));
     Library library(dir.path);
     // 每次都强制重扫：下面要一遍改文件一边看。
-    const auto verdict = [&](const char* id) { return library.traceRows(list(id), std::nullopt, true)[0].met; };
+    const auto verdict = [&](const char* id) {
+        const auto rows = library.traceRows(list(id), std::nullopt, true);
+        return rows[0].judgment ? rows[0].judgment->met : std::nullopt;
+    };
 
     // 一个都还没有：五份清单都空，可是范围里一篇都没有，是判不了，不是说满足。
     for (const char* id : {"CRT-0001", "CRT-0002", "CRT-0003", "CRT-0004", "CRT-0005", "CRT-0006"}) {
@@ -1507,8 +1513,21 @@ TEST_CASE("a condition is met only when the list of its judgment is empty and th
     CHECK(verdict("CRT-0003") == std::optional<bool>(false));  // R-0002 没设置
     CHECK(verdict("CRT-0004") == std::optional<bool>(false));  // RV-0001 的评审人也是 I-0001 的作者
     CHECK(verdict("CRT-0005") == std::optional<bool>(false));  // T-0001 和 T-0002 互相等
-    // 不指向自己类型的依赖走不回来：清单空、范围里有文档，是满足。
-    CHECK(verdict("CRT-0006") == std::optional<bool>(true));
+    // 不指向自己类型的依赖走不回来：对象对不上，判不了，绝不说成满足。
+    CHECK(verdict("CRT-0006") == std::nullopt);
+    const auto selfType = library.document("CRT-0006", true);
+    CHECK_FALSE(selfType->hasErrors());
+    REQUIRE(selfType->issues.size() == 1);
+    CHECK(selfType->issues[0].code == issue_code::kDocConditionInvalid);
+    REQUIRE(selfType->issues[0].params.size() == 4);
+    CHECK(selfType->issues[0].params[2] == Issue::Param("reason", "selfType"));
+
+    // 解释信息：候选范围、违规数和样本句柄与清单一致。
+    const auto explained = library.traceRows(list("CRT-0001"), std::nullopt, true)[0];
+    REQUIRE(explained.judgment.has_value());
+    CHECK(explained.judgment->active == 2);
+    CHECK(explained.judgment->violations == 1);
+    CHECK(explained.judgment->sample == std::vector<DocId>{"I-0001"});
 
     // 判不了的几种。
     for (const char* id : {"CRT-0010", "CRT-0011", "CRT-0012", "CRT-0013", "CRT-0014"}) {
@@ -1754,7 +1773,10 @@ TEST_CASE("a record has its own lifecycle and a verdict, and unpassed needs both
     dir.write("criteria/CRT-0005.md", document("criterion", "CRT-0005", "condition: undone test_result\n"));
     Library library(dir.path);
 
-    const auto met = [&](const char* id) { return library.traceRows(list(id), std::nullopt, true)[0].met; };
+    const auto met = [&](const char* id) {
+        const auto rows = library.traceRows(list(id), std::nullopt, true);
+        return rows[0].judgment ? rows[0].judgment->met : std::nullopt;
+    };
     // 一条失败还挂着：有失败结论的有效记录还在清单里，不满足。重测加了通过记录也不掩盖旧失败。
     CHECK(met("CRT-0001") == std::optional<bool>(false));
     dir.write("test_results/TR-0001.md",
@@ -1828,4 +1850,67 @@ TEST_CASE("a record has its own lifecycle and a verdict, and unpassed needs both
     CHECK(reasonOf("CRT-0003") == "verdict");
     CHECK(reasonOf("CRT-0004") == "dropped");
     CHECK(reasonOf("CRT-0005") == "done");
+}
+
+TEST_CASE("judgment options come from the engine and multiple judgment fields fail closed") {
+    test::TempDir dir;
+    dir.write("types/criterion.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  condition: { type: judgment }\n"
+              "  condition2: { type: condition }\n");
+    dir.write("types/item.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, role: lifecycle, values: [new, old, voided], done: [old], dropped: [voided] }\n"
+              "  owner: { type: ref, of: person }\n");
+    dir.write("types/person.yaml", "fields:\n  title: { type: string, required: true }\n");
+    dir.write("types/team.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, role: lifecycle, values: [todo, done, voided], done: [done], dropped: [voided] }\n"
+              "  needs: { type: ref, of: team, trace: depends }\n"
+              "  waits: { type: ref, of: person, trace: depends }\n");
+    const auto collection = [](const char* type, const char* prefix) {
+        return std::string("type: ") + type + "\nidPrefix: " + prefix + "\n" + kViews;
+    };
+    dir.write("criteria/collection.yaml", collection("criterion", "CRT"));
+    dir.write("items/collection.yaml", collection("item", "I"));
+    dir.write("persons/collection.yaml", collection("person", "P"));
+    dir.write("teams/collection.yaml", collection("team", "TM"));
+    dir.write("criteria/CRT-0001.md", document("criterion", "条件", "condition: undone item\n"));
+    dir.write("criteria/CRT-0002.md", document("criterion", "第二个", "condition2: undone item\n"));
+    dir.write("teams/TM-0001.md", document("team", "TM-0001", "needs: TM-0002\n"));
+    dir.write("teams/TM-0002.md", document("team", "TM-0002", "needs: TM-0001\n"));
+    Library library(dir.path);
+
+    // 类型文件告警：多个判断字段时整类不下判断，不取第一个。
+    const auto types = library.types(true);
+    const TypeDef* criterion = nullptr;
+    for (const TypeDef& type : types) {
+        if (type.name == "criterion") criterion = &type;
+    }
+    REQUIRE(criterion != nullptr);
+    bool multiple = false;
+    for (const Issue& issue : criterion->issues) {
+        if (issue.code == issue_code::kTypeFieldJudgmentMultiple) multiple = true;
+    }
+    CHECK(multiple);
+    CHECK(library.traceRows(list("CRT-0001"), std::nullopt, true)[0].judgment == std::nullopt);
+    CHECK(library.traceRows(list("CRT-0002"), std::nullopt, true)[0].judgment == std::nullopt);
+
+    // 候选表只给能判的对象：非自指的 depends 不进 cycle，缺 done 的类型不进 undone。
+    const auto options = library.judgmentOptions(true, "zh-CN");
+    const auto has = [&](Judgment kind, const std::string& value) {
+        return std::any_of(options.begin(), options.end(), [&](const JudgmentOption& option) {
+            return option.kind == kind && option.value == value;
+        });
+    };
+    CHECK(has(Judgment::Undone, "item"));
+    CHECK(has(Judgment::Undone, "team"));
+    CHECK_FALSE(has(Judgment::Undone, "person"));
+    CHECK_FALSE(has(Judgment::Undone, "criterion"));
+    CHECK(has(Judgment::Cycle, "team.needs"));
+    CHECK_FALSE(has(Judgment::Cycle, "team.waits"));
+    CHECK_FALSE(has(Judgment::Cycle, "item.owner"));
 }

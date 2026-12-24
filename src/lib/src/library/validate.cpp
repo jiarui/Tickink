@@ -104,30 +104,40 @@ std::string objectOf(const JudgmentTarget& target) {
     return target.field.empty() ? target.type : target.type + "." + target.field;
 }
 
-// 条件的对象对不上时，问题的英文技术信息。reason 是 conditionProblem 给的那个原因。
-std::string conditionDetail(std::string_view reason, const JudgmentTarget& target) {
+// 判断的对象对不上时，问题的英文技术信息。穷尽所有原因，不写 default：加原因时编译期逼着补这一句。
+std::string conditionDetail(JudgmentProblem problem, const JudgmentTarget& target) {
     const std::string object = objectOf(target);
-    if (reason == "type") return "condition names a type that does not exist: " + object;
-    if (reason == "field") {
-        return "condition names a field that is not a reference field of type " + target.type + ": " + target.field;
+    switch (problem) {
+        case JudgmentProblem::Type: return "judgment names a type that does not exist: " + object;
+        case JudgmentProblem::Field: {
+            return "judgment names a field that is not a reference field of type " + target.type + ": " + target.field;
+        }
+        case JudgmentProblem::Done: {
+            return "judgment judges undone on a type whose lifecycle field declares no done: " + target.type;
+        }
+        case JudgmentProblem::Verdict: {
+            return "judgment judges unpassed on a type without a verdict field declaring passed: " + target.type;
+        }
+        case JudgmentProblem::Dropped: {
+            return "judgment judges unpassed on a type whose lifecycle field declares no dropped: " + target.type;
+        }
+        case JudgmentProblem::Derive: {
+            return "judgment judges uncovered on a relation that is not trace: derive: " + object;
+        }
+        case JudgmentProblem::Evidence: {
+            return "judgment judges uncovered on a relation whose evidence declaration is invalid: " + object;
+        }
+        case JudgmentProblem::Depends: {
+            return "judgment judges a cycle on a relation that is not trace: depends: " + object;
+        }
+        case JudgmentProblem::SelfType: {
+            return "judgment judges a cycle on a relation that cannot lead back to its own type: " + object;
+        }
+        case JudgmentProblem::Independent: {
+            return "judgment judges overlap on a relation without independent: " + object;
+        }
     }
-    if (reason == "done") {
-        return "condition judges undone on a type whose lifecycle field declares no done: " + target.type;
-    }
-    if (reason == "verdict") {
-        return "condition judges unpassed on a type without a verdict field declaring passed: " + target.type;
-    }
-    if (reason == "dropped") {
-        return "condition judges unpassed on a type whose lifecycle field declares no dropped: " + target.type;
-    }
-    if (reason == "derive") {
-        return "condition judges uncovered on a relation that is not trace: derive: " + object;
-    }
-    if (reason == "evidence") {
-        return "condition judges uncovered on a relation whose evidence declaration is invalid: " + object;
-    }
-    if (reason == "depends") return "condition judges a cycle on a relation that is not trace: depends: " + object;
-    return "condition judges overlap on a relation without independent: " + object;
+    return "judgment target is invalid: " + object;
 }
 
 // 按类型校验字段。调用处已经保证类型有效、文档的结构没有问题。
@@ -206,15 +216,15 @@ void validateFields(DocumentData& doc, const TypeDef& type, const LibrarySkeleto
 
         // 条件：形状对不对 conformsToType 上面已经判过，这里看对象在全库里对不对。对不上是警告，不挡保存：
         // 改对它多半要到别的类型文件里去（补 done、补 independent、改 trace），挡住的话这一篇别的字段也改不了。
-        if (field.type == FieldType::Condition) {
+        if (field.type == FieldType::Judgment) {
             const std::optional<JudgmentTarget> target = parseJudgmentTarget(value.text);
             if (target) {
-                if (const std::optional<std::string_view> reason = conditionProblem(skeleton, *target)) {
+                if (const std::optional<JudgmentProblem> problem = conditionProblem(skeleton, *target)) {
                     issues.push_back(Issue::warning(issue_code::kDocConditionInvalid, doc.path, line,
-                                                    conditionDetail(*reason, *target))
+                                                    conditionDetail(*problem, *target))
                                          .with("field", field.name)
                                          .with("value", value.text)
-                                         .with("reason", *reason)
+                                         .with("reason", judgmentProblemName(*problem))
                                          .with("object", objectOf(*target)));
                 }
             }

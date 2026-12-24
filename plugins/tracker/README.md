@@ -369,7 +369,7 @@ Get-ChildItem -Recurse -Filter *.md | Where-Object { $_.FullName -notmatch '\\\.
     values: [pass, fail]
     passed: [pass]        # 哪些取值算通过：通过率和不通过清单只认它
   condition:
-    type: condition       # 这一篇满足与否看哪一份清单：写成“<判断> <对象>”，比如 undone plan、unpassed test_result；清单为空就满足
+    type: judgment        # 这一篇满足与否看哪一份清单：写成“<判断> <对象>”，比如 undone plan、unpassed test_result；违规清单为空且候选非空就满足（旧写法 condition 兼容读）
 ```
 
 - `trace` 只能写在 `ref`/`refs` 字段上，取值是 `derive`、`depends`、`related`、`affects` 四个；不写就是有向的关系，引用指向上游。
@@ -395,13 +395,13 @@ Get-ChildItem -Recurse -Filter *.md | Where-Object { $_.FullName -notmatch '\\\.
 组头上是关系的名字、篇数、生命周期字段的分布（含作废的）、结论字段只按不作废文档算的分布，以及轮得到它的判断：进展（“2/3 完成”，作废的文档照实列在分布里，组头另提醒“作废 N”，但分母里没有它们）、通过率（结论字段声明了 `passed` 时另画，不当作进展）、未覆盖（有效的 `trace: derive` 下游没有满足 `evidence` 的合格持有方；草稿、不通过的评审照实列在组里但不算覆盖）、无来源（`trace: derive` 的上游是空的：这一篇没写它的来处）、阻塞、还没做完（“指向它的还有 N 篇没做完”）、重合（声明了 `independent` 的组里有一样值的篇数），以及依赖成环
 （`trace: depends` 的上游里这一篇在环上时，列出环上的文档）。这一篇自己作废时，组头上不再给它下判断。
 
-指向这一篇的文档里，持有方的类型有 `condition` 字段的那一组，组头上还有“满足 N/M”和“未判 N”；准则全部退役时组头显式画“未判”；这一篇的类型里生命周期字段写了 `done` 时，状态和求值对不上就提醒两句（到达了还有不满足的；都满足了还没标成到达），有判不了的不提。这些文档在行上带一枚徽章：满足、不满足、未判。
+指向这一篇的文档里，持有方的类型有 `judgment` 字段的那一组，组头上还有“满足 N/M”和“未判 N”；准则全部退役时组头显式画“未判”；这一篇的类型里生命周期字段写了 `done` 时，状态和求值对不上就提醒两句（到达了还有不满足的；都满足了还没标成到达），有判不了的不提。这些文档在行上带一枚徽章：满足、不满足、未判。
 
 “未覆盖”和“无来源”的徽章、矩阵顶上同名的清单旁边都有“在表格中查看”：前者带着 `uncovered.<类型>.<字段>`、后者带着
 `unset.<字段>` 的条件落到集合的表格视图里，地址栏里带着它，刷新、分享都能回到同一页；筛选条的常驻行里它们是能点掉的片。
 `uncovered` 只沿有效的 `trace: derive` 关系判、数合格持有方（关系不是 derive 或 `evidence` 写错时条件判不了，筛选请求返回 400）；
 只想问“有没有任何未作废的引用指向它”，不看 trace 和 evidence，用 `unreferenced.<类型>.<字段>`，任何引用字段都行。
-命令行 `tickink export <库> --relation <类型>.<字段> [--format csv] [--out <文件>]` 把这条关系写成一张表，给评审引用。表有六列，第六列 `Met` 是持有方条件的求值（`true`、`false`、`unjudged`；关系不写在带 `condition` 字段的类型上时是空的）。
+命令行 `tickink export <库> --relation <类型>.<字段> [--format csv] [--out <文件>]` 把这条关系写成一张表，给评审引用。表有六列，第六列 `Met` 是持有方条件的求值（`true`、`false`、`unjudged`；关系不写在带 `judgment` 字段的类型上时是空的）。
 
 依赖成环时 `tickink check` 也报：文档的问题打印完之后，对每个 `trace: depends` 的关系找一遍环，一个环一行警告
 `[DOC_REF_CYCLE]`，挂在环的入口那一篇上。只有环不算失败，退出码还是 0。整条关系也有接口：
@@ -471,7 +471,7 @@ Get-ChildItem -Recurse -Filter *.md | Where-Object { $_.FullName -notmatch '\\\.
   行是持有方而字段没有设置的标“无来源”；作废的文档两边都不算，格子和清单对得上。
 - 关系带 `evidence` 约束时，边存在但持有方不合格的格子画中性虚框，图例里标“未达证据条件”；`evidence` 声明写错时
   覆盖判断无效，顶上不显示“未覆盖”、行上也不标。
-- 关系写在带 `condition` 字段的类型上时，格子按求值着色——满足绿色、不满足红色、未判空心——图例固定这三项，“未判”那一项的小方块也是空心；顶上多一个“不满足 N”，点开是条件还没满足的那些，清单下面没有“在表格中查看”；行是持有方时格子里是行自己，手里没有求值，画成空心。按状态着色的矩阵里，图例的“没有值”那一项也画成和格子一样的空心。
+- 关系写在带 `judgment` 字段的类型上时，格子按求值着色——满足绿色、不满足红色、未判空心——图例固定这三项，“未判”那一项的小方块也是空心；顶上多一个“不满足 N”，点开是条件还没满足的那些，清单下面没有“在表格中查看”；行是持有方时格子里是行自己，手里没有求值，画成空心。按状态着色的矩阵里，图例的“没有值”那一项也画成和格子一样的空心。
 - 点行头、列头、格子都打开那一篇。格子的链接不进 Tab 的顺序，键盘从行头和列头进。
 - `link` 没写或不是引用字段、集合的类型不在关系的两头、`columns` 不是另一头：集合页顶上报一条，这个视图不出现。
   `status` 不是枚举字段只报，回落到生命周期字段；没写 `status` 而关系所在类型没有生命周期字段时报 `VIEW_STATUS_REQUIRED`，格子不上色。
@@ -629,7 +629,7 @@ M19 之前建的 DO-178C 库没有里程碑、准则和任务。再跑一次 `ti
 **默认种子建的库不要用这个办法补。** 默认种子里的 `task`、`milestone` 和这里同名、定义不同，`init` 不会换掉它们，
 示例里程碑的编号（`MS-001`）也对不上默认 `milestones` 集合的前缀（`M`）：两套先后进同一个库，`tickink check` 会报
 编号前缀不对的错误，二十条示例准则的引用也跟着找不到。默认种子这一轮没有跟：想给自己的类型加上这一层，只贴
-`seed-do178c/types/criterion.yaml` 和 `criteria/collection.yaml`，再给自己的某个类型加一个 `type: condition` 的字段
+`seed-do178c/types/criterion.yaml` 和 `criteria/collection.yaml`，再给自己的某个类型加一个 `type: judgment` 的字段
 （写法见“里程碑和准则”）；示例不要拷。
 
 ## 已有知识库：把生命周期和结论拆成显式角色
@@ -643,7 +643,7 @@ M20 之前建的库，类型文件里没有 `role`，测试结果和评审把 `d
 2. `types/test_result.yaml`、`types/review.yaml`：加一个不带 `done` 的生命周期字段
    `state: { type: enum, role: lifecycle, values: [active, superseded, withdrawn], default: active, dropped: [superseded, withdrawn] }`（非必填，缺键按未作废算）；
    把 `verdict`/`result` 的 `done: [pass]` 换成 `role: verdict` 和 `passed: [pass]`。
-3. `types/criterion.yaml`：加 `state: { type: enum, role: lifecycle, values: [active, retired], default: active, dropped: [retired] }`（非必填），准则的 `met` 仍只由 `condition` 算。
+3. `types/criterion.yaml`：加 `state: { type: enum, role: lifecycle, values: [active, retired], default: active, dropped: [retired] }`（非必填），准则的 `judgment` 仍只由 `condition` 字段算。
 4. 把已有准则里的 `condition: undone test_result` 改成 `condition: unpassed test_result`（例如 `criteria/CRT-013.md`，以及照抄建出来的同类准则）。
 5. 旧评审、旧失败结果不想再参与判断时，把它们的 `state` 改成 `superseded` 或 `withdrawn`；新记的重测结果默认 `active`。
 
@@ -795,12 +795,12 @@ condition: uncovered test_procedure.cases   # 沿有效的 derive 关系，没�
 condition: unset test_result.load           # 持有方里这个字段没设置的
 condition: unreferenced test_result.load    # 没有任何未作废引用指向的，不看 trace 和 evidence
 condition: overlap review.target            # 评审人也是作者的
-condition: cycle task.depends               # 依赖成环的
+condition: cycle task.depends               # 依赖成环的（关系必须指向自己的类型）
 ```
 
 写法是“<判断> <对象>”，中间一个空格。对象是类型名（`undone`、`unpassed`）或“类型.字段”（其余五个），同 `tickink export --relation` 的写法；
-`uncovered` 只沿 `trace: derive` 判，合格持有方按字段上的 `evidence` 算，非 derive 或 `evidence` 写错时这一条判不了。
-属性面板里是两个下拉框。不写 `condition` 的准则由人判，算未判。形状写错了是文档错误（`DOC_FIELD_INVALID`），存不进去；
+`uncovered` 只沿 `trace: derive` 判，合格持有方按字段上的 `evidence` 算，非 derive 或 `evidence` 写错时这一条判不了；`cycle` 的关系必须指向自己的类型，指向别的类型时判不了，不会当成满足。一个类型至多一个 `judgment` 字段，多了报类型警告且整类不下判断。
+属性面板里是两个下拉框，候选由引擎按当前库下发（`/api/judgments`）。不写 `condition` 的准则由人判，算未判。形状写错了是文档错误（`DOC_FIELD_INVALID`），存不进去；
 对象指向不存在的类型或字段是警告（`DOC_CONDITION_INVALID`），这一条判不了。同一条关系两个方向各是一条准则：
 `unset code_unit.implements` 是“没有实现了却没写进需求的源码”，反过来 `uncovered code_unit.implements` 是
 “每条低层需求都有合格源码单元实现”，示例没带后一条，想要就自己加一篇准则。
@@ -810,7 +810,7 @@ condition: cycle task.depends               # 依赖成环的
 每一行准则带“满足 / 不满足 / 未判”的徽章。`milestones` 集合的矩阵视图一行是一个里程碑、一列是一条准则，格子按这三种结论着色，
 顶上的“不满足”点开是清单。
 
-准则自己也有生命周期：把 `state` 改成 `retired` 就退役了，文件留着、计算出的 `met` 仍可查看，但不再计入组头的满足数和“不满足”清单；
+准则自己也有生命周期：把 `state` 改成 `retired` 就退役了，文件留着、计算出的判断仍可查看，但不再计入组头的满足数和“不满足”清单；
 全部准则都退役时组头显示“未判”，不是“全部满足”。`CRT-013` 用的是 `unpassed test_result`：重测时把旧的失败结果标成已被取代，新结果通过后准则才满足。
 
 种子带了六个示例里程碑（`MS-001` 到 `MS-006`）和二十条示例准则（`CRT-001` 到 `CRT-020`），每篇正文第一行都写着

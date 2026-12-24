@@ -993,9 +993,9 @@ TEST_CASE("a condition whose object is not there is a warning, not an error") {
     }
     // 英文的技术信息按原因各有各的话。
     CHECK(find(library.document("CRT-0001", true)->issues, issue_code::kDocConditionInvalid)->detail ==
-          "condition names a type that does not exist: nosuchtype");
+          "judgment names a type that does not exist: nosuchtype");
     CHECK(find(library.document("CRT-0004", true)->issues, issue_code::kDocConditionInvalid)->detail ==
-          "condition judges a cycle on a relation that is not trace: depends: task.depends");
+          "judgment judges a cycle on a relation that is not trace: depends: task.depends");
 
     // 警告不挡保存：改别的字段存得进去，警告跟着回来，文件里条件的值原样不动。
     Library::DocEdit edit;
@@ -1017,7 +1017,7 @@ TEST_CASE("a condition whose object is not there is a warning, not an error") {
     REQUIRE(shaped->issues.size() == 1);
     CHECK(shaped->issues[0].code == issue_code::kDocFieldInvalid);
     CHECK(param(shaped->issues[0], "field") == "condition");
-    CHECK(param(shaped->issues[0], "type") == "condition");
+    CHECK(param(shaped->issues[0], "type") == "judgment");
 
     // 原地改一篇走重扫的快路，报出来的问题和全量重建的一样。
     dir.write("criteria/CRT-0003.md", criterion("CRT-0003", "overlap task.depends"));

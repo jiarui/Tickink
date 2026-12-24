@@ -65,6 +65,8 @@ inline constexpr std::string_view kTypeFieldRoleImplicit = "TYPE_FIELD_ROLE_IMPL
 inline constexpr std::string_view kTypeEnumPassedInvalid = "TYPE_ENUM_PASSED_INVALID";
 inline constexpr std::string_view kTypeFieldIndependentInvalid = "TYPE_FIELD_INDEPENDENT_INVALID";
 inline constexpr std::string_view kTypeFieldEvidenceInvalid = "TYPE_FIELD_EVIDENCE_INVALID";
+// 一个类型声明了多个 judgment 字段时，整类的判断都不出：接口的组头和行只放得下一份结论。
+inline constexpr std::string_view kTypeFieldJudgmentMultiple = "TYPE_FIELD_JUDGMENT_MULTIPLE";
 inline constexpr std::string_view kTypeEnumNoValues = "TYPE_ENUM_NO_VALUES";
 inline constexpr std::string_view kTypeEnumDuplicateValue = "TYPE_ENUM_DUPLICATE_VALUE";
 inline constexpr std::string_view kTypeEnumValueInvalid = "TYPE_ENUM_VALUE_INVALID";

@@ -6,6 +6,7 @@ import type {
   DocumentTrace,
   Facets,
   FieldValue,
+  JudgmentOption,
   LibraryInfo,
   NodeTrace,
   PageResult,
@@ -31,6 +32,12 @@ export interface TitleEntry {
 
 export function fetchTypes(lang: string, refresh: boolean, signal?: AbortSignal): Promise<TypeDef[]> {
   return getJson<TypeDef[]>('/api/types' + queryString({ lang, refresh: refresh ? '1' : undefined }), { signal });
+}
+
+export function fetchJudgmentOptions(lang: string, refresh: boolean, signal?: AbortSignal): Promise<JudgmentOption[]> {
+  return getJson<JudgmentOption[]>('/api/judgments' + queryString({ lang, refresh: refresh ? '1' : undefined }), {
+    signal,
+  });
 }
 
 // 呈现清单在启动时扫描一次，运行期间不变，不需要 refresh 参数。

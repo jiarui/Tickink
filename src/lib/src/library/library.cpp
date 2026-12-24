@@ -162,6 +162,11 @@ std::vector<TypeDef> Library::types(bool refresh) {
     return out;
 }
 
+std::vector<JudgmentOption> Library::judgmentOptions(bool refresh, std::string_view lang) {
+    const std::shared_ptr<const LibraryState> state = fresh(refresh);
+    return tickink::judgmentOptions(*state->skeleton, lang);
+}
+
 std::optional<TypeDef> Library::type(const std::string& name, bool refresh) {
     const std::shared_ptr<const LibraryState> state = fresh(refresh);
     if (const TypeDef* found = state->type(name)) return *found;

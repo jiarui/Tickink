@@ -108,40 +108,7 @@ bool evidenceBroken(const FieldDef* field) {
 
 }  // namespace
 
-// 见 library/trace.hpp 的声明。有效性和求值用同一个函数，文档的问题和判断才不会各说各的。
-std::optional<std::string_view> conditionProblem(const LibrarySkeleton& skeleton, const JudgmentTarget& target) {
-    const TypeDef* type = skeleton.type(target.type);
-    if (type == nullptr) return "type";
-    if (target.kind == Judgment::Undone) {
-        // 没做完看显式声明的生命周期字段和它的 done，和进展、阻塞、作废看的是同一个字段。
-        const FieldDef* lifecycle = type->lifecycleField();
-        if (lifecycle == nullptr || !lifecycle->done) return "done";
-        return std::nullopt;
-    }
-    if (target.kind == Judgment::Unpassed) {
-        // 没通过要看结论怎么算通过，也要有作废出口，否则历史失败永远留在有效集合里。
-        const FieldDef* verdict = type->verdictField();
-        if (verdict == nullptr || !verdict->passed) return "verdict";
-        const FieldDef* lifecycle = type->lifecycleField();
-        if (lifecycle == nullptr || !lifecycle->dropped) return "dropped";
-        return std::nullopt;
-    }
-    const FieldDef* field = type->field(target.field);
-    if (field == nullptr || !isRef(*field)) return "field";
-    // 未覆盖只沿 trace: derive 判；evidence 写错了判断整体无效，不能当“没有约束”继续算。
-    if (target.kind == Judgment::Uncovered) {
-        if (field->trace != Trace::Derive) return "derive";
-        if (evidenceBroken(field)) return "evidence";
-    }
-    // unreferenced 只看有没有未作废的引用指过来，和 trace、evidence 都无关。
-    // independent 写错时扫描收尾就已经把它从字段上去掉了，所以写错在这里就是“没有”。
-    if (target.kind == Judgment::Cycle && field->trace != Trace::Depends) return "depends";
-    if (target.kind == Judgment::Overlap && !field->independent) return "independent";
-    return std::nullopt;
-}
-
 namespace {
-
 // 一个字段取值里的字符串：单个值算一个，列表逐个算；空白的和重复的去掉，顺序照文件里的。
 // 引用字段里它是编号；独立性声明比的字符串字段里，它是每一项。
 std::vector<std::string> idsOf(const frontmatter::KeyBlock* block) {
@@ -697,181 +664,318 @@ std::vector<TraceCycle> cyclesIn(const LibraryState& state, const Dependency& de
     return out;
 }
 
-// 类型里第一个 type 是 condition 的字段。一个类型写了两个时只有第一个参与判断，第二个只是普通值。
-const FieldDef* conditionFieldOf(const TypeDef* type) {
-    if (type == nullptr) return nullptr;
-    for (const FieldDef& field : type->fields) {
-        if (field.type == FieldType::Condition) return &field;
-    }
-    return nullptr;
-}
 
-// 一条条件的清单和它扫过的范围。清单是这个判断在这个对象上列出来的文档，快照的顺序（集合、编号）；
-// 范围是扫过的那些里不作废的篇数。清单空、范围里有文档才是满足；范围里一篇都没有谈不上过关，是判不了。
-// 清单要整个算出来，不另写“只判空”的版本：筛选和导出以后都要读它，两份算法迟早对不上。
-struct JudgmentList {
-    std::vector<DocId> listed;
-    std::size_t active = 0;
+// 校验、候选名册、逐篇违规判定和对象候选下拉，全部从同一份判断声明里取；
+// 任何一处规则改动都不会只改到一半，也不再有“默认空清单即满足”的兜底。
+struct JudgmentContext {
+    std::map<std::pair<std::string, std::string>, Pointings> pointings;
+    std::map<std::pair<std::string, std::string>, std::set<std::size_t>> overlaps;
+    std::map<std::pair<std::string, std::string>, Dependency> dependencies;
 };
 
-// 几个类型的全部集合里不作废的文档数，就是求值时的范围。不按集合分：判断看的是全库。
-std::size_t activeIn(const LibraryState& state, const std::vector<std::string>& types) {
-    std::size_t out = 0;
+struct JudgmentRule {
+    JudgmentShape shape = JudgmentShape::Relation;
+    std::optional<JudgmentProblem> (*check)(const LibrarySkeleton&, const JudgmentTarget&);
+    std::optional<std::vector<std::size_t>> (*candidates)(const LibraryState&, JudgmentContext&, const JudgmentTarget&);
+    bool (*violates)(const LibraryState&, JudgmentContext&, const JudgmentTarget&, std::size_t);
+};
+
+std::optional<JudgmentProblem> checkTargetType(const LibrarySkeleton& skeleton, const JudgmentTarget& target) {
+    return skeleton.type(target.type) != nullptr ? std::nullopt : std::optional<JudgmentProblem>(JudgmentProblem::Type);
+}
+
+std::optional<JudgmentProblem> checkTargetRelation(const LibrarySkeleton& skeleton, const JudgmentTarget& target) {
+    if (checkTargetType(skeleton, target)) return JudgmentProblem::Type;
+    const TypeDef* type = skeleton.type(target.type);
+    const FieldDef* field = type->field(target.field);
+    if (field == nullptr || !isRef(*field)) return JudgmentProblem::Field;
+    return std::nullopt;
+}
+
+std::optional<JudgmentProblem> checkUndone(const LibrarySkeleton& skeleton, const JudgmentTarget& target) {
+    if (checkTargetType(skeleton, target)) return JudgmentProblem::Type;
+    // 没做完看显式声明的生命周期字段和它的 done，和进展、阻塞、作废看的是同一个字段。
+    const FieldDef* lifecycle = skeleton.type(target.type)->lifecycleField();
+    if (lifecycle == nullptr || !lifecycle->done) return JudgmentProblem::Done;
+    return std::nullopt;
+}
+
+std::optional<JudgmentProblem> checkUnpassed(const LibrarySkeleton& skeleton, const JudgmentTarget& target) {
+    if (checkTargetType(skeleton, target)) return JudgmentProblem::Type;
+    // 没通过要看结论怎么算通过，也要有作废出口，否则历史失败永远留在有效集合里。
+    const TypeDef* type = skeleton.type(target.type);
+    const FieldDef* verdict = type->verdictField();
+    if (verdict == nullptr || !verdict->passed) return JudgmentProblem::Verdict;
+    const FieldDef* lifecycle = type->lifecycleField();
+    if (lifecycle == nullptr || !lifecycle->dropped) return JudgmentProblem::Dropped;
+    return std::nullopt;
+}
+
+std::optional<JudgmentProblem> checkUncovered(const LibrarySkeleton& skeleton, const JudgmentTarget& target) {
+    if (checkTargetRelation(skeleton, target)) return *checkTargetRelation(skeleton, target);
+    const FieldDef* field = skeleton.type(target.type)->field(target.field);
+    // 未覆盖只沿 trace: derive 判；evidence 写错了判断整体无效，不能当“没有约束”继续算。
+    if (field->trace != Trace::Derive) return JudgmentProblem::Derive;
+    if (evidenceBroken(field)) return JudgmentProblem::Evidence;
+    return std::nullopt;
+}
+
+std::optional<JudgmentProblem> checkUnreferenced(const LibrarySkeleton& skeleton, const JudgmentTarget& target) {
+    // 只看有没有未作废的引用指过来，和 trace、evidence 都无关。
+    return checkTargetRelation(skeleton, target);
+}
+
+std::optional<JudgmentProblem> checkUnset(const LibrarySkeleton& skeleton, const JudgmentTarget& target) {
+    return checkTargetRelation(skeleton, target);
+}
+
+std::optional<JudgmentProblem> checkOverlap(const LibrarySkeleton& skeleton, const JudgmentTarget& target) {
+    if (checkTargetRelation(skeleton, target)) return *checkTargetRelation(skeleton, target);
+    // independent 写错时扫描收尾就已经把它从字段上去掉了，所以写错在这里就是“没有”。
+    if (!skeleton.type(target.type)->field(target.field)->independent) return JudgmentProblem::Independent;
+    return std::nullopt;
+}
+
+std::optional<JudgmentProblem> checkCycle(const LibrarySkeleton& skeleton, const JudgmentTarget& target) {
+    if (checkTargetRelation(skeleton, target)) return *checkTargetRelation(skeleton, target);
+    const TypeDef* type = skeleton.type(target.type);
+    const FieldDef* field = type->field(target.field);
+    if (field->trace != Trace::Depends) return JudgmentProblem::Depends;
+    // 不指向自己类型的依赖走不回来，dependenciesOf 连图都不建；这不是“没有环”，而是这个判断不适用。
+    if (!pointsAt(*type, *field, type->name)) return JudgmentProblem::SelfType;
+    return std::nullopt;
+}
+
+// 一个类型的全部集合里不作废的文档下标，按快照顺序（集合、编号）。候选名册和违规清单都从这里派生。
+std::vector<std::size_t> activeDocsOf(const LibraryState& state, const std::vector<std::string>& types) {
+    std::vector<std::size_t> out;
     for (const std::string& name : types) {
         const TypeDef* type = state.skeleton->type(name);
         for (const std::string& collection : collectionsOfType(*state.skeleton, name)) {
             const auto [begin, end] = state.collectionRange(collection);
             for (std::size_t i = begin; i < end; ++i) {
-                if (!isDropped(type, *state.docs[i])) ++out;
+                if (!isDropped(type, *state.docs[i])) out.push_back(i);
+            }
+        }
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+std::optional<std::vector<std::size_t>> candidatesOfType(const LibraryState& state, JudgmentContext&,
+                                                         const JudgmentTarget& target) {
+    return activeDocsOf(state, {target.type});
+}
+
+std::optional<std::vector<std::size_t>> candidatesOfTargets(const LibraryState& state, JudgmentContext&,
+                                                            const JudgmentTarget& target) {
+    const TypeDef& holder = *state.skeleton->type(target.type);
+    const FieldDef& field = *holder.field(target.field);
+    return activeDocsOf(state, targetsOf(field, holder));
+}
+
+const Pointings& contextPointings(const LibraryState& state, JudgmentContext& context, const JudgmentTarget& target) {
+    const auto key = std::make_pair(target.type, target.field);
+    const auto found = context.pointings.find(key);
+    if (found != context.pointings.end()) return found->second;
+    const TypeDef& holder = *state.skeleton->type(target.type);
+    return context.pointings.emplace(key, allPointings(state, holder, holder.field(target.field))).first->second;
+}
+
+const std::set<std::size_t>& contextOverlap(const LibraryState& state, JudgmentContext& context,
+                                            const JudgmentTarget& target) {
+    const auto key = std::make_pair(target.type, target.field);
+    const auto found = context.overlaps.find(key);
+    if (found != context.overlaps.end()) return found->second;
+    const TypeDef& holder = *state.skeleton->type(target.type);
+    const FieldDef& field = *holder.field(target.field);
+    const Pointings& all = contextPointings(state, context, target);
+    std::set<std::size_t> hit;
+    // 一轮里按关系只算一次：持有方的 by 和被指向方的 from 有一样取值的持有方，各算一次。
+    for (const auto& [pointedAt, holders] : all.holders) {
+        const DocumentData& pointed = *state.docs[pointedAt];
+        if (isDropped(state.skeleton->type(pointed.typeName), pointed)) continue;
+        const std::vector<std::string> theirs = idsOf(pointed.find(field.independent->from));
+        for (const std::size_t h : holders) {
+            const DocumentData& doc = *state.docs[h];
+            if (isDropped(&holder, doc)) continue;
+            if (sharesValue(idsOf(doc.find(field.independent->by)), theirs)) hit.insert(h);
+        }
+    }
+    return context.overlaps.emplace(key, std::move(hit)).first->second;
+}
+
+const Dependency& contextDependency(const LibraryState& state, JudgmentContext& context,
+                                     const JudgmentTarget& target) {
+    const auto key = std::make_pair(target.type, target.field);
+    const auto found = context.dependencies.find(key);
+    if (found != context.dependencies.end()) return found->second;
+    const TypeDef& holder = *state.skeleton->type(target.type);
+    return context.dependencies.emplace(key, dependenciesOf(state, holder, *holder.field(target.field))).first->second;
+}
+
+bool violatesUndone(const LibraryState& state, JudgmentContext&, const JudgmentTarget& target, std::size_t at) {
+    const FieldDef& lifecycle = *state.skeleton->type(target.type)->lifecycleField();
+    const auto value = scalarFieldOf(*state.docs[at], lifecycle.name);
+    return !value || std::find(lifecycle.done->begin(), lifecycle.done->end(), *value) == lifecycle.done->end();
+}
+
+bool violatesUnpassed(const LibraryState& state, JudgmentContext&, const JudgmentTarget& target, std::size_t at) {
+    const FieldDef& verdict = *state.skeleton->type(target.type)->verdictField();
+    const auto value = scalarFieldOf(*state.docs[at], verdict.name);
+    return !value || std::find(verdict.passed->begin(), verdict.passed->end(), *value) == verdict.passed->end();
+}
+
+bool violatesUncovered(const LibraryState& state, JudgmentContext& context, const JudgmentTarget& target,
+                       std::size_t at) {
+    const TypeDef& holder = *state.skeleton->type(target.type);
+    const FieldDef& field = *holder.field(target.field);
+    const Pointings& all = contextPointings(state, context, target);
+    const auto holders = all.holders.find(at);
+    if (holders == all.holders.end()) return true;
+    return !std::any_of(holders->second.begin(), holders->second.end(), [&](std::size_t h) {
+        return holderQualifies(holder, field, *state.docs[h]);
+    });
+}
+
+bool violatesUnreferenced(const LibraryState& state, JudgmentContext& context, const JudgmentTarget& target,
+                          std::size_t at) {
+    const TypeDef& holder = *state.skeleton->type(target.type);
+    const Pointings& all = contextPointings(state, context, target);
+    const auto holders = all.holders.find(at);
+    if (holders == all.holders.end()) return true;
+    return !std::any_of(holders->second.begin(), holders->second.end(),
+                        [&](std::size_t h) { return !isDropped(&holder, *state.docs[h]); });
+}
+
+bool violatesUnset(const LibraryState& state, JudgmentContext& context, const JudgmentTarget& target, std::size_t at) {
+    const Pointings& all = contextPointings(state, context, target);
+    return std::find(all.unset.begin(), all.unset.end(), at) != all.unset.end();
+}
+
+bool violatesOverlap(const LibraryState& state, JudgmentContext& context, const JudgmentTarget& target,
+                     std::size_t at) {
+    return contextOverlap(state, context, target).count(at) != 0;
+}
+
+bool violatesCycle(const LibraryState& state, JudgmentContext& context, const JudgmentTarget& target, std::size_t at) {
+    const Dependency& dependency = contextDependency(state, context, target);
+    for (const std::vector<std::size_t>& part : dependency.parts) {
+        for (const std::size_t k : part) {
+            if (dependency.graph.nodes[k] == at) return true;
+        }
+    }
+    return false;
+}
+
+const JudgmentRule& ruleOf(Judgment kind) {
+    static const std::map<Judgment, JudgmentRule> rules = {
+        {Judgment::Undone, {JudgmentShape::Type, checkUndone, candidatesOfType, violatesUndone}},
+        {Judgment::Unpassed, {JudgmentShape::Type, checkUnpassed, candidatesOfType, violatesUnpassed}},
+        {Judgment::Uncovered, {JudgmentShape::Relation, checkUncovered, candidatesOfTargets, violatesUncovered}},
+        {Judgment::Unreferenced, {JudgmentShape::Relation, checkUnreferenced, candidatesOfTargets, violatesUnreferenced}},
+        {Judgment::Unset, {JudgmentShape::Relation, checkUnset, candidatesOfType, violatesUnset}},
+        {Judgment::Overlap, {JudgmentShape::Relation, checkOverlap, candidatesOfType, violatesOverlap}},
+        {Judgment::Cycle, {JudgmentShape::Relation, checkCycle, candidatesOfType, violatesCycle}},
+    };
+    return rules.at(kind);
+}
+
+}  // namespace
+
+// 见 library/trace.hpp 的声明。前置检查只有一份，文档警告、求值、下拉候选都从它走。
+std::optional<JudgmentProblem> conditionProblem(const LibrarySkeleton& skeleton, const JudgmentTarget& target) {
+    return ruleOf(target.kind).check(skeleton, target);
+}
+
+// 见 library/trace.hpp 的声明。按声明表逐个问“这个对象能不能判”，前端不再自己推一遍规则。
+std::vector<JudgmentOption> judgmentOptions(const LibrarySkeleton& skeleton, std::string_view lang) {
+    static const Judgment kinds[] = {Judgment::Undone,    Judgment::Unpassed, Judgment::Uncovered, Judgment::Unset,
+                                     Judgment::Unreferenced, Judgment::Overlap, Judgment::Cycle};
+    std::vector<JudgmentOption> out;
+    for (const Judgment kind : kinds) {
+        const JudgmentRule& rule = ruleOf(kind);
+        if (rule.shape == JudgmentShape::Type) {
+            for (const auto& [name, type] : skeleton.types) {
+                if (rule.check(skeleton, JudgmentTarget{kind, name, {}})) continue;
+                out.push_back(JudgmentOption{kind, name, type.labelFor(lang)});
+            }
+            continue;
+        }
+        for (const auto& [name, type] : skeleton.types) {
+            for (const FieldDef& field : type.fields) {
+                if (!isRef(field)) continue;
+                if (rule.check(skeleton, JudgmentTarget{kind, name, field.name})) continue;
+                out.push_back(JudgmentOption{kind, name + "." + field.name,
+                                             type.labelFor(lang) + " · " + field.labelFor(lang)});
             }
         }
     }
     return out;
 }
 
-// 没做完：一个类型的全部集合里，不作废、生命周期字段的取值不在它的 done 里的文档。没有取值的也算没做完。
-// 调用处已经过 conditionProblem：lifecycle 一定写了 done。
-JudgmentList undoneIn(const LibraryState& state, const TypeDef& type, const FieldDef& lifecycle) {
-    JudgmentList out;
-    for (const std::string& name : collectionsOfType(*state.skeleton, type.name)) {
-        const auto [begin, end] = state.collectionRange(name);
-        for (std::size_t i = begin; i < end; ++i) {
-            const DocumentData& doc = *state.docs[i];
-            if (isDropped(&type, doc)) continue;
-            ++out.active;
-            const frontmatter::KeyBlock* block = doc.find(lifecycle.name);
-            const bool done = block != nullptr && block->value.isScalar() &&
-                              std::find(lifecycle.done->begin(), lifecycle.done->end(), block->value.text) !=
-                                  lifecycle.done->end();
-            if (!done) out.listed.push_back(doc.id);
-        }
+namespace {
+
+// 类型里有且只有一个 judgment 字段时就是它。声明了多个时整类不下判断：接口的每一行、每一组只放得下一份结论，
+// 不按 YAML 顺序取第一个。
+const FieldDef* judgmentFieldOf(const TypeDef* type) {
+    if (type == nullptr) return nullptr;
+    const FieldDef* found = nullptr;
+    for (const FieldDef& field : type->fields) {
+        if (field.type != FieldType::Judgment) continue;
+        if (found != nullptr) return nullptr;
+        found = &field;
     }
-    return out;
+    return found;
 }
 
-// 没通过：一个类型的全部集合里，不作废、结论字段的取值不在 passed 里的文档。没有值的和取值非法的也算没通过。
-// 调用处已经过 conditionProblem：verdict 一定写了 passed，类型也一定有带 dropped 的生命周期。
-JudgmentList unpassedIn(const LibraryState& state, const TypeDef& type, const FieldDef& verdict) {
-    JudgmentList out;
-    for (const std::string& name : collectionsOfType(*state.skeleton, type.name)) {
-        const auto [begin, end] = state.collectionRange(name);
-        for (std::size_t i = begin; i < end; ++i) {
-            const DocumentData& doc = *state.docs[i];
-            if (isDropped(&type, doc)) continue;
-            ++out.active;
-            const frontmatter::KeyBlock* block = doc.find(verdict.name);
-            const bool passed = block != nullptr && block->value.isScalar() &&
-                                std::find(verdict.passed->begin(), verdict.passed->end(), block->value.text) !=
-                                    verdict.passed->end();
-            if (!passed) out.listed.push_back(doc.id);
-        }
-    }
-    return out;
-}
 
-// 重合：一条带 independent 的关系里，持有方的 by 和它指向的那一篇的 from 有一样取值的持有方，各算一次。
-// 两头有一头作废就不比。指向找不到的（断链、别的类型、没写 of 时不在同一个集合）不在 allPointings 的结果里，
-// 自然不比，和单篇追溯里判找不到是同一条规则。allPointings 的持有方是按集合、编号排好的，所以结果也是。
-std::vector<DocId> overlappingIn(const LibraryState& state, const TypeDef& type, const FieldDef& field) {
-    const Pointings all = allPointings(state, type, &field);
-    const Independence& rule = *field.independent;
-    std::set<std::size_t> hit;
-    for (const auto& [target, holders] : all.holders) {
-        const DocumentData& pointed = *state.docs[target];
-        if (isDropped(state.skeleton->type(pointed.typeName), pointed)) continue;
-        const std::vector<std::string> theirs = idsOf(pointed.find(rule.from));
-        for (const std::size_t holder : holders) {
-            const DocumentData& doc = *state.docs[holder];
-            if (isDropped(&type, doc)) continue;
-            if (sharesValue(idsOf(doc.find(rule.by)), theirs)) hit.insert(holder);
-        }
-    }
-    std::vector<DocId> out;
-    for (const std::size_t holder : hit) out.push_back(state.docs[holder]->id);
-    return out;
-}
+constexpr std::size_t kSampleLimit = 5;
 
-// 一次调用里的条件求值：同一段条件文字只算一遍。求值只有这一份，单篇追溯、整条关系和按编号取行都从这里取结果。
+// 一次调用里的判断求值：候选名册和违规清单同域，底层算法的每一项前提都由声明表的 check 和 candidates 守住，
+// 不再有“算不出来当成空清单即满足”的退路。上下文按关系复用，整批节点只扫一遍。
 class Evaluator {
 public:
     explicit Evaluator(const LibraryState& state) : state_(state) {}
 
-    // 一篇文档的条件求值。类型里没有 condition 字段、没设条件、形状不对、对象对不上，或者范围里一篇不作废的
-    // 文档都没有，都是空：判不了不是不满足。
-    std::optional<bool> verdict(const DocumentData& doc) {
-        const FieldDef* field = conditionFieldOf(state_.skeleton->type(doc.typeName));
-        if (field == nullptr) return std::nullopt;
+    // 一篇文档的判断求值。没写值、形状不对、对象对不上或者候选名册为空时 met 为空：判不了不是不满足。
+    // 调用处负责先看类型有没有（且只有一个）judgment 字段。
+    TraceRow::JudgmentResult verdict(const DocumentData& doc) {
+        const FieldDef* field = judgmentFieldOf(state_.skeleton->type(doc.typeName));
+        if (field == nullptr) return {};
         const frontmatter::KeyBlock* block = doc.find(field->name);
-        // 写成了列表或映射的值是形状不对，当没有条件。
-        if (block == nullptr || !block->value.isScalar()) return std::nullopt;
+        // 写成了列表或映射的值是形状不对，当没有判断。
+        if (block == nullptr || !block->value.isScalar()) return {};
         const auto hit = cache_.find(block->value.text);
         if (hit != cache_.end()) return hit->second;
-        const std::optional<bool> verdict = decide(block->value.text);
-        cache_.emplace(block->value.text, verdict);
-        return verdict;
+        TraceRow::JudgmentResult result = decide(block->value.text);
+        cache_.emplace(block->value.text, result);
+        return result;
     }
 
 private:
-    std::optional<bool> decide(std::string_view text) {
+    TraceRow::JudgmentResult decide(std::string_view text) {
+        TraceRow::JudgmentResult out;
         const std::optional<JudgmentTarget> target = parseJudgmentTarget(text);
-        if (!target || conditionProblem(*state_.skeleton, *target)) return std::nullopt;
-        const LibraryState& state = state_;
-        const TypeDef& holder = *state.skeleton->type(target->type);
+        if (!target) return out;
+        const JudgmentRule& rule = ruleOf(target->kind);
+        if (rule.check(*state_.skeleton, *target)) return out;
+        const std::optional<std::vector<std::size_t>> candidates = rule.candidates(state_, context_, *target);
+        if (!candidates || candidates->empty()) return out;
 
-        JudgmentList list;
-        switch (target->kind) {
-            case Judgment::Undone:
-                list = undoneIn(state, holder, *holder.lifecycleField());
-                break;
-            case Judgment::Unpassed:
-                list = unpassedIn(state, holder, *holder.verdictField());
-                break;
-            case Judgment::Uncovered: {
-                const FieldDef& field = *holder.field(target->field);
-                const Pointings all = allPointings(state, holder, &field);
-                list.listed = uncoveredIn(state, holder, &field, all, true);
-                // 范围是被指向的各个类型的并集，不是持有方。
-                list.active = activeIn(state, targetsOf(field, holder));
-                break;
-            }
-            case Judgment::Unreferenced: {
-                const FieldDef& field = *holder.field(target->field);
-                const Pointings all = allPointings(state, holder, &field);
-                list.listed = uncoveredIn(state, holder, &field, all, false);
-                list.active = activeIn(state, targetsOf(field, holder));
-                break;
-            }
-            case Judgment::Unset: {
-                // 没设置的清单本来就是不作废的才算，和整条关系送出去的 unset 是同一份。
-                const FieldDef& field = *holder.field(target->field);
-                const Pointings all = allPointings(state, holder, &field);
-                for (const std::size_t i : all.unset) list.listed.push_back(state.docs[i]->id);
-                list.active = activeIn(state, {holder.name});
-                break;
-            }
-            case Judgment::Overlap: {
-                const FieldDef& field = *holder.field(target->field);
-                list.listed = overlappingIn(state, holder, field);
-                list.active = activeIn(state, {holder.name});
-                break;
-            }
-            case Judgment::Cycle: {
-                const FieldDef& field = *holder.field(target->field);
-                // 关系不指向自己的类型时走不回来，dependenciesOf 连图都不建，清单是空的。
-                const Dependency dependency = dependenciesOf(state, holder, field);
-                std::set<std::size_t> onCycle;
-                for (const std::vector<std::size_t>& part : dependency.parts) onCycle.insert(part.begin(), part.end());
-                for (const std::size_t k : onCycle) list.listed.push_back(state.docs[dependency.graph.nodes[k]]->id);
-                list.active = activeIn(state, {holder.name});
-                break;
-            }
+        out.active = candidates->size();
+        for (const std::size_t at : *candidates) {
+            if (!rule.violates(state_, context_, *target, at)) continue;
+            ++out.violations;
+            if (out.sample.size() < kSampleLimit) out.sample.push_back(state_.docs[at]->id);
         }
-        if (list.active == 0) return std::nullopt;
-        return list.listed.empty();
+        out.met = out.violations == 0;
+        return out;
     }
 
     const LibraryState& state_;
-    std::map<std::string, std::optional<bool>> cache_;
+    JudgmentContext context_;
+    std::map<std::string, TraceRow::JudgmentResult> cache_;
 };
 
 // 读一个字段的标量取值，没有或者不是标量时为空。
@@ -902,11 +1006,8 @@ TraceRow rowOf(const LibrarySkeleton& skeleton, const DocumentData& doc, const F
     if (byField != nullptr) row.value = scalarValueOf(doc, byField);
     row.expandable =
         !doc.number.empty() || reach.withRefs.count(doc.typeName) != 0 || reach.pointed.count(doc.typeName) != 0;
-    // 求值跟着这一篇自己的类型走，和它出现在哪种组里无关。类型里没有 condition 字段时不带：没有这一项就是不下判断。
-    if (conditionFieldOf(skeleton.type(doc.typeName)) != nullptr) {
-        row.hasCondition = true;
-        row.met = verdicts.verdict(doc);
-    }
+    // 求值跟着这一篇自己的类型走，和它出现在哪种组里无关。没有（或有多个）judgment 字段时不带：没有这一项就是不下判断。
+    if (judgmentFieldOf(skeleton.type(doc.typeName)) != nullptr) row.judgment = verdicts.verdict(doc);
     return row;
 }
 
@@ -1056,14 +1157,14 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
                 }
             }
             // 条件的求值：只有列的是带 condition 字段的类型的文档、按条件取的入向组才有。作废的照实列着，不数。
-            if (group.kind == TraceGroup::Kind::Field && !group.ids && conditionFieldOf(targetType) != nullptr) {
+            if (group.kind == TraceGroup::Kind::Field && !group.ids && judgmentFieldOf(targetType) != nullptr) {
                 TraceGroup::Judged judged;
                 for (const DocumentData* doc : found[k]) {
                     if (isDropped(targetType, *doc)) continue;
-                    const std::optional<bool> met = verdicts.verdict(*doc);
-                    if (!met) {
+                    const auto result = verdicts.verdict(*doc);
+                    if (!result.met) {
                         ++judged.unjudged;
-                    } else if (*met) {
+                    } else if (*result.met) {
                         ++judged.met;
                     } else {
                         ++judged.unmet;
@@ -1211,7 +1312,7 @@ RelationTrace TraceService::relation(const std::string& typeName, const std::str
     }
     // 关系写在带 condition 字段的类型上时，持有方里条件不满足的那些。持有方的每个集合按名字走、集合里按快照的顺序走，
     // 所以是按编号排的。文件夹里的层级不落在字段上，没有这一项。
-    if (field != nullptr && conditionFieldOf(type) != nullptr) {
+    if (field != nullptr && judgmentFieldOf(type) != nullptr) {
         Evaluator verdicts(state);
         out.unmet.emplace();
         for (const std::string& name : collectionsOfType(skeleton, type->name)) {
@@ -1219,7 +1320,8 @@ RelationTrace TraceService::relation(const std::string& typeName, const std::str
             for (std::size_t i = begin; i < end; ++i) {
                 const DocumentData& doc = *state.docs[i];
                 if (isDropped(type, doc)) continue;
-                if (verdicts.verdict(doc) == std::optional<bool>(false)) out.unmet->push_back(doc.id);
+                const auto result = verdicts.verdict(doc);
+                if (result.met == std::optional<bool>(false)) out.unmet->push_back(doc.id);
             }
         }
     }

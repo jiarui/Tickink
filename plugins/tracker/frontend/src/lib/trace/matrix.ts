@@ -7,7 +7,7 @@ import { soleTargetOf, targetsOf } from '../refs/targets';
 import type { BoardTone, MatrixView } from '../views/config';
 import { relationNamed, type RelationDef, type RelationIndex } from './graph';
 import { tableViewHref, tableHref } from './head';
-import { conditionFieldOf, type Verdict } from './judgments';
+import { judgmentFieldOf, type Verdict } from './judgments';
 import { uncoveredListState, unsetListState, type TraceNode } from './relations';
 
 // 最多画这么多列，多出来的并成一列。
@@ -81,7 +81,7 @@ export function linkOf(view: MatrixView, rowType: TypeDef | null, types: TypeDef
     status: holder.fields.find((item) => item.name === view.status),
     colors: view.colors,
     relations,
-    condition: conditionFieldOf(holder),
+    condition: judgmentFieldOf(holder),
   };
 }
 

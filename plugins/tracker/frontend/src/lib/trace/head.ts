@@ -1,6 +1,6 @@
 // 追溯的组头上有什么：组叫什么、方向标记、分布和判断怎么画、“在表格中查看”落到哪。文档下的面板和集合上的
 // 追溯视图共用这一份。纯逻辑，不认识 Svelte。
-import type { Collection, TraceGroup, TraceSide, TypeDef } from '../api/types';
+import type { Collection, TraceGroup, TraceRow, TraceSide, TypeDef } from '../api/types';
 import type { Messages } from '../i18n/messages/zh-CN';
 import { collectionHref } from '../router/route';
 import { buildSearch, type ListState } from '../state/listState';
@@ -224,7 +224,16 @@ export function unsourcedHrefOf(
   );
 }
 
-// 行上条件的徽章的文字：满足、不满足、未判。
+// 行上判断的徽章的文字：满足、不满足、未判。
 export function verdictText(verdict: Verdict, trace: Trace): string {
   return verdict === 'met' ? trace.met : verdict === 'unmet' ? trace.unmet : trace.noVerdict;
+}
+
+// 徽章悬停时的解释：不满足时说差几项，未判且候选为空时说范围里没有对象。
+export function verdictDetailText(row: TraceRow, trace: Trace): string {
+  const result = row.judgment;
+  if (result === undefined) return '';
+  if (result.met === false) return trace.remaining(result.violations);
+  if (result.met === null && result.active === 0) return trace.noCandidates;
+  return '';
 }

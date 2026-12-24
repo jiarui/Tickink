@@ -10,8 +10,18 @@ export interface Issue {
 }
 
 // strings 是字符串列表（比如负责人）：和 refs 之于 ref 的关系一样，用标签输入框编辑。
-// condition 是一条条件：值是“<判断> <对象>”，这一篇满足与否看那份清单空不空，由引擎求值，结果挂在追溯的组和行上。
-export type FieldType = 'string' | 'strings' | 'number' | 'boolean' | 'date' | 'datetime' | 'enum' | 'ref' | 'refs' | 'condition';
+// judgment 是一条判断：值是“<判断> <对象>”，这一篇满足与否看那份清单空不空，由引擎求值，结果挂在追溯的组和行上。
+export type FieldType = 'string' | 'strings' | 'number' | 'boolean' | 'date' | 'datetime' | 'enum' | 'ref' | 'refs' | 'judgment';
+
+// 判断的种类，封闭七个，与引擎一致。
+export type JudgmentKind =
+  | 'undone'
+  | 'unpassed'
+  | 'uncovered'
+  | 'unset'
+  | 'unreferenced'
+  | 'overlap'
+  | 'cycle';
 
 // 追溯里一条关系算哪一种：derive 是持有方落实被指向方（任务实现需求），depends 是持有方等被指向方
 // （任务依赖任务），related 是双向的、不分上下游（需求互相冲突），affects 是持有方作用于被指向方
@@ -180,9 +190,22 @@ export interface TraceRow {
   hasErrors: boolean;
   // 这一篇自己还有没有组可展开。
   expandable: boolean;
-  // 这一篇的条件的求值，类型里有 condition 字段时才有：true 满足，false 不满足，null 判不了（没写条件、对象对不上、
-  // 或者范围里一篇都没有）。类型里没有 condition 字段时没有这个键；旧引擎也都不带。读不到就是不下判断。
-  met?: boolean | null;
+  // 这一篇的判断求值，类型里有且只有一个 judgment 字段时才有：met 是 true 满足、false 不满足、null 判不了
+  // （没写、对象对不上、或者候选名册为空）；active 是候选范围里不作废的篇数，violations 是其中违规的篇数，
+  // sample 是前几篇违规文档的句柄。类型里没有（或有多个）judgment 字段时没有这个键。
+  judgment?: {
+    met: boolean | null;
+    active: number;
+    violations: number;
+    sample: string[];
+  };
+}
+
+// /api/judgments 的一项：引擎按当前库和界面语言算出的合法对象候选。
+export interface JudgmentOption {
+  kind: JudgmentKind;
+  value: string;
+  label: string;
 }
 
 // 依赖成环：members 是环上的文档，沿依赖顺序、从入口那一篇起、各一次；path 是从入口出发回到入口的那条走法，

@@ -803,8 +803,10 @@ TEST_CASE("values are checked against field types") {
     CHECK_FALSE(conformsToType(list, FieldType::Refs, refs.fields[0]));
 
     // condition：一段“<判断> <对象>”，按第一个空格切一刀，只认形状。
-    CHECK(fieldName(FieldType::Condition) == "condition");
-    CHECK(parseFieldType("condition") == std::optional<FieldType>(FieldType::Condition));
+    CHECK(fieldName(FieldType::Judgment) == "judgment");
+    CHECK(parseFieldType("judgment") == std::optional<FieldType>(FieldType::Judgment));
+    CHECK(parseFieldType("condition") == std::optional<FieldType>(FieldType::Judgment));
+    CHECK(judgmentProblemName(JudgmentProblem::SelfType) == "selfType");
     CHECK(judgmentName(Judgment::Overlap) == "overlap");
     CHECK(parseJudgment("cycle") == std::optional<Judgment>(Judgment::Cycle));
     CHECK(parseJudgment("unreferenced") == std::optional<Judgment>(Judgment::Unreferenced));
@@ -813,7 +815,7 @@ TEST_CASE("values are checked against field types") {
     CHECK(parseJudgment("blocks") == std::nullopt);
     const FieldDef condition = field("{ type: condition }").fields[0];
     const auto fits = [&](std::string_view text) {
-        return conformsToType(ConfigValue::makeScalar(std::string(text), ScalarStyle::Plain, 0), FieldType::Condition,
+        return conformsToType(ConfigValue::makeScalar(std::string(text), ScalarStyle::Plain, 0), FieldType::Judgment,
                               condition);
     };
     for (const std::string_view good :
@@ -833,9 +835,9 @@ TEST_CASE("values are checked against field types") {
     ConfigValue listed;
     listed.kind = ConfigValue::Kind::Sequence;
     listed.sequence.push_back(ConfigValue::makeScalar("undone task", ScalarStyle::Plain, 0));
-    CHECK_FALSE(conformsToType(listed, FieldType::Condition, condition));
-    CHECK_FALSE(conformsToType(ConfigValue{}, FieldType::Condition, condition));
-    CHECK_FALSE(conformsToType(ConfigValue::makeScalar("", ScalarStyle::Plain, 0), FieldType::Condition, condition));
+    CHECK_FALSE(conformsToType(listed, FieldType::Judgment, condition));
+    CHECK_FALSE(conformsToType(ConfigValue{}, FieldType::Judgment, condition));
+    CHECK_FALSE(conformsToType(ConfigValue::makeScalar("", ScalarStyle::Plain, 0), FieldType::Judgment, condition));
     // 切出来的种类和对象。
     const std::optional<JudgmentTarget> target = parseJudgmentTarget("uncovered test_result.load");
     REQUIRE(target.has_value());

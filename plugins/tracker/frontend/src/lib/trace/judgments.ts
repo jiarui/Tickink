@@ -140,22 +140,23 @@ export interface Judged {
 // 一篇的条件求值的三种结果。
 export type Verdict = 'met' | 'unmet' | 'unjudged';
 
-// 这一组带不带条件的求值：只有按条件取的字段组才有（下游，以及只读了对面那一头的相关）。上游的组、子项、
-// 持有方的类型里没有 condition 字段、旧引擎，都是 undefined：读不到就是不下判断。
+// 这一组带不带判断的求值：只有按条件取的字段组才有（下游，以及只读了对面那一头的相关）。上游的组、子项、
+// 持有方的类型里没有 judgment 字段、旧引擎，都是 undefined：读不到就是不下判断。
 export function judgedOf(group: TraceGroup): Judged | undefined {
   return group.kind === 'field' && group.ids === null ? group.judged : undefined;
 }
 
-// 一行的条件求值。这一行的类型里没有 condition 字段时引擎不带 met，是 undefined；带了就是三种结果之一。
+// 一行的判断求值。这一行的类型里没有（或有多个）judgment 字段时引擎不带 judgment，是 undefined；带了就是三种结果之一。
 export function verdictOf(row: TraceRow): Verdict | undefined {
-  if (row.met === undefined) return undefined;
-  if (row.met === true) return 'met';
-  if (row.met === false) return 'unmet';
+  if (row.judgment === undefined) return undefined;
+  if (row.judgment.met === true) return 'met';
+  if (row.judgment.met === false) return 'unmet';
   return 'unjudged';
 }
 
-// 类型里第一个 type 是 condition 的字段。一个类型写了两个时只有第一个参与判断，同引擎。
+// 类型里有且只有一个 judgment 字段时就是它；多个时不下判断，同引擎。
 // 控件、表格的文字和矩阵靠它认字段，不看类型名和字段名。
-export function conditionFieldOf(type: TypeDef | null | undefined): FieldDef | undefined {
-  return type?.fields.find((field) => field.type === 'condition');
+export function judgmentFieldOf(type: TypeDef | null | undefined): FieldDef | undefined {
+  const found = type?.fields.filter((field) => field.type === 'judgment');
+  return found?.length === 1 ? found[0] : undefined;
 }

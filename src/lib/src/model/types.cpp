@@ -15,16 +15,18 @@ std::string_view fieldName(FieldType type) {
         case FieldType::Enum: return "enum";
         case FieldType::Ref: return "ref";
         case FieldType::Refs: return "refs";
-        case FieldType::Condition: return "condition";
+        case FieldType::Judgment: return "judgment";
     }
     return "string";
 }
 
 std::optional<FieldType> parseFieldType(std::string_view name) {
+    // condition 是旧写法，只在读类型文件时兼容；对外一律输出 judgment。
+    if (name == "condition") return FieldType::Judgment;
     static const FieldType types[] = {FieldType::String,  FieldType::Strings, FieldType::Number,
                                       FieldType::Boolean, FieldType::Date,    FieldType::Datetime,
                                       FieldType::Enum,    FieldType::Ref,     FieldType::Refs,
-                                      FieldType::Condition};
+                                      FieldType::Judgment};
     for (const FieldType type : types) {
         if (fieldName(type) == name) return type;
     }
@@ -84,6 +86,26 @@ std::optional<Judgment> parseJudgment(std::string_view name) {
         if (judgmentName(kind) == name) return kind;
     }
     return std::nullopt;
+}
+
+std::string_view judgmentProblemName(JudgmentProblem problem) {
+    switch (problem) {
+        case JudgmentProblem::Type: return "type";
+        case JudgmentProblem::Field: return "field";
+        case JudgmentProblem::Done: return "done";
+        case JudgmentProblem::Verdict: return "verdict";
+        case JudgmentProblem::Dropped: return "dropped";
+        case JudgmentProblem::Derive: return "derive";
+        case JudgmentProblem::Evidence: return "evidence";
+        case JudgmentProblem::Depends: return "depends";
+        case JudgmentProblem::SelfType: return "selfType";
+        case JudgmentProblem::Independent: return "independent";
+    }
+    return "type";
+}
+
+JudgmentShape judgmentShape(Judgment kind) {
+    return kind == Judgment::Undone || kind == Judgment::Unpassed ? JudgmentShape::Type : JudgmentShape::Relation;
 }
 
 std::optional<JudgmentTarget> parseJudgmentTarget(std::string_view text) {

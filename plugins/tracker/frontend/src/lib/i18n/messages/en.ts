@@ -157,6 +157,8 @@ export const en: Messages = {
       met: 'Met',
       unmet: 'Not met',
       noVerdict: 'Unjudged',
+      remaining: (n: number) => `${formatCount(n, 'en')} remaining`,
+      noCandidates: 'No objects to judge in scope',
       stateButUnmet: (state: string, n: number) =>
         `The state is “${state}”, but ${counted(n, 'en', '# is', '# are')} not met`,
       metButState: (doneLabel: string) => `Every condition is met, but it is not marked “${doneLabel}”`,
@@ -409,6 +411,8 @@ export const en: Messages = {
       `The 'independent' of ${p.field ?? ''} cannot be used (${p.independent ?? ''}): it only belongs on ref and refs fields, is written {by: <field>, from: <field>}, and both must be string or string-list fields of this type and of the pointed-to type. Only the reminder in the trace is affected.`,
     TYPE_FIELD_EVIDENCE_INVALID: (p) =>
       `The 'evidence' of ${p.field ?? ''} cannot be used${p.value !== undefined ? ` (${p.value})` : ''}: it only belongs on ref and refs fields with trace: derive, and must be any, settled, or a mapping listing values of the lifecycle / verdict fields (never dropped values). An invalid declaration makes the coverage judgment unjudged rather than falling back to any.`,
+    TYPE_FIELD_JUDGMENT_MULTIPLE: (p) =>
+      `Type ${p.type ?? ''} declares more than one judgment field: a type may declare at most one, and the whole class produces no judgment instead of picking the first field.`,
     TYPE_ENUM_DONE_INVALID: (p) =>
       `The 'done' of ${p.field ?? ''} cannot be used${p.value !== undefined ? ` (${p.value})` : ''}: it must be a list of this enum field's values and only belongs on a lifecycle field. Only the judgments in the trace are affected.`,
     TYPE_ENUM_DROPPED_INVALID: (p) =>
@@ -498,6 +502,8 @@ export const en: Messages = {
           return `${head}the evidence declaration of this relation is invalid, so the coverage judgment is unjudged. ${tail}`;
         case 'depends':
           return `${head}a cycle can only be judged on a trace: depends relation. ${tail}`;
+        case 'selfType':
+          return `${head}this dependency cannot lead back to its own type, so no cycle can be judged. ${tail}`;
         case 'independent':
           return `${head}overlap can only be judged on a relation with independent. ${tail}`;
         default:

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { FieldDef, FieldFacet, TraceGroup, TraceRow, TypeDef } from '../api/types';
 import {
   blockedOf,
-  conditionFieldOf,
+  judgmentFieldOf,
   countOf,
   cycleOf,
   droppedOf,
@@ -342,10 +342,11 @@ describe('the verdict of a condition', () => {
   });
 
   it('reads the three results of a row, and nothing from a row that carries none', () => {
-    expect(verdictOf(row({ met: true }))).toBe('met');
-    expect(verdictOf(row({ met: false }))).toBe('unmet');
-    expect(verdictOf(row({ met: null }))).toBe('unjudged');
-    // 类型里没有 condition 字段的行没有 met 这一项；旧引擎送的行也都没有。
+    const judgment = (met: boolean | null) => ({ met, active: 2, violations: met === false ? 1 : 0, sample: [] });
+    expect(verdictOf(row({ judgment: judgment(true) }))).toBe('met');
+    expect(verdictOf(row({ judgment: judgment(false) }))).toBe('unmet');
+    expect(verdictOf(row({ judgment: judgment(null) }))).toBe('unjudged');
+    // 类型里没有（或有多个）judgment 字段的行没有这一项；旧引擎送的行也都没有。
     expect(verdictOf(row())).toBeUndefined();
   });
 
@@ -360,15 +361,16 @@ describe('the verdict of a condition', () => {
     expect(judgedOf(group())).toBeUndefined();
   });
 
-  it('takes the first condition field of a type, and only that one', () => {
-    const two = type('gate', [
-      field('cond', { type: 'condition' }),
+  it('takes the single judgment field of a type, and fails closed on more than one', () => {
+    const one = type('gate', [
+      field('cond', { type: 'judgment' }),
       field('state', { type: 'enum', values: ['a'] }),
-      field('also', { type: 'condition' }),
     ]);
-    expect(conditionFieldOf(two)?.name).toBe('cond');
-    expect(conditionFieldOf(task)).toBeUndefined();
-    expect(conditionFieldOf(null)).toBeUndefined();
-    expect(conditionFieldOf(undefined)).toBeUndefined();
+    const two = type('double', [field('cond', { type: 'judgment' }), field('also', { type: 'judgment' })]);
+    expect(judgmentFieldOf(one)?.name).toBe('cond');
+    expect(judgmentFieldOf(two)).toBeUndefined();
+    expect(judgmentFieldOf(task)).toBeUndefined();
+    expect(judgmentFieldOf(null)).toBeUndefined();
+    expect(judgmentFieldOf(undefined)).toBeUndefined();
   });
 });

@@ -113,9 +113,16 @@ nlohmann::json toJson(const TraceRow& row) {
         {"expandable", row.expandable},
     };
     if (row.value) out["value"] = *row.value;
-    // 只在类型里有 condition 字段的文档上才有：true 满足、false 不满足、null 判不了。没有这一项就是不下判断。
-    // 显式分成三个值写，不指望 nlohmann 认得 std::optional：它认不认取决于版本和编译器。
-    if (row.hasCondition) out["met"] = row.met ? nlohmann::json(*row.met) : nlohmann::json(nullptr);
+    // 只在类型有且只有一个 judgment 字段的文档上才有。没有这一项就是不下判断。
+    // met 显式分成三个值写，不指望 nlohmann 认得 std::optional：它认不认取决于版本和编译器。
+    if (row.judgment) {
+        out["judgment"] = {
+            {"met", row.judgment->met ? nlohmann::json(*row.judgment->met) : nlohmann::json(nullptr)},
+            {"active", row.judgment->active},
+            {"violations", row.judgment->violations},
+            {"sample", row.judgment->sample},
+        };
+    }
     return out;
 }
 
@@ -348,6 +355,14 @@ nlohmann::json toJson(const LibraryInfo& library, std::string_view lang) {
         {"collections", std::move(collections)},
         {"issues", issuesToJson(library.issues)},
     };
+}
+
+nlohmann::json toJson(const std::vector<JudgmentOption>& options) {
+    nlohmann::json out = nlohmann::json::array();
+    for (const JudgmentOption& option : options) {
+        out.push_back({{"kind", judgmentName(option.kind)}, {"value", option.value}, {"label", option.label}});
+    }
+    return out;
 }
 
 }  // namespace tickink::host

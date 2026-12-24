@@ -475,7 +475,7 @@ const criterion: TypeDef = {
   label: 'Criterion',
   valid: true,
   issues: [],
-  fields: [field('condition', { type: 'condition' }), field('milestone', { type: 'ref', of: ['milestone'] })],
+  fields: [field('condition', { type: 'judgment' }), field('milestone', { type: 'ref', of: ['milestone'] })],
 };
 const milestone: TypeDef = {
   name: 'milestone',
@@ -489,7 +489,7 @@ describe('a matrix over a relation on a type with a condition field', () => {
   const link = linkOf(view('criterion', 'milestone', 'criterion'), milestone, [criterion, milestone]) as MatrixLink;
 
   it('knows the condition field of the holder, and colours by the verdict only when the engine sent unmet', () => {
-    expect(link.condition).toMatchObject({ name: 'condition', type: 'condition' });
+    expect(link.condition).toMatchObject({ name: 'condition', type: 'judgment' });
     // 响应带了 unmet：按求值着色，顶上的数读它。
     const withList = buildMatrix(
       [doc('MS-0001', 'milestone')],

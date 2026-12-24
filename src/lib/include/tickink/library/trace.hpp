@@ -18,9 +18,12 @@ struct LibrarySkeleton;
 // 没值的当作没作废。作废的文档不参与任何判断；单篇的追溯、整条关系和按判断筛选共用这一份。
 bool isDropped(const TypeDef* type, const DocumentData& doc);
 
-// 一条条件的对象在全库里对不对。对是空；不对时返回原因，是 type、field、done、verdict、dropped、depends、independent 之一，
-// 按这个顺序查出第一个就停。文档的问题和求值共用它：对不上的条件判不了，绝不说成不满足。
-std::optional<std::string_view> conditionProblem(const LibrarySkeleton& skeleton, const JudgmentTarget& target);
+// 一条判断的对象在全库里对不对。对是空；不对时返回原因，文档的问题和求值共用这一份声明：
+// 对不上的判断判不了，绝不说成不满足。
+std::optional<JudgmentProblem> conditionProblem(const LibrarySkeleton& skeleton, const JudgmentTarget& target);
+
+// 每种判断在当前库里全部合法的对象候选，按界面语言排好名字。前端的下拉直接读这一份，不再自己推规则。
+std::vector<JudgmentOption> judgmentOptions(const LibrarySkeleton& skeleton, std::string_view lang);
 
 // 一份快照上的追溯只读视图：关系图、环和各组的结果都从快照现算，不改也不缓存快照。
 // Library 只负责取快照并转发；测试可以拿一份现成的快照直接用它，不必建整库。

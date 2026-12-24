@@ -25,8 +25,8 @@ fields:
       retired: { zh-CN: 已退役, en: Retired }
     label: { zh-CN: 状态, en: Status }
   condition:
-    type: condition
-    label: { zh-CN: 条件, en: Condition }
+    type: judgment
+    label: { zh-CN: 判断, en: Judgment }
   milestone:
     type: ref
     of: milestone

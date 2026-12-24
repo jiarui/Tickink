@@ -575,9 +575,9 @@ int runExport(const std::vector<std::string>& args) {
         // 类型里没有 condition 字段、或者编号找不到时是空的，所以导出别的关系只是多一列表头和一列空格。
         const auto verdict = [&](const std::string& id) {
             const auto hit = looked.find(id);
-            if (hit == looked.end() || !hit->second.hasCondition) return std::string();
-            if (!hit->second.met) return std::string("unjudged");
-            return std::string(*hit->second.met ? "true" : "false");
+            if (hit == looked.end() || !hit->second.judgment) return std::string();
+            if (!hit->second.judgment->met) return std::string("unjudged");
+            return std::string(*hit->second.judgment->met ? "true" : "false");
         };
 
         std::vector<ExportRow> rows;

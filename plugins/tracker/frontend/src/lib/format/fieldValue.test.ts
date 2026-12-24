@@ -15,7 +15,7 @@ const type: TypeDef = {
     { name: 'milestone', type: 'ref', required: false, label: 'Milestone', of: ['milestone'] },
     { name: 'depends', type: 'refs', required: false, label: 'Depends', of: ['task'] },
     { name: 'assignee', type: 'strings', required: false, label: 'Assignee' },
-    { name: 'condition', type: 'condition', required: false, label: 'Condition' },
+    { name: 'condition', type: 'judgment', required: false, label: 'Condition' },
   ],
 };
 
@@ -66,18 +66,24 @@ describe('a condition', () => {
   it('is spelled out with the names of the kind and the object when told the types, and shown raw otherwise', () => {
     const withCondition = (condition: string): DocSummary => ({ ...doc, fields: { ...doc.fields, condition } });
     const types = [type];
+    const options = [
+      { kind: 'undone' as const, value: 'task', label: 'Task' },
+      { kind: 'uncovered' as const, value: 'task.depends', label: 'Task · Depends' },
+    ];
+    const context = { types, trace: en.doc.trace, options };
     // 不给 context：原值。
     expect(fieldText(withCondition('undone task'), 'condition', type, 'en')).toBe('undone task');
-    expect(fieldText(withCondition('undone task'), 'condition', type, 'en', undefined, { types, trace: en.doc.trace })).toBe(
-      'Not done Task',
-    );
+    expect(fieldText(withCondition('undone task'), 'condition', type, 'en', undefined, context)).toBe('Not done Task');
     expect(
-      fieldText(withCondition('uncovered task.depends'), 'condition', type, 'zh-CN', undefined, { types, trace: zhCN.doc.trace }),
+      fieldText(withCondition('uncovered task.depends'), 'condition', type, 'zh-CN', undefined, {
+        ...context,
+        trace: zhCN.doc.trace,
+      }),
     ).toBe('未覆盖 Task · Depends');
-    // 读不到类型退回原名；切不开的照原值显示。
-    expect(fieldText(withCondition('undone nosuchtype'), 'condition', type, 'en', undefined, { types, trace: en.doc.trace })).toBe(
+    // 读不到候选退回原名；切不开的照原值显示。
+    expect(fieldText(withCondition('undone nosuchtype'), 'condition', type, 'en', undefined, context)).toBe(
       'Not done nosuchtype',
     );
-    expect(fieldText(withCondition('foo bar'), 'condition', type, 'en', undefined, { types, trace: en.doc.trace })).toBe('foo bar');
+    expect(fieldText(withCondition('foo bar'), 'condition', type, 'en', undefined, context)).toBe('foo bar');
   });
 });

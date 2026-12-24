@@ -556,6 +556,8 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
             nlohmann::json out = nlohmann::json::array();
             for (const TypeDef& type : library.types(refresh)) out.push_back(toJson(type, lang));
             sendJson(res, 200, out);
+        } else if (path == "/api/judgments") {
+            sendJson(res, 200, toJson(library.judgmentOptions(refresh, lang)));
         } else if (path == "/api/collection") {
             sendJson(res, 200, toJson(library.collection(requireParam(req, "name"), refresh), lang));
         } else if (path == "/api/collection/titles") {

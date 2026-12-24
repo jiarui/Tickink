@@ -1808,8 +1808,16 @@ TEST_CASE("the verdict of a condition reaches the front-end as met, judged and u
     REQUIRE(criterion != nullptr);
     REQUIRE(taskType != nullptr);
     CHECK((*criterion)["fields"][1]["name"] == "condition");
-    CHECK((*criterion)["fields"][1]["type"] == "condition");
-    for (const nlohmann::json& field : (*taskType)["fields"]) CHECK(field["type"] != "condition");
+    CHECK((*criterion)["fields"][1]["type"] == "judgment");
+    for (const nlohmann::json& field : (*taskType)["fields"]) CHECK(field["type"] != "judgment");
+    const httplib::Result options = get("/api/judgments?lang=zh-CN");
+    REQUIRE(options);
+    CHECK(options->status == 200);
+    bool hasCycle = false;
+    for (const nlohmann::json& option : json(options)) {
+        if (option["kind"] == "cycle" && option["value"] == "task.depends") hasCycle = true;
+    }
+    CHECK(hasCycle);
 
     // 条件在接口上是一段文字。
     const httplib::Result read = get("/api/doc?id=CRT-0001");
@@ -1827,16 +1835,19 @@ TEST_CASE("the verdict of a condition reaches the front-end as met, judged and u
     CHECK(criteria["nonDropped"] == 3);
     REQUIRE(criteria["items"].size() == 3);
     CHECK(criteria["items"][0]["id"] == "CRT-0001");
-    CHECK(criteria["items"][0]["met"] == false);
+    CHECK(criteria["items"][0]["judgment"]["met"] == false);
+    CHECK(criteria["items"][0]["judgment"]["active"] == 2);
+    CHECK(criteria["items"][0]["judgment"]["violations"] == 1);
+    CHECK(criteria["items"][0]["judgment"]["sample"] == std::vector<std::string>{"TSK-0001"});
     CHECK(criteria["items"][0].size() == 14);
-    CHECK(criteria["items"][1]["met"] == true);
-    CHECK(criteria["items"][2]["met"].is_null());
+    CHECK(criteria["items"][1]["judgment"]["met"] == true);
+    CHECK(criteria["items"][2]["judgment"]["met"].is_null());
     // 任务的组没有 judged 这个键，行上没有 met 这个键，还是十项。
     const nlohmann::json tasks = groupOf(traceJson["groups"], "down:tasks:milestone");
     REQUIRE_FALSE(tasks.is_null());
     CHECK(tasks.count("judged") == 0);
     REQUIRE(tasks["items"].size() == 2);
-    CHECK(tasks["items"][0].count("met") == 0);
+    CHECK(tasks["items"][0].count("judgment") == 0);
     CHECK(tasks["items"][0].size() == 13);
 
     // 一批的组头也带。
@@ -1860,10 +1871,10 @@ TEST_CASE("the verdict of a condition reaches the front-end as met, judged and u
     REQUIRE(rows);
     const nlohmann::json items = json(rows)["items"];
     REQUIRE(items.size() == 4);
-    CHECK(items[0]["met"] == false);
-    CHECK(items[1]["met"] == true);
-    CHECK(items[2]["met"].is_null());
-    CHECK(items[3].count("met") == 0);
+    CHECK(items[0]["judgment"]["met"] == false);
+    CHECK(items[1]["judgment"]["met"] == true);
+    CHECK(items[2]["judgment"]["met"].is_null());
+    CHECK(items[3].count("judgment") == 0);
 
     // 形状不对存不进去：422，码是 DOC_INVALID，details 里是 DOC_FIELD_INVALID。文件没动，rev 还能用。
     const std::string rev = json(read)["rev"];
@@ -1873,7 +1884,7 @@ TEST_CASE("the verdict of a condition reaches the front-end as met, judged and u
     CHECK(rejected->status == 422);
     CHECK(code(rejected) == errors::kDocInvalid);
     CHECK(json(rejected)["details"][0]["code"] == "DOC_FIELD_INVALID");
-    CHECK(json(rejected)["details"][0]["params"]["type"] == "condition");
+    CHECK(json(rejected)["details"][0]["params"]["type"] == "judgment");
     // 形状对、对象不存在的存得进去，响应里带着那条警告。
     const nlohmann::json kept = {{"rev", rev}, {"fields", {{"condition", "undone nosuchtype"}}}};
     const httplib::Result saved = client.Patch("/api/doc?id=CRT-0001", kept.dump(), "application/json");

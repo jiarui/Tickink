@@ -467,8 +467,8 @@ bool conformsToType(const ConfigValue& value, FieldType type, const FieldDef& fi
             }
             return true;
         }
-        // 条件是一段单行文字，还要切得出种类和对象。只看形状：对象指的东西在不在，要到所有类型读齐了才判得准。
-        case FieldType::Condition:
+        // 判断是一段单行文字，还要切得出种类和对象。只看形状：对象指的东西在不在，要到所有类型读齐了才判得准。
+        case FieldType::Judgment:
             return value.isScalar() && !hasUnprintableChar(value.text) && parseJudgmentTarget(value.text).has_value();
     }
     return false;
@@ -722,6 +722,16 @@ TypeDef loadType(std::string_view name, std::string_view text, std::string_view 
 
     resolveRoles(type, root, issues);
     resolveEvidence(type, issues);
+    // 一个类型至多一个 judgment 字段：接口每一行、每一组只放得下一份结论，多声明时整类不下判断，不按位置取第一个。
+    int judgmentFields = 0;
+    for (const FieldDef& field : type.fields) {
+        if (field.type == FieldType::Judgment) ++judgmentFields;
+    }
+    if (judgmentFields > 1) {
+        issues.push_back(Issue::warning(issue_code::kTypeFieldJudgmentMultiple, type.file, 0,
+                                        "a type may declare at most one judgment field")
+                             .with("type", type.name));
+    }
     type.issues = std::move(issues);
     return type;
 }

@@ -412,7 +412,7 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
     CHECK_FALSE(criterionState->done.has_value());
     CHECK(criterionState->dropped == std::vector<std::string>{"retired"});
     // 条件是新的字段类型：值是“<判断> <对象>”，引擎切开、校验、求值。不必填：由人判的准则可以不写。
-    CHECK(fieldOf("criterion", "condition").type == FieldType::Condition);
+    CHECK(fieldOf("criterion", "condition").type == FieldType::Judgment);
     CHECK_FALSE(fieldOf("criterion", "condition").required);
     // 准则属于哪个里程碑：必填；不写 trace，没有准则的里程碑不是“未覆盖”。
     const FieldDef owner = fieldOf("criterion", "milestone");
@@ -596,8 +596,8 @@ TEST_CASE("the sample milestones and criteria are a starting point that loads cl
         REQUIRE(owned->items.size() == expected[i]);
         for (const TraceRow& row : owned->items) {
             INFO(row.id);
-            CHECK(row.hasCondition);
-            CHECK(row.met == std::nullopt);
+            REQUIRE(row.judgment.has_value());
+            CHECK(row.judgment->met == std::nullopt);
         }
         REQUIRE(owned->judged.has_value());
         CHECK(owned->judged->met == 0);

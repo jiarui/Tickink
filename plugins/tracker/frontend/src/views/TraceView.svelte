@@ -13,7 +13,7 @@
   import { docHref } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
   import { lifecycleFieldOf, verdictFieldOf, verdictOf } from '../lib/trace/judgments';
-  import { markOf, tableHref, verdictText } from '../lib/trace/head';
+  import { markOf, tableHref, verdictDetailText, verdictText } from '../lib/trace/head';
   import type { TraceNode } from '../lib/trace/relations';
   import { createTraceView } from '../lib/trace/view.svelte';
   import { viewRows, type ViewRow } from '../lib/trace/viewRows';
@@ -278,7 +278,10 @@
         {#if outcome !== ''}<span class="badge enum">{outcome}</span>{/if}
         {#if verdict !== undefined}
           <!-- 这一篇自己的条件求值：满足、不满足、未判。它是这一行的性质，不管展开它的那一篇作废没作废。 -->
-          <span class="badge {verdict === 'met' ? 'enum ' : verdict === 'unmet' ? 'warn ' : ''}trace-{verdict}">
+          <span
+            class="badge {verdict === 'met' ? 'enum ' : verdict === 'unmet' ? 'warn ' : ''}trace-{verdict}"
+            title={verdictDetailText(row.node, messages.doc.trace)}
+          >
             {verdictText(verdict, messages.doc.trace)}
           </span>
         {/if}

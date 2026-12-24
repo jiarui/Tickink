@@ -169,8 +169,8 @@
       {/each}
     </datalist>
   {/if}
-{:else if field.type === 'condition' && types !== undefined}
-  <ConditionControl {value} {disabled} inputId={inputId} {types} {onChange} />
+{:else if field.type === 'judgment' && types !== undefined}
+  <ConditionControl {value} {disabled} inputId={inputId} {onChange} />
 {:else}
   <input
     type="text"
