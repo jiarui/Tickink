@@ -7,6 +7,7 @@
 #include <ctime>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -16,6 +17,7 @@
 #include "tickink/library/collection.hpp"
 #include "tickink/library/convert.hpp"
 #include "tickink/library/paths.hpp"
+#include "tickink/library/tombstone.hpp"
 #include "tickink/library/validate.hpp"
 #include "tickink/model/document.hpp"
 #include "tickink/model/issue.hpp"
@@ -161,7 +163,36 @@ std::string idPrefixFor(const CollectionDef& collection, std::string_view folder
     return prefix;
 }
 
-// 这个前缀下的下一个编号：已有最大序号加一，至少补到集合的 idWidth 位。
+// 这个前缀下所有指向编号的引用：frontmatter 的 ref/refs 和正文里的“编号.md”链接。
+// 指向不存在编号的也收进来：悬空的引用把那个号钉住，新文档不准拿走它，这样旧引用永远不会悄悄改指。
+std::unordered_set<std::string> pinnedIdentityKeys(const LibraryState& state, std::string_view prefix) {
+    std::unordered_set<std::string> out;
+    const auto pin = [&](std::string_view token) {
+        const std::optional<DocNumber> number = parseDocNumber(token);
+        if (!number || number->prefix != prefix) return;
+        out.insert(numberKey(*number));
+    };
+    for (const auto& doc : state.docs) {
+        const TypeDef* type = state.skeleton->type(doc->typeName);
+        if (type != nullptr) {
+            for (const FieldDef& field : type->fields) {
+                if (field.type != FieldType::Ref && field.type != FieldType::Refs) continue;
+                const frontmatter::KeyBlock* block = doc->find(field.name);
+                if (block == nullptr || block->value.isNullish()) continue;
+                if (block->value.isScalar()) {
+                    pin(block->value.text);
+                } else if (const auto list = block->value.stringList()) {
+                    for (const std::string& token : *list) pin(token);
+                }
+            }
+        }
+        for (const std::string& token : doc->bodyRefs) pin(token);
+    }
+    return out;
+}
+
+// 这个前缀下的下一个编号。地板取真正存在或发出过的号（活文档、子项文件夹、墓碑）的最大值再加一，
+// 然后逐号跳过被悬空引用钉住的号。悬空引用不抬地板：一个手滑写的 T-9999 不能把下一号顶成 T-10000。
 // 名字是本集合编号的文件夹也算占着号：一篇文档的子项放在和它同名的文件夹里，文档删掉之后这一号
 // 不能再分给别人，否则新文档会认领旧文件夹里的子项。文件夹树只列有文档的文件夹，空的不算。
 std::string nextNumber(const LibraryState& state, const CollectionDef& collection, std::string_view prefix) {
@@ -185,8 +216,21 @@ std::string nextNumber(const LibraryState& state, const CollectionDef& collectio
         }
     };
     takeFolders(takeFolders, collection.folders);
-    const std::size_t width = (std::max)(static_cast<std::size_t>(collection.idWidth), largest.size());
+    for (const auto& [key, hash] : state.skeleton->tombstones) {
+        (void)hash;
+        const std::size_t hashAt = key.rfind('#');
+        if (hashAt == std::string::npos || key.substr(0, hashAt) != prefix) continue;
+        const std::string digits = key.substr(hashAt + 1);
+        if (largest.empty() || compareDecimal(digits, largest) > 0) largest = digits;
+    }
+    const std::unordered_set<std::string> pinned = pinnedIdentityKeys(state, prefix);
     std::string next = incrementDecimal(largest);
+    for (;;) {
+        const std::string key = std::string(prefix) + "#" + significantDigits(DocNumber{std::string(prefix), next});
+        if (!pinned.contains(key)) break;
+        next = incrementDecimal(next);
+    }
+    const std::size_t width = (std::max)(static_cast<std::size_t>(collection.idWidth), next.size());
     if (next.size() < width) next.insert(0, width - next.size(), '0');
     return std::string(prefix) + "-" + next;
 }
@@ -535,13 +579,17 @@ std::string composeCollectionYaml(const Library::NewCollection& spec) {
 
 // 这个前缀能不能给新集合用：和现有的相同不行；新集合的编号带文件夹时，它的前缀底下不能挂着别的前缀，
 // 它自己的前缀落在别人底下也不行。两种情况两边都会建出同一个编号。
-bool prefixTaken(const CollectionDef& other, std::string_view prefix, bool fromFolder) {
-    if (other.idPrefix.empty()) return false;
-    if (other.idPrefix == prefix) return true;
+bool prefixTaken(std::string_view existing, bool existingFromFolder, std::string_view prefix, bool fromFolder) {
+    if (existing.empty()) return false;
+    if (existing == prefix) return true;
     const auto under = [](std::string_view upper, std::string_view lower) {
         return lower.size() > upper.size() && lower.starts_with(upper) && lower[upper.size()] == '-';
     };
-    return (fromFolder && under(prefix, other.idPrefix)) || (other.idFromFolder && under(other.idPrefix, prefix));
+    return (fromFolder && under(prefix, existing)) || (existingFromFolder && under(existing, prefix));
+}
+
+bool prefixTaken(const CollectionDef& other, std::string_view prefix, bool fromFolder) {
+    return prefixTaken(other.idPrefix, other.idFromFolder, prefix, fromFolder);
 }
 
 }  // namespace
@@ -554,7 +602,7 @@ std::string Library::createCollection(const NewCollection& spec) {
     // 名字是知识库根下一层的文件夹：一个可移植的名字，不带路径，也不抢占引擎自己用的目录。
     const std::optional<std::string> name = normalizeConfigPath(spec.name);
     if (!name || name->empty() || name->find('/') != std::string::npos || name->front() == '.' ||
-        asciiLower(*name) == "types" || asciiLower(*name) == "files") {
+        asciiLower(*name) == "types" || asciiLower(*name) == "files" || asciiLower(*name) == "tombstones") {
         throwError(errors::kBadRequest, "the collection name must be one folder name under the library root",
                    {{"name", spec.name}});
     }
@@ -592,6 +640,13 @@ std::string Library::createCollection(const NewCollection& spec) {
                        {{"prefix", spec.idPrefix}, {"collection", entry.second.name}});
         }
     }
+    for (const auto& [used, usedFromFolder] : state->skeleton->reservedPrefixes) {
+        if (prefixTaken(used, usedFromFolder, spec.idPrefix, spec.idFromFolder)) {
+            throwError(errors::kCollectionPrefixTaken,
+                       "the id prefix was used before and cannot be reused",
+                       {{"prefix", spec.idPrefix}, {"collection", "tombstones"}});
+        }
+    }
 
     const std::string file = *name + "/collection.yaml";
     const std::string text = composeCollectionYaml(spec);
@@ -611,6 +666,19 @@ std::string Library::createCollection(const NewCollection& spec) {
         std::error_code removeEc;
         std::filesystem::remove(absolutePath(*name), removeEc);
         throwError(errors::kWriteFailed, "cannot write the collection file: " + errorText(writeEc), {{"path", file}});
+    }
+    // 前缀保留标记：删掉整个集合并清空墓碑之后，这个前缀也不能再发给另一个集合。
+    std::error_code dirEc;
+    std::filesystem::create_directories(absolutePath(std::string(kTombstonePrefixesDir)), dirEc);
+    const std::string marker = prefixMarkerFile(spec.idPrefix);
+    if (std::error_code markerEc = platform::writeFileAtomic(absolutePath(marker), prefixMarkerContent(spec.idFromFolder));
+        dirEc || markerEc) {
+        // 标记写不进就当作没建过：留一个没有保留记录的集合并不能守住前缀。
+        std::error_code cleanup;
+        std::filesystem::remove(absolutePath(file), cleanup);
+        std::filesystem::remove(absolutePath(*name), cleanup);
+        throwError(errors::kWriteFailed, "cannot reserve the id prefix: " + errorText(dirEc ? dirEc : markerEc),
+                   {{"path", marker}});
     }
     // 紧跟着的请求多半就是打开这个集合：现在重扫一次，不等下一个请求。
     fresh(true);
@@ -743,23 +811,43 @@ Library::DocumentContent Library::patch(const DocId& id, const DocEdit& edit, co
         lastBackup_.erase(doc->path);
         throwError(errors::kRevConflict, "the document changed on disk", {{"id", id}, {"rev", *current}});
     }
+    // 找回原件（内容对得上墓碑）之后第一次在应用里保存：把墓碑撤掉，身份就此恢复永久有效。
+    // 不撤的话改完内容哈希就对不上了，下一篇扫描会把它当成同名新建的冲突。
+    bool buried = false;
+    if (!doc->identity.empty()) {
+        if (const auto tomb = state->skeleton->tombstones.find(doc->identity);
+            tomb != state->skeleton->tombstones.end() && tomb->second == revToString(hashContent(text))) {
+            const std::string tombRel = std::string(kTombstoneDir) + "/" + tombstoneFileName(doc->identity);
+            const std::error_code removeEc = platform::removeFile(absolutePath(tombRel));
+            if (removeEc && removeEc != std::errc::no_such_file_or_directory) {
+                throwError(errors::kWriteFailed, "cannot lift the tombstone: " + errorText(removeEc), {{"id", id}});
+            }
+            forget(tombRel);
+            buried = true;
+        }
+    }
     if (std::error_code ec = platform::writeFileAtomic(absolutePath(doc->path), edited.text); ec) {
         throwError(errors::kWriteFailed, "cannot write the document: " + errorText(ec), {{"id", id}});
     }
 
     // 落盘之后不重扫：这一篇已经换进快照，紧跟着的读请求就看得到它，下一次重扫看到的也是文件没变。
     // 返回值用刚校验过的候选；文件名没变，旧文档上那些和文件内容无关的字段可以直接沿用。
-    if (!applyWritten(*doc, edited.text, candidate->frontmatter)) {
+    if (buried || !applyWritten(*doc, edited.text, candidate->frontmatter)) {
         forget(doc->path);
         std::lock_guard<std::mutex> lock(mutex_);
         scannedAt_ = std::chrono::steady_clock::time_point{};
     }
     candidate->id = doc->id;
+    candidate->identity = doc->identity;
     candidate->number = doc->number;
     candidate->folder = doc->folder;
+    candidate->parentNumber = doc->parentNumber;
     candidate->sortKey = doc->sortKey;
     candidate->collection = doc->collection;
     candidate->rev = revToString(hashContent(edited.text));
+    candidate->bodyRefs = candidate->frontmatter->split.ok
+                              ? documentNumberLinks(std::string_view(edited.text).substr(candidate->frontmatter->split.bodyStart))
+                              : std::vector<std::string>{};
 
     DocumentContent out;
     out.data = summarizeDocument(*candidate, type);
@@ -791,6 +879,20 @@ void Library::remove(const DocId& id, const std::string& rev) {
     // 和保存一样：留副本要时间，删除之前再核对一次，这期间被外部改过就先不删。
     if (const std::optional<std::string> current = changedOnDisk(absolutePath(doc->path), rev, id)) {
         throwError(errors::kRevConflict, "the document changed on disk", {{"id", id}, {"rev", *current}});
+    }
+    // 先写墓碑再删文件：中途崩溃时两个都在盘上，内容哈希对得上按原件复活，重启后的状态一致。
+    // 墓碑写不进去就中止删除：没有墓碑的删除会破坏“引擎删除过的号不再重发”的承诺。
+    if (!doc->identity.empty()) {
+        const std::string fileName = tombstoneFileName(doc->identity);
+        std::error_code dirEc;
+        std::filesystem::create_directories(absolutePath(std::string(kTombstoneDir)), dirEc);
+        const std::string tombPath = std::string(kTombstoneDir) + "/" + fileName;
+        if (std::error_code writeEc =
+                dirEc ? dirEc : platform::writeFileAtomic(absolutePath(tombPath), tombstoneContent(revToString(hashContent(text))));
+            writeEc) {
+            throwError(errors::kWriteFailed, "cannot write the tombstone: " + errorText(writeEc), {{"id", id}});
+        }
+        forget(tombPath);
     }
     const std::error_code ec = platform::removeFile(absolutePath(doc->path));
     if (ec && ec != std::errc::no_such_file_or_directory) {

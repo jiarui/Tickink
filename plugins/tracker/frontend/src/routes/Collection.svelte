@@ -9,7 +9,7 @@
   import CollectionViews from '../components/CollectionViews.svelte';
   import DocDialog from '../components/DocDialog.svelte';
   import { i18n } from '../lib/i18n/index.svelte';
-  import { collectionHref, docOf, draftId, withDoc } from '../lib/router/route';
+  import { collectionHref, docOf, draftOpen, withDoc, withDraft } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
   import { rememberCollection } from '../lib/state/prefs';
   import { refresh } from '../lib/state/refresh.svelte';
@@ -67,7 +67,7 @@
   const listCollection = $derived(collectionName);
   // 开关文档只改地址栏里的 doc 参数，不算筛选变了：先把它摘掉再解析，
   // 否则每次开弹窗各列都会重新取数，卡片先清空再重建。
-  const listSearch = $derived(withDoc(search, null));
+  const listSearch = $derived(withDraft(withDoc(search, null), false));
   const list = $derived(parseListState(listSearch, listCollection));
   const type = $derived(types.find((item) => item.name === collection?.type) ?? null);
   // 矩阵视图的 link 写在别的类型上，校验它要全部的类型。
@@ -86,6 +86,7 @@
   const total = $derived(page?.total ?? facets?.total ?? 0);
   // 开在这个集合页上的文档。
   const opened = $derived(docOf(search));
+  const drafting = $derived(draftOpen(search));
   // 单个 ref 字段指向的类型，一个字段可以指向好几个。候选值取回来后，表格、卡片和筛选片就能把编号换成标题。
   const refTargets = $derived([
     ...new Set(
@@ -213,7 +214,7 @@
 
   // 没有弹窗开着的时候不留焦点的请求：一篇没动过的草稿关掉了，请求没人用，不能留给下一篇。
   $effect(() => {
-    if (opened === null) focusField = null;
+    if (opened === null && !drafting) focusField = null;
   });
 
   function apply(next: ListState, replace = false): void {
@@ -287,7 +288,7 @@
 
   function closeDoc(): void {
     // 用 replace：关掉之后按后退不该又把这篇打开。
-    void router.navigate(collectionHref(withDoc(search, null)), { replace: true });
+    void router.navigate(collectionHref(withDraft(withDoc(search, null), false)), { replace: true });
   }
 
   function dataChanged(): void {
@@ -310,7 +311,7 @@
     });
     // 草稿打开之后把焦点交给类型里声明的那个字段。这时弹窗里可能还是上一篇，弹窗自己会等草稿拼出来。
     focusField = focusFieldOf(type);
-    void router.navigate(collectionHref(withDoc(search, { id: draftId, anchor: '' })));
+    void router.navigate(collectionHref(withDraft(search, true)));
   }
 
   // 看板的“在这一列新建”：草稿一打开就带着这一列的取值，保存出来的文档落在这列里。“其他”列不带。
@@ -331,7 +332,7 @@
     // 焦点按目标类型的声明给：页面换到那个集合之后，草稿拼出来才交给属性面板。
     focusField = focusFieldOf(target.type);
     void router.navigate(
-      collectionHref(withDoc(buildSearch(parseListState('', target.collection)), { id: draftId, anchor: '' })),
+      collectionHref(withDraft(buildSearch(parseListState('', target.collection)), true)),
     );
   }
 
@@ -416,14 +417,14 @@
       onCreateChild={createChild}
     />
 
-    {#if opened !== null}
+    {#if opened !== null || drafting}
       <DocDialog
-        id={opened.id}
-        draft={opened.id === draftId}
+        id={opened?.id ?? ''}
+        draft={drafting}
         draftCollection={collection.name}
         draftType={collection.type}
         draftFolder={list.folder ?? ''}
-        anchor={opened.anchor}
+        anchor={opened?.anchor ?? ''}
         collections={library?.collections ?? []}
         {facets}
         {focusField}

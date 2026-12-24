@@ -419,7 +419,7 @@
             {@const text = fieldText(doc, name, type, i18n.lang, resolve, fieldContext)}
             {#if text !== ''}<span class="tree-field">{text}</span>{/if}
           {/each}
-          {#if canCreate && !doc.id.startsWith('~')}
+          {#if canCreate && doc.canHaveChildren}
             <button type="button" class="tree-add" onclick={() => onCreateChild(doc, childFolderOf(doc))}>
               + {messages.tree.addChild}
             </button>

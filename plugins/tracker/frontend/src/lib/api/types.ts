@@ -108,7 +108,14 @@ export type FieldValue = string | number | boolean | string[] | null;
 export type DocEditability = 'editable' | 'readonly' | 'configError';
 
 export interface DocSummary {
+  // 句柄：不透明的定位串，打开、保存、删除都原样传回；界面不解析它。
   id: string;
+  // 人读的编号；拿不到可用编号时为空。显示编号时用它，没有再用句柄。
+  number: string;
+  // 引擎给的能力：能不能有子项、子项文件夹在哪、所在文件夹是哪一篇编号命名的上级。界面不自己解析编号文法。
+  canHaveChildren: boolean;
+  childFolder: string;
+  parentNumber: string;
   rev: string;
   collection: string;
   folder: string;
@@ -159,6 +166,9 @@ export type TraceSide = 'upstream' | 'downstream' | 'related';
 // 的类型排；没有角色或者没有值时是空串。dropped 由引擎算好。按编号取行时显式指定了 by 才有 value。
 export interface TraceRow {
   id: string;
+  number: string;
+  canHaveChildren: boolean;
+  childFolder: string;
   title: string;
   type: string;
   collection: string;
@@ -223,6 +233,8 @@ export interface TraceGroup {
   verdictDistribution: FieldFacet | null;
   // 引用指向的编号找不到：断链、指向别的类型的文档、缺上级。
   missing: string[];
+  // 和 missing 一一对应的原因：deleted、typeMismatch、ambiguous、notFound、malformed；类型不符时带目标句柄。
+  missingInfo?: { ref: string; reason: string; target: string }[];
   // trace: depends 的上游：这一篇在环上时才有。
   cycle?: TraceCycle;
   // 字段声明了 independent 时才有：这一组里两头的字段有一样值的篇数。没有这一项就是不判。
@@ -278,7 +290,7 @@ export interface RelationTrace {
   // 旧引擎不带这一项，当作有效。
   uncoveredValid?: boolean;
   // 指向不存在编号的引用。
-  missing: { id: string; ref: string }[];
+  missing: { id: string; ref: string; reason?: string; target?: string }[];
   // 只在 depends 关系、带了 cycles=1 时有。
   cycles: TraceCycle[];
   // 关系写在带 condition 字段的类型上时才有：持有方类型的全部文档里条件不满足的编号，不作废的才算，按编号排。

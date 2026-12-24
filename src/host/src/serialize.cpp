@@ -78,6 +78,11 @@ nlohmann::json toJson(const TraceGroup& group) {
         {"verdictDistribution", toJson(group.verdictDistribution)},
         {"missing", group.missing},
     };
+    nlohmann::json missingInfo = nlohmann::json::array();
+    for (const TraceGroup::MissingInfo& entry : group.missingInfo) {
+        missingInfo.push_back({{"ref", entry.ref}, {"reason", entry.reason}, {"target", entry.target}});
+    }
+    out["missingInfo"] = std::move(missingInfo);
     // 只在有效的 trace: derive 下游字段组上有：合格持有方篇数；没有这一项就不下覆盖判断。
     if (group.qualified) out["qualified"] = *group.qualified;
     // 只在环上时才带：没有这一项就是不在环上。
@@ -94,6 +99,9 @@ nlohmann::json toJson(const TraceGroup& group) {
 nlohmann::json toJson(const TraceRow& row) {
     nlohmann::json out = {
         {"id", row.id},
+        {"number", row.number},
+        {"canHaveChildren", row.canHaveChildren},
+        {"childFolder", row.childFolder},
         {"title", row.title},
         {"type", row.type},
         {"collection", row.collection},
@@ -151,7 +159,9 @@ nlohmann::json toJson(const RelationTrace& trace) {
         groups.push_back(std::move(out));
     }
     nlohmann::json missing = nlohmann::json::array();
-    for (const RelationTrace::Missing& entry : trace.missing) missing.push_back({{"id", entry.id}, {"ref", entry.ref}});
+    for (const RelationTrace::Missing& entry : trace.missing) {
+        missing.push_back({{"id", entry.id}, {"ref", entry.ref}, {"reason", entry.reason}, {"target", entry.target}});
+    }
     nlohmann::json cycles = nlohmann::json::array();
     for (const TraceCycle& cycle : trace.cycles) cycles.push_back(toJson(cycle));
 
@@ -311,6 +321,10 @@ nlohmann::json toJson(const DocSummary& doc, std::string_view /*lang*/) {
 
     return {
         {"id", doc.id},
+        {"number", doc.number},
+        {"canHaveChildren", doc.canHaveChildren},
+        {"childFolder", doc.childFolder},
+        {"parentNumber", doc.parentNumber},
         {"rev", doc.rev},
         {"collection", doc.collection},
         {"folder", doc.folder},

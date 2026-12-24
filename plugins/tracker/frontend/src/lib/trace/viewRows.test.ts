@@ -33,6 +33,10 @@ const types = [project, task];
 
 const summary = (id: string): DocSummary => ({
   id,
+  number: id,
+  canHaveChildren: true,
+  childFolder: id,
+  parentNumber: '',
   rev: 'r',
   collection: 'projects',
   folder: '',
@@ -47,6 +51,9 @@ const summary = (id: string): DocSummary => ({
 });
 const row = (id: string, type = 'task', expandable = true): TraceRow => ({
   id,
+  number: id,
+  canHaveChildren: true,
+  childFolder: '',
   title: id,
   type,
   collection: 'tasks',

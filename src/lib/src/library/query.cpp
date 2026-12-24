@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "tickink/library/trace.hpp"
+#include "tickink/model/document.hpp"
 #include "tickink/library/validate.hpp"
 #include "tickink/model/error.hpp"
 #include "tickink/model/issue.hpp"
@@ -138,7 +139,18 @@ bool conditionHolds(const DocumentData& doc, const TypeDef& type, const Column& 
         const std::string_view text = column.kind == Column::Kind::Id ? std::string_view(doc.id)
                                                                        : std::string_view(doc.folder);
         switch (condition.op) {
-            case Condition::Op::In: return containsValue(condition.values, text);
+            case Condition::Op::In: {
+                if (containsValue(condition.values, text)) return true;
+                // 按编号筛（比如追溯里“在表格中查看”带着引用值）比的是身份键：位数不同的补零写法是同一个编号。
+                if (column.kind == Column::Kind::Id && !doc.identity.empty()) {
+                    for (const std::string& value : condition.values) {
+                        if (const std::optional<DocNumber> number = parseDocNumber(value)) {
+                            if (numberKey(*number) == doc.identity) return true;
+                        }
+                    }
+                }
+                return false;
+            }
             case Condition::Op::Range:
                 return (condition.from.empty() || text >= condition.from) &&
                        (condition.to.empty() || text <= condition.to);

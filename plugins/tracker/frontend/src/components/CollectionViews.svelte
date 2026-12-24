@@ -78,7 +78,7 @@
   <p class="muted">{messages.list.viewMissing}</p>
 {:else if view.type === 'table' || view.type === 'trace' || view.type === 'matrix'}
   {#if view.type === 'table'}
-    <TableView {type} {view} {page} list={queryState} {resolve} {types} numbering={collection} {onSort} {onOpen} />
+    <TableView {type} {view} {page} list={queryState} {resolve} {types} {onSort} {onOpen} />
   {:else if type !== null}
     <!-- 追溯视图和矩阵视图：行是列表的一页，筛选、排序、分页同表格；空状态和分页也共用下面那两段。 -->
     {#key view.id}
@@ -167,7 +167,6 @@
         {types}
         {version}
         {resolve}
-        numbering={collection}
         {tableId}
         canCreate={!configError}
         {onOpen}

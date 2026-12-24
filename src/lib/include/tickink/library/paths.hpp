@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <vector>
 #include <string>
 #include <string_view>
 
@@ -29,6 +30,10 @@ bool resolveRelative(std::string_view baseDir, std::string_view target, std::str
 
 // path 是否落在目录 dir 之下，或者是 dir 本身。
 bool isUnderDirectory(std::string_view path, std::string_view dir);
+
+// 正文里形如 [..](编号.md) 的内部文档链接里的编号。只认最普通的内联链接，路径部分不带斜杠、不带协议；
+// 从链出编号分配和悬空引用的钉住用：指向已删除编号的正文链接同样占着那个编号。
+std::vector<std::string> documentNumberLinks(std::string_view markdown);
 
 // 把地址里的百分号编码还原：%20 是空格在地址里的写法，文件名里没有这三个字符。
 // % 后面不是两位十六进制的地方原样留着；解出来不是合法的 UTF-8 时返回空。

@@ -126,6 +126,7 @@ export function viewRows(model: ViewModel): ViewRows {
       type: doc.type,
       collection: doc.collection,
       folder: doc.folder,
+      childFolder: doc.childFolder,
       lifecycle: lifecycleOfFields(model.types.find((item) => item.name === doc.type) ?? null, doc.fields),
     };
     const canOpen = expandable(node.id);

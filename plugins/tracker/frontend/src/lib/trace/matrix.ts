@@ -207,7 +207,13 @@ export function buildMatrix(
     const overflow = new Map([...rowCells].filter(([column]) => !shown.has(column)));
     return {
       doc,
-      node: { id: doc.id, type: doc.type, collection: doc.collection, folder: doc.folder },
+      node: {
+      id: doc.id,
+      type: doc.type,
+      collection: doc.collection,
+      folder: doc.folder,
+      childFolder: doc.childFolder,
+    },
       cells: rowCells,
       overflow,
       uncovered: rowUncovered.includes(doc.id),

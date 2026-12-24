@@ -734,7 +734,7 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
         // 指向不存在的编号只是警告。
         CHECK(groups[0]["items"][0]["hasErrors"] == false);
         CHECK(groups[0]["items"][0]["expandable"] == true);
-        CHECK(groups[0]["items"][0].size() == 10);
+        CHECK(groups[0]["items"][0].size() == 13);
         const nlohmann::json distribution = {
             {"field", "state"},
             {"values", {{{"value", "todo"}, {"count", 0}}, {{"value", "done"}, {"count", 1}}}},
@@ -880,7 +880,8 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
         CHECK(whole["unset"] == std::vector<std::string>{"T-0004"});
         // 没有任何文档指向的：T-0003 和 T-0004 没有人依赖。
         CHECK(whole["uncovered"] == std::vector<std::string>{"T-0003", "T-0004"});
-        CHECK(whole["missing"] == nlohmann::json::array({{{"id", "T-0002"}, {"ref", "T-0099"}}}));
+        CHECK(whole["missing"] ==
+              nlohmann::json::array({{{"id", "T-0002"}, {"ref", "T-0099"}, {"reason", "notFound"}, {"target", ""}}}));
         CHECK(whole["cycles"] == nlohmann::json::array());
 
         // 不要 by 就没有分布；要环才给环。
@@ -968,7 +969,7 @@ TEST_CASE("trace rows come by id, and the folder hierarchy is one relation") {
         CHECK(body["items"][1]["folder"] == "");
         CHECK(body["items"][1]["lifecycle"] == "done");
         // 行是紧凑的，和单篇追溯里的行一样是这十项。
-        CHECK(body["items"][1].size() == 10);
+        CHECK(body["items"][1].size() == 13);
 
         // by 显式指定另一个枚举字段时，它的取值放在 value 里；类型里没有这个字段、或者它不是枚举字段时不带 value，不报错。
         const nlohmann::json byPriority = json(get("/api/trace/rows?id=T-0001&id=T-0002&by=priority"));
@@ -1010,7 +1011,8 @@ TEST_CASE("trace rows come by id, and the folder hierarchy is one relation") {
         CHECK(whole["unset"] == nlohmann::json::array());
         // 层级不下判断：没有被指向的。
         CHECK(whole["uncovered"] == nlohmann::json::array());
-        CHECK(whole["missing"] == nlohmann::json::array({{{"id", "T-0003"}, {"ref", "T-0042"}}}));
+        CHECK(whole["missing"] ==
+            nlohmann::json::array({{{"id", "T-0003"}, {"ref", "T-0042"}, {"reason", "notFound"}, {"target", ""}}}));
         CHECK(whole["cycles"] == nlohmann::json::array());
 
         // 要环不给也不报错；写错的照旧是那两种错。
@@ -1826,7 +1828,7 @@ TEST_CASE("the verdict of a condition reaches the front-end as met, judged and u
     REQUIRE(criteria["items"].size() == 3);
     CHECK(criteria["items"][0]["id"] == "CRT-0001");
     CHECK(criteria["items"][0]["met"] == false);
-    CHECK(criteria["items"][0].size() == 11);
+    CHECK(criteria["items"][0].size() == 14);
     CHECK(criteria["items"][1]["met"] == true);
     CHECK(criteria["items"][2]["met"].is_null());
     // 任务的组没有 judged 这个键，行上没有 met 这个键，还是十项。
@@ -1835,7 +1837,7 @@ TEST_CASE("the verdict of a condition reaches the front-end as met, judged and u
     CHECK(tasks.count("judged") == 0);
     REQUIRE(tasks["items"].size() == 2);
     CHECK(tasks["items"][0].count("met") == 0);
-    CHECK(tasks["items"][0].size() == 10);
+    CHECK(tasks["items"][0].size() == 13);
 
     // 一批的组头也带。
     const httplib::Result heads = get("/api/doc/traces?id=MS-0001");

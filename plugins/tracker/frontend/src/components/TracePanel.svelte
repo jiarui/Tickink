@@ -63,6 +63,7 @@
     type: doc.type,
     collection: doc.collection,
     folder: doc.folder,
+    childFolder: doc.childFolder,
     lifecycle: lifecycleOfFields(types.find((item) => item.name === doc.type) ?? null, fields),
   });
   // 换了一篇文档、保存过、点了“重新读取”：这些都要重取，而且之前取过的都算旧了。显示名在这里按类型排，

@@ -6,6 +6,9 @@ import { traceRows, type PanelRow } from './rows';
 // 照引擎送来的样子搭行和组。行是紧凑的，能不能展开由引擎给。
 const row = (id: string, extra: Partial<TraceRow> = {}): TraceRow => ({
   id,
+  number: id,
+  canHaveChildren: true,
+  childFolder: id,
   title: '任务 ' + id,
   type: 'task',
   collection: 'tasks',
@@ -44,7 +47,7 @@ function loaded(groups: TraceGroup[], error: unknown = null) {
   return { groups, error };
 }
 
-const root: TraceNode = { id: 'T-0001', type: 'task', collection: 'tasks', folder: '' };
+const root: TraceNode = { id: 'T-0001', type: 'task', collection: 'tasks', folder: '', childFolder: 'T-0001' };
 
 // 行里的文档行：测试里只在这一种行上读 node、expanded、cycle。
 const docRows = (rows: PanelRow[]): Extract<PanelRow, { kind: 'doc' }>[] =>

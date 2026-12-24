@@ -16,6 +16,9 @@ const relationOf = (key: string): RelationTrace => {
 };
 const rowOf = (id: string): TraceRow => ({
   id,
+  number: id,
+  canHaveChildren: true,
+  childFolder: '',
   title: id,
   type: 'task',
   collection: 'tasks',

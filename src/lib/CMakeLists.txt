@@ -11,6 +11,7 @@ add_library(tickink_lib STATIC
   src/library/paths.cpp
   src/library/query.cpp
   src/library/scan.cpp
+  src/library/tombstone.cpp
   src/library/type_loader.cpp
   src/library/trace.cpp
   src/library/upload.cpp

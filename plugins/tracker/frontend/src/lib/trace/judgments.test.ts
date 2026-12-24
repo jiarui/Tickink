@@ -326,6 +326,9 @@ describe('the shape of the counts', () => {
 describe('the verdict of a condition', () => {
   const row = (partial: Partial<TraceRow> = {}): TraceRow => ({
     id: 'CRT-0001',
+    number: 'CRT-0001',
+    canHaveChildren: true,
+    childFolder: 'CRT-0001',
     title: 'x',
     type: 'criterion',
     collection: 'criteria',

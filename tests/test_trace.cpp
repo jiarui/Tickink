@@ -1135,7 +1135,7 @@ TEST_CASE("a batch of documents reads in one snapshot, each the same as asked fo
     CHECK(library.traces(none, false).empty());
 }
 
-TEST_CASE("a reference without of does not cross collections: not in the relation, not in a cycle") {
+TEST_CASE("a reference without of still resolves across collections: of is only the expected type") {
     test::TempDir dir;
     makeTraceLibrary(dir);
     // 备注类型的第二个集合。
@@ -1145,21 +1145,22 @@ TEST_CASE("a reference without of does not cross collections: not in the relatio
     dir.write("others/M-0001.md", document("note", "M-0001"));
     Library library(dir.path);
 
-    // 整条关系和单篇追溯判得一样：指向别的集合里的同类型文档是找不到，指向自己集合里的找得到。
+    // 编号全库唯一，没写 of 的引用跨集合照样按身份键找到；of 省略时期望类型是持有方自己的类型。
     const RelationTrace relation = library.relation("note", "sibling", std::nullopt, false, false);
-    REQUIRE(relation.groups.size() == 1);
+    REQUIRE(relation.groups.size() == 2);
     CHECK(relation.groups[0].id == "N-0001");
     CHECK(relation.groups[0].holders == list("N-0002"));
-    REQUIRE(relation.missing.size() == 1);
-    CHECK(relation.missing[0].id == "N-0001");
-    CHECK(relation.missing[0].ref == "M-0001");
+    CHECK(relation.groups[1].id == "M-0001");
+    CHECK(relation.groups[1].holders == list("N-0001"));
+    CHECK(relation.missing.empty());
     const DocumentTrace across = library.trace("N-0001", 50, false);
-    CHECK(groupOf(across, "up:sibling")->total == 0);
-    CHECK(groupOf(across, "up:sibling")->missing == list("M-0001"));
+    CHECK(groupOf(across, "up:sibling")->total == 1);
+    CHECK(groupOf(across, "up:sibling")->missing.empty());
+    CHECK(rowIds(groupOf(across, "up:sibling")->items) == list("M-0001"));
     const DocumentTrace beside = library.trace("N-0002", 50, false);
     CHECK(rowIds(groupOf(beside, "up:sibling")->items) == list("N-0001"));
 
-    // 依赖同理：没写 of 的依赖跨了集合，两头都找不到对方，连不成环；同一个集合里的照样成环。
+    // 依赖同理：没写 of 的依赖跨了集合也连得成环。
     test::TempDir ring;
     ring.write("types/item.yaml",
                "fields:\n  title: { type: string, required: true }\n  next: { type: ref, trace: depends }\n");
@@ -1172,12 +1173,26 @@ TEST_CASE("a reference without of does not cross collections: not in the relatio
     Library items(ring.path);
 
     const RelationTrace whole = items.relation("item", "next", std::nullopt, true, false);
-    REQUIRE(whole.cycles.size() == 1);
-    CHECK(whole.cycles[0].members == list("A-0002", "A-0003"));
-    CHECK(whole.missing.size() == 2);
+    REQUIRE(whole.cycles.size() == 2);
+    CHECK(whole.missing.empty());
+    bool sawCross = false;
+    bool sawLoop = false;
+    for (const TraceCycle& cycle : whole.cycles) {
+        if (cycle.members == list("A-0002", "A-0003")) {
+            sawLoop = true;
+            CHECK(cycle.path == list("A-0002", "A-0003", "A-0002"));
+        }
+        if (cycle.members == list("A-0001", "B-0001")) {
+            sawCross = true;
+            CHECK(cycle.path == list("A-0001", "B-0001", "A-0001"));
+        }
+    }
+    CHECK(sawCross);
+    CHECK(sawLoop);
     const DocumentTrace cross = items.trace("A-0001", 50, false);
-    CHECK(groupOf(cross, "up:next")->missing == list("B-0001"));
-    CHECK(!groupOf(cross, "up:next")->cycle.has_value());
+    CHECK(groupOf(cross, "up:next")->missing.empty());
+    REQUIRE(groupOf(cross, "up:next")->cycle.has_value());
+    CHECK(groupOf(cross, "up:next")->cycle->members == list("A-0001", "B-0001"));
     const DocumentTrace loop = items.trace("A-0002", 50, false);
     REQUIRE(groupOf(loop, "up:next")->cycle.has_value());
     CHECK(groupOf(loop, "up:next")->cycle->path == list("A-0002", "A-0003", "A-0002"));

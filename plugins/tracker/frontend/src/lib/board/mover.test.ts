@@ -7,6 +7,10 @@ import { otherKey } from './board';
 function doc(id: string, rev = 'r1', state: string | null = 'todo'): DocSummary {
   return {
     id,
+    number: id,
+    canHaveChildren: true,
+    childFolder: id,
+    parentNumber: '',
     rev,
     collection: 'tasks',
     folder: '',

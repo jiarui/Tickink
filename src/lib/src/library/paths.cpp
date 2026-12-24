@@ -3,6 +3,7 @@
 #include <cctype>
 #include <vector>
 
+#include "tickink/model/document.hpp"
 #include "tickink/model/utf8.hpp"
 
 namespace tickink {
@@ -146,6 +147,37 @@ bool resolveRelative(std::string_view baseDir, std::string_view target, std::str
 bool isUnderDirectory(std::string_view path, std::string_view dir) {
     if (dir.empty()) return true;
     return path == dir || (path.size() > dir.size() && path.compare(0, dir.size(), dir) == 0 && path[dir.size()] == '/');
+}
+
+std::vector<std::string> documentNumberLinks(std::string_view markdown) {
+    std::vector<std::string> out;
+    std::size_t at = 0;
+    while ((at = markdown.find("](", at)) != std::string_view::npos) {
+        std::size_t begin = at + 2;
+        while (begin < markdown.size() && (markdown[begin] == ' ' || markdown[begin] == '\t')) ++begin;
+        std::size_t end = begin;
+        if (begin < markdown.size() && markdown[begin] == '<') {
+            ++begin;
+            end = markdown.find('>', begin);
+            if (end == std::string_view::npos) break;
+        } else {
+            while (end < markdown.size() && markdown[end] != ')' && markdown[end] != ' ' && markdown[end] != '\t' &&
+                   markdown[end] != '\n' && markdown[end] != '\r') {
+                ++end;
+            }
+        }
+        const std::string_view target = markdown.substr(begin, end - begin);
+        at = end;
+        const std::size_t cut = target.find_first_of("#?");
+        const std::string_view written = cut == std::string_view::npos ? target : target.substr(0, cut);
+        if (written.find('/') != std::string_view::npos) continue;
+        const std::optional<std::string> decoded = percentDecode(written);
+        if (!decoded) continue;
+        if (const std::optional<std::string_view> stem = documentStem(*decoded)) {
+            if (parseDocNumber(*stem)) out.emplace_back(*stem);
+        }
+    }
+    return out;
 }
 
 std::optional<std::string> percentDecode(std::string_view text) {

@@ -3,6 +3,7 @@ add_executable(tickink_tests
   test_cli.cpp
   test_frontmatter.cpp
   test_host.cpp
+  test_identity.cpp
   test_library.cpp
   test_plugin.cpp
   test_query.cpp

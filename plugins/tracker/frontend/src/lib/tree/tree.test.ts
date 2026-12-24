@@ -4,7 +4,6 @@ import {
   childFolderOf,
   folderName,
   folderNameProblem,
-  isNumberedFolder,
   lazyRows,
   matchRows,
   rootFolder,
@@ -16,8 +15,16 @@ import {
 const numbering = { idPrefix: 'R', idWidth: 4, idFormat: ['prefix', 'number'] };
 
 function doc(id: string, folder = '', title = id): DocSummary {
+  const numbered = !id.startsWith('~');
+  const childFolder = numbered ? (folder === '' ? id : folder + '/' + id) : '';
+  const slash = folder.lastIndexOf('/');
+  const leaf = slash === -1 ? folder : folder.slice(slash + 1);
   return {
     id,
+    number: numbered ? id : '',
+    canHaveChildren: numbered,
+    childFolder,
+    parentNumber: numbered && leaf !== '' && /^R-\d{4,}$/.test(leaf) ? leaf : '',
     rev: 'r-' + id,
     collection: 'requirements',
     folder,
@@ -85,29 +92,6 @@ describe('tree helpers', () => {
     expect(subtreeDocCount(folders[0])).toBe(4);
     expect(subtreeDocCount(folders[0].children[0])).toBe(1);
     expect(root.docCount).toBe(2);
-  });
-
-  it('tells a folder named after a document number from an ordinary one', () => {
-    expect(isNumberedFolder('R-0002', numbering)).toBe(true);
-    expect(isNumberedFolder('R-10000', numbering)).toBe(true);
-    expect(isNumberedFolder('R-123', numbering)).toBe(false);
-    expect(isNumberedFolder('T-0002', numbering)).toBe(false);
-    expect(isNumberedFolder('归档', numbering)).toBe(false);
-    expect(isNumberedFolder('R-0002', { ...numbering, idPrefix: '' })).toBe(false);
-    // 不带文件夹的集合里，前缀后面再接别的就不是编号。
-    expect(isNumberedFolder('R-SYS-0002', numbering)).toBe(false);
-  });
-
-  it('follows the collection when numbers include the folder', () => {
-    // REQ 加各级文件夹加三位序号。
-    const req = { idPrefix: 'REQ', idWidth: 3, idFormat: ['prefix', 'folder', 'number'] };
-    expect(isNumberedFolder('REQ-001', req)).toBe(true);
-    expect(isNumberedFolder('REQ-SYS-SW-SECURITY-001', req)).toBe(true);
-    expect(isNumberedFolder('REQ-001-001', req)).toBe(true);
-    expect(isNumberedFolder('REQ-01', req)).toBe(false);
-    expect(isNumberedFolder('REQ-SYS', req)).toBe(false);
-    expect(isNumberedFolder('REQ-SYS-SW-', req)).toBe(false);
-    expect(isNumberedFolder('REQ2-001', req)).toBe(false);
   });
 
   it('checks a new folder name against the numbering of the collection', () => {

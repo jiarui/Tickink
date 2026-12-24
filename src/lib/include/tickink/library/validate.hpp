@@ -3,8 +3,12 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
+#include <string_view>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -22,14 +26,20 @@ struct LibrarySkeleton {
     std::map<std::string, TypeDef> types;
     std::map<std::string, CollectionDef> collections;
     std::vector<Issue> configIssues;  // 类型和集合配置的问题
-    std::unordered_map<std::string, std::size_t> byId;      // id → docs 的下标
-    std::unordered_map<std::string, std::size_t> byPath;    // 相对路径 → docs 的下标
-    // 能当 id 用的编号在全库出现了几次（前缀属于所在集合、序号够位数）：按原文查。校验 ref 用它，id 是不透明字符串。
-    std::unordered_map<std::string, int> numberCount;
-    // 同一批编号按“前缀加去掉前导零的序号”再数一遍：判撞号和“缺上级”用它，位数不同的补零写法算同一个编号。
-    std::unordered_map<std::string, int> numberKeys;
-    // 同一批编号各自在哪一种类型的集合里：校验引用的 of 用它，编号对、类型不对时给警告。
-    std::unordered_map<std::string, std::string> numberTypes;
+    std::unordered_map<std::string, std::size_t> byId;       // 句柄 → docs 的下标
+    std::unordered_map<std::string, std::size_t> byIdentity; // 身份键 → docs 的下标（只放唯一有效的身份）
+    std::unordered_map<std::string, std::size_t> byPath;     // 相对路径 → docs 的下标
+    // 结构上能当编号用的文档（前缀属于所在集合、序号够位数）按身份键数了几次：判撞号和“缺上级”用它。
+    std::unordered_map<std::string, int> identityCount;
+    // 身份键 → 所在的类型；唯一有效时校验引用的类型、追溯分关系用它。
+    std::unordered_map<std::string, std::string> identityTypes;
+    // 能解析到活文档的身份键：结构上唯一，且没有对不上的墓碑（复活的、或从未删过的）。
+    // 校验文档时 byIdentity 还没建好（docs 还没按顺序排），解析用这一份。
+    std::unordered_set<std::string> liveIdentities;
+    // 已删除文档留下的墓碑：身份键 → 删除时文件内容的哈希。跟着库走，跨设备、跨 git 分支都还在。
+    std::map<std::string, std::string> tombstones;
+    // 用过的编号前缀（建过集合、或者有墓碑的），不再发给另一个集合。值是编号带文件夹时的那一面。
+    std::map<std::string, bool> reservedPrefixes;
 
     const CollectionDef* collection(const std::string& name) const;
     const TypeDef* type(const std::string& name) const;
@@ -46,6 +56,23 @@ struct LibraryState {
     // 一个集合的文档在 docs 里是连续的一段：按集合名、id 排好序的结果。返回 [起, 止)。
     std::pair<std::size_t, std::size_t> collectionRange(const std::string& name) const;
 };
+
+// 一个引用值的解析结果。只按身份键全库查一次；of/期望类型只决定类型相符还是不符，不决定到哪里找。
+enum class RefState : std::uint8_t { Valid, TypeMismatch, Deleted, NotFound, Ambiguous, Malformed };
+
+std::string_view refStateName(RefState state);
+
+struct RefResolution {
+    RefState state = RefState::NotFound;
+    std::size_t doc = static_cast<std::size_t>(-1);  // Valid 或 TypeMismatch 时指向的文档下标
+    std::string actualType;                          // 找得到文档时它的类型
+};
+
+// 解析一个引用值：规范化身份键，全库查活文档，分不清就是 ambiguous，有墓碑没有活文档就是 deleted。
+RefResolution resolveRef(const LibrarySkeleton& skeleton, std::string_view ref, const std::vector<std::string>& expected);
+
+// 字段的期望类型：of 有效时是它，没写或者写错了（类型上已经报过警告）是字段所在类型自己。
+std::vector<std::string> expectedTypesOf(const TypeDef& holder, const FieldDef& field);
 
 // 枚举字段的计数：逐篇交给 add，最后取出分布。取值按声明顺序，没出现的也在，计数是 0；取值表之外的
 // （手写进去的非法取值）排在最后；没有值的算进 unset。写成了列表或映射的值两边都不算。
@@ -67,11 +94,14 @@ struct PendingDoc {
     std::string collection;
     std::uint64_t rev = 0;
     std::shared_ptr<const frontmatter::Parsed> parsed;
+    std::vector<std::string> bodyRefs;
 };
 
 struct Collected {
     std::map<std::string, TypeDef> types;
     std::map<std::string, CollectionConfig> configs;
+    std::map<std::string, std::string> tombstones;   // 身份键 → 删除时的内容哈希
+    std::map<std::string, bool> reservedPrefixes;    // 建过集合或留下过墓碑的前缀 → 编号带不带文件夹
     std::vector<Issue> issues;
 };
 

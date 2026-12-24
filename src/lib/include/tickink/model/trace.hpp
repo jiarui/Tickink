@@ -15,7 +15,10 @@ namespace tickink {
 // 追溯里的一行。紧凑的：只有编号、标题、类型、集合、子文件夹、状态和有没有错误，不是整篇摘要。
 // 展开一个节点是又一次单篇追溯，所以要画的只有这些。
 struct TraceRow {
-    DocId id;
+    DocId id;          // 句柄，展开和打开都用它
+    std::string number;  // 人读的编号；没有时为空
+    bool canHaveChildren = false;
+    std::string childFolder;
     std::string title;
     std::string type;
     std::string collection;
@@ -96,6 +99,13 @@ struct TraceGroup {
     std::optional<FieldFacet> verdictDistribution;
     // 引用指向的编号找不到：断链、指向别的类型的文档、缺上级。
     std::vector<std::string> missing;
+    // 和 missing 一一对应的原因：deleted、typeMismatch、ambiguous、notFound、malformed；目标是文档时可带句柄。
+    struct MissingInfo {
+        std::string ref;
+        std::string reason;
+        std::string target;
+    };
+    std::vector<MissingInfo> missingInfo;
     // trace: depends 的上游：这一篇在环上时，它所在的那个环。
     std::optional<TraceCycle> cycle;
     // 字段声明了 independent 时才有：这一组里，持有方的 by 和被指向方的 from 有一样值的篇数。
@@ -143,6 +153,8 @@ struct RelationTrace {
     struct Missing {
         DocId id;   // 持有方
         std::string ref;  // 它指向的编号
+        std::string reason;  // typeMismatch、deleted、notFound、ambiguous、malformed
+        std::string target;  // 类型不符时那份文档的句柄，供界面点开；其余为空
     };
 
     std::string type;   // 关系写在哪个类型上

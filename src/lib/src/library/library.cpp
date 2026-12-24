@@ -9,6 +9,7 @@
 #include "tickink/library/paths.hpp"
 #include "tickink/library/trace.hpp"
 #include "tickink/library/validate.hpp"
+#include "tickink/library/validate.hpp"
 #include "tickink/model/issue.hpp"
 #include "tickink/model/utf8.hpp"
 #include "tickink/platform/file.hpp"
@@ -93,10 +94,14 @@ render::LinkTarget resolveTarget(const LibraryState& state, const DocumentData& 
         return out;
     };
 
-    // 2. 形如“编号.md”，而且这个编号存在。这一步在全库范围内找。扩展名不分大小写，和扫描认文档是同一条规则。
+    // 2. 形如“编号.md”，而且这个编号在全库唯一地指着一篇活文档。这一步按身份键找，不管文档在哪个集合。
+    // 扩展名不分大小写，和扫描认文档是同一条规则；墓碑、撞号都不算找到，落到后面的路径解析。
     if (path.find('/') == std::string_view::npos) {
         if (const std::optional<std::string_view> number = documentStem(path)) {
-            if (state.skeleton->byId.count(std::string(*number)) != 0) return document(std::string(*number));
+            const RefResolution resolved = resolveRef(*state.skeleton, *number, {});
+            if (resolved.state == RefState::Valid && resolved.doc < state.docs.size()) {
+                return document(state.docs[resolved.doc]->id);
+            }
         }
     }
 

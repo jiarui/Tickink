@@ -72,6 +72,10 @@ const view = (holder: string, name: string, columns: string, extra: Partial<Matr
 
 const doc = (id: string, type: string, fields: Record<string, FieldValue> = {}): DocSummary => ({
   id,
+  number: id,
+  canHaveChildren: true,
+  childFolder: id,
+  parentNumber: '',
   rev: 'r',
   collection: type === 'task' ? 'tasks' : 'requirements',
   folder: '',

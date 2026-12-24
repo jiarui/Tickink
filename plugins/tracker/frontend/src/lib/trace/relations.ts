@@ -5,7 +5,7 @@ import { quickCreateTarget, type QuickTarget } from '../refs/quickCreate';
 import { collectionsOfType } from '../refs/titles';
 import type { CreateTarget } from '../state/draft';
 import type { ListState } from '../state/listState';
-import { childFolderOf, type Numbering } from '../tree/tree';
+import type { Numbering } from '../tree/tree';
 
 // 追溯只用到集合的这几样：名字、类型和编号方式。
 export type LibraryShape = Pick<Collection, 'name' | 'type'> & Numbering;
@@ -18,6 +18,7 @@ export interface TraceNode {
   type: string;
   collection: string;
   folder: string;
+  childFolder: string;
   lifecycle?: string;
 }
 
@@ -96,13 +97,13 @@ export function unsetListState(
 }
 
 // 子项那一页：同一个集合里、放在这篇同名文件夹里的文档，按编号排。只含这一层。
-export function childrenListState(node: Pick<TraceNode, 'id' | 'folder' | 'collection'>): ListState {
+export function childrenListState(node: Pick<TraceNode, 'childFolder' | 'collection'>): ListState {
   return {
     collection: node.collection,
     q: '',
     tags: [],
     conditions: [],
-    folder: childFolderOf(node),
+    folder: node.childFolder,
     sort: [{ field: 'id', descending: false }],
     page: 1,
   };
@@ -120,7 +121,8 @@ export function draftTargetOf(
 ): CreateTarget | null {
   if (defs.target === null) return null;
   if (group.kind === 'children') {
-    return { type: defs.target, collection: node.collection, folder: childFolderOf(node), initial: {}, mkdir: true };
+    if (node.childFolder === '') return null;
+    return { type: defs.target, collection: node.collection, folder: node.childFolder, initial: {}, mkdir: true };
   }
   if (group.kind !== 'field' || group.ids !== null || defs.field === null) return null;
   // 建在哪个集合沿用引用字段下拉框底部那条路的规则：节点所在的集合属于列出来的类型时建在它里面、同一个子文件夹；

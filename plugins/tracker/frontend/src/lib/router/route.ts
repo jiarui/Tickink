@@ -58,9 +58,10 @@ export interface OpenDoc {
   anchor: string;
 }
 
-// 一篇还没保存的草稿在地址上的记号：点“新建”先开草稿，保存才建文件（lib/state/draft.ts）。
-// 它撞不上任何真编号：编号一定带连字符，路径型 id 一定以 ~ 开头。
-export const draftId = 'new';
+// 草稿是界面状态，不是文档句柄：地址上用独立的 draft=1 参数，不占用 id 文法（lib/state/draft.ts）。
+export function draftOpen(search: string): boolean {
+  return new URLSearchParams(search).get('draft') === '1';
+}
 
 export function docOf(search: string): OpenDoc | null {
   const params = new URLSearchParams(search);
@@ -69,7 +70,7 @@ export function docOf(search: string): OpenDoc | null {
   return { id, anchor: params.get('anchor') ?? '' };
 }
 
-// 把集合页地址里的文档换成一篇，传 null 就是不开文档。其余参数原样留着。
+// 把集合页地址里的文档换成一篇，传 null 就是不开文档。其余参数原样留着；开文档时去掉草稿标记。
 export function withDoc(search: string, doc: OpenDoc | null): string {
   const params = new URLSearchParams(search);
   if (doc === null) {
@@ -77,8 +78,23 @@ export function withDoc(search: string, doc: OpenDoc | null): string {
     params.delete('anchor');
   } else {
     params.set('doc', doc.id);
+    params.delete('draft');
     if (doc.anchor !== '') params.set('anchor', doc.anchor);
     else params.delete('anchor');
+  }
+  const text = params.toString();
+  return text === '' ? '' : '?' + text;
+}
+
+// 开关草稿：开草稿时去掉 doc 和 anchor，关掉只去掉 draft。其余参数原样留着。
+export function withDraft(search: string, open: boolean): string {
+  const params = new URLSearchParams(search);
+  if (open) {
+    params.delete('doc');
+    params.delete('anchor');
+    params.set('draft', '1');
+  } else {
+    params.delete('draft');
   }
   const text = params.toString();
   return text === '' ? '' : '?' + text;

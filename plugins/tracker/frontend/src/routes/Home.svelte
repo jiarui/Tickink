@@ -5,7 +5,7 @@
   import { errorText, i18n } from '../lib/i18n/index.svelte';
   import { formatCount } from '../lib/format/format';
   import { cardDistribution, homeListState } from '../lib/home/distribution';
-  import { collectionHref, draftId, withDoc } from '../lib/router/route';
+  import { collectionHref, withDraft } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
   import { refresh } from '../lib/state/refresh.svelte';
   import { focusFieldOf } from '../lib/state/create';
@@ -129,7 +129,7 @@
       mkdir: false,
       focus: focusFieldOf(types.find((item) => item.name === collection.type) ?? null),
     });
-    void router.navigate(collectionHref(withDoc('?col=' + encodeURIComponent(collection.name), { id: draftId, anchor: '' })));
+    void router.navigate(collectionHref(withDraft('?col=' + encodeURIComponent(collection.name), true)));
   }
 </script>
 

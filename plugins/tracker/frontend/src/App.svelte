@@ -5,7 +5,7 @@
   import { isAbort } from './lib/api/client';
   import type { LibraryInfo } from './lib/api/types';
   import { errorText, i18n } from './lib/i18n/index.svelte';
-import { collectionHref, docOf, homeHref } from './lib/router/route';
+import { collectionHref, docOf, draftOpen, homeHref } from './lib/router/route';
 import { router } from './lib/router/router.svelte';
 import { lastCollection } from './lib/state/prefs';
 import { refresh } from './lib/state/refresh.svelte';
@@ -57,7 +57,7 @@ import Home from './routes/Home.svelte';
   $effect(() => {
     const name = library?.name ?? 'TickInk';
     // 文档开在集合页上时标题由弹窗写：只有它知道文档的标题。
-    if (route.kind === 'collection' && docOf(route.search) !== null) return;
+    if (route.kind === 'collection' && (docOf(route.search) !== null || draftOpen(route.search))) return;
     const page =
       route.kind === 'home'
         ? messages.nav.home

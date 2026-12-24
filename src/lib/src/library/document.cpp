@@ -4,6 +4,8 @@
 #include <utility>
 
 #include "tickink/library/convert.hpp"
+#include "tickink/library/paths.hpp"
+#include "tickink/model/document.hpp"
 
 namespace tickink {
 
@@ -29,6 +31,11 @@ bool DocSummary::hasErrors() const {
 std::shared_ptr<const DocSummary> summarizeDocument(const DocumentData& doc, const TypeDef* type) {
     auto out = std::make_shared<DocSummary>();
     out->id = doc.id;
+    out->number = doc.number;
+    out->canHaveChildren = !doc.number.empty();
+    out->childFolder =
+        doc.number.empty() ? std::string() : (doc.folder.empty() ? doc.number : doc.folder + "/" + doc.number);
+    out->parentNumber = doc.parentNumber;
     out->rev = doc.rev;
     out->collection = doc.collection;
     out->folder = doc.folder;

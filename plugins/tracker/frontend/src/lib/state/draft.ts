@@ -1,6 +1,5 @@
 // 草稿：点“新建”先打开一篇不落盘的文档，点“保存”才分配编号、建文件。纯逻辑，不认识 Svelte 和消息表。
 import type { Doc, FieldDef, FieldValue, TypeDef } from '../api/types';
-import { draftId } from '../router/route';
 import type { ListState } from './listState';
 
 // 草稿刚打开时的样子，用来判断动过没有。
@@ -72,7 +71,11 @@ export function draftDoc(
   fields: Record<string, FieldValue>,
 ): Doc {
   return {
-    id: draftId,
+    id: '',
+    number: '',
+    canHaveChildren: false,
+    childFolder: '',
+    parentNumber: '',
     rev: '',
     collection,
     folder,

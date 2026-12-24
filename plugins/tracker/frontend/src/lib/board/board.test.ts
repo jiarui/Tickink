@@ -20,8 +20,13 @@ import {
 } from './board';
 
 function doc(id: string, fields: Record<string, FieldValue> = {}, patch: Partial<DocSummary> = {}): DocSummary {
+  const numbered = !id.startsWith('~');
   return {
     id,
+    number: numbered ? id : '',
+    canHaveChildren: numbered,
+    childFolder: numbered ? id : '',
+    parentNumber: '',
     rev: 'r-' + id,
     collection: 'tasks',
     folder: '',

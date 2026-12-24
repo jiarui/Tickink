@@ -38,7 +38,8 @@
     fetchCollection(current.collection, false)
       .then((info) => {
         if (!active) return;
-        const folder = findFolder(info.folders, childFolderOf(current));
+        const childFolder = childFolderOf(current);
+        const folder = childFolder === '' ? undefined : findFolder(info.folders, childFolder);
         childCount = folder === undefined ? 0 : subtreeDocCount(folder);
       })
       .catch(() => {

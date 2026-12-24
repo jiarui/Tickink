@@ -156,33 +156,50 @@ void validateFields(DocumentData& doc, const TypeDef& type, const LibrarySkeleto
             continue;
         }
 
-        // 引用：编号不存在只是警告，不算错误。
+        // 引用：按身份键全库查一次。编号不存在、已删除、撞号、类型不符都只是警告，不算错误。
         if (field.type == FieldType::Ref || field.type == FieldType::Refs) {
             const std::vector<std::string> refs =
                 field.type == FieldType::Ref ? std::vector<std::string>{value.text} : *value.stringList();
-            // 字段的 of 自己有问题时类型上已经报过，不再按 of 校验这条引用。
-            const bool checkOf = !field.of.empty() && !ofIsReported(type, field.name);
-            const std::string expected = joinTypes(field.of);
+            const std::vector<std::string> expectedTypes = expectedTypesOf(type, field);
+            const std::string expected = joinTypes(expectedTypes);
             for (const std::string& ref : refs) {
-                const auto it = skeleton.numberCount.find(ref);
-                if (it == skeleton.numberCount.end() || it->second != 1) {
-                    issues.push_back(Issue::warning(issue_code::kDocRefNotFound, doc.path, line,
-                                                    "referenced document does not exist: " + ref)
-                                         .with("field", field.name)
-                                         .with("ref", ref));
-                    continue;
-                }
-                // 编号对、类型不对。of 的意思是“指向这些类型的文档”，手输错了前缀时没有别的提示。
-                const auto owner = skeleton.numberTypes.find(ref);
-                if (checkOf && owner != skeleton.numberTypes.end() &&
-                    std::find(field.of.begin(), field.of.end(), owner->second) == field.of.end()) {
-                    issues.push_back(Issue::warning(issue_code::kDocRefTypeMismatch, doc.path, line,
-                                                    "referenced document is of type " + owner->second + ", not one of: " +
-                                                        expected)
-                                         .with("field", field.name)
-                                         .with("ref", ref)
-                                         .with("of", expected)
-                                         .with("actual", owner->second));
+                const RefResolution resolved = resolveRef(skeleton, ref, expectedTypes);
+                switch (resolved.state) {
+                    case RefState::Valid:
+                        break;
+                    case RefState::TypeMismatch:
+                        issues.push_back(Issue::warning(issue_code::kDocRefTypeMismatch, doc.path, line,
+                                                        "referenced document is of type " + resolved.actualType +
+                                                            ", not one of: " + expected)
+                                             .with("field", field.name)
+                                             .with("ref", ref)
+                                             .with("of", expected)
+                                             .with("actual", resolved.actualType));
+                        break;
+                    case RefState::Deleted:
+                        issues.push_back(Issue::warning(issue_code::kDocRefDeleted, doc.path, line,
+                                                        "referenced document was deleted: " + ref)
+                                             .with("field", field.name)
+                                             .with("ref", ref));
+                        break;
+                    case RefState::Ambiguous:
+                        issues.push_back(Issue::warning(issue_code::kDocRefAmbiguous, doc.path, line,
+                                                        "referenced number is used by more than one document: " + ref)
+                                             .with("field", field.name)
+                                             .with("ref", ref));
+                        break;
+                    case RefState::Malformed:
+                        issues.push_back(Issue::warning(issue_code::kDocRefInvalid, doc.path, line,
+                                                        "reference is not a document number: " + ref)
+                                             .with("field", field.name)
+                                             .with("ref", ref));
+                        break;
+                    case RefState::NotFound:
+                        issues.push_back(Issue::warning(issue_code::kDocRefNotFound, doc.path, line,
+                                                        "referenced document does not exist: " + ref)
+                                             .with("field", field.name)
+                                             .with("ref", ref));
+                        break;
                 }
             }
         }
@@ -234,22 +251,22 @@ std::vector<FolderInfo> flattenFolders(const FolderNode& node, const std::string
 // 一篇文档的子项放在和它同名的文件夹里，那一篇不在了，里面的子项就没有上级。
 // 数按去掉前导零的序号算，所以文件夹名和文档编号的补零位数不同也算对上。
 void missingParents(const std::vector<FolderInfo>& folders, const CollectionDef& def,
-                    const std::unordered_map<std::string, int>& numberKeys, std::vector<Issue>& out) {
+                    const std::unordered_map<std::string, int>& identityCount, std::vector<Issue>& out) {
     for (const FolderInfo& folder : folders) {
         const std::size_t slash = folder.path.rfind('/');
         const std::string name = slash == std::string::npos ? folder.path : folder.path.substr(slash + 1);
         const std::optional<DocNumber> number = parseDocNumber(name);
         // 序号够位数才算本集合的编号：位数不够的只是碰巧像编号的分组文件夹。
         if (number && def.ownsPrefix(number->prefix) && number->digits.size() >= static_cast<std::size_t>(def.idWidth)) {
-            const auto counted = numberKeys.find(numberKey(*number));
-            if (counted == numberKeys.end() || counted->second != 1) {
+            const auto counted = identityCount.find(numberKey(*number));
+            if (counted == identityCount.end() || counted->second != 1) {
                 out.push_back(Issue::warning(issue_code::kDocParentMissing, def.name + "/" + folder.path, 1,
                                              "the folder is named after a document that does not exist: " + name)
                                   .with("folder", folder.path)
                                   .with("parent", name));
             }
         }
-        missingParents(folder.children, def, numberKeys, out);
+        missingParents(folder.children, def, identityCount, out);
     }
 }
 
@@ -260,6 +277,56 @@ bool typeMatchesCollection(const frontmatter::Parsed& parsed, const CollectionDe
 }
 
 }  // namespace
+
+std::string_view refStateName(RefState state) {
+    switch (state) {
+        case RefState::Valid: return "valid";
+        case RefState::TypeMismatch: return "typeMismatch";
+        case RefState::Deleted: return "deleted";
+        case RefState::NotFound: return "notFound";
+        case RefState::Ambiguous: return "ambiguous";
+        case RefState::Malformed: return "malformed";
+    }
+    return "notFound";
+}
+
+std::vector<std::string> expectedTypesOf(const TypeDef& holder, const FieldDef& field) {
+    if ((field.type == FieldType::Ref || field.type == FieldType::Refs) && !field.of.empty() &&
+        !ofIsReported(holder, field.name)) {
+        return field.of;
+    }
+    return {holder.name};
+}
+
+RefResolution resolveRef(const LibrarySkeleton& skeleton, std::string_view ref, const std::vector<std::string>& expected) {
+    RefResolution out;
+    const std::optional<DocNumber> number = parseDocNumber(ref);
+    if (!number) {
+        out.state = RefState::Malformed;
+        return out;
+    }
+    const std::string key = numberKey(*number);
+    const auto counted = skeleton.identityCount.find(key);
+    if (counted != skeleton.identityCount.end() && counted->second > 1) {
+        out.state = RefState::Ambiguous;
+        return out;
+    }
+    if (skeleton.liveIdentities.contains(key)) {
+        if (const auto live = skeleton.byIdentity.find(key); live != skeleton.byIdentity.end()) out.doc = live->second;
+        const auto type = skeleton.identityTypes.find(key);
+        out.actualType = type != skeleton.identityTypes.end() ? type->second : std::string();
+        const bool matches = expected.empty() ||
+                             std::find(expected.begin(), expected.end(), out.actualType) != expected.end();
+        out.state = matches ? RefState::Valid : RefState::TypeMismatch;
+        return out;
+    }
+    if (skeleton.tombstones.contains(key)) {
+        out.state = RefState::Deleted;
+        return out;
+    }
+    out.state = RefState::NotFound;
+    return out;
+}
 
 DocEditability editabilityOf(const frontmatter::Parsed& parsed, const CollectionDef& collection) {
     if (collection.configError) return DocEditability::ConfigError;
@@ -327,6 +394,7 @@ std::shared_ptr<const DocumentData> buildDocument(const LibrarySkeleton& skeleto
     doc->collection = std::move(pending.collection);
     doc->rev = revToString(pending.rev);
     doc->frontmatter = std::move(pending.parsed);
+    doc->bodyRefs = std::move(pending.bodyRefs);
 
     // 文档只会从集合的目录里收上来，它的集合一定在。
     const CollectionDef& collection = *skeleton.collection(doc->collection);
@@ -339,7 +407,7 @@ std::shared_ptr<const DocumentData> buildDocument(const LibrarySkeleton& skeleto
 
     validateDocument(*doc, collection, skeleton.type(collection.typeName), skeleton);
 
-    // 编号和 id：取决于文件名，validateDocument 不管这一层。进得了索引的都是文档文件，取不出干只是兜底。
+    // 编号和身份：取决于文件名，validateDocument 不管这一层。进得了索引的都是文档文件，取不出干只是兜底。
     const std::string stem(documentStem(doc->path).value_or(std::string_view(doc->path)));
     const std::optional<DocNumber> number = parseDocNumber(stem);
     std::string id = number ? stem : std::string();
@@ -360,15 +428,37 @@ std::shared_ptr<const DocumentData> buildDocument(const LibrarySkeleton& skeleto
                                   .with("name", stem + ".md")
                                   .with("width", std::to_string(collection.idWidth)));
         id.clear();
-    } else if (const auto counted = skeleton.numberKeys.find(numberKey(*number));
-               counted != skeleton.numberKeys.end() && counted->second > 1) {
+    } else if (const auto counted = skeleton.identityCount.find(numberKey(*number));
+               counted != skeleton.identityCount.end() && counted->second > 1) {
         doc->issues.push_back(
             Issue::error(issue_code::kDocIdDuplicate, doc->path, 0, "another document has the same number")
                 .with("id", stem));
         id.clear();
+    } else if (const auto tomb = skeleton.tombstones.find(numberKey(*number)); tomb != skeleton.tombstones.end()) {
+        // 有墓碑的号：只有内容和删除时一模一样（从备份或版本管理里找回原件）才认作复活。
+        // 同名新建、改过的副本都不能悄悄接管旧引用，要到应用外改名或显式恢复身份。
+        if (tomb->second.empty() || tomb->second != doc->rev) {
+            doc->issues.push_back(Issue::error(issue_code::kDocIdRetired, doc->path, 0,
+                                               "this number was retired; the file does not match the deleted document")
+                                      .with("id", stem));
+            id.clear();
+        }
     }
     doc->number = id;
+    doc->identity = id.empty() ? std::string() : numberKey(*number);
     doc->id = id.empty() ? pathDocId(doc->path) : id;
+    // 所在文件夹的最后一段是本集合的编号（序号够位数）：那一篇就是上级，界面直接用它，不再自己解析文件夹名。
+    doc->parentNumber.clear();
+    if (!doc->folder.empty()) {
+        const std::size_t slash = doc->folder.rfind('/');
+        const std::string name = slash == std::string::npos ? doc->folder : doc->folder.substr(slash + 1);
+        if (const std::optional<DocNumber> parentNumber = parseDocNumber(name)) {
+            if (collection.ownsPrefix(parentNumber->prefix) &&
+                parentNumber->digits.size() >= static_cast<std::size_t>(collection.idWidth)) {
+                doc->parentNumber = name;
+            }
+        }
+    }
     // 比较键：编号的序号补齐成等长，按字节比较就等于按“前缀加序号数值”比较；
     // 路径型 id 以 ~ 开头，比所有编号的字符都大，自然排在后面。
     doc->sortKey = doc->id;
@@ -389,6 +479,8 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
     auto built = std::make_shared<LibrarySkeleton>();
     LibrarySkeleton& shape = *built;
     shape.types = std::move(collected.types);
+    shape.tombstones = collected.tombstones;
+    shape.reservedPrefixes = collected.reservedPrefixes;
 
     // ref 和 refs 的 of 指向哪些类型。只是警告：它只影响界面上的补全，写错了不该让集合变只读。
     for (auto& entry : shape.types) {
@@ -430,7 +522,7 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
         TypeDef& type = entry.second;
         for (FieldDef& field : type.fields) {
             if (!field.independent) continue;
-            // 没写 of 的引用指向自己的类型。
+            // 没写 of 的引用指向自己的类型。of 指向的类型不存在时上面已经为 of 报过，这里不再报一遍。
             std::vector<std::string> targets = field.of.empty() ? std::vector<std::string>{type.name} : field.of;
             if (std::any_of(targets.begin(), targets.end(),
                             [&](const std::string& target) { return shape.types.count(target) == 0; })) {
@@ -542,11 +634,12 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
     }
     shape.configIssues = std::move(collected.issues);
 
-    // 编号先数一遍。只数能当 id 用的：前缀属于所在集合、序号够位数。位数不够的坏文件不参与，
-    // 免得同一个数的合法写法也被拖成“重复”。校验 ref 按原文查；判撞号按去掉前导零的数查，位数不同的补零写法是同一个编号。
-    std::unordered_map<std::string, int> numberCount;
-    std::unordered_map<std::string, int> numberKeys;
-    std::unordered_map<std::string, std::string> numberTypes;
+    // 身份键先数一遍。只数结构上能当编号用的：前缀属于所在集合、序号够位数；
+    // 位数不够的坏文件不参与，免得同一个数的合法写法也被拖成“重复”。
+    // 比较和查引用都按去掉前导零的身份键，位数不同的补零写法是同一个编号。
+    std::unordered_map<std::string, int> identityCount;
+    std::unordered_map<std::string, std::string> identityTypes;
+    std::unordered_map<std::string, std::string> keyRevs;
     for (const PendingDoc& pending : docs) {
         const std::string stem(documentStem(pending.path).value_or(std::string_view(pending.path)));
         const std::optional<DocNumber> number = parseDocNumber(stem);
@@ -556,13 +649,19 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
             number->digits.size() < static_cast<std::size_t>(def->idWidth)) {
             continue;
         }
-        ++numberCount[stem];
-        ++numberKeys[numberKey(*number)];
-        numberTypes[stem] = def->typeName;
+        const std::string key = numberKey(*number);
+        ++identityCount[key];
+        identityTypes[key] = def->typeName;
+        keyRevs[key] = revToString(pending.rev);
     }
-    shape.numberCount = numberCount;
-    shape.numberKeys = numberKeys;
-    shape.numberTypes = numberTypes;
+    shape.identityCount = identityCount;
+    shape.identityTypes = identityTypes;
+    for (const auto& [key, count] : identityCount) {
+        if (count != 1) continue;
+        const auto tomb = shape.tombstones.find(key);
+        if (tomb != shape.tombstones.end() && (tomb->second.empty() || tomb->second != keyRevs[key])) continue;
+        shape.liveIdentities.insert(key);
+    }
 
     std::map<std::string, FolderNode> trees;
 
@@ -587,7 +686,7 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
         def.folders = flattenFolders(entry.second, std::string());
         // 挂在集合上，同时进汇总：check 和首页都看得到。只是警告，集合不因此只读。
         std::vector<Issue> missing;
-        missingParents(def.folders, def, shape.numberKeys, missing);
+        missingParents(def.folders, def, shape.identityCount, missing);
         for (Issue& issue : missing) {
             def.issues.push_back(issue);
             shape.configIssues.push_back(std::move(issue));
@@ -601,9 +700,11 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
         return a->sortKey < b->sortKey;
     });
     shape.byId.reserve(state.docs.size());
+    shape.byIdentity.reserve(state.docs.size());
     shape.byPath.reserve(state.docs.size());
     for (std::size_t i = 0; i < state.docs.size(); ++i) {
         shape.byId.emplace(state.docs[i]->id, i);
+        if (!state.docs[i]->identity.empty()) shape.byIdentity.emplace(state.docs[i]->identity, i);
         shape.byPath.emplace(state.docs[i]->path, i);
     }
 

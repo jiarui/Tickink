@@ -28,9 +28,10 @@ bool isRef(const FieldDef& field) {
     return field.type == FieldType::Ref || field.type == FieldType::Refs;
 }
 
-// 引用字段指向哪些类型：写了 of 是它们，没写的是字段所在的类型（一个）。
+// 引用字段的期望类型：写了有效的 of 是它们，没写或者写错的是字段所在的类型（一个）。
+// 它只决定类型相符不符、关系怎么分组；去哪个集合找编号永远是全库。
 std::vector<std::string> targetsOf(const FieldDef& field, const TypeDef& holder) {
-    return field.of.empty() ? std::vector<std::string>{holder.name} : field.of;
+    return expectedTypesOf(holder, field);
 }
 
 // 引用字段指向的类型是不是只有这一个：没写，或者只写了一个。要选定一个类型才能做的事（相关关系的两头并组、
@@ -183,14 +184,14 @@ std::vector<std::string> orOwnCollection(std::vector<std::string> names, const s
     return names;
 }
 
-// 按编号取的编号到哪些集合里找：写了 of 的，是它指向的各个类型的所有集合，一个类型一个类型按顺序，重复的去掉
-// （一个类型有两个集合、另一个类型也叫这个名字是不可能的：集合名全库唯一）；没写的只认持有方自己所在的集合。
-// 判一个引用找不找得到也是这一条：单篇的追溯、一批节点的追溯和整条关系共用。
+// 目标类型的各个集合：界面按集合列组、落回表格时用。解析不看集合，编号全库唯一。
 std::vector<std::string> targetCollections(const FieldDef& field, const LibrarySkeleton& skeleton,
                                             const std::string& own) {
-    if (field.of.empty()) return {own};
+    const CollectionDef* def = skeleton.collection(own);
+    const TypeDef* holder = def != nullptr ? skeleton.type(def->typeName) : nullptr;
+    if (holder == nullptr) return {own};
     std::vector<std::string> names;
-    for (const std::string& target : field.of) {
+    for (const std::string& target : targetsOf(field, *holder)) {
         for (const std::string& name : collectionsOfType(skeleton, target)) {
             if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
         }
@@ -198,10 +199,9 @@ std::vector<std::string> targetCollections(const FieldDef& field, const LibraryS
     return orOwnCollection(std::move(names), own);
 }
 
-// 按条件取时到哪些集合里找持有方：写了 of 的，是持有它的类型的各个集合；没写的只认这一篇自己所在的集合。
-std::vector<std::string> holderCollections(const FieldDef& field, const TypeDef& holder,
+// 按条件取时到哪些集合里找持有方：持有方类型的全部集合，不管它自己写没写 of、也不管这一篇在哪个集合。
+std::vector<std::string> holderCollections(const FieldDef& /*field*/, const TypeDef& holder,
                                             const LibrarySkeleton& skeleton, const std::string& own) {
-    if (field.of.empty()) return {own};
     return orOwnCollection(collectionsOfType(skeleton, holder.name), own);
 }
 
@@ -232,12 +232,11 @@ struct Pointing {
 Pointing pointingsOf(const LibraryState& state, const std::string& collection, const FieldDef* field) {
     Pointing out;
     const auto [begin, end] = state.collectionRange(collection);
-    // 到哪些集合里找被指向的文档。没写 of 的只认持有方所在的集合，所以按集合各算一次。
-    const std::vector<std::string> where =
-        field != nullptr ? targetCollections(*field, *state.skeleton, collection) : std::vector<std::string>();
     const CollectionDef* def = state.collection(collection);
     // 同一个集合里的文档都是同一个类型：作废的判断只查一次类型。
     const TypeDef* holder = def != nullptr ? state.skeleton->type(def->typeName) : nullptr;
+    const std::vector<std::string> expected =
+        field != nullptr && holder != nullptr ? targetsOf(*field, *holder) : std::vector<std::string>();
     for (std::size_t i = begin; i < end; ++i) {
         const DocumentData& doc = *state.docs[i];
         if (field == nullptr) {
@@ -246,7 +245,7 @@ Pointing pointingsOf(const LibraryState& state, const std::string& collection, c
             if (!parent) continue;
             const auto hit = state.skeleton->byId.find(*parent);
             if (hit == state.skeleton->byId.end() || state.docs[hit->second]->collection != collection) {
-                out.missing.push_back(RelationTrace::Missing{doc.id, *parent});
+                out.missing.push_back(RelationTrace::Missing{doc.id, *parent, "notFound", std::string()});
                 continue;
             }
             out.holders[hit->second].push_back(i);
@@ -259,14 +258,15 @@ Pointing pointingsOf(const LibraryState& state, const std::string& collection, c
             continue;
         }
         for (const std::string& wanted : ids) {
-            const auto hit = state.skeleton->byId.find(wanted);
-            // 编号对、类型不对（指向别的类型的文档）和编号不存在一样找不到。
-            if (hit == state.skeleton->byId.end() ||
-                std::find(where.begin(), where.end(), state.docs[hit->second]->collection) == where.end()) {
-                out.missing.push_back(RelationTrace::Missing{doc.id, wanted});
+            const RefResolution resolved = resolveRef(*state.skeleton, wanted, expected);
+            // 只有有效边算关联；类型不符、已删除、撞号、写错都记原因，不能任挑一篇或悄悄丢掉原因。
+            if (resolved.state != RefState::Valid || resolved.doc >= state.docs.size()) {
+                const std::string target =
+                    resolved.doc < state.docs.size() ? state.docs[resolved.doc]->id : std::string();
+                out.missing.push_back(RelationTrace::Missing{doc.id, wanted, std::string(refStateName(resolved.state)), target});
                 continue;
             }
-            out.holders[hit->second].push_back(i);
+            out.holders[resolved.doc].push_back(i);
         }
     }
     return out;
@@ -403,8 +403,8 @@ std::vector<TraceGroup> groupHeaders(const LibrarySkeleton& skeleton, const Docu
         }
     }
 
-    // 子项只给带编号的文档：路径型 id 的文档没有可以拿来命名文件夹的编号。
-    if (type != nullptr && !isPathDocId(node.id)) {
+    // 子项只给带可用编号的文档：路径型句柄的文档没有可以拿来命名文件夹的编号。
+    if (type != nullptr && !node.number.empty()) {
         TraceGroup group;
         group.key = "down:@children";
         group.side = TraceGroup::Side::Downstream;
@@ -500,12 +500,13 @@ Graph graphOf(const LibraryState& state, const TypeDef& type, const FieldDef& fi
     graph.edges.resize(graph.nodes.size());
     for (std::size_t k = 0; k < graph.nodes.size(); ++k) {
         const DocumentData& holder = *state.docs[graph.nodes[k]];
+        const std::vector<std::string> expected = targetsOf(field, type);
         for (const std::string& id : idsOf(holder.find(field.name))) {
-            // 指向别的类型的引用、编号不可用的文档（重复、位数不够）都不在节点里，成不了环。
-            const auto node = graph.indexOf.find(id);
+            // 只有有效边算边：编号不可用、类型不符、已删除、撞号的都不成环；跨集合的有效边照样连。
+            const RefResolution resolved = resolveRef(*state.skeleton, id, expected);
+            if (resolved.state != RefState::Valid || resolved.doc >= state.docs.size()) continue;
+            const auto node = graph.indexOf.find(state.docs[resolved.doc]->id);
             if (node == graph.indexOf.end()) continue;
-            // 没写 of 的引用只认自己所在的集合，和追溯里判找不到是同一条规则：跨集合的引用连不成环。
-            if (field.of.empty() && state.docs[graph.nodes[node->second]]->collection != holder.collection) continue;
             graph.edges[k].push_back(node->second);
         }
     }
@@ -886,6 +887,9 @@ TraceRow rowOf(const LibrarySkeleton& skeleton, const DocumentData& doc, const F
                Evaluator& verdicts) {
     TraceRow row;
     row.id = doc.id;
+    row.number = doc.number;
+    row.canHaveChildren = !doc.number.empty();
+    row.childFolder = doc.number.empty() ? std::string() : (doc.folder.empty() ? doc.number : doc.folder + "/" + doc.number);
     row.title = doc.title;
     row.type = doc.typeName;
     row.collection = doc.collection;
@@ -966,15 +970,32 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
         for (std::size_t k = 0; k < count; ++k) {
             TraceGroup& group = groups[k];
             if (group.ids) {
+                const TypeDef* holder = skeleton.type(group.holderType);
+                const FieldDef* relation =
+                    holder != nullptr && group.kind == TraceGroup::Kind::Field ? holder->field(group.field) : nullptr;
+                const std::vector<std::string> expected =
+                    relation != nullptr ? targetsOf(*relation, *holder) : std::vector<std::string>();
                 for (const std::string& wanted : *group.ids) {
-                    const auto hit = skeleton.byId.find(wanted);
-                    if (hit == skeleton.byId.end() ||
-                        std::find(group.collections.begin(), group.collections.end(), state.docs[hit->second]->collection) ==
-                            group.collections.end()) {
-                        group.missing.push_back(wanted);
+                    if (group.kind == TraceGroup::Kind::Parent) {
+                        const auto hit = skeleton.byId.find(wanted);
+                        if (hit == skeleton.byId.end() ||
+                            state.docs[hit->second]->collection != state.docs[at]->collection) {
+                            group.missing.push_back(wanted);
+                            group.missingInfo.push_back({wanted, "notFound", std::string()});
+                            continue;
+                        }
+                        found[k].push_back(state.docs[hit->second].get());
                         continue;
                     }
-                    found[k].push_back(state.docs[hit->second].get());
+                    const RefResolution resolved = resolveRef(skeleton, wanted, expected);
+                    if (resolved.state == RefState::Valid && resolved.doc < state.docs.size()) {
+                        found[k].push_back(state.docs[resolved.doc].get());
+                        continue;
+                    }
+                    group.missing.push_back(wanted);
+                    const std::string target =
+                        resolved.doc < state.docs.size() ? state.docs[resolved.doc]->id : std::string();
+                    group.missingInfo.push_back({wanted, std::string(refStateName(resolved.state)), target});
                 }
             }
             ownCount[k] = found[k].size();

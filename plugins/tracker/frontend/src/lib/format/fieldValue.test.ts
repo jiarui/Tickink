@@ -21,6 +21,10 @@ const type: TypeDef = {
 
 const doc: DocSummary = {
   id: 'T-0001',
+  number: 'T-0001',
+  canHaveChildren: true,
+  childFolder: 'T-0001',
+  parentNumber: '',
   rev: 'r',
   collection: 'tasks',
   folder: '',

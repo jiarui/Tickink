@@ -478,7 +478,11 @@ export const zhCN = {
         : `序号不够 ${p.width} 位：${p.name ?? ''}，要到应用外改名`,
     DOC_PREFIX_MISMATCH: (p) => `文件名的前缀不属于这个集合：应以 ${p.expected ?? ''} 开头，实际是 ${p.actual ?? ''}`,
     DOC_ID_DUPLICATE: (p) => `编号重复：${p.id ?? ''}`,
+    DOC_ID_RETIRED: (p) => `这个编号已经退役：${p.id ?? ''}。文件内容不是删除时那一份，不会接管旧引用；请改名或者恢复原文档后删掉墓碑`,
     DOC_REF_NOT_FOUND: (p) => `字段 ${p.field ?? ''} 指向的编号不存在：${p.ref ?? ''}`,
+    DOC_REF_DELETED: (p) => `字段 ${p.field ?? ''} 指向的文档已经删除：${p.ref ?? ''}`,
+    DOC_REF_AMBIGUOUS: (p) => `字段 ${p.field ?? ''} 指向的编号被多篇文档占用：${p.ref ?? ''}`,
+    DOC_REF_INVALID: (p) => `字段 ${p.field ?? ''} 写的不是编号：${p.ref ?? ''}`,
     DOC_REF_TYPE_MISMATCH: (p) => `字段 ${p.field ?? ''} 应当指向 ${p.of ?? ''} 类型的文档，${p.ref ?? ''} 是 ${p.actual ?? ''}`,
     DOC_CONDITION_INVALID: (p) => {
       const tail = '判不了，当作没有条件。';

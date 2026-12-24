@@ -9,8 +9,7 @@
   import { docHref } from '../lib/router/route';
   import { cardFocus } from '../lib/state/focus.svelte';
   import { parentOf } from '../lib/tree/children';
-  import type { Numbering } from '../lib/tree/tree';
-
+  
   let {
     type,
     view,
@@ -18,7 +17,6 @@
     list,
     resolve,
     types,
-    numbering,
     onSort,
     onOpen,
   }: {
@@ -30,8 +28,6 @@
     resolve?: TitleResolver;
     // 库里的全部类型：condition 这类字段显示文字时要用。
     types: TypeDef[];
-    // 集合的编号方式：文档所在的文件夹是本集合的一个编号时，它就是那一篇的子项，行上标出上级。
-    numbering: Numbering;
     onSort: (field: string) => void;
     onOpen: (id: string) => void;
   } = $props();
@@ -116,7 +112,7 @@
         <tr><td class="table-loading" colspan={view.columns.length}>{messages.list.loading}</td></tr>
       {:else}
         {#each page.items as doc (doc.id)}
-          {@const parent = parentOf(doc, numbering)}
+          {@const parent = parentOf(doc)}
           <tr class:has-errors={doc.hasErrors} data-id={doc.id}>
             {#each view.columns as column (column)}
               <td class={column === 'id' ? 'cell-id' : ''}>

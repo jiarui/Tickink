@@ -16,11 +16,13 @@ namespace tickink {
 // 索引里的一篇文档：id、位置和解析过的 frontmatter。正文不留在内存里。
 // 它带着比较键和解析结果，只在引擎内部和快照测试里用；库的边界返回 DocSummary。
 struct DocumentData {
-    DocId id;
-    std::string number;   // 文件名里的编号；不符合编号规则时为空
+    DocId id;              // 句柄：有可用编号时就是编号，否则是路径型句柄
+    std::string identity;  // 身份键（前缀加去掉前导零的序号）；没有可用身份时为空
+    std::string number;    // 文件名里的编号；不符合编号规则、撞号或撞墓碑时为空
     std::string path;     // 相对知识库根，斜杠分隔
     std::string collection;
     std::string folder;   // 相对集合根；在集合根目录时为空
+    std::string parentNumber;  // 文件夹以本集合某一篇的编号命名时，那一串编号；没有时为空
     std::string typeName;
     std::string rev;
     // 排序用的比较键，加载时算好：按字节比较它的结果，和按“前缀加序号数值”比较 id 相同。
@@ -31,6 +33,7 @@ struct DocumentData {
     DocEditability editability = DocEditability::Editable;
     std::string title;
     std::vector<std::string> tags;
+    std::vector<std::string> bodyRefs;  // 正文里形如 [..](T-0005.md) 的编号链接；分配编号时指着悬空编号的也占号
 
     const frontmatter::KeyBlock* find(std::string_view key) const;
     bool hasErrors() const;

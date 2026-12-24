@@ -61,6 +61,7 @@ const archived = [...collections, collection('tasks/archive', 'task')];
 const node = (partial: Partial<TraceNode> & Pick<TraceNode, 'id' | 'type'>): TraceNode => ({
   collection: partial.type + 's',
   folder: '',
+  childFolder: partial.id,
   ...partial,
 });
 

@@ -48,7 +48,11 @@ enum class DocEditability : std::uint8_t {
 
 // 库边界上的一篇文档摘要：字段已经是领域值，不带解析结果、比较键和文件里的编号细节。
 struct DocSummary {
-    std::string id;
+    std::string id;          // 句柄：不透明的定位串，接口和前端只把它原样传回
+    std::string number;      // 人读的编号；拿不到可用编号时为空
+    bool canHaveChildren = false;  // 能不能有子项：子项文件夹拿它的编号命名
+    std::string childFolder;       // 子项文件夹相对集合根的路径；没有时为空
+    std::string parentNumber;      // 所在的文件夹以哪一篇的编号命名（那一篇是上级）；没有时为空
     std::string rev;
     std::string collection;
     std::string folder;

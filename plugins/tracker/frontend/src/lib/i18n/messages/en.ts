@@ -472,7 +472,11 @@ export const en: Messages = {
         : `The number is shorter than ${p.width} digits: ${p.name ?? ''}; rename it outside the app`,
     DOC_PREFIX_MISMATCH: (p) => `The file prefix is not one of the collection's: it should start with ${p.expected ?? ''}, found ${p.actual ?? ''}`,
     DOC_ID_DUPLICATE: (p) => `Duplicate number: ${p.id ?? ''}`,
+    DOC_ID_RETIRED: (p) => `This number was retired: ${p.id ?? ''}. The file does not match the deleted document and will not take over its references; rename it, or restore the original document and remove the tombstone`,
     DOC_REF_NOT_FOUND: (p) => `Field ${p.field ?? ''} points at a missing number: ${p.ref ?? ''}`,
+    DOC_REF_DELETED: (p) => `Field ${p.field ?? ''} points at a deleted document: ${p.ref ?? ''}`,
+    DOC_REF_AMBIGUOUS: (p) => `Field ${p.field ?? ''} points at a number used by more than one document: ${p.ref ?? ''}`,
+    DOC_REF_INVALID: (p) => `Field ${p.field ?? ''} is not a document number: ${p.ref ?? ''}`,
     DOC_REF_TYPE_MISMATCH: (p) => `Field ${p.field ?? ''} must point at a ${p.of ?? ''}; ${p.ref ?? ''} is a ${p.actual ?? ''}`,
     DOC_CONDITION_INVALID: (p) => {
       const tail = 'It cannot be judged and counts as no condition.';

@@ -28,6 +28,9 @@ const groupsOf = (round: number, withRows: boolean): TraceGroup[] => {
     downstream.items = [
       {
         id: 'T-0002',
+        number: 'T-0002',
+        canHaveChildren: true,
+        childFolder: 'T-0002',
         title: '任务 T-0002',
         type: 'task',
         collection: 'tasks',

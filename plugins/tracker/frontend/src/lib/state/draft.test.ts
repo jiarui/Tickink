@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { FieldDef, TypeDef } from '../api/types';
-import { draftId } from '../router/route';
 import { draftChanged, draftDoc, draftFields, draftValues, initialForCreate, initialFromSingleRefFilters, missingRequired } from './draft';
 import { clearFilters, parseListState, toBoardState, toTreeState } from './listState';
 import { requestDraft, takeDraft, waitingForAnother } from './draftRequest';
@@ -42,7 +41,7 @@ describe('how a draft opens', () => {
 
   it('stands in for the file with a document the property panel can work with', () => {
     const doc = draftDoc('tasks', 'task', 'SYS', { state: 'todo' });
-    expect(doc.id).toBe(draftId);
+    expect(doc.id).toBe('');
     expect(doc.rev).toBe('');
     expect(doc.path).toBe('');
     expect(doc.collection).toBe('tasks');

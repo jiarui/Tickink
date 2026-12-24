@@ -49,7 +49,7 @@
       ? messages.doc.readonly
       : doc.editability === 'configError'
         ? messages.doc.readonlyConfig
-        : doc.id.startsWith('~')
+        : !doc.canHaveChildren
           ? messages.board.pathId
           : messages.board.notDraggable,
   );

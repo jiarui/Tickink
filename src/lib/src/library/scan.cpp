@@ -8,6 +8,7 @@
 
 #include "tickink/library/loader.hpp"
 #include "tickink/library/paths.hpp"
+#include "tickink/library/tombstone.hpp"
 #include "tickink/library/validate.hpp"
 #include "tickink/model/error.hpp"
 #include "tickink/model/issue.hpp"
@@ -30,8 +31,10 @@ struct CachedFile {
     std::uint64_t rev = 0;
     bool recent = false;  // 上次扫描时修改时间还在窗口内，下次要比对内容
     std::shared_ptr<const frontmatter::Parsed> parsed;
+    std::vector<std::string> bodyRefs;
     std::optional<TypeDef> type;
     std::optional<CollectionConfig> collection;
+    std::string tombstoneHash;  // 墓碑文件的 rev= 后面的哈希；内容不对时为空，但文件仍然占着这个身份
 };
 
 std::string joinRel(std::string_view dir, std::string_view name) {
@@ -133,6 +136,9 @@ CachedFile parseDocument(const ScanContext& ctx, const std::string& rel) {
     } else {
         file.rev = hashContent(bytes);
         *parsed = frontmatter::parseFrontmatter(bytes, rel);
+        if (parsed->split.ok) {
+            file.bodyRefs = documentNumberLinks(std::string_view(bytes).substr(parsed->split.bodyStart));
+        }
     }
     file.parsed = std::move(parsed);
     return file;
@@ -199,6 +205,68 @@ void scanTypes(ScanContext& ctx, const std::filesystem::path& dir) {
     }
 }
 
+// 读墓碑目录：一个墓碑文件对应一个身份键，文件名就是键，内容记着删除时的内容哈希。
+// 前缀保留标记单独一个子目录，只取文件名，不看内容。
+void scanTombstones(ScanContext& ctx) {
+    const std::filesystem::path dir = ctx.root / "tombstones";
+    std::error_code ec;
+    std::filesystem::directory_iterator it(dir, std::filesystem::directory_options::skip_permission_denied, ec);
+    if (!ec) {
+        for (const std::filesystem::directory_entry& entry : it) {
+            std::error_code entryEc;
+            const std::string name = utf8Name(entry.path());
+            if (name.empty() || name.front() == '.' || !hasExtension(entry.path(), ".tomb")) continue;
+            if (entry.is_symlink(entryEc) || entryEc || !entry.is_regular_file(entryEc) || entryEc) continue;
+            const std::string key = tombstoneKeyOfFile(name);
+            if (key.empty()) continue;
+            const std::string rel = joinRel("tombstones", name);
+            const platform::FileStat stat = statOf(entry, entryEc);
+            CachedFile* file = reuse(ctx, rel, stat);
+            if (file == nullptr) {
+                CachedFile fresh;
+                std::error_code readEc;
+                const std::string bytes = readText(ctx, rel, readEc);
+                if (!readEc) {
+                    if (const std::optional<std::string> hash = parseTombstoneContent(bytes)) fresh.tombstoneHash = *hash;
+                }
+                remember(ctx, rel, stat, std::move(fresh));
+                file = &ctx.next[rel];
+            }
+            ctx.collected.tombstones[key] = file->tombstoneHash;
+        }
+    }
+
+    const std::filesystem::path prefixDir = ctx.root / "tombstones" / "prefixes";
+    std::error_code prefixEc;
+    std::filesystem::directory_iterator prefixes(prefixDir, std::filesystem::directory_options::skip_permission_denied,
+                                                 prefixEc);
+    if (!prefixEc) {
+        for (const std::filesystem::directory_entry& entry : prefixes) {
+            std::error_code one;
+            const std::string name = utf8Name(entry.path());
+            if (name.empty() || name.front() == '.' || !hasExtension(entry.path(), ".tomb")) continue;
+            if (entry.is_symlink(one) || one || !entry.is_regular_file(one) || one) continue;
+            const std::string prefix = platform::pathToUtf8(entry.path().stem());
+            if (!isIdPrefix(prefix)) continue;
+            std::string content;
+            bool fromFolder = false;
+            if (std::error_code read = platform::readFile(entry.path(), content); !read) {
+                if (const std::optional<bool> parsed = parsePrefixMarkerContent(content)) fromFolder = *parsed;
+            }
+            ctx.collected.reservedPrefixes[prefix] = fromFolder;
+        }
+    }
+    // 有墓碑的编号前缀也算用过的：原集合整个被删掉时前缀目录里可能没有标记，墓碑本身也能证明它用过。
+    for (const auto& [key, hash] : ctx.collected.tombstones) {
+        (void)hash;
+        const std::size_t hashAt = key.rfind('#');
+        if (hashAt != std::string::npos && isIdPrefix(key.substr(0, hashAt))) {
+            const std::string prefix = key.substr(0, hashAt);
+            if (!ctx.collected.reservedPrefixes.contains(prefix)) ctx.collected.reservedPrefixes[prefix] = true;
+        }
+    }
+}
+
 // 走一遍目录。collection 是当前所在的集合名，空指针表示不在任何集合里。
 void walk(ScanContext& ctx, const std::filesystem::path& dir, const std::string& relDir,
           const std::string* collection) {
@@ -252,6 +320,7 @@ void walk(ScanContext& ctx, const std::filesystem::path& dir, const std::string&
                 scanTypes(ctx, entry.path());
                 continue;
             }
+            if (relDir.empty() && name == "tombstones") continue;  // 墓碑不是文档，扫描前面单独读过
             walk(ctx, entry.path(), joinRel(relDir, name), here);
             continue;
         }
@@ -272,6 +341,7 @@ void walk(ScanContext& ctx, const std::filesystem::path& dir, const std::string&
         doc.collection = *here;
         doc.rev = file->rev;
         doc.parsed = file->parsed;
+        doc.bodyRefs = file->bodyRefs;
         ctx.docs.push_back(std::move(doc));
     }
 }
@@ -292,6 +362,11 @@ std::shared_ptr<const LibraryState> replaceModified(const std::shared_ptr<const 
         const PendingDoc& pending = ctx.docs[index];
         const auto found = previous->skeleton->byPath.find(pending.path);
         if (found == previous->skeleton->byPath.end()) return nullptr;  // 新增的文档
+        // 有墓碑的编号，身份有效与否取决于内容哈希对不对得上：改内容可能把复活变成冲突，不能走快路。
+        const std::string stem(documentStem(pending.path).value_or(std::string_view(pending.path)));
+        if (const std::optional<DocNumber> number = parseDocNumber(stem)) {
+            if (previous->skeleton->tombstones.contains(numberKey(*number))) return nullptr;
+        }
         std::shared_ptr<const DocumentData> doc = buildDocument(*previous->skeleton, pending);
         // 换进原来的位置。比较键只取决于文件名和配置，这里只是核对。
         if (doc->sortKey != previous->docs[found->second]->sortKey) return nullptr;
@@ -343,7 +418,16 @@ std::shared_ptr<const LibraryState> Library::scan(const std::shared_ptr<const Li
     std::unordered_map<std::string, CachedFile> next;
     ScanContext ctx{root_, cache_->files, next, std::filesystem::file_time_type::clock::now(), {}, {}};
 
+    scanTombstones(ctx);
     walk(ctx, root_, std::string(), nullptr);
+
+    // 墓碑变了和配置变了一样，会改变文档的身份和引用解析，必须重建骨架。
+    if (previous &&
+        (previous->skeleton->tombstones != ctx.collected.tombstones ||
+         previous->skeleton->reservedPrefixes != ctx.collected.reservedPrefixes)) {
+        ctx.changed = true;
+        ctx.configChanged = true;
+    }
 
     // 上一轮缓存的文件没有全部出现在这一轮里：有文件被删掉或者挪走了。
     if (ctx.reused != ctx.previous.size()) ctx.changed = true;
@@ -406,12 +490,17 @@ bool Library::applyWritten(const DocumentData& old, std::string_view text,
     }
     const auto found = state->skeleton->byId.find(old.id);
     if (found == state->skeleton->byId.end() || state->docs[found->second]->path != old.path) return false;
+    // 改动会改变文档内容哈希：原来有墓碑的编号可能从“复活”变成“冲突”或反过来，必须整库重扫。
+    if (!old.identity.empty() && state->skeleton->tombstones.contains(old.identity)) return false;
 
     PendingDoc pending;
     pending.path = old.path;
     pending.collection = old.collection;
     pending.rev = hashContent(text);
     pending.parsed = std::move(parsed);
+    if (pending.parsed->split.ok) {
+        pending.bodyRefs = documentNumberLinks(text.substr(pending.parsed->split.bodyStart));
+    }
     std::shared_ptr<const DocumentData> doc = buildDocument(*state->skeleton, pending);
     // 换进原来的位置。比较键只取决于文件名和配置，这次保存都没动它们，这里只是核对。
     if (doc->sortKey != state->docs[found->second]->sortKey) return false;

@@ -115,8 +115,16 @@ inline constexpr std::string_view kDocIdInvalid = "DOC_ID_INVALID";
 inline constexpr std::string_view kDocPrefixMismatch = "DOC_PREFIX_MISMATCH";
 inline constexpr std::string_view kDocIdDuplicate = "DOC_ID_DUPLICATE";
 inline constexpr std::string_view kDocRefNotFound = "DOC_REF_NOT_FOUND";
-// 字段写了 of，引用的编号也存在，但那一篇是别的类型的文档。只是警告。
+// 引用指向的编号有墓碑：文档被引擎删除过，不是写错了号。只是警告。
+inline constexpr std::string_view kDocRefDeleted = "DOC_REF_DELETED";
+// 引用指向的编号同时被两篇以上文档占用，没法唯一确定指向谁。只是警告。
+inline constexpr std::string_view kDocRefAmbiguous = "DOC_REF_AMBIGUOUS";
+// 引用值连编号的形状都不是（比如写了句柄、单词）。只是警告。
+inline constexpr std::string_view kDocRefInvalid = "DOC_REF_INVALID";
+// 字段写了 of（或者没写、默认指向自己的类型），引用的编号也存在，但那一篇是别的类型的文档。只是警告。
 inline constexpr std::string_view kDocRefTypeMismatch = "DOC_REF_TYPE_MISMATCH";
+// 文件名上的编号有墓碑，但文件内容和删除时不一样：像是同名新建的，不接管旧身份，要到应用外改名或显式恢复身份。
+inline constexpr std::string_view kDocIdRetired = "DOC_ID_RETIRED";
 // condition 字段写的是一段合法的条件，可它的对象在全库里对不上：类型或字段不存在、字段不是引用字段、
 // 没做完的那个类型没写 done、依赖成环和重合写在了没有那种声明的关系上。只是警告：改对它多半要到别的类型文件里去，
 // 挡住保存会让这一篇别的字段也改不了。对不上的条件判不了，不说成不满足。

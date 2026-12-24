@@ -8,9 +8,9 @@ export function folderName(path: string): string {
   return slash === -1 ? path : path.slice(slash + 1);
 }
 
-// 一篇文档的子项所在的文件夹：和它同名的文件夹，放在它自己的旁边。
-export function childFolderOf(doc: Pick<DocSummary, 'id' | 'folder'>): string {
-  return doc.folder === '' ? doc.id : doc.folder + '/' + doc.id;
+// 一篇文档的子项所在的文件夹：引擎算好的派生值，没有可用编号时为空。
+export function childFolderOf(doc: Pick<DocSummary, 'childFolder'>): string {
+  return doc.childFolder;
 }
 
 // 一个文件夹连同它的子文件夹里一共有多少篇文档。
@@ -31,17 +31,8 @@ export function findFolder(folders: FolderInfo[], path: string): FolderInfo | un
   return findFolder(found.children, rest);
 }
 
-// 判“像不像这个集合的编号”要用到的三样：前缀、序号的位数、编号带不带文件夹。
+// 判新文件夹名字要用到的配置项：编号带不带文件夹的集合，文件夹名会进编号，只能用大写字母和数字。
 export type Numbering = Pick<Collection, 'idPrefix' | 'idWidth' | 'idFormat'>;
-
-// 名字像不像这个集合里一篇文档的编号。编号带文件夹的集合，前缀后面可以再接几级文件夹；
-// 两种都是最后一段至少 idWidth 位数字。引擎判“缺上级”用的是同一条规则。
-export function isNumberedFolder(name: string, numbering: Numbering): boolean {
-  const { idPrefix, idWidth } = numbering;
-  if (idPrefix === '' || !name.startsWith(idPrefix + '-')) return false;
-  const folders = numbering.idFormat.includes('folder') ? '(?:[A-Z0-9]+-)*' : '';
-  return new RegExp(`^${folders}\\d{${idWidth},}$`).test(name.slice(idPrefix.length + 1));
-}
 
 // 树里新建文件夹时名字行不行，不行是哪一种。编号带文件夹的集合，文件夹名要进编号，只能用大写字母和数字；
 // 别的集合只挡明显不行的，细的（可移植性、设备名、重名）由引擎在建的时候报。
@@ -85,7 +76,8 @@ export interface TreeRow {
 }
 
 function claimedFolder(folder: FolderInfo, doc: DocSummary): FolderInfo | undefined {
-  return folder.children.find((child) => folderName(child.path) === doc.id);
+  if (!doc.canHaveChildren || doc.childFolder === '') return undefined;
+  return folder.children.find((child) => child.path === doc.childFolder);
 }
 
 // 逐层取数时的模型。levels 是已经取回来的各个文件夹里的文档，'' 是集合根；open 是展开着的文件夹；

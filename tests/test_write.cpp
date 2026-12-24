@@ -171,7 +171,7 @@ TEST_CASE("create takes the body it is given instead of the type's template") {
     CHECK(library.create("tasks", "", {{"title", text("好的")}}).data->id == "T-0003");
 }
 
-TEST_CASE("the next number is the largest existing one plus one") {
+TEST_CASE("the next number is the largest existing one plus one, and deleted numbers stay retired") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);
     dir.write("tasks/T-0007.md", test::task("T-0007"));
@@ -182,10 +182,10 @@ TEST_CASE("the next number is the largest existing one plus one") {
     // 序号按数值比较，不按字符串：T-9999 之后是 T-10000。
     dir.write("tasks/T-9999.md", test::task("T-9999"));
     CHECK(library.create("tasks", "", {{"title", text("再一个")}}).data->id == "T-10000");
-    // 删掉序号最大的那篇，编号会被复用，这是已接受的行为。
+    // 删掉序号最大的那篇：墓碑记着这个号，下一号继续往后走，不复用。
     const std::string rev = library.document("T-10000", true)->rev;
     library.remove("T-10000", rev);
-    CHECK(library.create("tasks", "", {{"title", text("又一篇")}}).data->id == "T-10000");
+    CHECK(library.create("tasks", "", {{"title", text("又一篇")}}).data->id == "T-10001");
 }
 
 TEST_CASE("a document with an uppercase extension still occupies its number") {
@@ -290,16 +290,16 @@ TEST_CASE("a folder named after a document number keeps that number occupied") {
     dir.write("tasks/T-0003/T-0002.md", test::task("T-0002"));
     CHECK(library.create("tasks", "", {{"title", text("新的")}}).data->id == "T-0004");
 
-    // 空文件夹不算：子项也删掉之后，文件夹树里没有它，编号回到“已有文档的最大号加一”。
+    // 删除过的号由墓碑占着，空文件夹放不放开都一样：地板是发出过的最大号 T-0004。
     dir.remove("tasks/T-0003/T-0002.md");
     dir.write("tasks/T-0003/.keep", "");
     library.remove("T-0004", library.document("T-0004", true)->rev);
-    CHECK(library.create("tasks", "", {{"title", text("再一个")}}).data->id == "T-0002");
+    CHECK(library.create("tasks", "", {{"title", text("再一个")}}).data->id == "T-0005");
 
-    // 别的前缀的文件夹不占号。
-    dir.write("tasks/M-0009/T-0005.md", test::task("T-0005"));
+    // 别的前缀的文件夹不占号；T-0005 删掉之后墓碑也一样不让它回来。
+    dir.write("tasks/M-0009/T-0006.md", test::task("T-0006"));
     library.remove("T-0005", library.document("T-0005", true)->rev);
-    CHECK(library.create("tasks", "", {{"title", text("又一个")}}).data->id == "T-0003");
+    CHECK(library.create("tasks", "", {{"title", text("又一个")}}).data->id == "T-0007");
 }
 
 TEST_CASE("numbers are given under the prefix the folder adds") {

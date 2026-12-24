@@ -198,5 +198,5 @@ export function facetCount(facets: Facets | null, field: string, value: string |
 
 // 可拖判据：只读、结构或字段有错、路径型 id 都不能拖。
 export function canDrag(doc: DocSummary): boolean {
-  return doc.editability === 'editable' && !doc.hasErrors && !doc.id.startsWith('~');
+  return doc.editability === 'editable' && !doc.hasErrors && doc.canHaveChildren;
 }

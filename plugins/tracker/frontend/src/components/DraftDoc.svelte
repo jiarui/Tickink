@@ -9,7 +9,6 @@
   import DocMain from './DocMain.svelte';
   import DocProperties from './DocProperties.svelte';
   import { setActiveFlush } from '../lib/save/active';
-  import { draftId } from '../lib/router/route';
   import { setNavigationGuard } from '../lib/router/router.svelte';
   import {
     draftChanged,
@@ -119,7 +118,7 @@
     const loaded = types.find((item) => item.name === typeName) ?? null;
     type = loaded;
     if (loading) return;
-    if (doc?.id === draftId && draftOpenFor === collection) return;
+    if (doc !== null && draftOpenFor === collection) return;
     openDraft(loaded, collection);
   });
 
