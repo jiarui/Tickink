@@ -78,6 +78,8 @@ nlohmann::json toJson(const TraceGroup& group) {
         {"verdictDistribution", toJson(group.verdictDistribution)},
         {"missing", group.missing},
     };
+    // 只在有效的 trace: derive 下游字段组上有：合格持有方篇数；没有这一项就不下覆盖判断。
+    if (group.qualified) out["qualified"] = *group.qualified;
     // 只在环上时才带：没有这一项就是不在环上。
     if (group.cycle) out["cycle"] = toJson(*group.cycle);
     // 只在字段声明了 independent 时才带：没有这一项就是不判。
@@ -145,6 +147,7 @@ nlohmann::json toJson(const RelationTrace& trace) {
         nlohmann::json out = {{"id", group.id}, {"total", group.total}, {"holders", group.holders}};
         // 只在要了分布时才有。
         if (group.distribution) out["distribution"] = toJson(group.distribution);
+        if (group.qualified) out["qualified"] = *group.qualified;
         groups.push_back(std::move(out));
     }
     nlohmann::json missing = nlohmann::json::array();
@@ -157,6 +160,7 @@ nlohmann::json toJson(const RelationTrace& trace) {
         {"groups", std::move(groups)},
         {"unset", trace.unset},
         {"uncovered", trace.uncovered},
+        {"uncoveredValid", trace.uncoveredValid},
         {"missing", std::move(missing)},
         {"cycles", std::move(cycles)},
     };
@@ -237,6 +241,21 @@ nlohmann::json toJson(const TypeDef& type, std::string_view lang) {
         if (field.passed) entry["passed"] = *field.passed;
         if (field.independent) {
             entry["independent"] = nlohmann::json{{"by", field.independent->by}, {"from", field.independent->from}};
+        }
+        if (field.evidence) {
+            const Evidence& rule = *field.evidence;
+            if (!rule.valid) {
+                entry["evidenceInvalid"] = true;
+            } else if (rule.mode == EvidenceMode::Any) {
+                entry["evidence"] = "any";
+            } else if (rule.mode == EvidenceMode::Settled) {
+                entry["evidence"] = "settled";
+            } else {
+                nlohmann::json explicitRule = nlohmann::json::object();
+                if (rule.lifecycle) explicitRule["lifecycle"] = *rule.lifecycle;
+                if (rule.verdict) explicitRule["verdict"] = *rule.verdict;
+                entry["evidence"] = std::move(explicitRule);
+            }
         }
         fields.push_back(std::move(entry));
     }

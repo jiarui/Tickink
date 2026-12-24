@@ -52,6 +52,11 @@ export interface FieldDef {
   // ref / refs 上：持有方的 by 字段和被指向方的 from 字段不该有一样的值（评审人不该是作者）。
   // 引擎分不出两个人是不是同一个人，只在追溯里数重合的篇数，提醒人来看。
   independent?: { by: string; from: string };
+  // ref / refs 且 trace: derive 上：一条入边能充当支撑的条件。没写就是 any；settled 看持有方角色的
+  // done/passed；显式写法列出 lifecycle / verdict 的取值。只影响覆盖判断。
+  evidence?: 'any' | 'settled' | { lifecycle?: string[]; verdict?: string[] };
+  // evidence 声明写错了：关系判断整体无效（不回落 any），界面和条件都不下覆盖判断。
+  evidenceInvalid?: boolean;
 }
 
 export interface TypeDef {
@@ -207,6 +212,9 @@ export interface TraceGroup {
   total: number;
   // 其中不作废的篇数：作废的文档照实列在组里，但不参与任何判断。
   nonDropped: number;
+  // 只在有效的 trace: derive 下游字段组上有：这一组里合格的持有方篇数（按字段上的 evidence 规则筛）。
+  // 没有这一项就不下覆盖判断；不合格的持有方照实列在组里，但不算覆盖。
+  qualified?: number;
   // 第一页。
   items: TraceRow[];
   // 生命周期字段的分布，按整组算、含作废的文档：取值按声明顺序，没出现的也在。类型没有生命周期字段时是 null。
@@ -255,15 +263,20 @@ export interface RelationTrace {
   groups: {
     id: string;
     total: number;
-    // 持有方的编号，按编号排。
+    // 持有方的编号，按编号排：原始关联，不作废的和作废的都在。
     holders: string[];
+    // 关系有有效的 trace: derive 且 evidence 不是 any 时才有：这一组里合格的持有方编号，按编号排。
+    qualified?: string[];
     // 只在带了 by 时有：持有方按那个枚举字段的分布。
     distribution?: FieldFacet;
   }[];
   // 字段没设置的文档，按编号排。
   unset: string[];
-  // 被指向的类型里没有任何文档指向的，按编号排。文件夹里的层级不下判断，是空的。
+  // 被指向的类型里没有任何合格持有方指向的，按编号排。文件夹里的层级不下判断，是空的。
   uncovered: string[];
+  // 覆盖判断是否有效：trace: derive 且 evidence 声明有效才下；写错时 false，不把清单当“已覆盖”。
+  // 旧引擎不带这一项，当作有效。
+  uncoveredValid?: boolean;
   // 指向不存在编号的引用。
   missing: { id: string; ref: string }[];
   // 只在 depends 关系、带了 cycles=1 时有。

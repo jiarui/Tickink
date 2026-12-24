@@ -159,24 +159,28 @@ describe('dropped', () => {
 });
 
 describe('uncovered', () => {
-  it('is an empty downstream of a derive relation', () => {
-    expect(isUncovered(group({ field: 'requirement' }), implements_)).toBe(true);
+  it('reads the engine qualified count: no qualified holder in a derive downstream', () => {
+    expect(isUncovered(group({ field: 'requirement', qualified: 0 }), implements_)).toBe(true);
+    // 有关系的草稿、不通过的评审列在组里，但合格数是 0，仍然未覆盖。
+    expect(isUncovered(group({ field: 'requirement', total: 2, nonDropped: 2, qualified: 0 }), implements_)).toBe(true);
   });
 
-  it('is not judged for any other relation, or for a group that has documents', () => {
-    // 有任务的就不是未覆盖。
-    expect(isUncovered(group({ field: 'requirement', total: 1 }), implements_)).toBe(false);
+  it('is not judged for any other relation, or when a qualified holder exists', () => {
+    expect(isUncovered(group({ field: 'requirement', total: 1, nonDropped: 1, qualified: 1 }), implements_)).toBe(false);
+    // 旧引擎或者 evidence 声明写错时没有 qualified：不下判断。
+    expect(isUncovered(group({ field: 'requirement', total: 0, nonDropped: 0 }), implements_)).toBe(false);
+    expect(isUncovered(group({ field: 'requirement', qualified: 0 }), { ...implements_, evidenceInvalid: true })).toBe(false);
     // 没有声明成 derive 的关系：空的下游只是空的。
-    expect(isUncovered(group(), field('project', { type: 'ref' }))).toBe(false);
+    expect(isUncovered(group({ field: 'requirement', qualified: 0 }), field('project', { type: 'ref' }))).toBe(false);
     // 上游为空不是未覆盖。
-    expect(isUncovered(group({ side: 'upstream', field: 'requirement' }), implements_)).toBe(false);
+    expect(isUncovered(group({ side: 'upstream', field: 'requirement', qualified: 0 }), implements_)).toBe(false);
     // 子项和文件夹里的上级没有字段。
-    expect(isUncovered(group({ kind: 'children', field: '' }), null)).toBe(false);
+    expect(isUncovered(group({ kind: 'children', field: '', qualified: 0 }), null)).toBe(false);
   });
 
   it('still counts as uncovered when only withdrawn documents point at it', () => {
-    // 引擎送的组里作废的照实列着（total 是 2），但没有不作废的指向它（active 是 0）。
-    expect(isUncovered(group({ field: 'requirement', total: 2, nonDropped: 0 }), implements_)).toBe(true);
+    // 引擎送的组里作废的照实列着（total 是 2），但没有不作废的、也没有合格的指向它。
+    expect(isUncovered(group({ field: 'requirement', total: 2, nonDropped: 0, qualified: 0 }), implements_)).toBe(true);
   });
 });
 

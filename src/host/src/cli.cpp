@@ -557,7 +557,7 @@ int runExport(const std::vector<std::string>& args) {
             ids.push_back(group.id);
             ids.insert(ids.end(), group.holders.begin(), group.holders.end());
         }
-        ids.insert(ids.end(), trace.uncovered.begin(), trace.uncovered.end());
+        if (trace.uncoveredValid) ids.insert(ids.end(), trace.uncovered.begin(), trace.uncovered.end());
         ids.insert(ids.end(), trace.unset.begin(), trace.unset.end());
         for (const RelationTrace::Missing& missing : trace.missing) ids.push_back(missing.id);
         std::map<std::string, TraceRow> looked;
@@ -586,8 +586,10 @@ int runExport(const std::vector<std::string>& args) {
                 rows.push_back({"link", group.id, title(group.id), holder, state(holder), verdict(holder)});
             }
         }
-        for (const std::string& id : trace.uncovered) {
-            rows.push_back({"uncovered", id, title(id), std::string(), std::string(), verdict(id)});
+        if (trace.uncoveredValid) {
+            for (const std::string& id : trace.uncovered) {
+                rows.push_back({"uncovered", id, title(id), std::string(), std::string(), verdict(id)});
+            }
         }
         for (const std::string& id : trace.unset) {
             rows.push_back({"unset", id, title(id), std::string(), state(id), verdict(id)});

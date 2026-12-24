@@ -91,6 +91,7 @@ export const zhCN = {
     rangeTo: (field: string, to: string) => `${field}：不晚于 ${to}`,
     // 按判断的条件：没有任何文档沿这条关系指向它（需求没有被任务落实）。
     uncoveredBy: (holder: string, field: string) => `没有被${holder}的“${field}”指向`,
+    unreferencedBy: (holder: string, field: string) => `没有被任何${holder}的“${field}”指向`,
   },
   doc: {
     saved: '已保存',
@@ -174,6 +175,7 @@ export const zhCN = {
           unpassed: '没通过',
           uncovered: '未覆盖',
           unset: '未设置',
+          unreferenced: '未被指向',
           overlap: '重合',
           cycle: '依赖成环',
         },
@@ -282,6 +284,8 @@ export const zhCN = {
     legend: '图例',
     noValue: '没有值',
     outOfTable: '取值表之外',
+    // 格子里的边存在，但持有方没达到关系字段声明的 evidence 条件。
+    unqualified: '未达证据条件',
     // 格子和列头悬停时的说明。
     cell: (id: string, title: string, state: string) => (state === '' ? `${id} ${title}` : `${id} ${title} · ${state}`),
   },
@@ -409,6 +413,8 @@ export const zhCN = {
       `字段 ${p.field ?? ''} 的 trace 不可用：它只能写在 ref 和 refs 字段上，取值只能是 derive、depends、related 或 affects。只影响追溯里的判断。`,
     TYPE_FIELD_INDEPENDENT_INVALID: (p) =>
       `字段 ${p.field ?? ''} 的 independent 不可用（${p.independent ?? ''}）：它只能写在 ref 和 refs 字段上，形如 {by: <字段>, from: <字段>}，两个都得是本类型和被指向类型里的字符串或字符串列表字段。只影响追溯里的提醒。`,
+    TYPE_FIELD_EVIDENCE_INVALID: (p) =>
+      `字段 ${p.field ?? ''} 的 evidence 不可用${p.value !== undefined ? `（${p.value}）` : ''}：它只能写在 trace: derive 的 ref 和 refs 字段上，取值是 any、settled，或者列出 lifecycle / verdict 字段的取值（不能列作废取值）。写错的声明不下覆盖判断，不会退成 any。`,
     TYPE_ENUM_DONE_INVALID: (p) =>
       `字段 ${p.field ?? ''} 的 done 不可用${p.value !== undefined ? `（${p.value}）` : ''}：它只能是这个枚举字段的取值组成的列表，并且只写在角色为 lifecycle 的字段上。只影响追溯里的判断。`,
     TYPE_ENUM_DROPPED_INVALID: (p) =>
@@ -488,6 +494,10 @@ export const zhCN = {
           return `${head}类型 ${p.object ?? ''} 没有声明结论字段，或者它的 passed 没写，判不了没通过。${tail}`;
         case 'dropped':
           return `${head}类型 ${p.object ?? ''} 的生命周期字段没有写 dropped，没通过的记录没有作废出口。${tail}`;
+        case 'derive':
+          return `${head}未覆盖只能沿 trace: derive 的关系判。${tail}`;
+        case 'evidence':
+          return `${head}这条关系的 evidence 声明写错了，覆盖判断无效。${tail}`;
         case 'depends':
           return `${head}依赖成环只能写在 trace: depends 的关系上。${tail}`;
         case 'independent':

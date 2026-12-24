@@ -530,3 +530,64 @@ describe('a matrix over a relation on a type with a condition field', () => {
     ]);
   });
 });
+
+describe('a relation whose edges need qualified holders', () => {
+  const trace = (qualified: string[] | undefined, uncoveredValid = true): RelationTrace => {
+    const group: RelationTrace['groups'][number] = { id: 'REQ-0001', total: 1, holders: ['T-0001'] };
+    if (qualified !== undefined) group.qualified = qualified;
+    return {
+      relation: { type: 'task', field: 'requirement', list: false, targetTypes: ['requirement'], trace: 'derive' },
+      groups: [group],
+      unset: [],
+      uncovered: uncoveredValid ? ['REQ-0001'] : [],
+      uncoveredValid,
+      missing: [],
+      cycles: [],
+    };
+  };
+  const link = linkOf(view('task', 'requirement', 'task'), requirement, types) as MatrixLink;
+
+  it('marks unqualified holders in cells and remembers the qualified set', () => {
+    const model = buildMatrix(
+      [doc('REQ-0001', 'requirement')],
+      link,
+      [indexRelation(trace([]))],
+      collections,
+    );
+    expect(model.covered).toBe(true);
+    expect(model.unqualified).toBe(true);
+    expect(model.qualified?.size).toBe(0);
+    expect(model.uncovered).toEqual(['REQ-0001']);
+    expect(model.rows[0]?.uncovered).toBe(true);
+
+    const qualified = buildMatrix(
+      [doc('REQ-0001', 'requirement')],
+      link,
+      [indexRelation(trace(['T-0001']))],
+      collections,
+    );
+    expect(qualified.unqualified).toBe(false);
+    expect(qualified.qualified?.has('T-0001')).toBe(true);
+    const any = buildMatrix(
+      [doc('REQ-0001', 'requirement')],
+      link,
+      [indexRelation(trace(undefined))],
+      collections,
+    );
+    expect(any.qualified).toBeNull();
+    expect(any.unqualified).toBe(false);
+  });
+
+  it('hides the coverage judgment when the evidence declaration is invalid', () => {
+    const model = buildMatrix(
+      [doc('REQ-0001', 'requirement')],
+      link,
+      [indexRelation(trace(undefined, false))],
+      collections,
+    );
+    expect(model.derive).toBe(true);
+    expect(model.covered).toBe(false);
+    expect(model.uncovered).toEqual([]);
+    expect(model.rows[0]?.uncovered).toBe(false);
+  });
+});

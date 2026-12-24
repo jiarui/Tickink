@@ -86,6 +86,7 @@ const uncovered = (): TraceGroup =>
   group('down:task:requirement', 'downstream', [], {
     field: 'requirement',
     inbound: [{ collection: 'tasks', type: 'task', field: 'requirement' }],
+    qualified: 0,
   });
 
 // 引擎给的组的两种样子：全的（带第一页的行）和组头（没有行）。

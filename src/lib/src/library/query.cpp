@@ -62,11 +62,12 @@ void validateQuery(const Query& query, const TypeDef& type) {
     }
     for (const Condition& condition : query.conditions) {
         // 按判断的条件写的不是本集合的列，是“类型.字段”的关系：由 judge 按全库的类型校验。
-        if (condition.op == Condition::Op::Uncovered) continue;
+        if (condition.op == Condition::Op::Uncovered || condition.op == Condition::Op::Unreferenced) continue;
         const Column column = columnOf(condition.field, type);
         bool ok = true;
         switch (condition.op) {
-            case Condition::Op::Uncovered: break;  // 上面已经放过，这里到不了
+            case Condition::Op::Uncovered:  // 上面已经放过，这里到不了
+            case Condition::Op::Unreferenced: break;
             case Condition::Op::Unset: ok = true; break;
             case Condition::Op::Other: ok = isEnum(column); break;
             // strings 既是列表又认 in：筛选片上多选时，命中其中任意一个就算。
@@ -128,7 +129,8 @@ bool conditionHolds(const DocumentData& doc, const TypeDef& type, const Column& 
                 }
                 return false;
             case Condition::Op::Range: return false;
-            case Condition::Op::Uncovered: return false;
+            case Condition::Op::Uncovered:
+            case Condition::Op::Unreferenced: return false;
         }
     }
 
@@ -145,7 +147,8 @@ bool conditionHolds(const DocumentData& doc, const TypeDef& type, const Column& 
                 return column.kind == Column::Kind::Folder && text.empty();
             case Condition::Op::Other:
             case Condition::Op::Contains:
-            case Condition::Op::Uncovered: return false;
+            case Condition::Op::Uncovered:
+            case Condition::Op::Unreferenced: return false;
         }
     }
 
@@ -219,7 +222,8 @@ bool conditionHolds(const DocumentData& doc, const TypeDef& type, const Column& 
         case Condition::Op::Unset:
         case Condition::Op::Other:
         // 按判断的条件不在这里判：matches 把它交给 judge 算好的编号集合，走不到这个函数。
-        case Condition::Op::Uncovered: return false;
+        case Condition::Op::Uncovered:
+        case Condition::Op::Unreferenced: return false;
     }
     return false;
 }
@@ -236,25 +240,41 @@ struct Judged {
 std::vector<Judged> judge(std::shared_ptr<const LibraryState> state, const CollectionDef& collection, const Query& query) {
     std::vector<Judged> out;
     for (const Condition& condition : query.conditions) {
-        if (condition.op != Condition::Op::Uncovered) continue;
+        if (condition.op != Condition::Op::Uncovered && condition.op != Condition::Op::Unreferenced) continue;
+        const bool covered = condition.op == Condition::Op::Uncovered;
+        const std::string name = covered ? "uncovered" : "unreferenced";
         const std::size_t dot = condition.field.find('.');
         if (dot == std::string::npos || dot == 0 || dot + 1 == condition.field.size()) {
-            throwError(errors::kBadRequest, "an uncovered condition is written as uncovered.<type>.<field>",
+            throwError(errors::kBadRequest,
+                       "a " + name + " condition is written as " + name + ".<type>.<field>",
                        {{"condition", condition.field}});
         }
         const std::string typeName = condition.field.substr(0, dot);
         const std::string fieldName = condition.field.substr(dot + 1);
         const TypeDef* holder = state->skeleton->type(typeName);
         if (holder == nullptr) {
-            throwError(errors::kBadRequest, "unknown type '" + typeName + "' in condition 'uncovered." + condition.field + "'",
+            throwError(errors::kBadRequest,
+                       "unknown type '" + typeName + "' in condition '" + name + "." + condition.field + "'",
                        {{"condition", condition.field}, {"type", typeName}});
         }
         const FieldDef* field = holder->field(fieldName);
         if (field == nullptr || (field->type != FieldType::Ref && field->type != FieldType::Refs)) {
             throwError(errors::kBadRequest,
-                       "'" + fieldName + "' is not a reference field of type '" + typeName + "' in condition 'uncovered." +
-                           condition.field + "'",
+                       "'" + fieldName + "' is not a reference field of type '" + typeName + "' in condition '" +
+                           name + "." + condition.field + "'",
                        {{"condition", condition.field}, {"type", typeName}, {"field", fieldName}});
+        }
+        if (covered) {
+            if (field->trace != Trace::Derive) {
+                throwError(errors::kBadRequest,
+                           "'" + condition.field + "' is not a trace: derive relation; uncovered only judges derive",
+                           {{"condition", condition.field}, {"type", typeName}, {"field", fieldName}});
+            }
+            if (field->evidence && !field->evidence->valid) {
+                throwError(errors::kBadRequest,
+                           "'" + condition.field + "' has an invalid evidence declaration; the coverage is unjudged",
+                           {{"condition", condition.field}, {"type", typeName}, {"field", fieldName}});
+            }
         }
         // 只有被这条关系指向的那一头筛得出“没有被指向”：别的集合里的文档压根不在它的范围里。
         const std::vector<std::string> targets =
@@ -267,7 +287,10 @@ std::vector<Judged> judge(std::shared_ptr<const LibraryState> state, const Colle
         }
         Judged judged;
         judged.relation = condition.field;
-        for (const std::string& id : TraceService(state).uncovered(typeName, fieldName)) judged.ids.insert(id);
+        const std::vector<std::string> ids =
+            covered ? TraceService(state).uncovered(typeName, fieldName)
+                    : TraceService(state).unreferenced(typeName, fieldName);
+        for (const std::string& id : ids) judged.ids.insert(id);
         out.push_back(std::move(judged));
     }
     return out;
@@ -283,7 +306,7 @@ bool matches(const DocumentData& doc, const TypeDef& type, const Query& query, s
     if (!query.folder.empty() && doc.folder != query.folder) return false;
     if (skip != "tags" && !containsAll(doc.tags, query.tags)) return false;
     for (const Condition& condition : query.conditions) {
-        if (condition.op == Condition::Op::Uncovered) continue;
+        if (condition.op == Condition::Op::Uncovered || condition.op == Condition::Op::Unreferenced) continue;
         if (condition.field == skip) continue;
         if (!conditionHolds(doc, type, columnOf(condition.field, type), condition)) return false;
     }

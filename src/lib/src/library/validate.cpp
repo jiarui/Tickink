@@ -120,6 +120,12 @@ std::string conditionDetail(std::string_view reason, const JudgmentTarget& targe
     if (reason == "dropped") {
         return "condition judges unpassed on a type whose lifecycle field declares no dropped: " + target.type;
     }
+    if (reason == "derive") {
+        return "condition judges uncovered on a relation that is not trace: derive: " + object;
+    }
+    if (reason == "evidence") {
+        return "condition judges uncovered on a relation whose evidence declaration is invalid: " + object;
+    }
     if (reason == "depends") return "condition judges a cycle on a relation that is not trace: depends: " + object;
     return "condition judges overlap on a relation without independent: " + object;
 }

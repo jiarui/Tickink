@@ -660,6 +660,84 @@ TEST_CASE("'independent' names the two fields whose values should not overlap, a
     CHECK(reported == 3);
 }
 
+TEST_CASE("'evidence' declares which holders count as support, and a bad declaration only warns and suppresses") {
+    const auto load = [](const std::string& fields) {
+        return loadType("x", "fields:\n" + fields, "types/x.yaml");
+    };
+    // 形状对、写在 derive 引用字段上的三种写法。
+    const TypeDef settled = load(
+        "  t: { type: string }\n"
+        "  f: { type: refs, trace: derive, evidence: settled }\n");
+    REQUIRE(settled.valid());
+    REQUIRE(settled.fields[1].evidence.has_value());
+    CHECK(settled.fields[1].evidence->valid);
+    CHECK(settled.fields[1].evidence->mode == EvidenceMode::Settled);
+    const TypeDef any = load("  f: { type: ref, trace: derive, evidence: any }\n");
+    REQUIRE(any.valid());
+    CHECK(any.fields[0].evidence->mode == EvidenceMode::Any);
+    const TypeDef explicitRule = load(
+        "  f: { type: refs, trace: derive, evidence: { lifecycle: [approved], verdict: [pass] } }\n");
+    REQUIRE(explicitRule.valid());
+    REQUIRE(explicitRule.fields[0].evidence->lifecycle.has_value());
+    CHECK(*explicitRule.fields[0].evidence->lifecycle == std::vector<std::string>{"approved"});
+    CHECK(*explicitRule.fields[0].evidence->verdict == std::vector<std::string>{"pass"});
+
+    // 写错位置的、取值不认识的、形状不对的：只是警告，类型照常可用，但声明标成无效（绝不退回 any）。
+    for (const char* definition :
+         {"  f: { type: ref, evidence: settled }\n",
+          "  f: { type: ref, trace: depends, evidence: settled }\n",
+          "  f: { type: string, trace: derive, evidence: settled }\n",
+          "  f: { type: ref, trace: derive, evidence: sometimes }\n",
+          "  f: { type: ref, trace: derive, evidence: { other: [a] } }\n",
+          "  f: { type: ref, trace: derive, evidence: { lifecycle: [] } }\n",
+          "  f: { type: ref, trace: derive, evidence: [settled] }\n"}) {
+        INFO(definition);
+        const TypeDef bad = load(definition);
+        REQUIRE(bad.valid());
+        REQUIRE(find(bad.issues, issue_code::kTypeFieldEvidenceInvalid) != nullptr);
+        REQUIRE(bad.fields[0].evidence.has_value());
+        CHECK_FALSE(bad.fields[0].evidence->valid);
+    }
+
+    // 显式列出的取值要等角色定下来才核对：不存在、写在不对的角色上、列了作废取值，整份声明无效。
+    test::TempDir dir;
+    dir.write("types/rec.yaml",
+              "fields:\n"                                                                          // 1
+              "  title: { type: string, required: true }\n"                                        // 2
+              "  state: { type: enum, role: lifecycle, values: [active, retired], dropped: [retired] }\n"  // 3
+              "  result: { type: enum, role: verdict, values: [pass, fail], passed: [pass] }\n"     // 4
+              "  ok: { type: ref, of: rec, trace: derive, evidence: { lifecycle: [active], verdict: [pass] } }\n"  // 5
+              "  bad_life: { type: ref, of: rec, trace: derive, evidence: { lifecycle: [draft] } }\n"  // 6
+              "  dropped: { type: ref, of: rec, trace: derive, evidence: { lifecycle: [retired] } }\n"  // 7
+              "  bad_verdict: { type: ref, of: rec, trace: derive, evidence: { verdict: [maybe] } }\n"  // 8
+              "  no_verdict: { type: ref, of: rec, trace: derive, evidence: { verdict: [nope] } }\n");   // 9
+    dir.write("types/plain.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  items: { type: refs, of: plain, trace: derive, evidence: { lifecycle: [active] } }\n");
+    Library library(dir.path);
+    const std::optional<TypeDef> rec = library.type("rec", true);
+    REQUIRE(rec.has_value());
+    REQUIRE(rec->valid());
+    CHECK(rec->field("ok")->evidence.has_value());
+    CHECK(rec->field("ok")->evidence->valid);
+    for (const char* name : {"bad_life", "dropped", "bad_verdict", "no_verdict"}) {
+        INFO(name);
+        REQUIRE(rec->field(name)->evidence.has_value());
+        CHECK_FALSE(rec->field(name)->evidence->valid);
+        bool found = false;
+        for (const Issue& issue : rec->issues) {
+            if (issue.code == issue_code::kTypeFieldEvidenceInvalid) found = true;
+        }
+        CHECK(found);
+    }
+    const std::optional<TypeDef> plain = library.type("plain", true);
+    REQUIRE(plain.has_value());
+    REQUIRE(plain->valid());
+    CHECK_FALSE(plain->field("items")->evidence->valid);
+    CHECK(find(plain->issues, issue_code::kTypeFieldEvidenceInvalid) != nullptr);
+}
+
 TEST_CASE("attachment directories are validated") {
     const auto attachments = [](const std::string& path) {
         return loadType("x", "attachments: " + path + "\nfields: {}\n", "types/x.yaml");
@@ -729,6 +807,8 @@ TEST_CASE("values are checked against field types") {
     CHECK(parseFieldType("condition") == std::optional<FieldType>(FieldType::Condition));
     CHECK(judgmentName(Judgment::Overlap) == "overlap");
     CHECK(parseJudgment("cycle") == std::optional<Judgment>(Judgment::Cycle));
+    CHECK(parseJudgment("unreferenced") == std::optional<Judgment>(Judgment::Unreferenced));
+    CHECK(judgmentName(Judgment::Unreferenced) == "unreferenced");
     CHECK(parseJudgment("Undone") == std::nullopt);
     CHECK(parseJudgment("blocks") == std::nullopt);
     const FieldDef condition = field("{ type: condition }").fields[0];
@@ -737,7 +817,8 @@ TEST_CASE("values are checked against field types") {
                               condition);
     };
     for (const std::string_view good :
-         {"undone task", "uncovered hlr.source", "unset a.b_c", "overlap review.target", "cycle task.depends"}) {
+         {"undone task", "uncovered hlr.source", "unset a.b_c", "unreferenced hlr.source", "overlap review.target",
+          "cycle task.depends"}) {
         INFO(good);
         CHECK(fits(good));
     }
@@ -761,6 +842,11 @@ TEST_CASE("values are checked against field types") {
     CHECK(target->kind == Judgment::Uncovered);
     CHECK(target->type == "test_result");
     CHECK(target->field == "load");
+    const std::optional<JudgmentTarget> raw = parseJudgmentTarget("unreferenced task.depends");
+    REQUIRE(raw.has_value());
+    CHECK(raw->kind == Judgment::Unreferenced);
+    CHECK(raw->type == "task");
+    CHECK(raw->field == "depends");
     const std::optional<JudgmentTarget> plain = parseJudgmentTarget("undone plan");
     REQUIRE(plain.has_value());
     CHECK(plain->kind == Judgment::Undone);

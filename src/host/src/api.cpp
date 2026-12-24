@@ -115,6 +115,17 @@ Query parseQuery(const httplib::Request& req) {
             condition.values.push_back(value);
             query.conditions.push_back(std::move(condition));
         };
+        // 按判断的关系条件：值不看，写 1 就行；同一条关系写两次只算一个条件。
+        const auto addJudgedCondition = [&](Condition::Op op, std::string_view relation) {
+            const bool seen = std::any_of(query.conditions.begin(), query.conditions.end(), [&](const Condition& existing) {
+                return existing.op == op && existing.field == relation;
+            });
+            if (seen) return;
+            Condition condition;
+            condition.op = op;
+            condition.field = std::string(relation);
+            query.conditions.push_back(std::move(condition));
+        };
 
         if (key == "tag") {
             query.tags.push_back(value);
@@ -138,16 +149,9 @@ Query parseQuery(const httplib::Request& req) {
         } else if (auto toField = fieldAfter(key, "to."); !toField.empty()) {
             rangeFor(query.conditions, toField).to = value;
         } else if (auto relation = fieldAfter(key, "uncovered."); !relation.empty()) {
-            // 值不看，写 1 就行。同一条关系写两次只算一个条件。
-            const bool seen = std::any_of(query.conditions.begin(), query.conditions.end(), [&](const Condition& existing) {
-                return existing.op == Condition::Op::Uncovered && existing.field == relation;
-            });
-            if (!seen) {
-                Condition condition;
-                condition.op = Condition::Op::Uncovered;
-                condition.field = std::string(relation);
-                query.conditions.push_back(std::move(condition));
-            }
+            addJudgedCondition(Condition::Op::Uncovered, relation);
+        } else if (auto unrefRelation = fieldAfter(key, "unreferenced."); !unrefRelation.empty()) {
+            addJudgedCondition(Condition::Op::Unreferenced, unrefRelation);
         }
     }
 

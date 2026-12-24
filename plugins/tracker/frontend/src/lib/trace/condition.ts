@@ -5,9 +5,17 @@ import type { FieldDef, TypeDef } from '../api/types';
 import type { Messages } from '../i18n/messages/zh-CN';
 import { lifecycleFieldOf, verdictFieldOf } from './judgments';
 
-export type JudgmentKind = 'undone' | 'unpassed' | 'uncovered' | 'unset' | 'overlap' | 'cycle';
+export type JudgmentKind = 'undone' | 'unpassed' | 'uncovered' | 'unset' | 'unreferenced' | 'overlap' | 'cycle';
 
-export const judgmentKinds: readonly JudgmentKind[] = ['undone', 'unpassed', 'uncovered', 'unset', 'overlap', 'cycle'];
+export const judgmentKinds: readonly JudgmentKind[] = [
+  'undone',
+  'unpassed',
+  'uncovered',
+  'unset',
+  'unreferenced',
+  'overlap',
+  'cycle',
+];
 
 export interface ConditionTarget {
   kind: JudgmentKind;
@@ -59,9 +67,11 @@ export function conditionObjects(kind: JudgmentKind, types: TypeDef[]): { value:
       })
       .map((type) => ({ value: type.name, label: type.label }));
   }
-  // 其余四个都落在引用字段上：未覆盖和未设置对关系没有要求，重合要写了 independent，依赖成环要是 trace: depends。
+  // 其余五个都落在引用字段上：未设置和未被指向对关系没有要求；未覆盖只沿有效的 trace: derive；
+  // 重合要写了 independent；依赖成环要是 trace: depends。
   const fits = (field: FieldDef): boolean => {
     if (field.type !== 'ref' && field.type !== 'refs') return false;
+    if (kind === 'uncovered') return field.trace === 'derive' && field.evidenceInvalid !== true;
     if (kind === 'overlap') return field.independent !== undefined;
     if (kind === 'cycle') return field.trace === 'depends';
     return true;

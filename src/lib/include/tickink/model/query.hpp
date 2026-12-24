@@ -15,7 +15,8 @@ struct Condition {
         Other,      // 兜底：没有这个键，或者值不在枚举的取值表里。只对 enum 字段
         Range,      // 闭区间，from 或 to 为空表示这一头不限
         Contains,   // 列表字段里含有 values 里的每一个
-        Uncovered,  // 没有任何文档在这一条关系上指向它。field 写的是关系“<类型>.<字段>”，不是本集合的列
+        Uncovered,    // 沿这条 trace: derive 关系没有任何合格持有方指向它。field 写“<类型>.<字段>”
+        Unreferenced, // 没有任何未作废的文档沿这条关系指向它，不看 trace 和 evidence。field 同上
     };
     Op op = Op::In;
     std::string field;

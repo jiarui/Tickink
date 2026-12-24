@@ -27,10 +27,12 @@ fields:
     label: { zh-CN: 状态, en: State }
   # 这条需求细化哪些高层需求。trace: derive 的意思和高层需求上的来源一样：高层需求那一头据此判断有没有
   # 被细化，没挂来源的低层需求是派生需求，多半来自架构上的决定，派生理由要写清。
+  # evidence: settled 让草稿、评审中的低层需求不算细化：已批准才算证据。
   source:
     type: refs
     of: hlr
     trace: derive
+    evidence: settled
     label: { zh-CN: 来源, en: Allocated from }
   # 实现这条需求的架构组件。只是归属，不下判断：打开那个组件，追溯里列得出它的低层需求。
   component:

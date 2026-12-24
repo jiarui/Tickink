@@ -32,9 +32,10 @@ enum class Trace : std::uint8_t { Derive, Depends, Related, Affects };
 std::string_view traceName(Trace trace);
 std::optional<Trace> parseTrace(std::string_view name);
 
-// condition 字段的值说的是哪一种判断。对象是一个类型名（没做完、没通过）或一条关系“类型.字段”（其余四种）。
-// 种类是封闭的六个：每种的清单由追溯里的一份算法给，界面上按种类出下拉框，所以不做解析器、不放开写法。
-enum class Judgment : std::uint8_t { Undone, Unpassed, Uncovered, Unset, Overlap, Cycle };
+// condition 字段的值说的是哪一种判断。对象是一个类型名（没做完、没通过）或一条关系“类型.字段”（其余五种）。
+// 种类是封闭的七个：每种的清单由追溯里的一份算法给，界面上按种类出下拉框，所以不做解析器、不放开写法。
+// unreferenced 只看有没有未作废的引用指过来；uncovered 只沿 trace: derive 看合格的持有方，两者不共用准入。
+enum class Judgment : std::uint8_t { Undone, Unpassed, Uncovered, Unset, Unreferenced, Overlap, Cycle };
 
 std::string_view judgmentName(Judgment kind);
 std::optional<Judgment> parseJudgment(std::string_view name);
@@ -46,7 +47,7 @@ struct JudgmentTarget {
     std::string field;
 };
 
-// 按第一个空格把一段文字切成种类和对象。形状不对时是空：没有空格、空格在两头、种类不是那五个（大小写敏感）、
+// 按第一个空格把一段文字切成种类和对象。形状不对时是空：没有空格、空格在两头、种类不是那七个（大小写敏感）、
 // 对象不是类型名，或者不是“类型.字段”（恰好一个点，两边都是标识符）。只切一刀，不规范化、不替人改写。
 std::optional<JudgmentTarget> parseJudgmentTarget(std::string_view text);
 
@@ -56,6 +57,19 @@ enum class Role : std::uint8_t { None, Lifecycle, Verdict };
 
 std::string_view roleName(Role role);
 std::optional<Role> parseRole(std::string_view name);
+
+// 一条入边能不能充当支撑（evidence 写在 ref / refs 且 trace: derive 的字段上）。
+// 省略就是 any：不作废的持有方都算。settled 看持有方类型的生命周期 done 和结论 passed 角色；
+// 显式写法自己列出 lifecycle / verdict 的取值。写错时 valid 是假：判断整体无效，不回落到 any。
+enum class EvidenceMode : std::uint8_t { Any, Settled, Explicit };
+
+struct Evidence {
+    EvidenceMode mode = EvidenceMode::Any;
+    bool valid = true;
+    // 只在显式写法里：写了哪个键就约束哪个角色的字段取值；没写那个键就是不约束。
+    std::optional<std::vector<std::string>> lifecycle;
+    std::optional<std::vector<std::string>> verdict;
+};
 
 // 引用字段上的独立性声明：持有方的 by 字段不该和被指向方的 from 字段有一样的值，比如评审人不该是作者。
 // 引擎分不出两个人是不是同一个人，只在追溯里数重合的篇数，提醒人来看。
@@ -101,6 +115,10 @@ struct FieldDef {
     // 它的形状、按原样送到接口上；重合的篇数是追溯读的时候现算的。
     std::optional<Independence> independent;
     int independentLine = 0;  // 'independent' 所在的行，从 1 数；报问题用
+    // 写在 ref / refs 且 trace: derive 上：持有方要满足什么才算这条边能充当支撑。
+    // 没写就是 any；写错时 valid 是假，判断无效，不退回 any，也不从字段上去掉（否则会悄悄放宽）。
+    std::optional<Evidence> evidence;
+    int evidenceLine = 0;  // 'evidence' 所在的行，从 1 数；报问题用
 
     // 显示名。回退顺序：当前语言、英文、字段名。
     std::string labelFor(std::string_view lang) const;

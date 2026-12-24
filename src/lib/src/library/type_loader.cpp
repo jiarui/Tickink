@@ -297,6 +297,76 @@ void parseField(TypeDef& type, const std::string& name, const ConfigValue& def,
         }
     }
 
+    // 证据资格：只有 ref / refs 且 trace: derive 上的关系才谈得上“合格持有方”。
+    // 形状对不对在这里判；显式列出的取值等角色定下来之后在 resolveEvidence 里核对。
+    if (const ConfigValue* value = def.find("evidence"); value && !value->isNullish() && typeKnown) {
+        out.evidenceLine = Issue::toLine(value->line);
+        const bool reference = out.type == FieldType::Ref || out.type == FieldType::Refs;
+        const bool derive = out.trace == Trace::Derive;
+        Evidence parsed;
+        bool ok = reference && derive;
+        std::string detail;
+        if (!reference) {
+            detail = "'evidence' is only meaningful on ref and refs fields";
+        } else if (!derive) {
+            detail = "'evidence' is only meaningful on ref and refs fields with 'trace: derive'";
+        } else if (value->isScalar()) {
+            if (value->text == "any") {
+                parsed.mode = EvidenceMode::Any;
+            } else if (value->text == "settled") {
+                parsed.mode = EvidenceMode::Settled;
+            } else {
+                ok = false;
+                detail = "'evidence' must be any, settled, or a mapping with 'lifecycle' and/or 'verdict'";
+            }
+        } else if (value->isMapping()) {
+            parsed.mode = EvidenceMode::Explicit;
+            bool anyKey = false;
+            for (const auto& entry : value->mapping) {
+                anyKey = true;
+                std::optional<std::vector<std::string>>* slot = nullptr;
+                if (entry.first == "lifecycle") slot = &parsed.lifecycle;
+                else if (entry.first == "verdict") slot = &parsed.verdict;
+                if (slot == nullptr) {
+                    ok = false;
+                    detail = "'evidence' only accepts 'lifecycle' and 'verdict'";
+                    break;
+                }
+                if (!entry.second.isSequence() || entry.second.sequence.empty()) {
+                    ok = false;
+                    detail = "'evidence." + entry.first + "' must be a non-empty list of values";
+                    break;
+                }
+                std::vector<std::string> listed;
+                for (const ConfigValue& item : entry.second.sequence) {
+                    if (!item.isScalar() || item.text.empty() || !isIdentifier(item.text)) {
+                        ok = false;
+                        detail = "'evidence." + entry.first + "' must list identifier values";
+                        break;
+                    }
+                    if (std::find(listed.begin(), listed.end(), item.text) == listed.end()) listed.push_back(item.text);
+                }
+                if (!ok) break;
+                *slot = std::move(listed);
+            }
+            if (ok && !anyKey) {
+                ok = false;
+                detail = "'evidence' mapping needs 'lifecycle' and/or 'verdict'";
+            }
+        } else {
+            ok = false;
+            detail = "'evidence' must be any, settled, or a mapping with 'lifecycle' and/or 'verdict'";
+        }
+        if (!ok) parsed = Evidence{};
+        if (!ok) parsed.valid = false;
+        out.evidence = parsed;
+        if (!ok) {
+            issues.push_back(Issue::warning(issue_code::kTypeFieldEvidenceInvalid, file, out.evidenceLine,
+                                            std::move(detail))
+                                 .with("field", name));
+        }
+    }
+
     // done 和 dropped 是同一种声明：写在 enum 上，列出哪些取值算“到头了”（done 是做完，dropped 是作废）。
     // 形状检查共用一份，写错了只是警告、整份当作没写。取值表自己有问题时不查：那个错误已经报过，
     // 这里也判不了取值在不在表里。有一项不在表里，整份当作没写：留下半份的话，界面会按剩下的取值
@@ -520,6 +590,51 @@ void resolveRoles(TypeDef& type, const ConfigValue& root, std::vector<Issue>& is
     }
 }
 
+// 显式 evidence 的取值要在对应角色的字段取值表里，生命周期上还不能列 dropped 的取值（作废全局优先）。
+// 不对整份声明判无效：判断变成未判，而不是悄悄放宽成 any。
+void resolveEvidence(TypeDef& type, std::vector<Issue>& issues) {
+    for (FieldDef& field : type.fields) {
+        if (!field.evidence || !field.evidence->valid || field.evidence->mode != EvidenceMode::Explicit) continue;
+        Evidence& rule = *field.evidence;
+        std::string detail;
+        std::string badValue;
+        const auto checkList = [&](const std::optional<std::vector<std::string>>& listed,
+                                   const FieldDef* role, const char* roleName) -> bool {
+            if (!listed) return true;
+            if (role == nullptr) {
+                detail = std::string("'evidence.") + roleName + "' needs this type to declare a role: " + roleName +
+                         " field";
+                return false;
+            }
+            for (const std::string& value : *listed) {
+                if (role->valueIndex(value) < 0) {
+                    detail = std::string("'evidence.") + roleName + "' lists a value that is not one of the " +
+                             roleName + " field's values";
+                    badValue = value;
+                    return false;
+                }
+                if (role->dropped &&
+                    std::find(role->dropped->begin(), role->dropped->end(), value) != role->dropped->end()) {
+                    detail = std::string("'evidence.") + roleName +
+                             "' cannot list a dropped value; dropped documents never count as support";
+                    badValue = value;
+                    return false;
+                }
+            }
+            return true;
+        };
+        if (!checkList(rule.lifecycle, type.lifecycleField(), "lifecycle") ||
+            !checkList(rule.verdict, type.verdictField(), "verdict")) {
+            rule.valid = false;
+            Issue issue = Issue::warning(issue_code::kTypeFieldEvidenceInvalid, type.file, field.evidenceLine,
+                                         std::move(detail));
+            issue.with("field", field.name);
+            if (!badValue.empty()) issue.with("value", badValue);
+            issues.push_back(std::move(issue));
+        }
+    }
+}
+
 TypeDef loadType(std::string_view name, std::string_view text, std::string_view file) {
     TypeDef type;
     type.name = std::string(name);
@@ -606,6 +721,7 @@ TypeDef loadType(std::string_view name, std::string_view text, std::string_view 
     }
 
     resolveRoles(type, root, issues);
+    resolveEvidence(type, issues);
     type.issues = std::move(issues);
     return type;
 }

@@ -64,6 +64,7 @@ inline constexpr std::string_view kTypeFieldRoleInvalid = "TYPE_FIELD_ROLE_INVAL
 inline constexpr std::string_view kTypeFieldRoleImplicit = "TYPE_FIELD_ROLE_IMPLICIT";
 inline constexpr std::string_view kTypeEnumPassedInvalid = "TYPE_ENUM_PASSED_INVALID";
 inline constexpr std::string_view kTypeFieldIndependentInvalid = "TYPE_FIELD_INDEPENDENT_INVALID";
+inline constexpr std::string_view kTypeFieldEvidenceInvalid = "TYPE_FIELD_EVIDENCE_INVALID";
 inline constexpr std::string_view kTypeEnumNoValues = "TYPE_ENUM_NO_VALUES";
 inline constexpr std::string_view kTypeEnumDuplicateValue = "TYPE_ENUM_DUPLICATE_VALUE";
 inline constexpr std::string_view kTypeEnumValueInvalid = "TYPE_ENUM_VALUE_INVALID";

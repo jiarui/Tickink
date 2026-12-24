@@ -607,7 +607,7 @@ TEST_CASE("the trace of a document carries the overlap of a group only where the
     serving.join();
 }
 
-TEST_CASE("the list endpoints filter by an uncovered relation and reject malformed ones") {
+TEST_CASE("the list endpoints filter by an unreferenced relation and reject malformed ones") {
     test::TempDir dir;
     dir.write("types/task.yaml",
               "fields:\n"
@@ -639,8 +639,8 @@ TEST_CASE("the list endpoints filter by an uncovered relation and reject malform
     REQUIRE(ready);
 
     // 只有 T-0002 被人指着。同一条关系写两次只算一个条件，值不看。
-    for (const char* path : {"/api/collection/docs?name=tasks&uncovered.task.depends=1",
-                             "/api/collection/docs?name=tasks&uncovered.task.depends=1&uncovered.task.depends=0"}) {
+    for (const char* path : {"/api/collection/docs?name=tasks&unreferenced.task.depends=1",
+                             "/api/collection/docs?name=tasks&unreferenced.task.depends=1&unreferenced.task.depends=0"}) {
         const httplib::Result docs = get(path);
         REQUIRE(docs);
         REQUIRE(docs->status == 200);
@@ -650,14 +650,15 @@ TEST_CASE("the list endpoints filter by an uncovered relation and reject malform
         CHECK(body["items"][0]["id"] == "T-0001");
         CHECK(body["items"][1]["id"] == "T-0003");
     }
-    const httplib::Result facets = get("/api/collection/facets?name=tasks&uncovered.task.depends=1");
+    const httplib::Result facets = get("/api/collection/facets?name=tasks&unreferenced.task.depends=1");
     REQUIRE(facets);
     CHECK(json(facets)["total"] == 2);
 
     // 写法、类型和字段不对都是 400：条件来自地址栏，是请求写错了。
-    for (const char* path : {"/api/collection/docs?name=tasks&uncovered.depends=1",
-                             "/api/collection/docs?name=tasks&uncovered.nope.depends=1",
-                             "/api/collection/docs?name=tasks&uncovered.task.title=1"}) {
+    for (const char* path : {"/api/collection/docs?name=tasks&unreferenced.depends=1",
+                             "/api/collection/docs?name=tasks&unreferenced.nope.depends=1",
+                             "/api/collection/docs?name=tasks&unreferenced.task.title=1",
+                             "/api/collection/docs?name=tasks&uncovered.task.depends=1"}) {
         const httplib::Result bad = get(path);
         REQUIRE(bad);
         CHECK(bad->status == 400);

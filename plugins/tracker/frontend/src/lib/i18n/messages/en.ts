@@ -91,6 +91,7 @@ export const en: Messages = {
     rangeTo: (field: string, to: string) => `${field}: until ${to}`,
     // 按判断的条件：没有任何文档沿这条关系指向它（需求没有被任务落实）。
     uncoveredBy: (holder: string, field: string) => `not pointed at by any ${holder} through “${field}”`,
+    unreferencedBy: (holder: string, field: string) => `not pointed at by any ${holder} through “${field}” (unreferenced)`,
   },
   doc: {
     saved: 'Saved',
@@ -166,6 +167,7 @@ export const en: Messages = {
           unpassed: 'Not passed',
           uncovered: 'Uncovered',
           unset: 'Not set',
+          unreferenced: 'Unreferenced',
           overlap: 'Overlap',
           cycle: 'Dependency cycle',
         },
@@ -275,6 +277,8 @@ export const en: Messages = {
     legend: 'Legend',
     noValue: 'No value',
     outOfTable: 'Not in the value list',
+    // The edge exists, but the holder does not meet the relation field's evidence rule.
+    unqualified: 'Not qualified as evidence',
     // Tooltips of cells and column heads.
     cell: (id: string, title: string, state: string) => (state === '' ? `${id} ${title}` : `${id} ${title} · ${state}`),
   },
@@ -403,6 +407,8 @@ export const en: Messages = {
       `The 'trace' of ${p.field ?? ''} cannot be used: it only belongs on ref and refs fields and must be derive, depends, related or affects. Only the judgments in the trace are affected.`,
     TYPE_FIELD_INDEPENDENT_INVALID: (p) =>
       `The 'independent' of ${p.field ?? ''} cannot be used (${p.independent ?? ''}): it only belongs on ref and refs fields, is written {by: <field>, from: <field>}, and both must be string or string-list fields of this type and of the pointed-to type. Only the reminder in the trace is affected.`,
+    TYPE_FIELD_EVIDENCE_INVALID: (p) =>
+      `The 'evidence' of ${p.field ?? ''} cannot be used${p.value !== undefined ? ` (${p.value})` : ''}: it only belongs on ref and refs fields with trace: derive, and must be any, settled, or a mapping listing values of the lifecycle / verdict fields (never dropped values). An invalid declaration makes the coverage judgment unjudged rather than falling back to any.`,
     TYPE_ENUM_DONE_INVALID: (p) =>
       `The 'done' of ${p.field ?? ''} cannot be used${p.value !== undefined ? ` (${p.value})` : ''}: it must be a list of this enum field's values and only belongs on a lifecycle field. Only the judgments in the trace are affected.`,
     TYPE_ENUM_DROPPED_INVALID: (p) =>
@@ -482,6 +488,10 @@ export const en: Messages = {
           return `${head}type ${p.object ?? ''} has no verdict field, or its passed is not declared, so nothing can be judged as not passed. ${tail}`;
         case 'dropped':
           return `${head}the lifecycle field of type ${p.object ?? ''} declares no dropped, so failed records have no way to leave the active set. ${tail}`;
+        case 'derive':
+          return `${head}uncovered can only be judged on a trace: derive relation. ${tail}`;
+        case 'evidence':
+          return `${head}the evidence declaration of this relation is invalid, so the coverage judgment is unjudged. ${tail}`;
         case 'depends':
           return `${head}a cycle can only be judged on a trace: depends relation. ${tail}`;
         case 'independent':

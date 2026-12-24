@@ -74,11 +74,17 @@ export function droppedOf(target: TypeDef | null, group: TraceGroup): number {
     .reduce((sum, item) => sum + item.count, 0);
 }
 
-// 未覆盖：trace: derive 的下游是空的，比如一条任务都没有的需求。指向它的全是指向它的作废文档时也算：
-// 作废的不作数。关系没有声明成 derive 时，空的下游只是空的。
+// 未覆盖：trace: derive 的下游里没有合格的持有方，比如一条已批准任务都没有的需求。合格与否由引擎按字段上的
+// evidence 规则筛好，挂在组的 qualified 上：不合格的持有方（草稿、不通过的评审）照实列在组里，但不算覆盖。
+// 关系不是有效的 derive、或者 evidence 写错时引擎不给 qualified，这里就不下判断。
 export function isUncovered(group: TraceGroup, field: FieldDef | null): boolean {
   return (
-    group.side === 'downstream' && group.kind === 'field' && field?.trace === 'derive' && (group.nonDropped ?? group.total) === 0
+    group.side === 'downstream' &&
+    group.kind === 'field' &&
+    field?.trace === 'derive' &&
+    field.evidenceInvalid !== true &&
+    group.qualified !== undefined &&
+    group.qualified === 0
   );
 }
 

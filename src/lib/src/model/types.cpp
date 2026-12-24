@@ -70,6 +70,7 @@ std::string_view judgmentName(Judgment kind) {
         case Judgment::Unpassed: return "unpassed";
         case Judgment::Uncovered: return "uncovered";
         case Judgment::Unset: return "unset";
+        case Judgment::Unreferenced: return "unreferenced";
         case Judgment::Overlap: return "overlap";
         case Judgment::Cycle: return "cycle";
     }
@@ -77,8 +78,8 @@ std::string_view judgmentName(Judgment kind) {
 }
 
 std::optional<Judgment> parseJudgment(std::string_view name) {
-    static const Judgment kinds[] = {Judgment::Undone, Judgment::Unpassed, Judgment::Uncovered,
-                                     Judgment::Unset,  Judgment::Overlap, Judgment::Cycle};
+    static const Judgment kinds[] = {Judgment::Undone, Judgment::Unpassed, Judgment::Uncovered, Judgment::Unset,
+                                     Judgment::Unreferenced, Judgment::Overlap, Judgment::Cycle};
     for (const Judgment kind : kinds) {
         if (judgmentName(kind) == name) return kind;
     }

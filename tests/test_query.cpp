@@ -559,7 +559,7 @@ TEST_CASE("other on an enum field is the catch-all next to the value lanes") {
     CHECK(rejects(withCondition(Condition::Op::Other, "priority", "")) == false);  // 另一个枚举字段可以
 }
 
-TEST_CASE("an uncovered condition keeps only the documents that nothing points at along one relation") {
+TEST_CASE("an unreferenced condition keeps only the documents that nothing points at along one relation") {
     test::TempDir dir;
     writeDocs(dir);
     dir.write("types/leaf.yaml", "fields:\n  title: { type: string, required: true }\n");
@@ -569,7 +569,7 @@ TEST_CASE("an uncovered condition keeps only the documents that nothing points a
     Library library(dir.path);
 
     // 只有 T-0002 被人指着（T-0001 的 depends）。子文件夹里的文档也在其中：判断看的是整条关系。
-    const Query uncovered = withCondition(Condition::Op::Uncovered, "task.depends", "1");
+    const Query uncovered = withCondition(Condition::Op::Unreferenced, "task.depends", "1");
     CHECK((run(library, uncovered) == std::vector<std::string>{"T-0001", "T-0003", "T-0004", "T-0005"}));
 
     // 和别的条件是“同时满足”。
@@ -596,7 +596,7 @@ TEST_CASE("an uncovered condition keeps only the documents that nothing points a
 
     // 写法、类型、字段和集合的那一头不对都是 BAD_REQUEST：条件来自地址栏，是请求写错了。
     const auto rejects = [&](const char* collection, const char* relation) {
-        Query query = withCondition(Condition::Op::Uncovered, relation, "1");
+        Query query = withCondition(Condition::Op::Unreferenced, relation, "1");
         query.collection = collection;
         try {
             library.query(query, false);
@@ -613,7 +613,7 @@ TEST_CASE("an uncovered condition keeps only the documents that nothing points a
     CHECK(rejects("tasks", "task.depends") == false);
 }
 
-TEST_CASE("a dropped document stays out of the uncovered and unset judgments") {
+TEST_CASE("a dropped document stays out of the unreferenced and unset judgments") {
     test::TempDir dir;
     dir.write("types/task.yaml",
               "fields:\n"
@@ -632,7 +632,7 @@ TEST_CASE("a dropped document stays out of the uncovered and unset judgments") {
     Library library(dir.path);
 
     // T-0002 只被作废的 T-0001 指着，T-0004 谁也没指：两个都未覆盖；作废的 T-0001、T-0003 不在清单里。
-    const Query uncovered = withCondition(Condition::Op::Uncovered, "task.depends", "1");
+    const Query uncovered = withCondition(Condition::Op::Unreferenced, "task.depends", "1");
     CHECK((run(library, uncovered) == std::vector<std::string>{"T-0002", "T-0004"}));
 
     // 依赖没写的是 T-0002 和 T-0004；T-0003 也没写，但它是作废的，不算无来源。

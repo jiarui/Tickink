@@ -228,7 +228,7 @@ void makeExportLibraryWithConditions(const test::TempDir& dir) {
     dir.write("milestones/MS-0002.md", doc("milestone", "MS-0002", "state: reached\n"));
     // 里程碑都已到达：满足。没人指向 MS-0002：不满足。没写条件：未判。CRT-0003 指向找不到的 MS-0009。
     dir.write("criteria/CRT-0001.md", doc("criterion", "CRT-0001", "condition: undone milestone\nmilestone: MS-0001\n"));
-    dir.write("criteria/CRT-0002.md", doc("criterion", "CRT-0002", "condition: uncovered criterion.milestone\n"));
+    dir.write("criteria/CRT-0002.md", doc("criterion", "CRT-0002", "condition: unreferenced criterion.milestone\n"));
     dir.write("criteria/CRT-0003.md", doc("criterion", "CRT-0003", "milestone: MS-0009\n"));
 }
 

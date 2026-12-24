@@ -1978,6 +1978,15 @@ a.tree-title:hover {
   opacity: 0.45;
 }
 
+/* 有边但不合格的格子：虚线方框，不填色，和有的中性实心、没有值的空心都分得开。 */
+.matrix-swatch.tone-unqualified,
+.matrix-dot.tone-unqualified > span {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--muted);
+  outline: 1px dashed var(--muted);
+  outline-offset: -3px;
+}
+
 /* 没有值的格子是空心的。 */
 .matrix-swatch.none,
 .matrix-dot.none > span {

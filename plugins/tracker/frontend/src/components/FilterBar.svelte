@@ -150,6 +150,14 @@
       const field = holder?.fields.find((item) => item.name === fieldName);
       return messages.list.uncoveredBy(holder?.label ?? holderName, field?.label ?? fieldName);
     },
+    unreferenced: (relation) => {
+      const parts = relationParts(relation);
+      const holderName = parts?.holder ?? relation;
+      const fieldName = parts?.field ?? '';
+      const holder = types.find((item) => item.name === holderName);
+      const field = holder?.fields.find((item) => item.name === fieldName);
+      return messages.list.unreferencedBy(holder?.label ?? holderName, field?.label ?? fieldName);
+    },
   });
   const active = $derived(activeFilters(list, naming));
   // 面板里有没有东西可筛：标签、取值片、日期或先搜再选的入口，一样都没有就不画筛选片。

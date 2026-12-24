@@ -86,6 +86,9 @@ struct TraceGroup {
     std::size_t total = 0;  // 不含找不到的编号
     // 其中不作废的篇数。作废的文档照实列在组里，但不参与任何判断：进展、没做完这些的分母是它。
     std::size_t nonDropped = 0;
+    // 只在有效的 trace: derive 下游字段组上有：这一组里合格的持有方篇数（按字段上的 evidence 规则筛，
+    // 未作废且满足资格才算）。不合格的持有方照实列在组里，但不替谁补上覆盖。没有这一项就不下覆盖判断。
+    std::optional<std::size_t> qualified;
     std::vector<TraceRow> items;  // 第一页
     // 生命周期字段的分布，统计全部列出的文档（含作废）：取值按声明顺序，没出现的也在。
     std::optional<FieldFacet> lifecycleDistribution;
@@ -129,7 +132,10 @@ struct RelationTrace {
     struct Group {
         DocId id;  // 被指向的文档
         std::size_t total = 0;
-        std::vector<DocId> holders;  // 持有方的编号，按编号排
+        std::vector<DocId> holders;  // 持有方的编号，按编号排：原始关联，不作废的和作废的都在
+        // 关系有有效的 trace: derive 且 evidence 不是 any 时才有：这一组里合格的持有方编号，按编号排。
+        // 没打这个键就是没有资格过滤（或者关系不判覆盖）；矩阵用它对不合格的格子换中性样式。
+        std::optional<std::vector<DocId>> qualified;
         // by 指定的枚举字段在持有方里的分布。
         std::optional<FieldFacet> distribution;
     };
@@ -147,8 +153,11 @@ struct RelationTrace {
 
     std::vector<Group> groups;  // 按被指向的文档排
     std::vector<DocId> unset;   // 字段没设置的文档，按编号排
-    // 被指向的类型里没有任何文档指向它的，按编号排：没有任务落实的需求。文件夹里的层级不下判断，是空的。
+    // 被指向的类型里没有任何合格持有方指向它的，按编号排：没有任务落实的需求。文件夹里的层级不下判断，是空的。
+    // 不是有效的 derive 关系或者 evidence 声明写错时，这个清单没有判断意义，看 uncoveredValid。
     std::vector<DocId> uncovered;
+    // 覆盖判断是否有效：只有 trace: derive 且 evidence 声明有效时才下；写错时假，界面和导出不把它当“已覆盖”。
+    bool uncoveredValid = true;
     std::vector<Missing> missing;
     // 只在 depends 关系、调用方要环的时候有。
     std::vector<TraceCycle> cycles;

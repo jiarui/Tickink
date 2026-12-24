@@ -116,6 +116,7 @@ describe('active filters', () => {
     pair: (label, value) => `${label}：${value}`,
     range: (field, from, to) => `${field}：${from || '…'} 至 ${to || '…'}`,
     uncovered: (relation) => `没有被${relation}指向`,
+    unreferenced: (relation) => `没有被任何${relation}指向`,
   };
 
   it('lists every condition except the keyword', () => {

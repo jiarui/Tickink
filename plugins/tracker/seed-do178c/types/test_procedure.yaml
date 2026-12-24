@@ -34,11 +34,13 @@ fields:
       target: { zh-CN: 目标机, en: Target }
     label: { zh-CN: 测试环境, en: Environment }
   # 这份规程实现哪些测试用例。一个用例可以有好几份规程，比如同一个用例在宿主机和目标机上各执行一次。
-  # trace: derive 让用例那一头判断有没有写成规程（一条规程都没指向它的用例是未覆盖的）。
+  # trace: derive 让用例那一头判断有没有写成规程（没有已批准规程指向它的用例是未覆盖的）。
+  # evidence: settled 让草稿、评审中的规程不算落实；已批准才充当证据。
   cases:
     type: refs
     of: test_case
     trace: derive
+    evidence: settled
     label: { zh-CN: 测试用例, en: Test cases }
   # 作者可以有好几位。
   author:

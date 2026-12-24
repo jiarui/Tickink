@@ -345,7 +345,8 @@ Get-ChildItem -Recurse -Filter *.md | Where-Object { $_.FullName -notmatch '\\\.
   requirement:
     type: ref
     of: requirement
-    trace: derive         # 持有方落实被指向方：一条任务都没有的需求是“未覆盖”
+    trace: derive         # 持有方落实被指向方：没有合格任务的需求是“未覆盖”
+    # evidence: settled   # 可选：只算不作废且生命周期为 done 的任务；不写是 any（作废以外的任务都算）
   depends:
     type: refs
     of: task
@@ -372,6 +373,11 @@ Get-ChildItem -Recurse -Filter *.md | Where-Object { $_.FullName -notmatch '\\\.
 ```
 
 - `trace` 只能写在 `ref`/`refs` 字段上，取值是 `derive`、`depends`、`related`、`affects` 四个；不写就是有向的关系，引用指向上游。
+- `evidence` 只能写在 `trace: derive` 的 `ref`/`refs` 字段上，说一条入边要满足什么才算“合格支撑”：不写是 `any`（不作废的持有方都算），
+  `settled` 要求持有方不作废，并且生命周期字段声明了 `done` 时取值在 `done` 里、结论字段声明了 `passed` 时取值在 `passed` 里；
+  也可以写成 `{ lifecycle: [...], verdict: [...] }` 自己列取值（不能列作废取值）。写错是警告 `TYPE_FIELD_EVIDENCE_INVALID`，
+  声明当作无效、覆盖判断变为未判，**不退回 `any`**。它只影响未覆盖；无来源、进展、阻塞、重合和 `unset` 的规则不变。
+  默认种子省略它（老库行为不变），DO-178C 种子在证据关系上显式写 `settled`，`test_result.procedure` 写 `any`。
 - `role` 写在 `enum` 字段上，取值 `lifecycle`（这条记录自己的生命周期）或 `verdict`（一次执行/评审的结论）；一个类型每种角色至多一个字段。
   角色重复或写错只是警告并把该角色判空，不取第一个，也不让集合变只读。
 - `done`/`dropped` 只写在生命周期字段上，列出哪些取值算**做完**/**作废**；`passed` 只写在结论字段上。空列表也是声明。
@@ -386,13 +392,15 @@ Get-ChildItem -Recurse -Filter *.md | Where-Object { $_.FullName -notmatch '\\\.
 - `of` 可以写一串类型名（`of: [requirement, design]`），表示指向其中任何一种。候选值是各类型的并集；追溯两头照常看得见，
   但混着几个类型的那个组不给分布、不下判断；就地新建、上下文引用和相关关系的两头并组只认只指向一个类型的字段。
 
-组头上是关系的名字、篇数、生命周期字段的分布（含作废的）、结论字段只按不作废文档算的分布，以及轮得到它的判断：进展（“2/3 完成”，作废的文档照实列在分布里，组头另提醒“作废 N”，但分母里没有它们）、通过率（结论字段声明了 `passed` 时另画，不当作进展）、未覆盖、无来源（`trace: derive` 的上游是空的：这一篇没写它的来处）、阻塞、还没做完（“指向它的还有 N 篇没做完”）、重合（声明了 `independent` 的组里有一样值的篇数），以及依赖成环
+组头上是关系的名字、篇数、生命周期字段的分布（含作废的）、结论字段只按不作废文档算的分布，以及轮得到它的判断：进展（“2/3 完成”，作废的文档照实列在分布里，组头另提醒“作废 N”，但分母里没有它们）、通过率（结论字段声明了 `passed` 时另画，不当作进展）、未覆盖（有效的 `trace: derive` 下游没有满足 `evidence` 的合格持有方；草稿、不通过的评审照实列在组里但不算覆盖）、无来源（`trace: derive` 的上游是空的：这一篇没写它的来处）、阻塞、还没做完（“指向它的还有 N 篇没做完”）、重合（声明了 `independent` 的组里有一样值的篇数），以及依赖成环
 （`trace: depends` 的上游里这一篇在环上时，列出环上的文档）。这一篇自己作废时，组头上不再给它下判断。
 
 指向这一篇的文档里，持有方的类型有 `condition` 字段的那一组，组头上还有“满足 N/M”和“未判 N”；准则全部退役时组头显式画“未判”；这一篇的类型里生命周期字段写了 `done` 时，状态和求值对不上就提醒两句（到达了还有不满足的；都满足了还没标成到达），有判不了的不提。这些文档在行上带一枚徽章：满足、不满足、未判。
 
 “未覆盖”和“无来源”的徽章、矩阵顶上同名的清单旁边都有“在表格中查看”：前者带着 `uncovered.<类型>.<字段>`、后者带着
 `unset.<字段>` 的条件落到集合的表格视图里，地址栏里带着它，刷新、分享都能回到同一页；筛选条的常驻行里它们是能点掉的片。
+`uncovered` 只沿有效的 `trace: derive` 关系判、数合格持有方（关系不是 derive 或 `evidence` 写错时条件判不了，筛选请求返回 400）；
+只想问“有没有任何未作废的引用指向它”，不看 trace 和 evidence，用 `unreferenced.<类型>.<字段>`，任何引用字段都行。
 命令行 `tickink export <库> --relation <类型>.<字段> [--format csv] [--out <文件>]` 把这条关系写成一张表，给评审引用。表有六列，第六列 `Met` 是持有方条件的求值（`true`、`false`、`unjudged`；关系不写在带 `condition` 字段的类型上时是空的）。
 
 依赖成环时 `tickink check` 也报：文档的问题打印完之后，对每个 `trace: depends` 的关系找一遍环，一个环一行警告
@@ -461,6 +469,8 @@ Get-ChildItem -Recurse -Filter *.md | Where-Object { $_.FullName -notmatch '\\\.
 - 顶上的数都是全库的：未覆盖、无来源、断链。点一个，在矩阵上方展开一份清单（每篇点得开），矩阵不动。前两个只沿 `trace: derive`
   的关系判：种子在项目上的引用没有声明，所以项目集合的矩阵顶上只有断链。网格里空着的行按引擎算好的清单标“未覆盖”，
   行是持有方而字段没有设置的标“无来源”；作废的文档两边都不算，格子和清单对得上。
+- 关系带 `evidence` 约束时，边存在但持有方不合格的格子画中性虚框，图例里标“未达证据条件”；`evidence` 声明写错时
+  覆盖判断无效，顶上不显示“未覆盖”、行上也不标。
 - 关系写在带 `condition` 字段的类型上时，格子按求值着色——满足绿色、不满足红色、未判空心——图例固定这三项，“未判”那一项的小方块也是空心；顶上多一个“不满足 N”，点开是条件还没满足的那些，清单下面没有“在表格中查看”；行是持有方时格子里是行自己，手里没有求值，画成空心。按状态着色的矩阵里，图例的“没有值”那一项也画成和格子一样的空心。
 - 点行头、列头、格子都打开那一篇。格子的链接不进 Tab 的顺序，键盘从行头和列头进。
 - `link` 没写或不是引用字段、集合的类型不在关系的两头、`columns` 不是另一头：集合页顶上报一条，这个视图不出现。
@@ -637,6 +647,26 @@ M20 之前建的库，类型文件里没有 `role`，测试结果和评审把 `d
 4. 把已有准则里的 `condition: undone test_result` 改成 `condition: unpassed test_result`（例如 `criteria/CRT-013.md`，以及照抄建出来的同类准则）。
 5. 旧评审、旧失败结果不想再参与判断时，把它们的 `state` 改成 `superseded` 或 `withdrawn`；新记的重测结果默认 `active`。
 
+## 已有知识库补上 evidence 资格
+
+这一步新增的 `evidence` 只影响未覆盖判断。`tickink init` 不覆盖已有类型，默认种子的 `task.requirement` 等关系也没有改，
+所以已有库升级后行为不变，未覆盖仍按“不作废的持有方都算”。要让草稿、评审中的需求、判定 `fail` 的评审、草稿用例不再算覆盖证据，
+在对应的引用字段上手写 `evidence`：
+
+```yaml
+  source: { type: refs, of: sysreq, trace: derive, evidence: settled }        # hlr、llr 同理
+  implements: { type: refs, of: llr, trace: derive, evidence: settled }       # code_unit
+  covers: { type: refs, of: [hlr, llr], trace: derive, evidence: settled }    # test_case
+  objectives: { type: refs, of: objective, trace: derive, evidence: settled } # review、test_case
+  cases: { type: refs, of: test_case, trace: derive, evidence: settled }      # test_procedure
+  procedure: { type: ref, of: test_procedure, trace: derive, evidence: any }  # test_result：fail 也算执行过
+  target: { type: refs, of: [...], trace: derive, evidence: any }             # review：评审过就算
+```
+
+`evidence: settled` 只认持有方生命周期 `done` 和结论 `passed`：草稿、评审中、`fail`、已撤销/被取代都不算支撑。
+既有 DO-178C 库如果照抄过旧示例准则，建议把 `CRT-017` 的标题与说明改成“通过的评审记录”，`CRT-018` 改成“已批准的测试用例”，
+或直接改用新的种子文件；旧准则的条件文字不变。旧类型少了 `evidence` 不会报错，只是未覆盖的旧口径继续生效。
+
 ## DO-178C 种子
 
 同一个呈现另带一套种子 `do178c`，给按 DO-178C 做机载软件的项目起手：
@@ -700,14 +730,14 @@ tickink init <目录> --seed do178c
 
 | 关系（写在谁身上） | 指向 | 被指向的那一头看得到 |
 |---|---|---|
-| `hlr.source` | 系统需求 | 没被落实的系统需求（未覆盖）；没挂来源的高层需求是派生需求（无来源） |
-| `llr.source` | 高层需求 | 没被细化的高层需求；没挂来源的低层需求是派生需求 |
-| `code_unit.implements` | 低层需求 | 没被实现的需求；没挂需求的源码是实现了没写进文档的功能 |
-| `test_case.covers` | 高层需求、低层需求 | 没被测试覆盖的需求 |
-| `test_procedure.cases` | 测试用例 | 没写成规程的用例 |
-| `test_result.procedure` | 测试规程 | 一次都没执行的规程；结果的通过比例 |
-| `review.target` | 两种需求、组件、源码、用例、规程、结果、计划、标准 | 没被评审过的；评审的通过比例；评审人也是作者的重合提醒 |
-| `review.objectives`、`test_case.objectives` | 目标 | 没有证据的目标 |
+| `hlr.source` | 系统需求 | 没有已批准高层需求落实的系统需求（未覆盖）；没挂来源的高层需求是派生需求（无来源） |
+| `llr.source` | 高层需求 | 没有已批准低层需求细化的高层需求；没挂来源的低层需求是派生需求 |
+| `code_unit.implements` | 低层需求 | 没有已完成源码单元实现的需求；没挂需求的源码是实现了没写进文档的功能 |
+| `test_case.covers` | 高层需求、低层需求 | 没有已批准测试用例覆盖的需求 |
+| `test_procedure.cases` | 测试用例 | 没有已批准规程的用例 |
+| `test_result.procedure` | 测试规程 | 没有任何有效结果（`fail` 也算）的规程；结果的通过比例 |
+| `review.target` | 两种需求、组件、源码、用例、规程、结果、计划、标准 | 没有任何有效评审记录的；评审的通过比例；评审人也是作者的重合提醒 |
+| `review.objectives`、`test_case.objectives` | 目标 | 没有通过的评审 / 已批准用例作为证据的目标 |
 | `problem_report.affects` | 评审记录指向的那九类，另加系统需求 | 还有几篇问题报告没做完 |
 | `criterion.milestone` | 里程碑 | 组头上写着满足了几条、几条未判。不写 `trace`：没有准则的里程碑不算未覆盖 |
 | `task.milestone`、`task.items` | 里程碑；十一种数据项 | 任务和做到哪了。只是归属，不下判断 |
@@ -756,22 +786,24 @@ tickink export <库> --relation hlr.source --format csv --out 需求追溯.csv
 
 一条准则回答“这个里程碑到了没有”，各是一篇文档（`criteria`）：`milestone` 指向它属于的里程碑，`condition` 写明看哪一份清单。
 清单为空、并且那一类文档已经有了，这条准则就满足；那一类文档一篇都还没有时是未判。所以刚建库时二十条示例准则全是未判，
-不会一上来就“满足”。六种写法：
+不会一上来就“满足”。七种写法：
 
 ```yaml
 condition: undone hlr                       # 这个类型里还没做完的
 condition: unpassed test_result             # 有效记录的结论都不是失败（需要 verdict.passed 和 lifecycle.dropped）
-condition: uncovered test_procedure.cases   # 沿这条关系，没有被指向的
+condition: uncovered test_procedure.cases   # 沿有效的 derive 关系，没有合格持有方的
 condition: unset test_result.load           # 持有方里这个字段没设置的
+condition: unreferenced test_result.load    # 没有任何未作废引用指向的，不看 trace 和 evidence
 condition: overlap review.target            # 评审人也是作者的
 condition: cycle task.depends               # 依赖成环的
 ```
 
-写法是“<判断> <对象>”，中间一个空格。对象是类型名（`undone`、`unpassed`）或“类型.字段”（其余四个），同 `tickink export --relation` 的写法；
+写法是“<判断> <对象>”，中间一个空格。对象是类型名（`undone`、`unpassed`）或“类型.字段”（其余五个），同 `tickink export --relation` 的写法；
+`uncovered` 只沿 `trace: derive` 判，合格持有方按字段上的 `evidence` 算，非 derive 或 `evidence` 写错时这一条判不了。
 属性面板里是两个下拉框。不写 `condition` 的准则由人判，算未判。形状写错了是文档错误（`DOC_FIELD_INVALID`），存不进去；
 对象指向不存在的类型或字段是警告（`DOC_CONDITION_INVALID`），这一条判不了。同一条关系两个方向各是一条准则：
 `unset code_unit.implements` 是“没有实现了却没写进需求的源码”，反过来 `uncovered code_unit.implements` 是
-“每条低层需求都有源码单元实现”，示例没带后一条，想要就自己加一篇准则。
+“每条低层需求都有合格源码单元实现”，示例没带后一条，想要就自己加一篇准则。
 
 打开一个里程碑，追溯面板里“准则”那一组的组头上写着“满足 N/M”和“未判 n”：M 是有结论的准则数，未判的不进分母。
 状态和结论对不上时组头提醒一句——状态已是“已到达”但还有不满足的，或者条件都满足了还没标成“已到达”——只提醒，不拦。
