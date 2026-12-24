@@ -307,7 +307,7 @@ std::shared_ptr<DocumentData> checkCandidate(const std::string& text, const std:
     if (!doc->frontmatter->split.ok || doc->frontmatter->broken()) {
         throwError(errors::kInternal, "the engine produced a frontmatter it cannot read back: " + path);
     }
-    validateDocument(*doc, collection, type, state.skeleton->numberCount, state.skeleton->numberTypes);
+    validateDocument(*doc, collection, type, *state.skeleton);
     return doc;
 }
 
@@ -719,7 +719,7 @@ Library::DocumentContent Library::patch(const DocId& id, const DocEdit& edit, co
     original->path = doc->path;
     original->collection = doc->collection;
     original->frontmatter = std::make_shared<const frontmatter::Parsed>(parsed);
-    validateDocument(*original, *collection, type, state->skeleton->numberCount, state->skeleton->numberTypes);
+    validateDocument(*original, *collection, type, *state->skeleton);
 
     const std::vector<std::string> before = errorKeys(original->issues);
     const std::vector<std::string> after = errorKeys(candidate->issues);

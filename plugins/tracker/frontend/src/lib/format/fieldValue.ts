@@ -1,8 +1,16 @@
 import type { DocSummary, TypeDef } from '../api/types';
+import type { Messages } from '../i18n/messages/zh-CN';
+import { conditionLabel } from '../trace/condition';
 import { formatDate, formatDateTime, formatNumber } from './format';
 
 // 按编号拿标题。只认识拿得到的，其余返回 undefined，调用方退回显示编号。
 export type TitleResolver = (id: string) => string | undefined;
+
+// 显示 condition 这类要用到全部类型和消息表的字段时给的上下文。不给就显示原值。
+export interface FieldContext {
+  types: TypeDef[];
+  trace: Messages['doc']['trace'];
+}
 
 // 一列或一个字段的值怎么显示。表格的单元格和看板的卡片共用这一份，
 // 免得同一个字段在两个视图里长得不一样。
@@ -13,6 +21,7 @@ export function fieldText(
   type: TypeDef | null,
   lang: string,
   resolve?: TitleResolver,
+  context?: FieldContext,
 ): string {
   if (name === 'id') return doc.id;
   if (name === 'folder') return doc.folder;
@@ -29,6 +38,7 @@ export function fieldText(
   if (typeof value === 'number') return formatNumber(value, lang);
   if (Array.isArray(value)) return value.join(', ');
   if (field?.type === 'enum') return field.labels?.[value] ?? value;
+  if (field?.type === 'condition') return context === undefined ? value : conditionLabel(value, context.types, context.trace);
   if (field?.type === 'ref') return resolve?.(value) ?? value;
   if (field?.type === 'date') return formatDate(value, lang);
   if (field?.type === 'datetime') return formatDateTime(value, lang);

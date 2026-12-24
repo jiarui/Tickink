@@ -65,6 +65,17 @@
   {#if view.dropped > 0}
     <span class="badge enum trace-dropped">{messages.doc.trace.dropped(view.dropped)}</span>
   {/if}
+  <!-- 按条件取的组：有结论的里满足了几篇，判不了的另给一个数。只提醒，不上危险色。 -->
+  {#if view.satisfied !== ''}
+    <span class="badge trace-progress trace-satisfied">{view.satisfied}</span>
+  {/if}
+  {#if view.unjudged > 0}
+    <span class="badge trace-unjudged">{messages.doc.trace.unjudged(view.unjudged)}</span>
+  {/if}
+  <!-- 这一篇的状态和这一组的求值对不上：状态到了还有不满足的，或者都满足了还没标。 -->
+  {#if view.mismatch !== ''}
+    <span class="badge warn trace-mismatch">{view.mismatch}</span>
+  {/if}
   <!-- 未覆盖的组是空的，没有进展可画：说明它没有被谁落实。 -->
   {#if view.uncovered}
     <span class="badge warn">{messages.doc.trace.uncovered(typeLabelOf(defs, group, ' / '))}</span>

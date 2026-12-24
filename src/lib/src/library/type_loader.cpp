@@ -396,6 +396,9 @@ bool conformsToType(const ConfigValue& value, FieldType type, const FieldDef& fi
             }
             return true;
         }
+        // 条件是一段单行文字，还要切得出种类和对象。只看形状：对象指的东西在不在，要到所有类型读齐了才判得准。
+        case FieldType::Condition:
+            return value.isScalar() && !hasUnprintableChar(value.text) && parseJudgmentTarget(value.text).has_value();
     }
     return false;
 }

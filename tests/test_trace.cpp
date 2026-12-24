@@ -94,6 +94,19 @@ std::vector<std::string> rowIds(const std::vector<TraceRow>& rows) {
     return out;
 }
 
+// 一行的求值写成 true、false、unjudged；类型里没有 condition 字段时是 none。
+std::string verdictText(const TraceRow& row) {
+    if (!row.hasCondition) return "none";
+    return row.met ? (*row.met ? "true" : "false") : "unjudged";
+}
+
+// 一组的求值写成“满足,不满足,未判”；没有时是 none。
+std::string judgedText(const TraceGroup& group) {
+    if (!group.judged) return "none";
+    return std::to_string(group.judged->met) + "," + std::to_string(group.judged->unmet) + "," +
+           std::to_string(group.judged->unjudged);
+}
+
 // 入向的各项写成“集合:类型:字段”。
 std::vector<std::string> inboundOf(const TraceGroup& group) {
     std::vector<std::string> out;
@@ -136,12 +149,14 @@ std::vector<std::string> membersOf(const std::vector<TraceCycle>& cycles) {
     return out;
 }
 
-// 两组是不是一样：组头、篇数、行、分布、找不到的编号、环和重合的篇数。行比编号、子文件夹、状态和能不能展开。
+// 两组是不是一样：组头、篇数、行、分布、找不到的编号、环、重合的篇数和条件的求值。行比编号、子文件夹、状态、
+// 能不能展开和求值。
 bool sameGroup(const TraceGroup& a, const TraceGroup& b) {
     const auto rows = [](const std::vector<TraceRow>& items) {
         std::vector<std::string> out;
         for (const TraceRow& row : items) {
-            out.push_back(row.id + "|" + row.folder + "|" + row.state + (row.expandable ? "+" : "-"));
+            out.push_back(row.id + "|" + row.folder + "|" + row.state + (row.expandable ? "+" : "-") + "|" +
+                          verdictText(row));
         }
         return out;
     };
@@ -155,7 +170,8 @@ bool sameGroup(const TraceGroup& a, const TraceGroup& b) {
     return a.key == b.key && a.side == b.side && a.kind == b.kind && a.holderType == b.holderType &&
            a.field == b.field && a.targetTypes == b.targetTypes && a.collections == b.collections &&
            inboundOf(a) == inboundOf(b) && a.ids == b.ids && a.total == b.total && rows(a.items) == rows(b.items) &&
-           spread(a) == spread(b) && a.missing == b.missing && sameCycle(a.cycle, b.cycle) && a.overlap == b.overlap;
+           spread(a) == spread(b) && a.missing == b.missing && sameCycle(a.cycle, b.cycle) && a.overlap == b.overlap &&
+           judgedText(a) == judgedText(b);
 }
 
 // 让一句话抛出的错误码，没抛时是空。
@@ -1239,4 +1255,278 @@ TEST_CASE("the trace service reads a snapshot directly, without a library on dis
 
     CHECK(rowIds(service.traceRows(list("T-0002", "T-9999"), std::nullopt)) == list("T-0002"));
     CHECK(codeOf([&] { service.trace("T-9999", 50); }) == errors::kDocNotFound);
+}
+
+TEST_CASE("a condition is met only when the list of its judgment is empty and there was something to judge") {
+    test::TempDir dir;
+    // condition2 是第二个 condition 字段：只是普通值，不参与判断。
+    dir.write("types/criterion.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  condition: { type: condition }\n"
+              "  condition2: { type: condition }\n");
+    dir.write("types/item.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [new, old, voided], done: [old], dropped: [voided] }\n"
+              "  author: { type: strings }\n");
+    dir.write("types/note.yaml", "fields:\n  title: { type: string, required: true }\n");
+    dir.write("types/report.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [open, closed, voided], dropped: [voided] }\n"
+              "  items: { type: refs, of: [item, note] }\n");
+    // reviewed 带 independent，waits 是一条不指向自己类型的依赖：cycle 写在它上头，走不回来，清单是空的。
+    dir.write("types/review.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [open, closed, voided], dropped: [voided] }\n"
+              "  reviewer: { type: strings }\n"
+              "  reviewed: { type: ref, of: item, independent: { by: reviewer, from: author } }\n"
+              "  waits: { type: ref, of: note, trace: depends }\n");
+    dir.write("types/task.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [todo, done, voided], done: [done], dropped: [voided] }\n"
+              "  depends: { type: refs, of: task, trace: depends }\n");
+    const auto collection = [](const char* type, const char* prefix) {
+        return std::string("type: ") + type + "\nidPrefix: " + prefix + "\n" + kViews;
+    };
+    dir.write("criteria/collection.yaml", collection("criterion", "CRT"));
+    dir.write("items/collection.yaml", collection("item", "I"));
+    dir.write("notes/collection.yaml", collection("note", "N"));
+    dir.write("reports/collection.yaml", collection("report", "R"));
+    dir.write("reviews/collection.yaml", collection("review", "RV"));
+    dir.write("tasks/collection.yaml", collection("task", "T"));
+
+    // 每篇带一个条件，怎样算看条件自己。
+    dir.write("criteria/CRT-0001.md", document("criterion", "没做完", "condition: undone item\n"));
+    dir.write("criteria/CRT-0002.md", document("criterion", "未覆盖", "condition: uncovered report.items\n"));
+    dir.write("criteria/CRT-0003.md", document("criterion", "无来源", "condition: unset report.items\n"));
+    dir.write("criteria/CRT-0004.md", document("criterion", "重合", "condition: overlap review.reviewed\n"));
+    dir.write("criteria/CRT-0005.md", document("criterion", "依赖成环", "condition: cycle task.depends\n"));
+    dir.write("criteria/CRT-0006.md", document("criterion", "走不回来的依赖", "condition: cycle review.waits\n"));
+    // 判不了的几种：没设条件、形状不对、对象对不上（两种）、只写了第二个 condition 字段。
+    dir.write("criteria/CRT-0010.md", document("criterion", "没写条件"));
+    dir.write("criteria/CRT-0011.md", document("criterion", "形状不对", "condition: foo bar\n"));
+    dir.write("criteria/CRT-0012.md", document("criterion", "类型不存在", "condition: undone nosuchtype\n"));
+    dir.write("criteria/CRT-0013.md", document("criterion", "不是引用字段", "condition: cycle task.title\n"));
+    dir.write("criteria/CRT-0014.md", document("criterion", "第二个字段", "condition2: undone item\n"));
+    Library library(dir.path);
+    // 每次都强制重扫：下面要一遍改文件一边看。
+    const auto verdict = [&](const char* id) { return library.traceRows(list(id), std::nullopt, true)[0].met; };
+
+    // 一个都还没有：五份清单都空，可是范围里一篇都没有，是判不了，不是说满足。
+    for (const char* id : {"CRT-0001", "CRT-0002", "CRT-0003", "CRT-0004", "CRT-0005", "CRT-0006"}) {
+        INFO(id);
+        CHECK(verdict(id) == std::nullopt);
+    }
+
+    // 各有一处没对上：都不满足。
+    dir.write("items/I-0001.md", document("item", "I-0001", "state: new\nauthor: [alice]\n"));
+    dir.write("items/I-0002.md", document("item", "I-0002", "state: old\n"));
+    dir.write("notes/N-0001.md", document("note", "N-0001"));
+    dir.write("reports/R-0001.md", document("report", "R-0001", "items: [I-0001]\n"));
+    dir.write("reports/R-0002.md", document("report", "R-0002"));
+    dir.write("reviews/RV-0001.md", document("review", "RV-0001", "reviewer: [alice]\nreviewed: I-0001\n"));
+    dir.write("reviews/RV-0002.md", document("review", "RV-0002", "reviewer: [carol]\nreviewed: I-0001\n"));
+    dir.write("tasks/T-0001.md", document("task", "T-0001", "depends: [T-0002]\n"));
+    dir.write("tasks/T-0002.md", document("task", "T-0002", "depends: [T-0001]\n"));
+    CHECK(verdict("CRT-0001") == std::optional<bool>(false));  // I-0001 还是 new
+    CHECK(verdict("CRT-0002") == std::optional<bool>(false));  // I-0002 和 N-0001 没被指向
+    CHECK(verdict("CRT-0003") == std::optional<bool>(false));  // R-0002 没设置
+    CHECK(verdict("CRT-0004") == std::optional<bool>(false));  // RV-0001 的评审人也是 I-0001 的作者
+    CHECK(verdict("CRT-0005") == std::optional<bool>(false));  // T-0001 和 T-0002 互相等
+    // 不指向自己类型的依赖走不回来：清单空、范围里有文档，是满足。
+    CHECK(verdict("CRT-0006") == std::optional<bool>(true));
+
+    // 判不了的几种。
+    for (const char* id : {"CRT-0010", "CRT-0011", "CRT-0012", "CRT-0013", "CRT-0014"}) {
+        INFO(id);
+        CHECK(verdict(id) == std::nullopt);
+    }
+    // 形状不对是错误，对象对不上是警告，都报在那一篇上。
+    const auto shaped = library.document("CRT-0011", true);
+    REQUIRE(shaped->hasErrors());
+    REQUIRE(shaped->issues.size() == 1);
+    CHECK(shaped->issues[0].code == issue_code::kDocFieldInvalid);
+    const auto pointed = library.document("CRT-0012", true);
+    CHECK_FALSE(pointed->hasErrors());
+    REQUIRE(pointed->issues.size() == 1);
+    CHECK(pointed->issues[0].code == issue_code::kDocConditionInvalid);
+
+    // 都对上了：都满足。
+    dir.write("items/I-0001.md", document("item", "I-0001", "state: old\nauthor: [alice]\n"));
+    dir.write("reports/R-0002.md", document("report", "R-0002", "items: [I-0002, N-0001]\n"));
+    dir.write("reviews/RV-0001.md", document("review", "RV-0001", "reviewer: [bob]\nreviewed: I-0001\n"));
+    dir.write("tasks/T-0002.md", document("task", "T-0002"));
+    CHECK(verdict("CRT-0001") == std::optional<bool>(true));
+    // 范围是被指向的各个类型的并集：东西两篇加备注一篇。
+    CHECK(verdict("CRT-0002") == std::optional<bool>(true));
+    CHECK(verdict("CRT-0003") == std::optional<bool>(true));
+    CHECK(verdict("CRT-0004") == std::optional<bool>(true));
+    CHECK(verdict("CRT-0005") == std::optional<bool>(true));
+
+    // 作废的不在任何清单里，哪怕它的取值不在 done 里；范围里只剩作废的是判不了。
+    dir.write("items/I-0001.md", document("item", "I-0001", "state: voided\n"));
+    CHECK(verdict("CRT-0001") == std::optional<bool>(true));  // 只剩 I-0002，它是 old
+    dir.write("items/I-0002.md", document("item", "I-0002", "state: voided\n"));
+    CHECK(verdict("CRT-0001") == std::nullopt);
+
+    // 未覆盖：作废的持有方不替别人补上覆盖；范围是并集，东西全作废了还有备注在，就不是判不了。
+    dir.write("items/I-0001.md", document("item", "I-0001", "state: old\nauthor: [alice]\n"));
+    dir.write("reports/R-0001.md", document("report", "R-0001", "state: voided\nitems: [I-0001]\n"));
+    dir.write("reports/R-0002.md", document("report", "R-0002", "items: []\n"));
+    CHECK(verdict("CRT-0002") == std::optional<bool>(false));  // 指着 I-0001 的只有作废的 R-0001；N-0001 也没人指
+    dir.write("items/I-0001.md", document("item", "I-0001", "state: voided\n"));
+    CHECK(verdict("CRT-0002") == std::optional<bool>(false));  // 东西全作废了，范围里还有 N-0001，它没被指向
+    dir.remove("notes/N-0001.md");
+    CHECK(verdict("CRT-0002") == std::nullopt);  // 并集里一篇不作废的都没有
+
+    // 无来源：作废的持有方不算没设置；范围里只剩作废的是判不了。
+    dir.write("reports/R-0001.md", document("report", "R-0001", "state: voided\n"));
+    dir.write("reports/R-0002.md", document("report", "R-0002", "items: [I-0002]\n"));
+    CHECK(verdict("CRT-0003") == std::optional<bool>(true));
+    dir.write("reports/R-0002.md", document("report", "R-0002", "state: voided\nitems: [I-0002]\n"));
+    CHECK(verdict("CRT-0003") == std::nullopt);
+
+    // 重合：两头有一头作废就不比。
+    dir.write("items/I-0001.md", document("item", "I-0001", "state: old\nauthor: [alice]\n"));
+    dir.write("reviews/RV-0001.md", document("review", "RV-0001", "reviewer: [alice]\nreviewed: I-0001\n"));
+    CHECK(verdict("CRT-0004") == std::optional<bool>(false));
+    dir.write("reviews/RV-0001.md",
+              document("review", "RV-0001", "state: voided\nreviewer: [alice]\nreviewed: I-0001\n"));
+    CHECK(verdict("CRT-0004") == std::optional<bool>(true));  // 只剩 RV-0002，它不重合
+    dir.write("reviews/RV-0001.md", document("review", "RV-0001", "reviewer: [alice]\nreviewed: I-0001\n"));
+    dir.write("items/I-0001.md", document("item", "I-0001", "state: voided\nauthor: [alice]\n"));
+    CHECK(verdict("CRT-0004") == std::optional<bool>(true));  // 被指向的那一头作废，不比
+    dir.write("reviews/RV-0001.md",
+              document("review", "RV-0001", "state: voided\nreviewer: [alice]\nreviewed: I-0001\n"));
+    dir.write("reviews/RV-0002.md", document("review", "RV-0002", "state: voided\nreviewer: [carol]\nreviewed: I-0001\n"));
+    CHECK(verdict("CRT-0004") == std::nullopt);  // 范围里只剩作废的
+
+    // 依赖成环：作废的一走环就散了；全作废是判不了。
+    dir.write("tasks/T-0002.md", document("task", "T-0002", "depends: [T-0001]\n"));
+    CHECK(verdict("CRT-0005") == std::optional<bool>(false));
+    dir.write("tasks/T-0001.md", document("task", "T-0001", "state: voided\ndepends: [T-0002]\n"));
+    CHECK(verdict("CRT-0005") == std::optional<bool>(true));
+    dir.write("tasks/T-0002.md", document("task", "T-0002", "state: voided\ndepends: [T-0001]\n"));
+    CHECK(verdict("CRT-0005") == std::nullopt);
+}
+
+TEST_CASE("the verdict of a condition rides on the group, the rows and the relation") {
+    test::TempDir dir;
+    // 种子那三个类型的样子。准则这里多一个带 dropped 的枚举字段：种子的准则没有状态，加上它只为试作废的持有方。
+    dir.write("types/milestone.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [planned, reached, cancelled], done: [reached], dropped: [cancelled] }\n");
+    dir.write("types/criterion.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  condition: { type: condition }\n"
+              "  milestone: { type: ref, of: milestone }\n"
+              "  state: { type: enum, values: [active, voided], dropped: [voided] }\n");
+    dir.write("types/task.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [todo, done], done: [done] }\n"
+              "  milestone: { type: ref, of: milestone }\n"
+              "  depends: { type: refs, of: task, trace: depends }\n");
+    const auto collection = [](const char* type, const char* prefix) {
+        return std::string("type: ") + type + "\nidPrefix: " + prefix + "\n" + kViews;
+    };
+    dir.write("milestones/collection.yaml", collection("milestone", "MS"));
+    dir.write("criteria/collection.yaml", collection("criterion", "CRT"));
+    dir.write("tasks/collection.yaml", collection("task", "TSK"));
+    dir.write("milestones/MS-0001.md", document("milestone", "MS-0001", "state: planned\n"));
+    dir.write("milestones/MS-0002.md", document("milestone", "MS-0002", "state: planned\n"));
+    dir.write("tasks/TSK-0001.md", document("task", "TSK-0001", "state: todo\nmilestone: MS-0001\n"));
+    dir.write("tasks/TSK-0002.md", document("task", "TSK-0002", "state: done\nmilestone: MS-0001\n"));
+    // 不满足、满足、未判各一篇；CRT-0006 和 CRT-0001 是同一段条件文字。
+    dir.write("criteria/CRT-0001.md",
+              document("criterion", "CRT-0001", "condition: undone task\nmilestone: MS-0001\n"));
+    dir.write("criteria/CRT-0002.md",
+              document("criterion", "CRT-0002", "condition: cycle task.depends\nmilestone: MS-0001\n"));
+    dir.write("criteria/CRT-0003.md", document("criterion", "CRT-0003", "milestone: MS-0001\n"));
+    // 没设里程碑的、作废的各一篇。
+    dir.write("criteria/CRT-0004.md", document("criterion", "CRT-0004", "condition: undone task\n"));
+    dir.write("criteria/CRT-0005.md",
+              document("criterion", "CRT-0005", "condition: undone task\nmilestone: MS-0002\nstate: voided\n"));
+    dir.write("criteria/CRT-0006.md",
+              document("criterion", "CRT-0006", "condition: undone task\nmilestone: MS-0001\n"));
+    Library library(dir.path);
+
+    // 里程碑那一篇的追溯：只有准则那一组带求值，三个数只数不作废的，加起来是 active。
+    const DocumentTrace trace = library.trace("MS-0001", 50, false);
+    CHECK(keysOf(trace) == list("down:criteria:milestone", "down:tasks:milestone", "down:@children"));
+    for (const TraceGroup& group : trace.groups) {
+        INFO(group.key);
+        CHECK(judgedText(group) == (group.key == "down:criteria:milestone" ? "1,2,1" : "none"));
+    }
+    const TraceGroup* criteria = groupOf(trace, "down:criteria:milestone");
+    REQUIRE(criteria != nullptr);
+    CHECK(criteria->total == 4);
+    CHECK(criteria->active == 4);
+    // 行上的求值：false、true、空。
+    REQUIRE(criteria->items.size() == 4);
+    CHECK(rowIds(criteria->items) == list("CRT-0001", "CRT-0002", "CRT-0003", "CRT-0006"));
+    CHECK(verdictText(criteria->items[0]) == "false");
+    CHECK(verdictText(criteria->items[1]) == "true");
+    CHECK(verdictText(criteria->items[2]) == "unjudged");
+    CHECK(verdictText(criteria->items[3]) == "false");  // 同一段条件文字，同一个结果
+    // 任务的类型里没有 condition 字段：组上没有，行上也没有。
+    const TraceGroup* tasks = groupOf(trace, "down:tasks:milestone");
+    REQUIRE(tasks != nullptr);
+    CHECK_FALSE(tasks->judged.has_value());
+    CHECK(verdictText(tasks->items[0]) == "none");
+    // 准则自己那一篇：上游的组没有求值，里程碑那一行也没有。
+    const DocumentTrace own = library.trace("CRT-0001", 50, false);
+    const TraceGroup* up = groupOf(own, "up:milestone");
+    REQUIRE(up != nullptr);
+    CHECK_FALSE(up->judged.has_value());
+    CHECK(verdictText(up->items[0]) == "none");
+
+    // 只要组头（pageSize 为 0）时求值还在。
+    TraceRequest request;
+    request.ids = list("MS-0001");
+    const std::vector<NodeTrace> heads = library.traces(request, false);
+    REQUIRE(heads.size() == 1);
+    const TraceGroup* head = groupOf(heads[0].trace, "down:criteria:milestone");
+    REQUIRE(head != nullptr);
+    CHECK(judgedText(*head) == "1,2,1");
+    CHECK(head->items.empty());
+    // 一批里取到的和单篇的一样。sameGroup 连行一起比，而上面那份 criteria 是带 50 行取的，所以这里也要带行：
+    // TraceRequest 的 pageSize 默认是 0，那是只要组头的请求。
+    TraceRequest batch;
+    batch.ids = list("MS-0001", "MS-0002");
+    batch.pageSize = 50;
+    const std::vector<NodeTrace> both = library.traces(batch, false);
+    REQUIRE(both.size() == 2);
+    CHECK(sameGroup(*groupOf(both[0].trace, "down:criteria:milestone"), *criteria));
+
+    // 作废的持有方照实列在组里，不计进求值；它自己的行照样带求值。追溯先接住再找组：指进临时对象的话，语句一完就悬空。
+    const DocumentTrace second = library.trace("MS-0002", 50, false);
+    const TraceGroup* dropped = groupOf(second, "down:criteria:milestone");
+    REQUIRE(dropped != nullptr);
+    CHECK(dropped->total == 1);
+    CHECK(dropped->active == 0);
+    CHECK(judgedText(*dropped) == "0,0,0");
+    CHECK(verdictText(dropped->items[0]) == "false");
+
+    // 整条关系：持有方里条件不满足的那些。没设字段的也在，作废的不在，按编号排。
+    const RelationTrace relation = library.relation("criterion", "milestone", std::nullopt, false, false);
+    REQUIRE(relation.unmet.has_value());
+    CHECK(*relation.unmet == list("CRT-0001", "CRT-0004", "CRT-0006"));
+    // 没带条件的类型上、文件夹里的层级上没有这一项。
+    CHECK_FALSE(library.relation("task", "milestone", std::nullopt, false, false).unmet.has_value());
+    CHECK_FALSE(library.relation("criterion", kChildrenRelation, std::nullopt, false, false).unmet.has_value());
+
+    // 按编号取的行也带。
+    const std::vector<TraceRow> rows =
+        library.traceRows(list("CRT-0002", "TSK-0001", "CRT-0003"), std::nullopt, false);
+    REQUIRE(rows.size() == 3);
+    CHECK(verdictText(rows[0]) == "true");
+    CHECK(verdictText(rows[1]) == "none");
+    CHECK(verdictText(rows[2]) == "unjudged");
 }

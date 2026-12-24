@@ -206,6 +206,32 @@ void makeExportLibrary(const test::TempDir& dir) {
     dir.write("tasks/T-0003.md", "---\ntype: task\ntitle: '=SUM(1,2) | \"a\", b'\n---\n");
 }
 
+// 持有方带 condition 字段的小库：准则指向里程碑。两个里程碑都已到达；三篇准则分别是满足、不满足、未判。
+void makeExportLibraryWithConditions(const test::TempDir& dir) {
+    dir.write("types/milestone.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [planned, reached], done: [reached] }\n");
+    dir.write("types/criterion.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  condition: { type: condition }\n"
+              "  milestone: { type: ref, of: milestone }\n");
+    const char* const views =
+        "views:\n  - view: table\n    id: list\n    name: { zh-CN: 列表, en: List }\n    columns: [id, title]\n";
+    dir.write("milestones/collection.yaml", std::string("type: milestone\nidPrefix: MS\n") + views);
+    dir.write("criteria/collection.yaml", std::string("type: criterion\nidPrefix: CRT\n") + views);
+    const auto doc = [](const char* type, const char* title, const char* fields) {
+        return std::string("---\ntype: ") + type + "\ntitle: " + title + '\n' + fields + "---\n";
+    };
+    dir.write("milestones/MS-0001.md", doc("milestone", "MS-0001", "state: reached\n"));
+    dir.write("milestones/MS-0002.md", doc("milestone", "MS-0002", "state: reached\n"));
+    // 里程碑都已到达：满足。没人指向 MS-0002：不满足。没写条件：未判。CRT-0003 指向找不到的 MS-0009。
+    dir.write("criteria/CRT-0001.md", doc("criterion", "CRT-0001", "condition: undone milestone\nmilestone: MS-0001\n"));
+    dir.write("criteria/CRT-0002.md", doc("criterion", "CRT-0002", "condition: uncovered criterion.milestone\n"));
+    dir.write("criteria/CRT-0003.md", doc("criterion", "CRT-0003", "milestone: MS-0009\n"));
+}
+
 bool has(std::string_view text, std::string_view part) {
     return text.find(part) != std::string_view::npos;
 }
@@ -225,14 +251,15 @@ TEST_CASE("export writes one relation as a Markdown table to standard output") {
     CHECK(has(exported.out, "- Engine: tickink " + std::string(host::kTickinkVersion) + "\n"));
     CHECK(has(exported.out, "- Relation: task.depends (depends)\n"));
     // 四种行：指向、没被指向、没设置、指向了找不到的编号。状态是持有方的，竖线转义。
+    // 这个类型没有 condition 字段，第六列全是空的。
     CHECK(has(exported.out,
-              "| Kind | ID | Title | Other | State |\n|---|---|---|---|---|\n"
-              "| link | T-0002 | T-0002 | T-0001 |  |\n"
-              "| uncovered | T-0001 | T-0001 |  |  |\n"
-              "| uncovered | T-0003 | =SUM(1,2) \\| \"a\", b |  |  |\n"
-              "| unset | T-0002 | T-0002 |  | done |\n"
-              "| unset | T-0003 | =SUM(1,2) \\| \"a\", b |  |  |\n"
-              "| missing | T-0001 | T-0001 | T-0009 |  |\n"));
+              "| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n"
+              "| link | T-0002 | T-0002 | T-0001 |  |  |\n"
+              "| uncovered | T-0001 | T-0001 |  |  |  |\n"
+              "| uncovered | T-0003 | =SUM(1,2) \\| \"a\", b |  |  |  |\n"
+              "| unset | T-0002 | T-0002 |  | done |  |\n"
+              "| unset | T-0003 | =SUM(1,2) \\| \"a\", b |  |  |  |\n"
+              "| missing | T-0001 | T-0001 | T-0009 |  |  |\n"));
 }
 
 TEST_CASE("export writes CSV for spreadsheets and refuses to overwrite an existing file") {
@@ -244,11 +271,11 @@ TEST_CASE("export writes CSV for spreadsheets and refuses to overwrite an existi
     CHECK(exported.code == 0);
     // 开头是 BOM，行尾是 CRLF。标题里有逗号和引号的那一段用双引号包起来，里面的引号写成两个；
     // 以等号开头的在前面加一个单引号，表格软件不会把它当公式。
-    CHECK(has(exported.out, "\xEF\xBB\xBFkind,id,title,other,state\r\n"));
-    CHECK(has(exported.out, "link,T-0002,T-0002,T-0001,\r\n"));
-    CHECK(has(exported.out, "uncovered,T-0003,\"'=SUM(1,2) | \"\"a\"\", b\",,\r\n"));
-    CHECK(has(exported.out, "unset,T-0002,T-0002,,done\r\n"));
-    CHECK(has(exported.out, "missing,T-0001,T-0001,T-0009,\r\n"));
+    CHECK(has(exported.out, "\xEF\xBB\xBFkind,id,title,other,state,met\r\n"));
+    CHECK(has(exported.out, "link,T-0002,T-0002,T-0001,,\r\n"));
+    CHECK(has(exported.out, "uncovered,T-0003,\"'=SUM(1,2) | \"\"a\"\", b\",,,\r\n"));
+    CHECK(has(exported.out, "unset,T-0002,T-0002,,done,\r\n"));
+    CHECK(has(exported.out, "missing,T-0001,T-0001,T-0009,,\r\n"));
 
     // 写到文件：成功时说一声；同名的文件已经有了就不覆盖，退出码 1。
     std::filesystem::create_directories(dir.file("out"));
@@ -267,6 +294,30 @@ TEST_CASE("export writes CSV for spreadsheets and refuses to overwrite an existi
     CHECK(again.code == 1);
     CHECK(has(again.err, "already exists"));
     CHECK(dir.read("out/trace.md") == "changed by hand");
+}
+
+TEST_CASE("export writes the verdict of a condition in the sixth column") {
+    test::TempDir dir;
+    makeExportLibraryWithConditions(dir);
+    const std::string path = platform::pathToUtf8(dir.path);
+
+    // link、unset、missing 行写的是持有方的求值；uncovered 行的主角是里程碑，它的类型里没有 condition 字段，是空的。
+    // 导出时 uncovered 行本来就不写状态（和这次改动之前一样）。
+    const Run markdown = run({"export", path, "--relation", "criterion.milestone"});
+    CHECK(markdown.code == 0);
+    CHECK(has(markdown.out,
+              "| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n"
+              "| link | MS-0001 | MS-0001 | CRT-0001 |  | true |\n"
+              "| uncovered | MS-0002 | MS-0002 |  |  |  |\n"
+              "| unset | CRT-0002 | CRT-0002 |  |  | false |\n"
+              "| missing | CRT-0003 | CRT-0003 | MS-0009 |  | unjudged |\n"));
+    const Run csv = run({"export", path, "--relation", "criterion.milestone", "--format", "csv"});
+    CHECK(csv.code == 0);
+    CHECK(has(csv.out, "\xEF\xBB\xBFkind,id,title,other,state,met\r\n"));
+    CHECK(has(csv.out, "link,MS-0001,MS-0001,CRT-0001,,true\r\n"));
+    CHECK(has(csv.out, "uncovered,MS-0002,MS-0002,,,\r\n"));
+    CHECK(has(csv.out, "unset,CRT-0002,CRT-0002,,,false\r\n"));
+    CHECK(has(csv.out, "missing,CRT-0003,CRT-0003,MS-0009,,unjudged\r\n"));
 }
 
 TEST_CASE("export with a bad command line or a bad relation fails without writing") {

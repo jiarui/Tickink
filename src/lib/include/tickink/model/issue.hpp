@@ -113,6 +113,10 @@ inline constexpr std::string_view kDocIdDuplicate = "DOC_ID_DUPLICATE";
 inline constexpr std::string_view kDocRefNotFound = "DOC_REF_NOT_FOUND";
 // 字段写了 of，引用的编号也存在，但那一篇是别的类型的文档。只是警告。
 inline constexpr std::string_view kDocRefTypeMismatch = "DOC_REF_TYPE_MISMATCH";
+// condition 字段写的是一段合法的条件，可它的对象在全库里对不上：类型或字段不存在、字段不是引用字段、
+// 没做完的那个类型没写 done、依赖成环和重合写在了没有那种声明的关系上。只是警告：改对它多半要到别的类型文件里去，
+// 挡住保存会让这一篇别的字段也改不了。对不上的条件判不了，不说成不满足。
+inline constexpr std::string_view kDocConditionInvalid = "DOC_CONDITION_INVALID";
 // trace: depends 的关系成环：沿依赖走能回到出发的那一篇。环不挂在某一篇上，命令行和整条关系的接口各自现算，
 // 报的时候挂在环的入口那一篇上。只是警告：文档本身没有写错。
 inline constexpr std::string_view kDocRefCycle = "DOC_REF_CYCLE";

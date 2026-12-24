@@ -10,7 +10,8 @@ export interface Issue {
 }
 
 // strings 是字符串列表（比如负责人）：和 refs 之于 ref 的关系一样，用标签输入框编辑。
-export type FieldType = 'string' | 'strings' | 'number' | 'boolean' | 'date' | 'datetime' | 'enum' | 'ref' | 'refs';
+// condition 是一条条件：值是“<判断> <对象>”，这一篇满足与否看那份清单空不空，由引擎求值，结果挂在追溯的组和行上。
+export type FieldType = 'string' | 'strings' | 'number' | 'boolean' | 'date' | 'datetime' | 'enum' | 'ref' | 'refs' | 'condition';
 
 // 追溯里一条关系算哪一种：derive 是持有方落实被指向方（任务实现需求），depends 是持有方等被指向方
 // （任务依赖任务），related 是双向的、不分上下游（需求互相冲突），affects 是持有方作用于被指向方
@@ -156,6 +157,9 @@ export interface TraceRow {
   hasErrors: boolean;
   // 这一篇自己还有没有组可展开。
   expandable: boolean;
+  // 这一篇的条件的求值，类型里有 condition 字段时才有：true 满足，false 不满足，null 判不了（没写条件、对象对不上、
+  // 或者范围里一篇都没有）。类型里没有 condition 字段时没有这个键；旧引擎也都不带。读不到就是不下判断。
+  met?: boolean | null;
 }
 
 // 依赖成环：members 是环上的文档，沿依赖顺序、从入口那一篇起、各一次；path 是从入口出发回到入口的那条走法，
@@ -205,6 +209,9 @@ export interface TraceGroup {
   cycle?: TraceCycle;
   // 字段声明了 independent 时才有：这一组里两头的字段有一样值的篇数。没有这一项就是不判。
   overlap?: number;
+  // 按条件取的组、列的是带 condition 字段的类型的文档时才有：满足、不满足、判不了的篇数，只数不作废的，
+  // 三者之和等于 active；空的组是三个 0。上游的组、子项、持有方的类型里没有 condition 字段、旧引擎，都没有这一项。
+  judged?: { met: number; unmet: number; unjudged: number };
 }
 
 export interface DocumentTrace {
@@ -251,6 +258,9 @@ export interface RelationTrace {
   missing: { id: string; ref: string }[];
   // 只在 depends 关系、带了 cycles=1 时有。
   cycles: TraceCycle[];
+  // 关系写在带 condition 字段的类型上时才有：持有方类型的全部文档里条件不满足的编号，不作废的才算，按编号排。
+  // 文件夹里的层级没有这一项，旧引擎也不带。
+  unmet?: string[];
 }
 
 export interface Rendered {

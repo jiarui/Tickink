@@ -26,6 +26,10 @@ struct TraceRow {
     // 这一篇自己还有没有组可展开：有引用字段、有谁指向它的类型，或者带编号（有子项那一组）。
     // 组只取决于类型和编号，引擎顺手算出来，界面不必为了知道能不能展开先取一次。
     bool expandable = false;
+    // 这一篇的类型里有 condition 字段时才有求值：met 是 true 满足、false 不满足、空是判不了。
+    // 类型里没有这个字段时 hasCondition 是假，接口上也就不出 met 这一项。
+    bool hasCondition = false;
+    std::optional<bool> met;
 };
 
 // 依赖成环：沿这条关系走能回到出发的那一篇。按强连通分量找，一个分量报一条：初等环的数目可以是指数级的。
@@ -50,6 +54,13 @@ struct TraceGroup {
         std::string collection;
         std::string holderType;
         std::string field;  // 子项那一组没有字段，为空
+    };
+
+    // 按条件取的入向组里，列的文档各自的条件算出来是满足、不满足、判不了的篇数。只数不作废的，三者之和是 active。
+    struct Judged {
+        std::size_t met = 0;
+        std::size_t unmet = 0;
+        std::size_t unjudged = 0;
     };
 
     std::string key;  // 这一篇之内唯一
@@ -80,6 +91,9 @@ struct TraceGroup {
     // 字段声明了 independent 时才有：这一组里，持有方的 by 和被指向方的 from 有一样值的篇数。
     // 读的时候按此刻的文件算，不写进文件，也不挂成文档的问题：它取决于两篇文档，重扫的快路只重建改过的那一篇。
     std::optional<std::size_t> overlap;
+    // 只在列的是带 condition 字段的类型的文档、按条件取的入向组上才有：下游，和只读了对面那一头的相关。
+    // 上游、两头都写了的相关、上级和子项没有。
+    std::optional<Judged> judged;
 };
 
 struct DocumentTrace {
@@ -131,6 +145,9 @@ struct RelationTrace {
     std::vector<Missing> missing;
     // 只在 depends 关系、调用方要环的时候有。
     std::vector<TraceCycle> cycles;
+    // 只在关系写在带 condition 字段的类型上时才有：持有方里条件不满足的那些，作废的不算，按编号排。
+    // 文件夹里的层级不落在字段上，没有这一项。
+    std::optional<std::vector<DocId>> unmet;
 };
 
 // 整条关系里，文件夹里的层级也当成一条关系来取：子项放在和上级同名的文件夹里，读成上级 → 子项。

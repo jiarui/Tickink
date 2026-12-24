@@ -76,4 +76,12 @@ describe('message tables', () => {
     expect(en.board.conflictMany(['A', 'B'])).toContain('A, B');
     expect(zhCN.board.conflictMany(['甲', '乙'])).toContain('甲、乙');
   });
+
+  it('pluralise the reminder about the state, and count through Intl in the new trace texts', () => {
+    expect(en.doc.trace.stateButUnmet('Reached', 1)).toBe('The state is “Reached”, but 1 is not met');
+    expect(en.doc.trace.stateButUnmet('Reached', 3)).toBe('The state is “Reached”, but 3 are not met');
+    expect(zhCN.doc.trace.satisfied(5, 7)).toBe('满足 5/7');
+    expect(zhCN.doc.trace.unjudged(12345)).toBe('未判 12,345');
+    expect(en.matrix.unmet(2)).toBe('Not met 2');
+  });
 });

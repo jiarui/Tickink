@@ -12,8 +12,8 @@
   import type { ListState } from '../lib/state/listState';
   import { docHref } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
-  import { distributionOf } from '../lib/trace/judgments';
-  import { markOf, tableHref } from '../lib/trace/head';
+  import { distributionOf, verdictOf } from '../lib/trace/judgments';
+  import { markOf, tableHref, verdictText } from '../lib/trace/head';
   import { definitionsOf, type TraceNode } from '../lib/trace/relations';
   import { createTraceView } from '../lib/trace/view.svelte';
   import { viewRows, type ViewRow } from '../lib/trace/viewRows';
@@ -63,6 +63,8 @@
   let open = $state<Record<string, boolean>>({});
 
   const messages = $derived(i18n.messages);
+  // condition 这类要靠全部类型和消息表排文字的字段，显示时带上。
+  const fieldContext = $derived({ types, trace: messages.doc.trace });
   const sortOptions = $derived(boardSortOptions(type, messages.list.columns));
   // 菜单里标出的是真正生效的排序：地址栏里有就用它，没有就是视图配置的默认排序。
   const currentSort = $derived(base.sort[0]);
@@ -236,13 +238,14 @@
           <span class="row-flag" title={messages.list.errorRow} aria-label={messages.list.errorRow}>!</span>
         {/if}
         {#each view.show as name (name)}
-          {@const text = fieldText(row.doc, name, type, i18n.lang, resolve)}
+          {@const text = fieldText(row.doc, name, type, i18n.lang, resolve, fieldContext)}
           {#if text !== ''}<span class="tree-field">{text}</span>{/if}
         {/each}
       {:else if row.kind === 'group'}
         <TraceGroupHead group={row.group} node={row.node} {types} {collections} />
       {:else if row.kind === 'doc'}
         {@const state = stateOf(row.node, row.group)}
+        {@const verdict = verdictOf(row.node)}
         <span class="tree-toggle">
           {#if row.expandable}
             <button
@@ -263,6 +266,12 @@
           {rowTitle}
         </a>
         {#if state !== ''}<span class="badge enum">{state}</span>{/if}
+        {#if verdict !== undefined}
+          <!-- 这一篇自己的条件求值：满足、不满足、未判。它是这一行的性质，不管展开它的那一篇作废没作废。 -->
+          <span class="badge {verdict === 'met' ? 'enum ' : verdict === 'unmet' ? 'warn ' : ''}trace-{verdict}">
+            {verdictText(verdict, messages.doc.trace)}
+          </span>
+        {/if}
         {#if row.cycle}
           <!-- 展开路径上已经有这一篇：只列出来，不再展开，免得绕回来。 -->
           <span class="badge trace-cycle">{messages.doc.trace.loopBack}</span>

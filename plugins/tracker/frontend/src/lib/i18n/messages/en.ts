@@ -150,6 +150,26 @@ export const en: Messages = {
       createChild: 'New sub-item',
       // The trace view on a collection: the name of the sort menu's column of actions.
       actions: 'Trace actions',
+      satisfied: (met: number, total: number) => `Satisfied ${formatCount(met, 'en')}/${formatCount(total, 'en')}`,
+      unjudged: (n: number) => `Unjudged ${formatCount(n, 'en')}`,
+      met: 'Met',
+      unmet: 'Not met',
+      noVerdict: 'Unjudged',
+      stateButUnmet: (state: string, n: number) =>
+        `The state is “${state}”, but ${counted(n, 'en', '# is', '# are')} not met`,
+      metButState: (doneLabel: string) => `Every condition is met, but it is not marked “${doneLabel}”`,
+      condition: {
+        none: 'No condition (judged by people)',
+        kind: {
+          undone: 'Not done',
+          uncovered: 'Uncovered',
+          unset: 'Not set',
+          overlap: 'Overlap',
+          cycle: 'Dependency cycle',
+        },
+        object: 'What it is judged on',
+        hint: 'The condition is met when that list is empty; it is unjudged while there is no such document yet.',
+      },
     },
     confirmDelete: 'Delete',
     cancel: 'Cancel',
@@ -233,6 +253,8 @@ export const en: Messages = {
     uncovered: (n: number) => `Uncovered ${formatCount(n, 'en')}`,
     unlinked: (n: number) => `No source ${formatCount(n, 'en')}`,
     broken: (n: number) => `Broken links ${formatCount(n, 'en')}`,
+    unmet: (n: number) => `Not met ${formatCount(n, 'en')}`,
+    unmetTitle: (holder: string) => `${holder} whose condition is not met`,
     // The title of the list that opens under a number.
     uncoveredTitle: (holder: string) => `No ${holder} implements them yet`,
     unlinkedTitle: (holder: string, field: string) => `${holder} without “${field}”`,
@@ -438,6 +460,24 @@ export const en: Messages = {
     DOC_ID_DUPLICATE: (p) => `Duplicate number: ${p.id ?? ''}`,
     DOC_REF_NOT_FOUND: (p) => `Field ${p.field ?? ''} points at a missing number: ${p.ref ?? ''}`,
     DOC_REF_TYPE_MISMATCH: (p) => `Field ${p.field ?? ''} must point at a ${p.of ?? ''}; ${p.ref ?? ''} is a ${p.actual ?? ''}`,
+    DOC_CONDITION_INVALID: (p) => {
+      const tail = 'It cannot be judged and counts as no condition.';
+      const head = `The condition (${p.value ?? ''}) is wrong: `;
+      switch (p.reason) {
+        case 'type':
+          return `${head}type ${p.object ?? ''} does not exist. ${tail}`;
+        case 'field':
+          return `${head}${p.object ?? ''} is not a reference relation (the type has no such field, or it is not a reference field). ${tail}`;
+        case 'done':
+          return `${head}the first enum field of type ${p.object ?? ''} declares no done, so nothing can be judged as not done. ${tail}`;
+        case 'depends':
+          return `${head}a cycle can only be judged on a trace: depends relation. ${tail}`;
+        case 'independent':
+          return `${head}overlap can only be judged on a relation with independent. ${tail}`;
+        default:
+          return `${head}its object does not fit. ${tail}`;
+      }
+    },
     DOC_REF_CYCLE: (p) => `Dependency cycle: ${p.cycle ?? ''} (field ${p.field ?? ''})`,
     DOC_KEY_UNDECLARED: (p) => `The type does not declare this key: ${p.key ?? ''}`,
     DOC_PARENT_MISSING: (p) =>

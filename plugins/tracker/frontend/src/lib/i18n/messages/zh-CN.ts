@@ -154,6 +154,29 @@ export const zhCN = {
       createChild: '新建子项',
       // 集合上的追溯视图：排序菜单那一列操作的名字。
       actions: '追溯的操作',
+      // 按条件取的那一组：有结论的（满足加不满足）里满足了几篇。判不了的另给一个数，不进 N/M。
+      satisfied: (met: number, total: number) => `满足 ${formatCount(met, 'zh-CN')}/${formatCount(total, 'zh-CN')}`,
+      unjudged: (n: number) => `未判 ${formatCount(n, 'zh-CN')}`,
+      // 行上和矩阵里一枚徽章的三种文字。
+      met: '满足',
+      unmet: '不满足',
+      noVerdict: '未判',
+      // 这一篇的状态和它下面那一组的求值对不上：只提醒，不拦。有判不了的不提。
+      stateButUnmet: (state: string, n: number) => `状态已是“${state}”，但还有 ${formatCount(n, 'zh-CN')} 条不满足`,
+      metButState: (doneLabel: string) => `条件都满足了，还没标成“${doneLabel}”`,
+      // condition 字段的文字：不写条件的那一项、五个判断的种类、对象那个下拉的名字、悬停的说明。
+      condition: {
+        none: '不设条件（由人判）',
+        kind: {
+          undone: '没做完',
+          uncovered: '未覆盖',
+          unset: '未设置',
+          overlap: '重合',
+          cycle: '依赖成环',
+        },
+        object: '对象',
+        hint: '这一项的清单为空时，条件就满足；那一类文档一篇都还没有时是未判。',
+      },
     },
     confirmDelete: '删除',
     cancel: '取消',
@@ -236,6 +259,9 @@ export const zhCN = {
     uncovered: (n: number) => `未覆盖 ${formatCount(n, 'zh-CN')}`,
     unlinked: (n: number) => `无来源 ${formatCount(n, 'zh-CN')}`,
     broken: (n: number) => `断链 ${formatCount(n, 'zh-CN')}`,
+    // 关系写在带 condition 字段的类型上时才有这一个数；点开之后的清单没有“在表格中查看”。
+    unmet: (n: number) => `不满足 ${formatCount(n, 'zh-CN')}`,
+    unmetTitle: (holder: string) => `条件还没满足的${holder}`,
     // 点开一个数之后那份清单的标题。
     uncoveredTitle: (holder: string) => `还没有${holder}落实它们`,
     unlinkedTitle: (holder: string, field: string) => `没有设置“${field}”的${holder}`,
@@ -439,6 +465,24 @@ export const zhCN = {
     DOC_ID_DUPLICATE: (p) => `编号重复：${p.id ?? ''}`,
     DOC_REF_NOT_FOUND: (p) => `字段 ${p.field ?? ''} 指向的编号不存在：${p.ref ?? ''}`,
     DOC_REF_TYPE_MISMATCH: (p) => `字段 ${p.field ?? ''} 应当指向 ${p.of ?? ''} 类型的文档，${p.ref ?? ''} 是 ${p.actual ?? ''}`,
+    DOC_CONDITION_INVALID: (p) => {
+      const tail = '判不了，当作没有条件。';
+      const head = `条件写错了（${p.value ?? ''}）：`;
+      switch (p.reason) {
+        case 'type':
+          return `${head}类型 ${p.object ?? ''} 不存在。${tail}`;
+        case 'field':
+          return `${head}${p.object ?? ''} 不是一条引用关系（类型里没有这个字段，或者它不是引用字段）。${tail}`;
+        case 'done':
+          return `${head}类型 ${p.object ?? ''} 的第一个枚举字段没有写 done，判不了没做完。${tail}`;
+        case 'depends':
+          return `${head}依赖成环只能写在 trace: depends 的关系上。${tail}`;
+        case 'independent':
+          return `${head}重合只能写在声明了 independent 的关系上。${tail}`;
+        default:
+          return `${head}对象对不上。${tail}`;
+      }
+    },
     DOC_REF_CYCLE: (p) => `依赖成环：${p.cycle ?? ''}（字段 ${p.field ?? ''}）`,
     DOC_KEY_UNDECLARED: (p) => `类型没有声明这个键：${p.key ?? ''}`,
     DOC_PARENT_MISSING: (p) =>

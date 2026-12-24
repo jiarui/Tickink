@@ -13,7 +13,9 @@
 namespace tickink {
 
 // Strings 是字符串列表（比如负责人），和 Refs 之于 Ref 的关系一样。
-enum class FieldType : std::uint8_t { String, Strings, Number, Boolean, Date, Datetime, Enum, Ref, Refs };
+// 第十种是 condition：值是一段文字“<判断> <对象>”，比如 undone task、uncovered hlr.source。
+// 追溯里按这个判断的清单空不空算这篇文档的条件满不满足。对象指向什么只看形状，对不对要到全库的类型读齐才知道。
+enum class FieldType : std::uint8_t { String, Strings, Number, Boolean, Date, Datetime, Enum, Ref, Refs, Condition };
 
 std::string_view fieldName(FieldType type);
 std::optional<FieldType> parseFieldType(std::string_view name);
@@ -29,6 +31,24 @@ enum class Trace : std::uint8_t { Derive, Depends, Related, Affects };
 
 std::string_view traceName(Trace trace);
 std::optional<Trace> parseTrace(std::string_view name);
+
+// condition 字段的值说的是哪一种判断。对象是一个类型名（没做完）或一条关系“类型.字段”（其余四种）。
+// 种类是封闭的五个：每种的清单由追溯里的一份算法给，界面上按种类出下拉框，所以不做解析器、不放开写法。
+enum class Judgment : std::uint8_t { Undone, Uncovered, Unset, Overlap, Cycle };
+
+std::string_view judgmentName(Judgment kind);
+std::optional<Judgment> parseJudgment(std::string_view name);
+
+// 一条条件的对象：判断的种类，和它落在哪个类型（没做完）或哪条关系（其余四种）上。没做完时 field 是空的。
+struct JudgmentTarget {
+    Judgment kind = Judgment::Undone;
+    std::string type;
+    std::string field;
+};
+
+// 按第一个空格把一段文字切成种类和对象。形状不对时是空：没有空格、空格在两头、种类不是那五个（大小写敏感）、
+// 对象不是类型名，或者不是“类型.字段”（恰好一个点，两边都是标识符）。只切一刀，不规范化、不替人改写。
+std::optional<JudgmentTarget> parseJudgmentTarget(std::string_view text);
 
 // 引用字段上的独立性声明：持有方的 by 字段不该和被指向方的 from 字段有一样的值，比如评审人不该是作者。
 // 引擎分不出两个人是不是同一个人，只在追溯里数重合的篇数，提醒人来看。

@@ -1,13 +1,16 @@
 <script lang="ts">
-  import type { Collection, LibraryInfo, TypeDef } from '../lib/api/types';
-  import { fetchTypes } from '../lib/api/queries';
+  import type { Collection, Facets, LibraryInfo, TypeDef } from '../lib/api/types';
+  import { fetchFacets, fetchTypes } from '../lib/api/queries';
   import { isAbort } from '../lib/api/client';
   import { errorText, i18n } from '../lib/i18n/index.svelte';
+  import { formatCount } from '../lib/format/format';
+  import { cardDistribution, homeListState } from '../lib/home/distribution';
   import { collectionHref, draftId, withDoc } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
   import { refresh } from '../lib/state/refresh.svelte';
   import { focusFieldOf } from '../lib/state/create';
   import { requestDraft } from '../lib/state/draftRequest';
+  import { distributionOf } from '../lib/trace/judgments';
   import Banner from '../components/Banner.svelte';
   import CollectionDialog from '../components/CollectionDialog.svelte';
   import IssueList from '../components/IssueList.svelte';
@@ -41,9 +44,68 @@
     return () => controller.abort();
   });
 
+  // 卡片上的分布：每个集合一份聚合，按集合名存。没有的那一张（还没到、取失败，或者本来就不取）就没有分布。
+  let facetsByName = $state<Record<string, Facets>>({});
+
+  // 要取分布的集合：没有配置错误、有文档，并且类型里第一个枚举字段在（分布看的就是它）。收成一个字符串：
+  // 类型重取回来（换了语言，或者点了“重新读取”之后的第二次）而名单没变时，下面的效应就不重跑。
+  // 集合名是文件夹名，不会含 NUL。
+  const facetTargets = $derived(
+    library !== null && types.length > 0
+      ? library.collections
+          .filter(
+            (collection) =>
+              !collection.configError &&
+              collection.docCount > 0 &&
+              distributionOf(types.find((item) => item.name === collection.type) ?? null) !== undefined,
+          )
+          .map((collection) => collection.name)
+          .join('\u0000')
+      : '',
+  );
+
+  // 每张卡片：集合和它第一个枚举字段的分布。取不到时是 null，卡片上就不画。
+  const cards = $derived(
+    library === null
+      ? []
+      : library.collections.map((collection) => {
+          const type = types.find((item) => item.name === collection.type) ?? null;
+          return { collection, distribution: cardDistribution(collection, type, facetsByName[collection.name], types, i18n.lang) };
+        }),
+  );
+
+  // 库换了（App 每次点了“重新读取”都重取库信息，回来时快照就是刚扫过的）或者要取的集合名单变了就重取，旧的先清掉。
+  // 聚合请求不带 refresh=1：引擎对每个带它的请求都从头重扫一遍，互不合并，十几个集合就是十几遍；不带时两秒内
+  // 沿用同一份快照，库信息回来时那份就是新的。这样卡片上的文档数和分布也出自同一份快照。
+  // 一个请求失败只是那张卡片没有分布，不弹错误：分布是顺手看的，不该挡住首页。
+  $effect(() => {
+    if (library === null) return;
+    const names = facetTargets === '' ? [] : facetTargets.split('\u0000');
+    facetsByName = {};
+    if (names.length === 0) return;
+    const controller = new AbortController();
+    for (const name of names) {
+      fetchFacets(homeListState(name), false, controller.signal)
+        .then((loaded) => {
+          // 作废了的请求回来了也不写：它那一轮已经过去了。
+          if (!controller.signal.aborted) facetsByName[name] = loaded;
+        })
+        .catch(() => {
+          // 取失败的那一张卡片没有分布。
+        });
+    }
+    return () => controller.abort();
+  });
+
   function open(event: MouseEvent, name: string): void {
     event.preventDefault();
     void router.navigate(collectionHref('?col=' + encodeURIComponent(name)));
+  }
+
+  // 分布里的每一枚都落到那个集合的表格：和主链接一样走路由，不开整页。
+  function openTable(event: MouseEvent, href: string): void {
+    event.preventDefault();
+    void router.navigate(href);
   }
 
   // 建成了：库信息重取，新集合才会出现在首页上；然后打开它。
@@ -108,7 +170,8 @@
       </div>
     {:else}
       <div class="cards">
-        {#each library.collections as collection (collection.name)}
+        {#each cards as card (card.collection.name)}
+          {@const collection = card.collection}
           <!-- 卡片的主体是进集合的链接，角上是到那个集合新建一篇的入口。两个都能点，所以卡片本身不是链接。 -->
           <div class="card">
             <a class="card-link" href={collectionHref('?col=' + encodeURIComponent(collection.name))} onclick={(event) => open(event, collection.name)}>
@@ -119,6 +182,30 @@
                 <span class="badge error">{messages.home.configError}</span>
               {/if}
             </a>
+            <!-- 分布另起一行，在主链接外面：链接里不能套链接。每一枚都进那个集合的表格，带着“等于这个取值”的条件；
+                 没有表格视图时只是徽章。作废的取值不各列一枚，另给“作废 N”，悬停写明是哪些取值。 -->
+            {#if card.distribution !== null}
+              {@const distribution = card.distribution}
+              <span class="card-distribution">
+                {#each distribution.values as hit (hit.value)}
+                  {@const href = hit.href}
+                  {#if href !== undefined}
+                    <a class="badge enum" href={href} onclick={(event) => openTable(event, href)}>{hit.label} {formatCount(hit.hits, i18n.lang)}</a>
+                  {:else}
+                    <span class="badge enum">{hit.label} {formatCount(hit.hits, i18n.lang)}</span>
+                  {/if}
+                {/each}
+                {#if distribution.dropped !== null}
+                  {@const dropped = distribution.dropped}
+                  {@const href = dropped.href}
+                  {#if href !== undefined}
+                    <a class="badge enum trace-dropped" href={href} title={dropped.label} onclick={(event) => openTable(event, href)}>{messages.doc.trace.dropped(dropped.hits)}</a>
+                  {:else}
+                    <span class="badge enum trace-dropped" title={dropped.label}>{messages.doc.trace.dropped(dropped.hits)}</span>
+                  {/if}
+                {/if}
+              </span>
+            {/if}
             {#if !collection.configError}
               <button type="button" class="button ghost small card-create" onclick={() => createIn(collection)}>
                 + {messages.home.create(typeLabel(collection.type))}

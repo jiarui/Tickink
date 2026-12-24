@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FieldDef, TraceGroup, TypeDef } from '../api/types';
 import { zhCN } from '../i18n/messages/zh-CN';
-import { headOf } from './head';
+import { headOf, type HeadView } from './head';
 import { definitionsOf } from './relations';
 
 const field = (name: string, label: string, extra: Partial<FieldDef> = {}): FieldDef => ({
@@ -132,5 +132,89 @@ describe('the unsourced badge', () => {
   it('does not mark a group that has ids, even when they are broken', () => {
     const g = group({ side: 'upstream', holderType: 'hlr', field: 'up', targetTypes: ['hlr'], ids: ['X-0001'], missing: ['X-0001'] });
     expect(headOf(g, definitionsOf(g, [deriveUp]), zhCN.doc.trace, deriveUp).unsourced).toBe(false);
+  });
+});
+
+// 照种子里里程碑的样子：到达算做完，取消作废；指向它的是按条件取的准则，引擎数好三个数挂在组上。
+const gate = type('milestone', '里程碑', [
+  field('state', '状态', {
+    type: 'enum',
+    values: ['planned', 'reached', 'cancelled'],
+    done: ['reached'],
+    dropped: ['cancelled'],
+    labels: { planned: '计划中', reached: '已到达', cancelled: '已取消' },
+  }),
+]);
+const criteria = (judged: { met: number; unmet: number; unjudged: number }): TraceGroup =>
+  group({
+    holderType: 'criterion',
+    field: 'milestone',
+    targetTypes: ['criterion'],
+    inbound: [{ collection: 'criteria', type: 'criterion', field: 'milestone' }],
+    ids: null,
+    judged,
+  });
+const head = (g: TraceGroup, nodeType: TypeDef | null, state = ''): HeadView =>
+  headOf(g, definitionsOf(g, types), zhCN.doc.trace, nodeType, state);
+
+describe('the satisfied count on a group head', () => {
+  it('counts only the rows with a result: the unjudged ones stay out of the fraction', () => {
+    const view = head(criteria({ met: 5, unmet: 2, unjudged: 1 }), gate, 'planned');
+    expect(view.satisfied).toBe('满足 5/7');
+    expect(view.unjudged).toBe(1);
+  });
+
+  it('shows no fraction when every row is unjudged, or when the group is empty', () => {
+    expect(head(criteria({ met: 0, unmet: 0, unjudged: 3 }), gate, 'planned')).toMatchObject({
+      satisfied: '',
+      unjudged: 3,
+      mismatch: '',
+    });
+    expect(head(criteria({ met: 0, unmet: 0, unjudged: 0 }), gate, 'planned')).toMatchObject({
+      satisfied: '',
+      unjudged: 0,
+      mismatch: '',
+    });
+  });
+
+  it('says so when the state is the done one but some rows are not met', () => {
+    const view = head(criteria({ met: 2, unmet: 1, unjudged: 0 }), gate, 'reached');
+    expect(view.satisfied).toBe('满足 2/3');
+    expect(view.mismatch).toBe('状态已是“已到达”，但还有 1 条不满足');
+  });
+
+  it('says so when every condition is met but the state is not the done one', () => {
+    expect(head(criteria({ met: 3, unmet: 0, unjudged: 0 }), gate, 'planned').mismatch).toBe('条件都满足了，还没标成“已到达”');
+    // 状态和求值对得上，或者还有没满足的：都不提。
+    expect(head(criteria({ met: 3, unmet: 0, unjudged: 0 }), gate, 'reached').mismatch).toBe('');
+    expect(head(criteria({ met: 0, unmet: 2, unjudged: 0 }), gate, 'planned').mismatch).toBe('');
+  });
+
+  it('stays silent while anything is unjudged', () => {
+    // 状态还没到、没有不满足的、但有判不了的：不说“都满足了”。
+    expect(head(criteria({ met: 2, unmet: 0, unjudged: 1 }), gate, 'planned').mismatch).toBe('');
+    // 状态到了、有判不了的但没有不满足的：不说“还有不满足的”。
+    expect(head(criteria({ met: 2, unmet: 0, unjudged: 1 }), gate, 'reached').mismatch).toBe('');
+  });
+
+  it('compares nothing without a done value, on a dropped document, or when the engine sent no counts', () => {
+    // 第一个枚举字段没写 done；写了但是空的（没有一个取值算到达，第二句提醒点不出名字来）。
+    const plain = type('plain', 'x', [field('state', '状态', { type: 'enum', values: ['a'] })]);
+    const never = type('never', 'x', [field('state', '状态', { type: 'enum', values: ['a'], done: [] })]);
+    expect(head(criteria({ met: 1, unmet: 0, unjudged: 0 }), plain, 'a').mismatch).toBe('');
+    expect(head(criteria({ met: 1, unmet: 0, unjudged: 0 }), never, 'a').mismatch).toBe('');
+    // 这一篇自己作废：满足、未判和提醒都不出。
+    expect(head(criteria({ met: 2, unmet: 1, unjudged: 1 }), gate, 'cancelled')).toMatchObject({
+      satisfied: '',
+      unjudged: 0,
+      mismatch: '',
+    });
+    // 旧引擎没有 judged。
+    const old = group({ holderType: 'criterion', targetTypes: ['criterion'], inbound: [], ids: null });
+    expect(head(old, gate, 'planned')).toMatchObject({ satisfied: '', unjudged: 0, mismatch: '' });
+    // 枚举没有显示名时用取值本身。
+    const bare = type('bare', 'x', [field('state', '状态', { type: 'enum', values: ['a', 'b'], done: ['a'] })]);
+    expect(head(criteria({ met: 1, unmet: 1, unjudged: 0 }), bare, 'a').mismatch).toBe('状态已是“a”，但还有 1 条不满足');
+    expect(head(criteria({ met: 1, unmet: 0, unjudged: 0 }), bare, 'b').mismatch).toBe('条件都满足了，还没标成“a”');
   });
 });

@@ -1,0 +1,62 @@
+# 任务的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
+# 任务是推进里程碑的工作项：属于哪个里程碑、落在哪些数据项上。和默认那一套的任务比，少了项目和需求
+# （这里没有项目，需求只是数据项的一种），多了数据项。
+label: { zh-CN: 任务, en: Task }
+sections: [描述, 验收标准, 工作记录]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
+    # 引用字段下拉框底部“新建…”的表单不问标题，缺的标题先填这个占位值。
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+  # 状态排在最前面：追溯里的分布和进展、看板的分组，看的都是类型里第一个枚举字段。
+  state:
+    type: enum
+    values: [todo, doing, done]
+    default: todo
+    # 追溯里的进展和阻塞只认它：做完的才算做完。
+    done: [done]
+    labels:
+      todo: { zh-CN: 待办, en: To do }
+      doing: { zh-CN: 进行中, en: In progress }
+      done: { zh-CN: 已完成, en: Done }
+    label: { zh-CN: 状态, en: State }
+  priority:
+    type: enum
+    values: [low, medium, high, urgent]
+    default: medium
+    labels:
+      low: { zh-CN: 低, en: Low }
+      medium: { zh-CN: 中, en: Medium }
+      high: { zh-CN: 高, en: High }
+      urgent: { zh-CN: 紧急, en: Urgent }
+    label: { zh-CN: 优先级, en: Priority }
+  due:
+    type: date
+    label: { zh-CN: 截止日期, en: Due date }
+  # 负责人可以有多个人：strings 是字符串列表，文件里写成 [a, b]，单个值也算一项。
+  assignee:
+    type: strings
+    label: { zh-CN: 负责人, en: Assignee }
+  # 这项工作属于哪个里程碑。
+  milestone:
+    type: ref
+    of: milestone
+    label: { zh-CN: 里程碑, en: Milestone }
+  # 这项工作落在哪些寿命周期数据项上。只是归属，不写 trace：数据项那一头看得到指向它的任务和进展，
+  # 不再多一个“还没做完”的提醒——需求上挂着没做完的任务是常态，不该篇篇都提醒。
+  items:
+    type: refs
+    of: [hlr, llr, component, code_unit, test_case, test_procedure, test_result, review, problem_report, plan, standard]
+    label: { zh-CN: 数据项, en: Data items }
+  # 这个任务等哪些任务做完。trace: depends 让这一头判断阻塞和依赖成环，条件 cycle task.depends 看的也是它。
+  depends:
+    type: refs
+    of: task
+    trace: depends
+    label: { zh-CN: 依赖, en: Depends on }
+  # 只留 created：文件的修改时间就是它的更新时间，不再在文件里存一个。
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

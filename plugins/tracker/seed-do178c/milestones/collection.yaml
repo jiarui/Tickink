@@ -1,0 +1,37 @@
+# milestones 集合（DO-178C 那一套）：里程碑，前缀加三位序号。
+# 准则用 milestone 字段指向这里的一篇，任务也用 milestone 字段指向这里的一篇，质量保证记录用 concerns 指向这里的一篇。
+type: milestone
+idPrefix: MS
+idWidth: 3
+defaultView: list
+views:
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, state, due, tags]
+    sort: { by: id, dir: asc }
+  - view: kanban
+    id: board
+    name: { zh-CN: 看板, en: Board }
+    groupBy: state
+    order: [planned, reached, cancelled]
+    # colors 给取值配色，用在列头的计数上。色调只能是 neutral、accent、ok、warn、danger。
+    colors: { planned: accent, reached: ok, cancelled: neutral }
+    show: [due]
+    sort: { by: id, dir: asc }
+  # 追溯视图：行是里程碑，展开一行是它的准则（组头上写着满足了几条）、任务、检查它的质量保证记录（都是下游），
+  # 每一篇都能再展开。
+  - view: trace
+    id: trace
+    name: { zh-CN: 追溯, en: Trace }
+    show: [state, due]
+    sort: { by: id, dir: asc }
+  # 矩阵视图：行是里程碑，列是准则，一格一篇准则，按条件满不满足着色（满足、不满足、未判）。准则没有枚举字段，所以不写 status。
+  # 顶上的“不满足”是条件还不满足的那些准则。
+  - view: matrix
+    id: matrix
+    name: { zh-CN: 矩阵, en: Matrix }
+    columns: criterion
+    link: criterion.milestone
+    show: [state, due]
+    sort: { by: id, dir: asc }

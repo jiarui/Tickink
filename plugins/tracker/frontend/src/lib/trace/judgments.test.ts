@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { FieldDef, FieldFacet, TraceGroup, TypeDef } from '../api/types';
+import type { FieldDef, FieldFacet, TraceGroup, TraceRow, TypeDef } from '../api/types';
 import {
   blockedOf,
+  conditionFieldOf,
   countOf,
   cycleOf,
   distributionOf,
@@ -9,10 +10,12 @@ import {
   isDropped,
   isUncovered,
   isUnsourced,
+  judgedOf,
   overlapOf,
   pendingOf,
   progressOf,
   stateOfFields,
+  verdictOf,
 } from './judgments';
 
 const field = (name: string, extra: Partial<FieldDef>): FieldDef => ({
@@ -298,5 +301,50 @@ describe('the shape of the counts', () => {
     expect(stateOfFields(withdrawn, {})).toBe('');
     expect(stateOfFields(withdrawn, { state: 3 })).toBe('');
     expect(stateOfFields(milestone, { title: 'x' })).toBe('');
+  });
+});
+
+describe('the verdict of a condition', () => {
+  const row = (partial: Partial<TraceRow> = {}): TraceRow => ({
+    id: 'CRT-0001',
+    title: 'x',
+    type: 'criterion',
+    collection: 'criteria',
+    folder: '',
+    state: '',
+    hasErrors: false,
+    expandable: false,
+    ...partial,
+  });
+
+  it('reads the three results of a row, and nothing from a row that carries none', () => {
+    expect(verdictOf(row({ met: true }))).toBe('met');
+    expect(verdictOf(row({ met: false }))).toBe('unmet');
+    expect(verdictOf(row({ met: null }))).toBe('unjudged');
+    // 类型里没有 condition 字段的行没有 met 这一项；旧引擎送的行也都没有。
+    expect(verdictOf(row())).toBeUndefined();
+  });
+
+  it('takes the judged counts only from a field group listed by condition', () => {
+    const judged = { met: 1, unmet: 2, unjudged: 3 };
+    expect(judgedOf(group({ judged }))).toEqual(judged);
+    // 按编号取的组（上游、相关自己这一头）没有。
+    expect(judgedOf(group({ ids: ['CRT-0001'], judged }))).toBeUndefined();
+    // 文件夹里的子项没有。
+    expect(judgedOf(group({ kind: 'children', field: '', judged }))).toBeUndefined();
+    // 旧引擎，或者持有方的类型里没有 condition 字段。
+    expect(judgedOf(group())).toBeUndefined();
+  });
+
+  it('takes the first condition field of a type, and only that one', () => {
+    const two = type('gate', [
+      field('cond', { type: 'condition' }),
+      field('state', { type: 'enum', values: ['a'] }),
+      field('also', { type: 'condition' }),
+    ]);
+    expect(conditionFieldOf(two)?.name).toBe('cond');
+    expect(conditionFieldOf(task)).toBeUndefined();
+    expect(conditionFieldOf(null)).toBeUndefined();
+    expect(conditionFieldOf(undefined)).toBeUndefined();
   });
 });

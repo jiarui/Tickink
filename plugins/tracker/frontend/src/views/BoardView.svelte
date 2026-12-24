@@ -37,6 +37,7 @@
     view,
     base,
     facets,
+    types,
     version,
     resolve,
     numbering,
@@ -51,6 +52,8 @@
     view: KanbanView;
     base: ListState;
     facets: Facets | null;
+    // 库里的全部类型：condition 这类字段显示文字时要用。
+    types: TypeDef[];
     // 文档弹窗里改过、删过、新建过东西就变：各列跟着重新取一遍。
     version: number;
     // 单个 ref 字段的“编号 → 标题”，拿不到就显示编号。
@@ -298,6 +301,7 @@
             {doc}
             {view}
             {type}
+            {types}
             {resolve}
             parent={parentOf(doc, numbering)}
             currentKey={column.key}

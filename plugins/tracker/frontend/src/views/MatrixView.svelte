@@ -14,6 +14,8 @@
   import { router } from '../lib/router/router.svelte';
   import { requestOf, type RelationIndex } from '../lib/trace/graph';
   import { createTraceGraph } from '../lib/trace/graph.svelte';
+  import { verdictOf, type Verdict } from '../lib/trace/judgments';
+  import { verdictText } from '../lib/trace/head';
   import {
     buildMatrix,
     legendOf,
@@ -22,6 +24,8 @@
     toneOf,
     unlinkedHref,
     uncoveredHref,
+    verdictLegend,
+    verdictTone,
     type LegendEntry,
     type MatrixRow,
   } from '../lib/trace/matrix';
@@ -66,12 +70,14 @@
   const graph = createTraceGraph(fetchRelation, (ids, force, signal) =>
     fetchTraceRows(ids, force, signal, view.status === '' ? undefined : view.status),
   );
-  // 点开的那一个数：未覆盖、无来源、断链。一次只开一个。
-  let opened = $state<'uncovered' | 'unlinked' | 'broken' | null>(null);
+  // 点开的那一个数：未覆盖、无来源、断链、不满足。一次只开一个。
+  let opened = $state<'uncovered' | 'unlinked' | 'broken' | 'unmet' | null>(null);
   // 清单一次最多列这么多篇，多出来的写明还有多少。
   const listLimit = 50;
 
   const messages = $derived(i18n.messages);
+  // condition 这类要靠全部类型和消息表排文字的字段，显示时带上。
+  const fieldContext = $derived({ types, trace: messages.doc.trace });
   const sortOptions = $derived(boardSortOptions(type, messages.list.columns));
   // 菜单里标出的是真正生效的排序：地址栏里有就用它，没有就是视图配置的默认排序。
   const currentSort = $derived(base.sort[0]);
@@ -112,7 +118,9 @@
         ? model.uncovered
         : opened === 'unlinked'
           ? model.unlinked
-          : model.broken.map((entry) => entry.holder);
+          : opened === 'unmet'
+            ? model.unmet
+            : model.broken.map((entry) => entry.holder);
     return [...new Set(ids)].sort();
   });
   const listShown = $derived(listIds.slice(0, listLimit));
@@ -156,7 +164,7 @@
     anchor.focus();
   });
 
-  function toggle(which: 'uncovered' | 'unlinked' | 'broken'): void {
+  function toggle(which: 'uncovered' | 'unlinked' | 'broken' | 'unmet'): void {
     opened = opened === which ? null : which;
   }
 
@@ -193,6 +201,15 @@
     return typeof value === 'string' ? value : '';
   }
 
+  // 这条关系按求值着色：持有方的类型里有 condition 字段，并且引擎的响应带了 unmet（旧引擎不带，照旧按状态着色）。
+  const verdictMode = $derived(model?.judged === true);
+
+  // 格子的求值：持有方就是行时手里是整篇的文档，没有求值，当未判；否则读按编号取回来的行，读不到也是未判。
+  function cellVerdict(holder: string, row: MatrixRow): Verdict {
+    const found = holder === row.doc.id ? undefined : graph.row(holder);
+    return found === undefined ? 'unjudged' : (verdictOf(found) ?? 'unjudged');
+  }
+
   // 格子的文档还没取到：先画一个没有颜色的，不先空心再填色闪一下。看取到的行本身，它是响应的；
   // 图状态里“要过没有”的那两个集合不是，格子画出来之后不会再跟着重算。
   function waiting(holder: string, row: MatrixRow): boolean {
@@ -203,14 +220,17 @@
     return value === '' ? '' : (link?.status?.labels?.[value] ?? value);
   }
 
-  // 格子悬停时的说明：持有方的编号、标题和状态。
+  // 格子悬停时的说明：持有方的编号、标题，和它的状态或者求值。
   function cellText(holder: string, row: MatrixRow): string {
     const found = graph.row(holder);
     const title = holder === row.doc.id ? row.doc.title : (found?.title ?? '');
-    return messages.matrix.cell(holder, title || messages.doc.noTitle, stateLabel(stateOf(holder, row)));
+    const note = verdictMode ? verdictText(cellVerdict(holder, row), messages.doc.trace) : stateLabel(stateOf(holder, row));
+    return messages.matrix.cell(holder, title || messages.doc.noTitle, note);
   }
 
   const legend = $derived.by(() => {
+    // 按求值着色时图例固定三项，不列状态的取值。
+    if (model?.judged === true) return verdictLegend();
     const used = new Set<string>();
     if (model !== null) {
       for (const row of model.rows) {
@@ -226,6 +246,7 @@
 
   function legendLabel(entry: LegendEntry): string {
     const matrix = messages.matrix;
+    if (entry.kind === 'verdict') return verdictText(entry.value as Verdict, messages.doc.trace);
     if (entry.kind === 'none') return matrix.noValue;
     if (entry.kind === 'outside') return matrix.outOfTable;
     return link?.status?.labels?.[entry.value] ?? entry.value;
@@ -285,6 +306,18 @@
         {messages.matrix.unlinked(model.unlinked.length)}
       </button>
     {/if}
+    {#if model.judged}
+      <!-- 这条关系写在带条件字段的类型上：不满足的是全库的篇数，来自整条关系。 -->
+      <button
+        type="button"
+        class="matrix-count"
+        class:open={opened === 'unmet'}
+        aria-expanded={opened === 'unmet'}
+        onclick={() => toggle('unmet')}
+      >
+        {messages.matrix.unmet(model.unmet.length)}
+      </button>
+    {/if}
     <button
       type="button"
       class="matrix-count"
@@ -297,7 +330,7 @@
     {#if legend.length > 0}
       <span class="matrix-legend" role="img" aria-label={messages.matrix.legend}>
         {#each legend as entry (entry.kind + entry.value)}
-          <span><span class="matrix-swatch tone-{entry.tone}" aria-hidden="true"></span>{legendLabel(entry)}</span>
+          <span><span class="matrix-swatch tone-{entry.tone}" class:none={entry.tone === 'none'} aria-hidden="true"></span>{legendLabel(entry)}</span>
         {/each}
       </span>
     {/if}
@@ -310,7 +343,9 @@
     ? messages.matrix.uncoveredTitle(link.holder.label)
     : opened === 'unlinked'
       ? messages.matrix.unlinkedTitle(link.holder.label, link.field.label)
-      : messages.matrix.brokenTitle(link.holder.label, link.field.label)}
+      : opened === 'unmet'
+        ? messages.matrix.unmetTitle(link.holder.label)
+        : messages.matrix.brokenTitle(link.holder.label, link.field.label)}
   <section class="matrix-list" aria-label={title}>
     <p class="matrix-list-title">{title}</p>
     {#if listShown.length === 0}
@@ -397,7 +432,7 @@
                   <span class="row-flag" title={messages.list.errorRow} aria-label={messages.list.errorRow}>!</span>
                 {/if}
                 {#each view.show as name (name)}
-                  {@const text = fieldText(row.doc, name, type, i18n.lang, resolve)}
+                  {@const text = fieldText(row.doc, name, type, i18n.lang, resolve, fieldContext)}
                   {#if text !== ''}<span class="tree-field">{text}</span>{/if}
                 {/each}
                 <!-- 标记写短的不把行撑高，悬停时的说明同追溯面板。 -->
@@ -418,7 +453,7 @@
               <td class="matrix-cell" class:filled={holder !== undefined}>
                 {#if holder !== undefined}
                   {@const value = stateOf(holder, row)}
-                  {@const tone = toneOf(link?.status, view.colors, value)}
+                  {@const tone = model.judged ? verdictTone(cellVerdict(holder, row)) : toneOf(link?.status, view.colors, value)}
                   <!-- 格子的文档从行头、列头都能打开，这里不进 Tab 的顺序：一格一个的话有上万个落脚点。 -->
                   <a
                     class="matrix-dot"

@@ -1723,3 +1723,157 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
     server.raw().stop();
     serving.join();
 }
+
+TEST_CASE("the verdict of a condition reaches the front-end as met, judged and unmet") {
+    test::TempDir dir;
+    dir.write("types/milestone.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [planned, reached], done: [reached] }\n");
+    dir.write("types/criterion.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  condition: { type: condition }\n"
+              "  milestone: { type: ref, of: milestone }\n");
+    dir.write("types/task.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [todo, done], done: [done] }\n"
+              "  milestone: { type: ref, of: milestone }\n"
+              "  depends: { type: refs, of: task, trace: depends }\n");
+    const char* const views =
+        "views:\n  - view: table\n    id: list\n    name: { zh-CN: 列表, en: List }\n    columns: [id, title]\n";
+    dir.write("milestones/collection.yaml", std::string("type: milestone\nidPrefix: MS\n") + views);
+    dir.write("criteria/collection.yaml", std::string("type: criterion\nidPrefix: CRT\n") + views);
+    dir.write("tasks/collection.yaml", std::string("type: task\nidPrefix: TSK\n") + views);
+    const auto doc = [](const char* type, const char* title, const char* fields) {
+        return std::string("---\ntype: ") + type + "\ntitle: " + title + '\n' + fields + "---\n";
+    };
+    dir.write("milestones/MS-0001.md", doc("milestone", "MS-0001", ""));
+    dir.write("tasks/TSK-0001.md", doc("task", "TSK-0001", "state: todo\nmilestone: MS-0001\n"));
+    dir.write("tasks/TSK-0002.md", doc("task", "TSK-0002", "state: done\nmilestone: MS-0001\n"));
+    // 不满足、满足、未判各一篇。
+    dir.write("criteria/CRT-0001.md", doc("criterion", "CRT-0001", "condition: undone task\nmilestone: MS-0001\n"));
+    dir.write("criteria/CRT-0002.md", doc("criterion", "CRT-0002", "condition: cycle task.depends\nmilestone: MS-0001\n"));
+    dir.write("criteria/CRT-0003.md", doc("criterion", "CRT-0003", "milestone: MS-0001\n"));
+    Library library(dir.path);
+    PluginSet plugins;
+    HttpServer server(library, plugins);
+    const int port = server.raw().bind_to_any_port("127.0.0.1");
+    REQUIRE(port > 0);
+    server.setPort(port);
+    std::thread serving([&server] { server.raw().listen_after_bind(); });
+
+    httplib::Client client("127.0.0.1", port);
+    client.set_connection_timeout(std::chrono::milliseconds(2000));
+    for (int i = 0; i < 100 && !client.Get("/api/ping"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+
+    const auto get = [&](const char* path) { return client.Get(path); };
+    const auto json = [](const httplib::Result& res) { return nlohmann::json::parse(res->body); };
+    const auto code = [&](const httplib::Result& res) { return json(res)["code"].get<std::string>(); };
+    // 在一组里按键找那个组；找不到时是空的 json。
+    const auto groupOf = [](const nlohmann::json& groups, const char* key) {
+        for (const nlohmann::json& group : groups) {
+            if (group["key"] == key) return group;
+        }
+        return nlohmann::json();
+    };
+
+    // 版本不升：这几样都是加法。
+    const httplib::Result ping = get("/api/ping");
+    REQUIRE(ping);
+    CHECK(json(ping)["api"] == 3);
+
+    // 类型：那个字段的 type 是 condition；别的类型的字段都不是。
+    const httplib::Result types = get("/api/types");
+    REQUIRE(types);
+    const nlohmann::json all = json(types);
+    const nlohmann::json* criterion = nullptr;
+    const nlohmann::json* taskType = nullptr;
+    for (const nlohmann::json& type : all) {
+        if (type["name"] == "criterion") criterion = &type;
+        if (type["name"] == "task") taskType = &type;
+    }
+    REQUIRE(criterion != nullptr);
+    REQUIRE(taskType != nullptr);
+    CHECK((*criterion)["fields"][1]["name"] == "condition");
+    CHECK((*criterion)["fields"][1]["type"] == "condition");
+    for (const nlohmann::json& field : (*taskType)["fields"]) CHECK(field["type"] != "condition");
+
+    // 条件在接口上是一段文字。
+    const httplib::Result read = get("/api/doc?id=CRT-0001");
+    REQUIRE(read);
+    CHECK(json(read)["fields"]["condition"] == "undone task");
+
+    // 一篇的追溯：准则那一组带 judged，行上带 met（false、true、null）。
+    const httplib::Result trace = get("/api/doc/trace?id=MS-0001");
+    REQUIRE(trace);
+    CHECK(trace->status == 200);
+    const nlohmann::json traceJson = json(trace);
+    const nlohmann::json criteria = groupOf(traceJson["groups"], "down:criteria:milestone");
+    REQUIRE_FALSE(criteria.is_null());
+    CHECK(criteria["judged"] == nlohmann::json({{"met", 1}, {"unmet", 1}, {"unjudged", 1}}));
+    CHECK(criteria["active"] == 3);
+    REQUIRE(criteria["items"].size() == 3);
+    CHECK(criteria["items"][0]["id"] == "CRT-0001");
+    CHECK(criteria["items"][0]["met"] == false);
+    CHECK(criteria["items"][0].size() == 9);
+    CHECK(criteria["items"][1]["met"] == true);
+    CHECK(criteria["items"][2]["met"].is_null());
+    // 任务的组没有 judged 这个键，行上没有 met 这个键，还是八项。
+    const nlohmann::json tasks = groupOf(traceJson["groups"], "down:tasks:milestone");
+    REQUIRE_FALSE(tasks.is_null());
+    CHECK(tasks.count("judged") == 0);
+    REQUIRE(tasks["items"].size() == 2);
+    CHECK(tasks["items"][0].count("met") == 0);
+    CHECK(tasks["items"][0].size() == 8);
+
+    // 一批的组头也带。
+    const httplib::Result heads = get("/api/doc/traces?id=MS-0001");
+    REQUIRE(heads);
+    const nlohmann::json head = groupOf(json(heads)["items"][0]["groups"], "down:criteria:milestone");
+    REQUIRE_FALSE(head.is_null());
+    CHECK(head["judged"] == nlohmann::json({{"met", 1}, {"unmet", 1}, {"unjudged", 1}}));
+    CHECK(head["items"] == nlohmann::json::array());
+
+    // 整条关系带 unmet；关系写在没带条件的类型上时没有这个键。
+    const httplib::Result relation = get("/api/trace?relation=criterion.milestone");
+    REQUIRE(relation);
+    CHECK(json(relation)["unmet"] == std::vector<std::string>{"CRT-0001"});
+    const httplib::Result plain = get("/api/trace?relation=task.milestone");
+    REQUIRE(plain);
+    CHECK(json(plain).count("unmet") == 0);
+
+    // 按编号取的行同上。
+    const httplib::Result rows = get("/api/trace/rows?id=CRT-0001&id=CRT-0002&id=CRT-0003&id=TSK-0001");
+    REQUIRE(rows);
+    const nlohmann::json items = json(rows)["items"];
+    REQUIRE(items.size() == 4);
+    CHECK(items[0]["met"] == false);
+    CHECK(items[1]["met"] == true);
+    CHECK(items[2]["met"].is_null());
+    CHECK(items[3].count("met") == 0);
+
+    // 形状不对存不进去：422，码是 DOC_INVALID，details 里是 DOC_FIELD_INVALID。文件没动，rev 还能用。
+    const std::string rev = json(read)["rev"];
+    const nlohmann::json bad = {{"rev", rev}, {"fields", {{"condition", "foo bar"}}}};
+    const httplib::Result rejected = client.Patch("/api/doc?id=CRT-0001", bad.dump(), "application/json");
+    REQUIRE(rejected);
+    CHECK(rejected->status == 422);
+    CHECK(code(rejected) == errors::kDocInvalid);
+    CHECK(json(rejected)["details"][0]["code"] == "DOC_FIELD_INVALID");
+    CHECK(json(rejected)["details"][0]["params"]["type"] == "condition");
+    // 形状对、对象不存在的存得进去，响应里带着那条警告。
+    const nlohmann::json kept = {{"rev", rev}, {"fields", {{"condition", "undone nosuchtype"}}}};
+    const httplib::Result saved = client.Patch("/api/doc?id=CRT-0001", kept.dump(), "application/json");
+    REQUIRE(saved);
+    CHECK(saved->status == 200);
+    // 先接住再遍历：对临时 JSON 的下标结果做范围 for，临时对象在循环开始前就没了。
+    const nlohmann::json savedJson = json(saved);
+    CHECK(savedJson["fields"]["condition"] == "undone nosuchtype");
+    bool warned = false;
+    for (const nlohmann::json& issue : savedJson["issues"]) warned = warned || issue["code"] == "DOC_CONDITION_INVALID";
+    CHECK(warned);
+    server.raw().stop();
+    serving.join();
+}

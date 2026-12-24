@@ -1,0 +1,33 @@
+# 里程碑的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
+# 一个库就是一个软件产品、一次审定，里程碑不挂在项目下。准则和任务各用一个 milestone 字段指向这里的一篇。
+label: { zh-CN: 里程碑, en: Milestone }
+sections: [说明, 到达的证据]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+    # 里程碑多半是在准则或任务里就地新建的，建好之后不打开它：标题和目标日期要在新建的表单里问。
+    ask: true
+  # 状态排在最前面：追溯里的分布、看板的分组，看的都是类型里第一个枚举字段。
+  # 状态由人改。准则满足了几条是引擎按条件算出来的，写在准则那一组的组头上；两边对不上时组头提醒，不拦。
+  state:
+    type: enum
+    values: [planned, reached, cancelled]
+    default: planned
+    # 到达了才算做完：指着它的准则和任务那一头据此算里程碑的进展。
+    done: [reached]
+    # 取消的里程碑作废：不再给它下判断，也不需要谁来做完它。
+    dropped: [cancelled]
+    labels:
+      planned: { zh-CN: 计划中, en: Planned }
+      reached: { zh-CN: 已到达, en: Reached }
+      cancelled: { zh-CN: 已取消, en: Cancelled }
+    label: { zh-CN: 状态, en: State }
+  due:
+    type: date
+    label: { zh-CN: 目标日期, en: Target date }
+    ask: true
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

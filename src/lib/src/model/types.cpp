@@ -1,5 +1,7 @@
 #include "tickink/model/types.hpp"
 
+#include "tickink/model/scalar.hpp"
+
 namespace tickink {
 
 std::string_view fieldName(FieldType type) {
@@ -13,6 +15,7 @@ std::string_view fieldName(FieldType type) {
         case FieldType::Enum: return "enum";
         case FieldType::Ref: return "ref";
         case FieldType::Refs: return "refs";
+        case FieldType::Condition: return "condition";
     }
     return "string";
 }
@@ -20,7 +23,8 @@ std::string_view fieldName(FieldType type) {
 std::optional<FieldType> parseFieldType(std::string_view name) {
     static const FieldType types[] = {FieldType::String,  FieldType::Strings, FieldType::Number,
                                       FieldType::Boolean, FieldType::Date,    FieldType::Datetime,
-                                      FieldType::Enum,    FieldType::Ref,     FieldType::Refs};
+                                      FieldType::Enum,    FieldType::Ref,     FieldType::Refs,
+                                      FieldType::Condition};
     for (const FieldType type : types) {
         if (fieldName(type) == name) return type;
     }
@@ -43,6 +47,52 @@ std::optional<Trace> parseTrace(std::string_view name) {
         if (traceName(trace) == name) return trace;
     }
     return std::nullopt;
+}
+
+std::string_view judgmentName(Judgment kind) {
+    switch (kind) {
+        case Judgment::Undone: return "undone";
+        case Judgment::Uncovered: return "uncovered";
+        case Judgment::Unset: return "unset";
+        case Judgment::Overlap: return "overlap";
+        case Judgment::Cycle: return "cycle";
+    }
+    return "undone";
+}
+
+std::optional<Judgment> parseJudgment(std::string_view name) {
+    static const Judgment kinds[] = {Judgment::Undone, Judgment::Uncovered, Judgment::Unset, Judgment::Overlap,
+                                     Judgment::Cycle};
+    for (const Judgment kind : kinds) {
+        if (judgmentName(kind) == name) return kind;
+    }
+    return std::nullopt;
+}
+
+std::optional<JudgmentTarget> parseJudgmentTarget(std::string_view text) {
+    // 只认第一个空格，后面整段都是对象：所以两个连续的空格、用制表符分开，切出来的对象都不是标识符，自然不合法。
+    const std::size_t space = text.find(' ');
+    if (space == std::string_view::npos || space == 0 || space + 1 == text.size()) return std::nullopt;
+    const std::optional<Judgment> kind = parseJudgment(text.substr(0, space));
+    if (!kind) return std::nullopt;
+    const std::string_view object = text.substr(space + 1);
+
+    JudgmentTarget target;
+    target.kind = *kind;
+    if (*kind == Judgment::Undone) {
+        if (!isIdentifier(object)) return std::nullopt;
+        target.type = std::string(object);
+        return target;
+    }
+    const std::size_t dot = object.find('.');
+    if (dot == std::string_view::npos || dot == 0 || dot + 1 == object.size()) return std::nullopt;
+    const std::string_view type = object.substr(0, dot);
+    const std::string_view field = object.substr(dot + 1);
+    // 第二个点留在 field 里，过不了标识符这一关：a.b.c 就是在这里被挡下的。
+    if (!isIdentifier(type) || !isIdentifier(field)) return std::nullopt;
+    target.type = std::string(type);
+    target.field = std::string(field);
+    return target;
 }
 
 std::string FieldDef::labelFor(std::string_view lang) const {

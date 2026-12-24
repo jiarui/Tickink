@@ -447,6 +447,7 @@ struct ExportRow {
     std::string title;
     std::string other;  // link 是持有方的编号，missing 是它指向的、找不到的编号
     std::string state;  // 持有方按它第一个枚举字段的取值；被指向的那一头没有
+    std::string met;    // 第六格：主角的类型里没有 condition 字段时是空的；有则是 true、false、unjudged
 };
 
 // CSV 的一个单元格。带逗号、引号或换行的用双引号包起来，里面的双引号写成两个。
@@ -479,7 +480,7 @@ std::string tableCell(std::string_view text) {
 
 std::string exportCsv(const std::vector<ExportRow>& rows) {
     // 开头的 BOM：表格软件靠它认出 UTF-8，不然中文标题是乱码。行尾按 RFC 4180 用 CRLF。
-    std::string out = "\xEF\xBB\xBFkind,id,title,other,state\r\n";
+    std::string out = "\xEF\xBB\xBFkind,id,title,other,state,met\r\n";
     for (const ExportRow& row : rows) {
         out += csvCell(row.kind);
         out += ',';
@@ -490,6 +491,8 @@ std::string exportCsv(const std::vector<ExportRow>& rows) {
         out += csvCell(row.other);
         out += ',';
         out += csvCell(row.state);
+        out += ',';
+        out += csvCell(row.met);
         out += "\r\n";
     }
     return out;
@@ -502,10 +505,10 @@ std::string exportMarkdown(const std::vector<ExportRow>& rows, const std::string
     out += "- Exported: " + utcNow() + "\n";
     out += "- Engine: tickink " + std::string(kTickinkVersion) + "\n";
     out += "- Relation: " + tableCell(relation) + " (" + kind + ")\n\n";
-    out += "| Kind | ID | Title | Other | State |\n|---|---|---|---|---|\n";
+    out += "| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n";
     for (const ExportRow& row : rows) {
         out += "| " + tableCell(row.kind) + " | " + tableCell(row.id) + " | " + tableCell(row.title) + " | " +
-               tableCell(row.other) + " | " + tableCell(row.state) + " |\n";
+               tableCell(row.other) + " | " + tableCell(row.state) + " | " + tableCell(row.met) + " |\n";
     }
     return out;
 }
@@ -578,17 +581,29 @@ int runExport(const std::vector<std::string>& args) {
             const auto hit = looked.find(id);
             return hit != looked.end() ? hit->second.state : std::string();
         };
+        // 条件的求值从行上取：link、unset、missing 行是持有方的，uncovered 行是被指向的那一篇的。
+        // 类型里没有 condition 字段、或者编号找不到时是空的，所以导出别的关系只是多一列表头和一列空格。
+        const auto verdict = [&](const std::string& id) {
+            const auto hit = looked.find(id);
+            if (hit == looked.end() || !hit->second.hasCondition) return std::string();
+            if (!hit->second.met) return std::string("unjudged");
+            return std::string(*hit->second.met ? "true" : "false");
+        };
 
         std::vector<ExportRow> rows;
         for (const RelationTrace::Group& group : trace.groups) {
             for (const std::string& holder : group.holders) {
-                rows.push_back({"link", group.id, title(group.id), holder, state(holder)});
+                rows.push_back({"link", group.id, title(group.id), holder, state(holder), verdict(holder)});
             }
         }
-        for (const std::string& id : trace.uncovered) rows.push_back({"uncovered", id, title(id), std::string(), std::string()});
-        for (const std::string& id : trace.unset) rows.push_back({"unset", id, title(id), std::string(), state(id)});
+        for (const std::string& id : trace.uncovered) {
+            rows.push_back({"uncovered", id, title(id), std::string(), std::string(), verdict(id)});
+        }
+        for (const std::string& id : trace.unset) {
+            rows.push_back({"unset", id, title(id), std::string(), state(id), verdict(id)});
+        }
         for (const RelationTrace::Missing& missing : trace.missing) {
-            rows.push_back({"missing", missing.id, title(missing.id), missing.ref, state(missing.id)});
+            rows.push_back({"missing", missing.id, title(missing.id), missing.ref, state(missing.id), verdict(missing.id)});
         }
         const std::string kind = trace.trace ? std::string(traceName(*trace.trace)) : "directed";
         const std::string text = format == "csv" ? exportCsv(rows)

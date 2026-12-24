@@ -11,8 +11,8 @@
   import type { QuickTarget } from '../lib/refs/quickCreate';
   import type { CreateTarget } from '../lib/state/draft';
   import { createTracePanel } from '../lib/trace/panel.svelte';
-  import { distributionOf, isUnsourced, stateOfFields } from '../lib/trace/judgments';
-  import { tableHref } from '../lib/trace/head';
+  import { distributionOf, isUnsourced, stateOfFields, verdictOf } from '../lib/trace/judgments';
+  import { tableHref, verdictText } from '../lib/trace/head';
   import {
     definitionsOf,
     draftTargetOf,
@@ -64,7 +64,7 @@
     type: doc.type,
     collection: doc.collection,
     folder: doc.folder,
-    state: stateOfFields(types.find((item) => item.name === doc.type) ?? null, doc.fields),
+    state: stateOfFields(types.find((item) => item.name === doc.type) ?? null, fields),
   });
   // 换了一篇文档、保存过、点了“重新读取”：这些都要重取，而且之前取过的都算旧了。显示名在这里按类型排，
   // 切换语言不用重取。
@@ -205,6 +205,7 @@
             </TraceGroupHead>
           {:else if row.kind === 'doc'}
             {@const state = stateOf(row.node, definitionsOf(row.group, types))}
+            {@const verdict = verdictOf(row.node)}
             {@const title = row.node.title || messages.doc.noTitle}
             <div
               class="trace-doc"
@@ -230,6 +231,12 @@
               </a>
               <span class="trace-doc-id">{row.node.id}</span>
               {#if state !== ''}<span class="badge enum">{state}</span>{/if}
+              {#if verdict !== undefined}
+                <!-- 这一篇自己的条件求值：满足、不满足、未判。它是这一行的性质，不管展开它的那一篇作废没作废。 -->
+                <span class="badge {verdict === 'met' ? 'enum ' : verdict === 'unmet' ? 'warn ' : ''}trace-{verdict}">
+                  {verdictText(verdict, messages.doc.trace)}
+                </span>
+              {/if}
               {#if row.cycle}
                 <!-- 展开路径上已经有这一篇：只列出来，不再展开，免得绕回来。 -->
                 <span class="badge trace-cycle">{messages.doc.trace.loopBack}</span>

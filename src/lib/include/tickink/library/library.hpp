@@ -167,7 +167,8 @@ public:
     // 链接到这篇文档的文档。第一版是空的，为笔记呈现预留。
     std::vector<std::shared_ptr<const DocSummary>> backlinks(const DocId& id);
     // 追溯由快照上的只读视图 TraceService 现算，下面四个方法只取快照并转发。
-    // 一篇文档的追溯：上游、下游、相关各组，每组带篇数、第一页和第一个枚举字段的分布，在同一份快照里算出来。
+    // 一篇文档的追溯：上游、下游、相关各组，每组带篇数、第一页和第一个枚举字段的分布，在同一份快照里算出来；
+    // 类型里有 condition 字段的文档，行上另带它条件的求值，按条件取的入向组另带满足、不满足、判不了的篇数。
     // 读的时候现算，不建索引。文档不存在时抛 DOC_NOT_FOUND，pageSize 越界抛 BAD_REQUEST。
     DocumentTrace trace(const DocId& id, int pageSize, bool refresh, TraceGrouping grouping = TraceGrouping::PerCollection);
     // 一组节点的追溯，规则同一篇的追溯，都在同一份快照里算：顺序照请求，找不到的编号不在结果里。
@@ -175,15 +176,15 @@ public:
     std::vector<NodeTrace> traces(const TraceRequest& request, bool refresh);
     // 整条关系（一个类型的一个引用字段）：谁指向谁，按被指向的文档分组，带持有方的编号；另有字段没设置的文档、
     // 被指向的类型里没有任何文档指向的文档，和指向不存在编号的引用。by 是那个类型的一个枚举字段时，每组再带
-    // 持有方按它的分布。
+    // 持有方按它的分布。关系写在带 condition 字段的类型上时，另有持有方里条件不满足的文档（unmet）。
     // field 也可以是文件夹里的层级（kChildrenRelation）：在这个类型的每个集合里各自算，按上级分组，持有方是子项；
     // 上级不在同一个集合里的文档进 missing。没有上级的文档不算没设置，层级不下判断，也没有未被指向的。
     // withCycles 只对 trace: depends 的关系有用：一并找出依赖成环；别的关系上不给环，也不报错。
     // 类型不存在抛 TYPE_NOT_FOUND；字段不存在或者不是引用字段、by 不是枚举字段抛 BAD_REQUEST。
     RelationTrace relation(const std::string& type, const std::string& field, const std::optional<std::string>& by,
                            bool withCycles, bool refresh);
-    // 按编号取追溯里的行，顺序照请求；找不到的编号不在结果里。追溯视图展开一行时取要画的那几十行：
-    // 整条关系只给编号，行另取，关系响应里就不用每一行都带一遍。
+    // 按编号取追溯里的行（和单篇追溯里的一样，带条件的求值），顺序照请求；找不到的编号不在结果里。追溯视图展开
+    // 一行时取要画的那几十行：整条关系只给编号，行另取，关系响应里就不用每一行都带一遍。
     // by 指定行上的状态取哪个枚举字段，不写是各类型里的第一个；文档的类型没有这个枚举字段时那一行没有状态。
     std::vector<TraceRow> traceRows(const std::vector<DocId>& ids, const std::optional<std::string>& by, bool refresh);
 

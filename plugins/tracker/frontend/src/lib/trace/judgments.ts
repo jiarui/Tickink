@@ -1,9 +1,10 @@
 // 追溯里的东西分三类，这里的函数只管前两类，断链是文档问题、在别处报：
 // - 统计：分布和进展。读类型声明和接口给的分布就行，作废的文档也在分布里，只是不进进展的分母。
-// - 判断：连没连上（未覆盖、无来源）、做完没有（阻塞、还没做完）、两头的值（重合）、关系的形状（依赖成环）。
+// - 判断：连没连上（未覆盖、无来源）、做完没有（阻塞、还没做完）、两头的值（重合）、关系的形状（依赖成环），
+//   还有条件的求值（满足、不满足、判不了）。前几样这里按接口给的分布和声明算；求值是引擎算好挂在组和行上的，这里只是认出来、取出来。
 // 判断只看库此刻的内容，不看时钟也不看历史，所以读时现算、不写进文件、也不挂成文档的问题。
 // 看得见不需要声明，下判断需要：只沿类型文件里声明过的关系和取值算。纯逻辑，不认识 Svelte 和消息表。
-import type { FieldDef, FieldFacet, TraceCycle, TraceGroup, TypeDef } from '../api/types';
+import type { FieldDef, FieldFacet, TraceCycle, TraceGroup, TraceRow, TypeDef } from '../api/types';
 
 // 分布看哪个字段：类型里第一个枚举字段，比如任务的状态。作废、做完、没做完也都看它。没有就不画分布。
 export function distributionOf(type: TypeDef | null): FieldDef | undefined {
@@ -106,4 +107,34 @@ export function overlapOf(group: TraceGroup, field: FieldDef | null): number | u
 // 是 undefined。作废的文档不在环上：引擎建图时就把它们摘掉了。
 export function cycleOf(group: TraceGroup, field: FieldDef | null): TraceCycle | undefined {
   return group.side === 'upstream' && field?.trace === 'depends' ? group.cycle : undefined;
+}
+
+// 按条件取的一组里，带 condition 字段的类型的文档的条件求值：满足、不满足、判不了的篇数。只数不作废的。
+export interface Judged {
+  met: number;
+  unmet: number;
+  unjudged: number;
+}
+
+// 一篇的条件求值的三种结果。
+export type Verdict = 'met' | 'unmet' | 'unjudged';
+
+// 这一组带不带条件的求值：只有按条件取的字段组才有（下游，以及只读了对面那一头的相关）。上游的组、子项、
+// 持有方的类型里没有 condition 字段、旧引擎，都是 undefined：读不到就是不下判断。
+export function judgedOf(group: TraceGroup): Judged | undefined {
+  return group.kind === 'field' && group.ids === null ? group.judged : undefined;
+}
+
+// 一行的条件求值。这一行的类型里没有 condition 字段时引擎不带 met，是 undefined；带了就是三种结果之一。
+export function verdictOf(row: TraceRow): Verdict | undefined {
+  if (row.met === undefined) return undefined;
+  if (row.met === true) return 'met';
+  if (row.met === false) return 'unmet';
+  return 'unjudged';
+}
+
+// 类型里第一个 type 是 condition 的字段。一个类型写了两个时只有第一个参与判断，同引擎。
+// 控件、表格的文字和矩阵靠它认字段，不看类型名和字段名。
+export function conditionFieldOf(type: TypeDef | null | undefined): FieldDef | undefined {
+  return type?.fields.find((field) => field.type === 'condition');
 }

@@ -11,6 +11,7 @@
     doc,
     view,
     type,
+    types,
     currentKey,
     targets,
     parent,
@@ -24,6 +25,8 @@
     doc: DocSummary;
     view: KanbanView;
     type: TypeDef | null;
+    // 库里的全部类型：condition 这类字段显示文字时要用。
+    types: TypeDef[];
     currentKey: string;
     targets: { key: string; title: string; value: string | null }[];
     // 这一张是哪一篇的子项：null 表示不是，卡片上不标。
@@ -38,6 +41,8 @@
   } = $props();
 
   const messages = $derived(i18n.messages);
+  // condition 这类要靠全部类型和消息表排文字的字段，显示时带上。
+  const fieldContext = $derived({ types, trace: messages.doc.trace });
   const draggable = $derived(canDrag(doc) && !busy);
   const blockedReason = $derived(
     doc.editability === 'readonly'
@@ -112,7 +117,7 @@
   {#if showFields().length > 0}
     <dl class="board-card-fields">
       {#each showFields() as name (name)}
-        {@const text = fieldText(doc, name, type, i18n.lang, resolve)}
+        {@const text = fieldText(doc, name, type, i18n.lang, resolve, fieldContext)}
         {#if text !== ''}
           <div class="board-card-field">
             <dt>{type?.fields.find((item) => item.name === name)?.label ?? name}</dt>

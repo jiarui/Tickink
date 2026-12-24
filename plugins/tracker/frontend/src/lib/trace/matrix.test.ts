@@ -12,6 +12,8 @@ import {
   toneOf,
   unlinkedHref,
   uncoveredHref,
+  verdictLegend,
+  verdictTone,
   type MatrixLink,
 } from './matrix';
 import { uncoveredListState } from './relations';
@@ -83,22 +85,25 @@ const doc = (id: string, type: string, fields: Record<string, FieldValue> = {}):
   issues: [],
 });
 
-// 一条关系的响应：按“被指向的 → 持有方”给，其余照接口的形状。
+// 一条关系的响应：按“被指向的 → 持有方”给，其余照接口的形状。响应里给了 unmet 才带上它。
 const relation = (
   holder: string,
   name: string,
   target: string,
   groups: Record<string, string[]>,
-  rest: Partial<Pick<RelationTrace, 'unset' | 'uncovered' | 'missing'>> = {},
-): ReturnType<typeof indexRelation> =>
-  indexRelation({
+  rest: Partial<Pick<RelationTrace, 'unset' | 'uncovered' | 'missing' | 'unmet'>> = {},
+): ReturnType<typeof indexRelation> => {
+  const trace: RelationTrace = {
     relation: { type: holder, field: name, list: false, targetTypes: [target] },
     groups: Object.entries(groups).map(([id, holders]) => ({ id, total: holders.length, holders })),
     unset: rest.unset ?? [],
     uncovered: rest.uncovered ?? [],
     missing: rest.missing ?? [],
     cycles: [],
-  });
+  };
+  if (rest.unmet !== undefined) trace.unmet = rest.unmet;
+  return indexRelation(trace);
+};
 
 const tableViews = [{ view: 'table', id: 'list', name: 'List', columns: ['id'] }];
 const collections: Pick<Collection, 'name' | 'type' | 'views'>[] = [
@@ -457,5 +462,71 @@ describe('the links into the table view', () => {
     expect(buildSearch(uncoveredListState(link, 'requirements'))).toBe('?col=requirements&uncovered.task.requirement=1');
     // 被指向的类型的集合没有表格视图就没有链接。
     expect(uncoveredHref(link, requirement, types, [{ name: 'requirements', type: 'requirement', views: [] }], 'en')).toBeUndefined();
+  });
+});
+
+// 同 DO-178C 种子的形状：准则带着条件，用 milestone 指向里程碑；里程碑有状态，准则没有。
+const criterion: TypeDef = {
+  name: 'criterion',
+  label: 'Criterion',
+  valid: true,
+  issues: [],
+  fields: [field('condition', { type: 'condition' }), field('milestone', { type: 'ref', of: ['milestone'] })],
+};
+const milestone: TypeDef = {
+  name: 'milestone',
+  label: 'Milestone',
+  valid: true,
+  issues: [],
+  fields: [field('state', { type: 'enum', values: ['planned', 'reached', 'cancelled'], done: ['reached'] })],
+};
+
+describe('a matrix over a relation on a type with a condition field', () => {
+  const link = linkOf(view('criterion', 'milestone', 'criterion'), milestone, [criterion, milestone]) as MatrixLink;
+
+  it('knows the condition field of the holder, and colours by the verdict only when the engine sent unmet', () => {
+    expect(link.condition).toMatchObject({ name: 'condition', type: 'condition' });
+    // 响应带了 unmet：按求值着色，顶上的数读它。
+    const withList = buildMatrix(
+      [doc('MS-0001', 'milestone')],
+      link,
+      [relation('criterion', 'milestone', 'milestone', { 'MS-0001': ['CRT-001'] }, { unmet: ['CRT-004', 'CRT-011'] })],
+      collections,
+    );
+    expect(withList.judged).toBe(true);
+    expect(withList.unmet).toEqual(['CRT-004', 'CRT-011']);
+    // 旧引擎不带 unmet：不下判断，照旧按状态着色，顶上没有“不满足”。
+    const without = buildMatrix(
+      [doc('MS-0001', 'milestone')],
+      link,
+      [relation('criterion', 'milestone', 'milestone', { 'MS-0001': ['CRT-001'] })],
+      collections,
+    );
+    expect(without.judged).toBe(false);
+    expect(without.unmet).toEqual([]);
+    // 持有方的类型里没有 condition 字段的关系：响应里有也不读。
+    const plain = linkOf(view('task', 'requirement', 'requirement'), task, types) as MatrixLink;
+    expect(plain.condition).toBeUndefined();
+    expect(
+      buildMatrix(
+        [doc('T-0001', 'task', { requirement: 'REQ-0001' })],
+        plain,
+        [relation('task', 'requirement', 'requirement', { 'REQ-0001': ['T-0001'] }, { unmet: ['T-0009'] })],
+        collections,
+      ).unmet,
+    ).toEqual([]);
+  });
+
+  it('colours a cell by the verdict and lists the three in the legend', () => {
+    expect(verdictTone('met')).toBe('ok');
+    expect(verdictTone('unmet')).toBe('danger');
+    expect(verdictTone('unjudged')).toBe('none');
+    // 读不到求值的也画成空心。
+    expect(verdictTone(undefined)).toBe('none');
+    expect(verdictLegend()).toEqual([
+      { kind: 'verdict', value: 'met', tone: 'ok' },
+      { kind: 'verdict', value: 'unmet', tone: 'danger' },
+      { kind: 'verdict', value: 'unjudged', tone: 'none' },
+    ]);
   });
 });

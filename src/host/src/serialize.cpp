@@ -81,11 +81,15 @@ nlohmann::json toJson(const TraceGroup& group) {
     if (group.cycle) out["cycle"] = toJson(*group.cycle);
     // 只在字段声明了 independent 时才带：没有这一项就是不判。
     if (group.overlap) out["overlap"] = *group.overlap;
+    // 只在带 condition 字段的类型按条件取的入向组上才有。
+    if (group.judged) {
+        out["judged"] = {{"met", group.judged->met}, {"unmet", group.judged->unmet}, {"unjudged", group.judged->unjudged}};
+    }
     return out;
 }
 
 nlohmann::json toJson(const TraceRow& row) {
-    return {
+    nlohmann::json out = {
         {"id", row.id},
         {"title", row.title},
         {"type", row.type},
@@ -95,6 +99,10 @@ nlohmann::json toJson(const TraceRow& row) {
         {"hasErrors", row.hasErrors},
         {"expandable", row.expandable},
     };
+    // 只在类型里有 condition 字段的文档上才有：true 满足、false 不满足、null 判不了。没有这一项就是不下判断。
+    // 显式分成三个值写，不指望 nlohmann 认得 std::optional：它认不认取决于版本和编译器。
+    if (row.hasCondition) out["met"] = row.met ? nlohmann::json(*row.met) : nlohmann::json(nullptr);
+    return out;
 }
 
 nlohmann::json toJson(const std::vector<TraceRow>& rows) {
@@ -140,7 +148,7 @@ nlohmann::json toJson(const RelationTrace& trace) {
     nlohmann::json cycles = nlohmann::json::array();
     for (const TraceCycle& cycle : trace.cycles) cycles.push_back(toJson(cycle));
 
-    return {
+    nlohmann::json out = {
         {"relation", std::move(relation)},
         {"groups", std::move(groups)},
         {"unset", trace.unset},
@@ -148,6 +156,9 @@ nlohmann::json toJson(const RelationTrace& trace) {
         {"missing", std::move(missing)},
         {"cycles", std::move(cycles)},
     };
+    // 只在关系写在带 condition 字段的类型上时才有。
+    if (trace.unmet) out["unmet"] = *trace.unmet;
+    return out;
 }
 
 nlohmann::json toJson(const Issue& issue) {

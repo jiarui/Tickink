@@ -58,6 +58,8 @@ export interface RelationIndex {
   // 字段没设置的持有方，和被指向的类型里没有任何文档指向的。文件夹里的层级两样都是空的。
   unset: readonly string[];
   uncovered: readonly string[];
+  // 关系写在带 condition 字段的类型上时才有：持有方里条件不满足的编号，按编号排。响应里没有就没有（旧引擎）。
+  unmet?: readonly string[];
 }
 
 function push(into: Map<string, string[]>, key: string, value: string): void {
@@ -77,7 +79,7 @@ export function indexRelation(relation: RelationTrace): RelationIndex {
     for (const holder of group.holders) push(byHolder, holder, group.id);
   }
   for (const entry of relation.missing) push(missing, entry.id, entry.ref);
-  return {
+  const index: RelationIndex = {
     byTarget,
     byHolder,
     missing,
@@ -86,6 +88,8 @@ export function indexRelation(relation: RelationTrace): RelationIndex {
     unset: relation.unset,
     uncovered: relation.uncovered,
   };
+  if (relation.unmet !== undefined) index.unmet = relation.unmet;
+  return index;
 }
 
 // “类型.字段”写的那条关系。类型或字段读不到、字段不是引用字段时是 undefined。

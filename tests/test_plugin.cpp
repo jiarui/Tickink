@@ -67,6 +67,19 @@ const TraceGroup* groupOf(const DocumentTrace& trace, TraceGroup::Side side, std
     return nullptr;
 }
 
+// 一篇追溯里“关系写在 holder 这个类型的 field 上”的那一组，没有时是 nullptr。
+// 同一个字段名可以出现在好几个类型上（准则和任务都有 milestone 字段），所以不能只按字段名找。
+const TraceGroup* groupFrom(const DocumentTrace& trace, TraceGroup::Side side, std::string_view holder,
+                            std::string_view field) {
+    for (const TraceGroup& group : trace.groups) {
+        if (group.side == side && group.kind == TraceGroup::Kind::Field && group.holderType == holder &&
+            group.field == field) {
+            return &group;
+        }
+    }
+    return nullptr;
+}
+
 // 分布里某个取值的篇数。
 std::size_t countOf(const FieldFacet& distribution, std::string_view value) {
     for (const FacetValue& entry : distribution.values) {
@@ -260,8 +273,26 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
     const LibraryInfo info = library.info(true);
     // of、trace、independent 写错都只是警告，类型和集合照样能用。所以不只要求没有错误，还要求一条警告都没有。
     CHECK(info.issues.empty());
-    CHECK(info.collections.size() == 15);
+    CHECK(info.collections.size() == 18);
     for (const CollectionDef& collection : info.collections) CHECK_FALSE(collection.configError);
+    // 里程碑、准则、任务是后加的三个集合：编号是前缀加三位序号，不带文件夹，默认进列表。
+    const auto named = [&](const char* name) -> const CollectionDef* {
+        for (const CollectionDef& def : info.collections)
+            if (def.name == name) return &def;
+        return nullptr;
+    };
+    REQUIRE(named("milestones") != nullptr);
+    CHECK(named("milestones")->idPrefix == "MS");
+    REQUIRE(named("criteria") != nullptr);
+    CHECK(named("criteria")->idPrefix == "CRT");
+    REQUIRE(named("tasks") != nullptr);
+    CHECK(named("tasks")->idPrefix == "TSK");
+    for (const CollectionDef* def : {named("milestones"), named("criteria"), named("tasks")}) {
+        INFO(def->name);
+        CHECK(def->idWidth == 3);
+        CHECK_FALSE(def->idFromFolder);
+        CHECK(def->defaultView == "list");
+    }
 
     // 某个类型的某个字段：类型得在、得有效、没有警告，字段得在。
     const auto fieldOf = [&](const char* holder, const char* name) {
@@ -295,6 +326,8 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
         {"review", "result", {"pass"}, {}},
         {"problem_report", "state", {"closed"}, {"rejected"}},
         {"sqa_record", "state", {"closed"}, {}},
+        {"milestone", "state", {"reached"}, {"cancelled"}},
+        {"task", "state", {"done"}, {}},
     };
     for (const Status& status : statuses) {
         INFO(status.type);
@@ -307,8 +340,12 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
         CHECK(firstEnum->done == status.done);
         CHECK(firstEnum->dropped == (status.dropped.empty() ? std::nullopt : std::optional(status.dropped)));
     }
-    // 剩下三个没有状态：系统需求归系统过程管，加载件没有做完一说，目标是被指的那一头。
-    for (const char* name : {"sysreq", "load", "objective"}) CHECK(fieldOf(name, "title").type == FieldType::String);
+    // 剩下四个没有状态：系统需求归系统过程管，加载件没有做完一说，目标是被指的那一头；
+    // 准则满足与否是按条件算出来的（见下面），不由人改，所以也没有状态。
+    for (const char* name : {"sysreq", "load", "objective", "criterion"}) {
+        INFO(name);
+        CHECK(fieldOf(name, "title").type == FieldType::String);
+    }
 
     // 六条追溯链各声明一次，都是 derive：被指向的那一头据此判断有没有被落实、被实现、被覆盖、被执行。
     struct Link {
@@ -353,6 +390,35 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
     // 目标的证据有两处：评审记录和测试用例。
     CHECK(fieldOf("review", "objectives").trace == std::optional<Trace>(Trace::Derive));
     CHECK(fieldOf("test_case", "objectives").trace == std::optional<Trace>(Trace::Derive));
+
+    // 里程碑、准则、任务是后加的三个类型：库就是项目，里程碑不挂在项目下。
+    // 准则满足与否按条件算，所以它没有枚举字段；里程碑和任务的状态由人改。
+    const std::optional<TypeDef> criterion = library.type("criterion", false);
+    REQUIRE(criterion.has_value());
+    CHECK(std::none_of(criterion->fields.begin(), criterion->fields.end(),
+                       [](const FieldDef& field) { return field.type == FieldType::Enum; }));
+    // 条件是新的字段类型：值是“<判断> <对象>”，引擎切开、校验、求值。不必填：由人判的准则可以不写。
+    CHECK(fieldOf("criterion", "condition").type == FieldType::Condition);
+    CHECK_FALSE(fieldOf("criterion", "condition").required);
+    // 准则属于哪个里程碑：必填；不写 trace，没有准则的里程碑不是“未覆盖”。
+    const FieldDef owner = fieldOf("criterion", "milestone");
+    CHECK(owner.type == FieldType::Ref);
+    CHECK(owner.of == std::vector<std::string>{"milestone"});
+    CHECK(owner.required);
+    CHECK(owner.trace == std::nullopt);
+    // 任务属于哪个里程碑，落在哪些数据项上。数据项只是归属：不写 trace，也不写 affects——
+    // 需求上挂着没做完的任务是常态，不该篇篇都提醒“还有几篇任务没做完”。
+    CHECK(fieldOf("task", "milestone").of == std::vector<std::string>{"milestone"});
+    const FieldDef items = fieldOf("task", "items");
+    CHECK(items.type == FieldType::Refs);
+    CHECK(items.of == std::vector<std::string>{"hlr",            "llr",            "component",    "code_unit",
+                                               "test_case",      "test_procedure", "test_result",  "review",
+                                               "problem_report", "plan",           "standard"});
+    CHECK(items.trace == std::nullopt);
+    // 任务带依赖：阻塞和依赖成环的判断要有关系可写，示例准则里也有一条看它。
+    CHECK(fieldOf("task", "depends").trace == std::optional<Trace>(Trace::Depends));
+    // 质量保证记录可以检查一个里程碑（比如一次符合性审查）。
+    CHECK(fieldOf("sqa_record", "concerns").of == std::vector<std::string>{"plan", "standard", "milestone"});
 
     SECTION("the judgments come out of the declared relations") {
         // 一条链的头两环，外加五件要被看出来的事：没人落实的系统需求、评审人就是作者的评审、打开的问题报告，
@@ -425,14 +491,135 @@ TEST_CASE("tickink init --seed do178c copies only that seed set") {
     const std::filesystem::path lib = dir.file("lib");
     // runCli 的第二个参数是 exe 所在的目录：指到临时目录，插件就从它的 plugins/ 里加载。
     CHECK(host::runCli({"init", platform::pathToUtf8(lib), "--seed", "do178c"}, dir.path) == 0);
-    // 拷进去的是 DO-178C 那一套，默认那一套一个文件都没有。
+    // 拷进去的是 DO-178C 那一套。默认那一套独有的文件都不在：types/task.yaml 和 tasks/ 两套都有，不能再当判据。
     CHECK(std::filesystem::exists(lib / "types/review.yaml"));
     CHECK(std::filesystem::exists(lib / "reviews/collection.yaml"));
-    CHECK_FALSE(std::filesystem::exists(lib / "types/task.yaml"));
-    CHECK_FALSE(std::filesystem::exists(lib / "tasks"));
+    CHECK(std::filesystem::exists(lib / "types/criterion.yaml"));
+    CHECK(std::filesystem::exists(lib / "criteria/collection.yaml"));
+    CHECK_FALSE(std::filesystem::exists(lib / "types/project.yaml"));
+    CHECK_FALSE(std::filesystem::exists(lib / "projects"));
+    // 示例文档也在种子里，init 一起拷进库。
+    CHECK(std::filesystem::exists(lib / "milestones/MS-001.md"));
+    CHECK(std::filesystem::exists(lib / "criteria/CRT-020.md"));
 
     Library library(lib);
     const LibraryInfo info = library.info(true);
     CHECK(info.issues.empty());
-    CHECK(info.collections.size() == 15);
+    CHECK(info.collections.size() == 18);
+}
+
+TEST_CASE("the sample milestones and criteria are a starting point that loads cleanly") {
+    const std::filesystem::path source = sourcePlugin();
+    test::TempDir dir;
+    // 同 tickink init 一样是整棵目录：示例文档也在种子里，一起拷进库。
+    std::filesystem::copy(source / "seed-do178c", dir.file("lib"), std::filesystem::copy_options::recursive);
+
+    Library library(dir.file("lib"));
+    CHECK(library.info(true).issues.empty());
+
+    // 六个里程碑、二十条准则，编号是前缀加三位序号，连着排下来（没有缺号，也没有重复）。titles 只收编号正常的文档。
+    const std::vector<DocRef> milestones = library.titles("milestones", true);
+    const std::vector<DocRef> criteria = library.titles("criteria", true);
+    REQUIRE(milestones.size() == 6);
+    REQUIRE(criteria.size() == 20);
+    const auto padded = [](std::size_t n) {
+        const std::string digits = std::to_string(n);
+        return std::string(3 - digits.size(), '0') + digits;
+    };
+    for (std::size_t i = 0; i < milestones.size(); ++i) CHECK(milestones[i].id == "MS-" + padded(i + 1));
+    for (std::size_t i = 0; i < criteria.size(); ++i) CHECK(criteria[i].id == "CRT-" + padded(i + 1));
+
+    // 每篇示例都没有问题：必填的都在，条件的形状对、对象在全库里对得上（没有 DOC_CONDITION_INVALID），
+    // 每条准则的里程碑都指得到（没有 DOC_REF_NOT_FOUND）。正文的第一行是那句标记，说明它是起点。
+    const std::string marker = "> 这是种子给的起点，按本项目的情况增删、改写。";
+    const auto sample = [&](const DocRef& ref) {
+        INFO(ref.id);
+        // readDocument 按值返回，正文和摘要都是这个返回值自己的成员。先把整个返回值接住，再读它：
+        // 从临时的返回值里取视图或指针，这条语句一结束它就销毁了，编译器不报，运行时读到的是释放了的内存。
+        const Library::DocumentContent content = library.readDocument(ref.id, true);
+        CHECK(content.data->issues.empty());
+        CHECK(content.data->editability == DocEditability::Editable);
+        // 正文从结束分隔线的下一行起，开头有一个空行。
+        std::string_view rest = content.body;
+        while (rest.starts_with('\n')) rest.remove_prefix(1);
+        CHECK(rest.starts_with(marker));
+    };
+    for (const DocRef& ref : milestones) sample(ref);
+    for (const DocRef& ref : criteria) sample(ref);
+
+    // 二十条准则五个种类都有：没做完 10、未覆盖 5、未设置 3、重合 1、依赖成环 1。
+    std::vector<std::string> kinds;
+    for (const DocRef& ref : criteria) {
+        INFO(ref.id);
+        // document() 按值返回摘要，field() 给的指针指着摘要自己的字段。同上面：先接住摘要，再用那个指针。
+        const std::shared_ptr<const DocSummary> doc = library.document(ref.id, true);
+        const FieldValue* condition = doc->field("condition");
+        REQUIRE(condition != nullptr);
+        CHECK(condition->kind == FieldValue::Kind::String);
+        kinds.push_back(condition->text.substr(0, condition->text.find(' ')));
+    }
+    const auto ofKind = [&](const char* kind) { return std::count(kinds.begin(), kinds.end(), std::string(kind)); };
+    CHECK(ofKind("undone") == 10);
+    CHECK(ofKind("uncovered") == 5);
+    CHECK(ofKind("unset") == 3);
+    CHECK(ofKind("overlap") == 1);
+    CHECK(ofKind("cycle") == 1);
+
+    // 准则分给六个里程碑：1、2、2、3、7、5。库里只有示例、没有别的数据项时，每条条件要看的范围里一篇都没有，
+    // 所以全是未判：不会一上来就“满足”，也不会被说成“不满足”。
+    const std::size_t expected[] = {1, 2, 2, 3, 7, 5};
+    for (std::size_t i = 0; i < milestones.size(); ++i) {
+        INFO(milestones[i].id);
+        const DocumentTrace trace = library.trace(milestones[i].id, 50, true);
+        // 准则那一组按持有方的类型认：任务那一组的字段也叫 milestone，只按字段名会找错。
+        const TraceGroup* owned = groupFrom(trace, TraceGroup::Side::Downstream, "criterion", "milestone");
+        REQUIRE(owned != nullptr);
+        CHECK(owned->total == expected[i]);
+        CHECK(owned->active == expected[i]);
+        REQUIRE(owned->items.size() == expected[i]);
+        for (const TraceRow& row : owned->items) {
+            INFO(row.id);
+            CHECK(row.hasCondition);
+            CHECK(row.met == std::nullopt);
+        }
+        REQUIRE(owned->judged.has_value());
+        CHECK(owned->judged->met == 0);
+        CHECK(owned->judged->unmet == 0);
+        CHECK(owned->judged->unjudged == expected[i]);
+        // 准则没有枚举字段：这一组没有分布。任务那一组没有条件字段：没有求值。
+        CHECK_FALSE(owned->distribution.has_value());
+        const TraceGroup* tasks = groupFrom(trace, TraceGroup::Side::Downstream, "task", "milestone");
+        REQUIRE(tasks != nullptr);
+        CHECK(tasks->total == 0);
+        CHECK_FALSE(tasks->judged.has_value());
+    }
+
+    // 整条关系：二十条准则都指得到，没有没写里程碑的，没有断链。六个里程碑都有准则指着，未覆盖是空的
+    // （引擎对每条关系都算这一份清单；界面上只在 trace: derive 的关系上提“未覆盖”）。
+    const RelationTrace related = library.relation("criterion", "milestone", std::nullopt, false, true);
+    REQUIRE(related.groups.size() == 6);
+    for (std::size_t i = 0; i < related.groups.size(); ++i) {
+        INFO(related.groups[i].id);
+        CHECK(related.groups[i].id == milestones[i].id);
+        CHECK(related.groups[i].holders.size() == expected[i]);
+    }
+    CHECK(related.unset.empty());
+    CHECK(related.uncovered.empty());
+    CHECK(related.missing.empty());
+    // 持有方的类型里有条件字段，所以有求值这一项；全是未判，所以清单是空的。
+    REQUIRE(related.unmet.has_value());
+    CHECK(related.unmet->empty());
+
+    // 追溯视图只要组头（pageSize 为 0，走 traces）：求值在组头上。
+    TraceRequest request;
+    request.ids = {milestones[4].id, milestones[5].id};
+    request.grouping = TraceGrouping::PerRelation;
+    request.pageSize = 0;
+    const std::vector<NodeTrace> heads = library.traces(request, true);
+    REQUIRE(heads.size() == 2);
+    const TraceGroup* head = groupFrom(heads[0].trace, TraceGroup::Side::Downstream, "criterion", "milestone");
+    REQUIRE(head != nullptr);
+    CHECK(head->items.empty());
+    REQUIRE(head->judged.has_value());
+    CHECK(head->judged->unjudged == 7);
 }

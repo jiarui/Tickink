@@ -36,6 +36,7 @@
     view,
     base,
     collection,
+    types,
     version,
     resolve,
     tableId,
@@ -52,6 +53,8 @@
     // 不含文件夹的查询状态：树里展开就是选文件夹，筛选和排序照常生效。
     base: ListState;
     collection: Collection;
+    // 库里的全部类型：condition 这类字段显示文字时要用。
+    types: TypeDef[];
     // 文档弹窗里改过、删过、新建过东西就变：各层跟着重新取一遍。
     version: number;
     // 单个 ref 字段的“编号 → 标题”，拿不到就显示编号。
@@ -98,6 +101,8 @@
   let lastRefresh = 0;
 
   const messages = $derived(i18n.messages);
+  // condition 这类要靠全部类型和消息表排文字的字段，显示时带上。
+  const fieldContext = $derived({ types, trace: messages.doc.trace });
   const filtered = $derived(hasFilters(base));
   // 判“像不像这个集合的编号”要用的三样。
   const numbering = $derived<Numbering>({
@@ -411,7 +416,7 @@
             <span class="row-flag" title={messages.list.errorRow} aria-label={messages.list.errorRow}>!</span>
           {/if}
           {#each view.show as name (name)}
-            {@const text = fieldText(doc, name, type, i18n.lang, resolve)}
+            {@const text = fieldText(doc, name, type, i18n.lang, resolve, fieldContext)}
             {#if text !== ''}<span class="tree-field">{text}</span>{/if}
           {/each}
           {#if canCreate && !doc.id.startsWith('~')}

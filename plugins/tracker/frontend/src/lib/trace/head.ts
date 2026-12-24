@@ -14,9 +14,11 @@ import {
   isDropped,
   isUncovered,
   isUnsourced,
+  judgedOf,
   overlapOf,
   pendingOf,
   progressOf,
+  type Verdict,
 } from './judgments';
 import {
   definitionsOf,
@@ -60,6 +62,12 @@ export interface HeadView {
   cycle: string;
   // 字段声明了 independent、这一组里有重合时的提醒；没有声明或者没有重合时是空串。
   overlap: string;
+  // 按条件取的组：有结论的里满足了几篇，“满足 N/M”。未判的不进 N/M；没有结论、这一篇作废、旧引擎，都是空串。
+  satisfied: string;
+  // 按条件取的组里判不了的篇数；没有求值、这一篇作废时是 0。
+  unjudged: number;
+  // 这一篇的状态和它下面那一组的求值对不上时的那一句；对得上、没有结论、这一篇作废、类型没写 done 时是空串。
+  mismatch: string;
 }
 
 // 组头的分布、进展和判断。nodeType 和 nodeState 是这一篇自己的类型和它在第一个枚举字段上的值：重合的文字
@@ -85,6 +93,25 @@ export function headOf(group: TraceGroup, defs: GroupDefs, trace: Trace, nodeTyp
     const hereField = own ? rule.by : rule.from;
     overlapText = trace.overlap(overlap, label(listed, listedField), label(nodeType, hereField));
   }
+  // 条件的求值：引擎数好挂在组上。这一篇自己作废时同别的判断一样不提。
+  const counts = judged ? judgedOf(group) : undefined;
+  // 未判的不进 N/M，有结论的才算数；全是未判时不说 0/0，只给“未判 N”。
+  const concluded = counts === undefined ? 0 : counts.met + counts.unmet;
+  const satisfied = counts !== undefined && concluded > 0 ? trace.satisfied(counts.met, concluded) : '';
+  const unjudged = counts?.unjudged ?? 0;
+  // 和状态对不对得上：类型里第一个枚举字段写了 done、至少一个取值算到达时才有得比。有判不了的不说对不上：
+  // 没结论时说“都满足了”或“还有不满足的”都是猜。
+  const stateField = distributionOf(nodeType);
+  const done = stateField?.done ?? [];
+  let mismatch = '';
+  if (counts !== undefined && stateField !== undefined && done.length > 0) {
+    const label = (value: string): string => stateField.labels?.[value] ?? value;
+    if (nodeState !== '' && done.includes(nodeState)) {
+      if (counts.unmet > 0) mismatch = trace.stateButUnmet(label(nodeState), counts.unmet);
+    } else if (counts.unmet === 0 && counts.unjudged === 0 && counts.met > 0) {
+      mismatch = trace.metButState(label(done[0]));
+    }
+  }
   return {
     values: (dist?.values ?? []).map((value) => ({
       value,
@@ -100,6 +127,9 @@ export function headOf(group: TraceGroup, defs: GroupDefs, trace: Trace, nodeTyp
     pending: judged ? (pending ?? 0) : 0,
     cycle: judged && cycle !== undefined ? trace.depCycle(cycle.members) : '',
     overlap: overlapText,
+    satisfied,
+    unjudged,
+    mismatch,
   };
 }
 
@@ -174,4 +204,9 @@ export function unsourcedHrefOf(
   return tableViewHref(collections, [node.collection], holder, types, lang, (name) =>
     unsetListState({ field }, name),
   );
+}
+
+// 行上条件的徽章的文字：满足、不满足、未判。
+export function verdictText(verdict: Verdict, trace: Trace): string {
+  return verdict === 'met' ? trace.met : verdict === 'unmet' ? trace.unmet : trace.noVerdict;
 }

@@ -3,6 +3,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "tickink/model/trace.hpp"
@@ -11,10 +12,15 @@ namespace tickink {
 
 struct LibraryState;
 struct DocumentData;
+struct LibrarySkeleton;
 
 // 这一篇是不是作废了：类型里第一个枚举字段声明了 dropped、这一篇在这个字段上的值又在列表里才算，
 // 没值的当作没作废。作废的文档不参与任何判断；单篇的追溯、整条关系和按判断筛选共用这一份。
 bool isDropped(const TypeDef* type, const DocumentData& doc);
+
+// 一条条件的对象在全库里对不对。对是空；不对时返回原因，是 type、field、done、depends、independent 之一，
+// 按这个顺序查出第一个就停。文档的问题和求值共用它：对不上的条件判不了，绝不说成不满足。
+std::optional<std::string_view> conditionProblem(const LibrarySkeleton& skeleton, const JudgmentTarget& target);
 
 // 一份快照上的追溯只读视图：关系图、环和各组的结果都从快照现算，不改也不缓存快照。
 // Library 只负责取快照并转发；测试可以拿一份现成的快照直接用它，不必建整库。

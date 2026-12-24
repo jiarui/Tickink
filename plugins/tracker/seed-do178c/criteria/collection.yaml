@@ -1,0 +1,18 @@
+# criteria 集合（DO-178C 那一套）：准则，前缀加三位序号。
+# 每条准则用 milestone 字段指向一个里程碑；打开那个里程碑，追溯里准则那一组的组头上写着满足了几条。
+type: criterion
+idPrefix: CRT
+idWidth: 3
+defaultView: list
+views:
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, milestone, condition, tags]
+    sort: { by: id, dir: asc }
+  # 追溯视图：行是准则，展开一行是它属于的里程碑（上游）。准则没有状态字段，没有看板。
+  - view: trace
+    id: trace
+    name: { zh-CN: 追溯, en: Trace }
+    show: [milestone, condition]
+    sort: { by: id, dir: asc }

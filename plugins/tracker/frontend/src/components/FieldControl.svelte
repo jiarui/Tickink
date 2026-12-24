@@ -1,8 +1,9 @@
 <script lang="ts">
-  import type { FieldDef, FieldValue } from '../lib/api/types';
+  import type { FieldDef, FieldValue, TypeDef } from '../lib/api/types';
   import { formatDateTime } from '../lib/format/format';
   import { i18n } from '../lib/i18n/index.svelte';
   import { createOptionValue } from '../lib/refs/quickCreate';
+  import ConditionControl from './ConditionControl.svelte';
   import TokenInput from './TokenInput.svelte';
 
   let {
@@ -11,6 +12,7 @@
     disabled,
     idPrefix = 'field',
     suggestions = [],
+    types,
     options,
     createLabel,
     onCreate,
@@ -24,6 +26,9 @@
     // 控件 id 的前缀。同一个页面上有两份字段时要错开，label 的 for 才指得准。
     idPrefix?: string;
     suggestions?: { value: string; label: string }[];
+    // 库里的全部类型。condition 字段的对象候选从类型里推。不给时（引用字段下拉框底部那个“新建…”的小窗）
+    // condition 字段落回文本框：原样能存能读，只是要自己写对形状。
+    types?: TypeDef[];
     // 单个 ref 字段的全部候选值。给了就渲染成下拉框；不给（目标类型的文档取不全）就是输入框加补全。
     options?: { value: string; label: string }[];
     // 下拉框底部“新建…”那一项的文字。选它时不改字段的值，只调 onCreate。
@@ -157,13 +162,15 @@
       </button>
     {/if}
   </span>
-  {#if suggestions.length > 0}
+    {#if suggestions.length > 0}
     <datalist id={listId}>
       {#each suggestions as suggestion (suggestion.value)}
         <option value={suggestion.value}>{suggestion.label}</option>
       {/each}
     </datalist>
   {/if}
+{:else if field.type === 'condition' && types !== undefined}
+  <ConditionControl {value} {disabled} inputId={inputId} {types} {onChange} />
 {:else}
   <input
     type="text"

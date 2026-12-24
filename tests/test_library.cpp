@@ -936,6 +936,97 @@ TEST_CASE("a link inside an attachment directory cannot lead somewhere else in t
     removeDirectoryLink(dir.file("files/inside"));
 }
 
+TEST_CASE("a condition whose object is not there is a warning, not an error") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    // 任务的类型（support/temp_dir.cpp 的 kTaskType）：state 没写 done，depends 没写 trace，parent 没写 independent，
+    // title 不是引用字段。五种原因都对得上，不用再搭别的类型。
+    dir.write("types/criterion.yaml",
+              "fields:\n  title: { type: string, required: true }\n  condition: { type: condition }\n");
+    dir.write("criteria/collection.yaml",
+              "type: criterion\nidPrefix: CRT\nviews:\n  - view: table\n    id: list\n    name: { zh-CN: 列表, en: List }\n"
+              "    columns: [id, title]\n");
+    // 条件写在第 4 行：---、type、title 之后。
+    const auto criterion = [](const char* id, const char* condition) {
+        return std::string("---\ntype: criterion\ntitle: ") + id + "\ncondition: " + condition + "\n---\n正文\n";
+    };
+    dir.write("criteria/CRT-0001.md", criterion("CRT-0001", "undone nosuchtype"));
+    dir.write("criteria/CRT-0002.md", criterion("CRT-0002", "unset task.title"));
+    dir.write("criteria/CRT-0003.md", criterion("CRT-0003", "undone task"));
+    dir.write("criteria/CRT-0004.md", criterion("CRT-0004", "cycle task.depends"));
+    dir.write("criteria/CRT-0005.md", criterion("CRT-0005", "overlap task.parent"));
+    // 按顺序查，查出第一个就停：类型不存在排在最前面。
+    dir.write("criteria/CRT-0006.md", criterion("CRT-0006", "cycle nosuchtype.depends"));
+    // 形状不对是错误。
+    dir.write("criteria/CRT-0007.md", criterion("CRT-0007", "foo bar"));
+    Library library(dir.path);
+
+    struct Case {
+        const char* id;
+        const char* value;
+        const char* reason;
+        const char* object;
+    };
+    const Case cases[] = {
+        {"CRT-0001", "undone nosuchtype", "type", "nosuchtype"},
+        {"CRT-0002", "unset task.title", "field", "task.title"},
+        {"CRT-0003", "undone task", "done", "task"},
+        {"CRT-0004", "cycle task.depends", "depends", "task.depends"},
+        {"CRT-0005", "overlap task.parent", "independent", "task.parent"},
+        {"CRT-0006", "cycle nosuchtype.depends", "type", "nosuchtype.depends"},
+    };
+    for (const Case& item : cases) {
+        INFO(item.id);
+        const auto doc = library.document(item.id, true);
+        // 只是警告：没有错误，照常能改。
+        CHECK_FALSE(doc->hasErrors());
+        CHECK(doc->editability == DocEditability::Editable);
+        const Issue* issue = find(doc->issues, issue_code::kDocConditionInvalid);
+        REQUIRE(issue != nullptr);
+        CHECK_FALSE(issue->isError());
+        CHECK(issue->file == std::string("criteria/") + item.id + ".md");
+        CHECK(issue->line == 4);
+        CHECK(param(*issue, "field") == "condition");
+        CHECK(param(*issue, "value") == item.value);
+        CHECK(param(*issue, "reason") == item.reason);
+        CHECK(param(*issue, "object") == item.object);
+    }
+    // 英文的技术信息按原因各有各的话。
+    CHECK(find(library.document("CRT-0001", true)->issues, issue_code::kDocConditionInvalid)->detail ==
+          "condition names a type that does not exist: nosuchtype");
+    CHECK(find(library.document("CRT-0004", true)->issues, issue_code::kDocConditionInvalid)->detail ==
+          "condition judges a cycle on a relation that is not trace: depends: task.depends");
+
+    // 警告不挡保存：改别的字段存得进去，警告跟着回来，文件里条件的值原样不动。
+    Library::DocEdit edit;
+    edit.fields = {{"title", FieldValue::makeString("改过的标题")}};
+    edit.hasFields = true;
+    const auto saved = library.patch("CRT-0001", edit, library.document("CRT-0001", true)->rev);
+    CHECK(find(saved.data->issues, issue_code::kDocConditionInvalid) != nullptr);
+    CHECK(dir.read("criteria/CRT-0001.md").find("condition: undone nosuchtype\n") != std::string::npos);
+    // 把条件改对，警告消失。
+    Library::DocEdit fixed;
+    fixed.fields = {{"condition", FieldValue::makeString("unset task.parent")}};
+    fixed.hasFields = true;
+    const auto repaired = library.patch("CRT-0001", fixed, saved.data->rev);
+    CHECK(find(repaired.data->issues, issue_code::kDocConditionInvalid) == nullptr);
+
+    // 形状不对的那篇是错误 DOC_FIELD_INVALID，type 参数写明是 condition。
+    const auto shaped = library.document("CRT-0007", true);
+    REQUIRE(shaped->hasErrors());
+    REQUIRE(shaped->issues.size() == 1);
+    CHECK(shaped->issues[0].code == issue_code::kDocFieldInvalid);
+    CHECK(param(shaped->issues[0], "field") == "condition");
+    CHECK(param(shaped->issues[0], "type") == "condition");
+
+    // 原地改一篇走重扫的快路，报出来的问题和全量重建的一样。
+    dir.write("criteria/CRT-0003.md", criterion("CRT-0003", "overlap task.depends"));
+    library.document("CRT-0003", true);
+    const auto swapped = test::describeAll(library, "criteria");
+    Library rebuilt(dir.path);
+    CHECK(swapped == test::describeAll(rebuilt, "criteria"));
+}
+
 #ifndef _WIN32
 TEST_CASE("a file name that is not valid UTF-8 is skipped") {
     // Linux 上文件名是字节串，别的工具会留下不是合法 UTF-8 的名字。它进了索引之后，带它的路径序列化不了，

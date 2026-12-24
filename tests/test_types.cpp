@@ -722,6 +722,59 @@ TEST_CASE("values are checked against field types") {
     CHECK_FALSE(conformsToType(ConfigValue::makeScalar("T-0001", ScalarStyle::Plain, 0), FieldType::Refs, refs.fields[0]));
     list.sequence.push_back(ConfigValue::makeScalar("T-0002\n", ScalarStyle::Plain, 0));
     CHECK_FALSE(conformsToType(list, FieldType::Refs, refs.fields[0]));
+
+    // condition：一段“<判断> <对象>”，按第一个空格切一刀，只认形状。
+    CHECK(fieldName(FieldType::Condition) == "condition");
+    CHECK(parseFieldType("condition") == std::optional<FieldType>(FieldType::Condition));
+    CHECK(judgmentName(Judgment::Overlap) == "overlap");
+    CHECK(parseJudgment("cycle") == std::optional<Judgment>(Judgment::Cycle));
+    CHECK(parseJudgment("Undone") == std::nullopt);
+    CHECK(parseJudgment("blocks") == std::nullopt);
+    const FieldDef condition = field("{ type: condition }").fields[0];
+    const auto fits = [&](std::string_view text) {
+        return conformsToType(ConfigValue::makeScalar(std::string(text), ScalarStyle::Plain, 0), FieldType::Condition,
+                              condition);
+    };
+    for (const std::string_view good :
+         {"undone task", "uncovered hlr.source", "unset a.b_c", "overlap review.target", "cycle task.depends"}) {
+        INFO(good);
+        CHECK(fits(good));
+    }
+    for (const std::string_view bad :
+         {"undone", "foo task", "Undone task", "undone Task", "undone task.depend", "uncovered task", "uncovered a.b.c",
+          "uncovered .b", "uncovered a.", "undone  task", " undone task", "undone task ", "undone\ttask",
+          "uncovered a.b c"}) {
+        INFO(bad);
+        CHECK_FALSE(fits(bad));
+    }
+    // 列表和空值都不行。
+    ConfigValue listed;
+    listed.kind = ConfigValue::Kind::Sequence;
+    listed.sequence.push_back(ConfigValue::makeScalar("undone task", ScalarStyle::Plain, 0));
+    CHECK_FALSE(conformsToType(listed, FieldType::Condition, condition));
+    CHECK_FALSE(conformsToType(ConfigValue{}, FieldType::Condition, condition));
+    CHECK_FALSE(conformsToType(ConfigValue::makeScalar("", ScalarStyle::Plain, 0), FieldType::Condition, condition));
+    // 切出来的种类和对象。
+    const std::optional<JudgmentTarget> target = parseJudgmentTarget("uncovered test_result.load");
+    REQUIRE(target.has_value());
+    CHECK(target->kind == Judgment::Uncovered);
+    CHECK(target->type == "test_result");
+    CHECK(target->field == "load");
+    const std::optional<JudgmentTarget> plain = parseJudgmentTarget("undone plan");
+    REQUIRE(plain.has_value());
+    CHECK(plain->kind == Judgment::Undone);
+    CHECK(plain->type == "plan");
+    CHECK(plain->field.empty());
+
+    // 类型文件里的默认值也按这条规则查。
+    const TypeDef withDefault = field("{ type: condition, default: undone task }");
+    REQUIRE(withDefault.valid());
+    REQUIRE(withDefault.fields[0].default_.has_value());
+    CHECK(withDefault.fields[0].default_->text == "undone task");
+    const TypeDef badDefault = field("{ type: condition, default: foo bar }");
+    REQUIRE_FALSE(badDefault.valid());
+    REQUIRE(badDefault.issues.size() == 1);
+    CHECK(badDefault.issues[0].code == issue_code::kTypeFieldDefaultInvalid);
 }
 
 TEST_CASE("strings is a list of single-line non-empty values, and a single value counts as one item") {

@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import type { FieldDef, TypeDef } from '../api/types';
+import { en } from '../i18n/messages/en';
+import { zhCN } from '../i18n/messages/zh-CN';
+import { conditionLabel, conditionObjects, formatCondition, judgmentKinds, parseCondition, type JudgmentKind } from './condition';
+
+const field = (name: string, label: string, extra: Partial<FieldDef> = {}): FieldDef => ({
+  name,
+  type: 'string',
+  required: false,
+  label,
+  ...extra,
+});
+const type = (name: string, label: string, fields: FieldDef[]): TypeDef => ({ name, label, valid: true, issues: [], fields });
+
+const plan = type('plan', '计划', [
+  field('state', '状态', { type: 'enum', values: ['draft', 'approved'], done: ['approved'] }),
+]);
+// 第一个枚举字段没有写 done：判不了没做完。
+const procedure = type('procedure', '测试规程', [
+  field('state', '状态', { type: 'enum', values: ['draft', 'released'] }),
+  field('cases', '测试用例', { type: 'refs', of: ['case'] }),
+]);
+const work = type('work', '工作项', [
+  field('state', '状态', { type: 'enum', values: ['todo', 'done'], done: ['done'] }),
+  field('depends', '依赖', { type: 'refs', of: ['work'], trace: 'depends' }),
+  field('target', '被评审对象', { type: 'refs', of: ['plan'], independent: { by: 'reviewer', from: 'author' } }),
+  // 不是引用字段：进不了候选。
+  field('note', '说明', { type: 'string' }),
+]);
+const types = [plan, procedure, work];
+
+describe('a condition', () => {
+  it('lists the five kinds in a fixed order', () => {
+    expect(judgmentKinds).toEqual(['undone', 'uncovered', 'unset', 'overlap', 'cycle']);
+  });
+
+  it('accepts the five kinds with an object of the matching shape', () => {
+    expect(parseCondition('undone plan')).toEqual({ kind: 'undone', object: 'plan' });
+    expect(parseCondition('uncovered procedure.cases')).toEqual({ kind: 'uncovered', object: 'procedure.cases' });
+    expect(parseCondition('unset work.note')).toEqual({ kind: 'unset', object: 'work.note' });
+    expect(parseCondition('overlap work.target')).toEqual({ kind: 'overlap', object: 'work.target' });
+    expect(parseCondition('cycle work.depends')).toEqual({ kind: 'cycle', object: 'work.depends' });
+    // 下划线和数字也是标识符的一部分。
+    expect(parseCondition('undone test_result')).toEqual({ kind: 'undone', object: 'test_result' });
+    expect(parseCondition('unset code_unit.component')).toEqual({ kind: 'unset', object: 'code_unit.component' });
+  });
+
+  it('rejects everything that is not exactly "<kind> <object>"', () => {
+    const bad = [
+      '',
+      'undone',
+      'undone ',
+      ' undone plan',
+      'undone plan ',
+      'undone  plan',
+      'undone\tplan',
+      'Undone plan',
+      'undone Plan',
+      'foo plan',
+      'undone undone plan',
+      'undone work.depends',
+      'uncovered plan',
+      'uncovered a.b.c',
+      'uncovered .b',
+      'uncovered a.',
+      'undone _plan',
+    ];
+    for (const text of bad) expect(parseCondition(text), JSON.stringify(text)).toBeNull();
+  });
+
+  it('joins kind and object with exactly one space, and parseCondition reads it back', () => {
+    expect(formatCondition('undone', 'plan')).toBe('undone plan');
+    const samples: [JudgmentKind, string][] = [
+      ['undone', 'plan'],
+      ['uncovered', 'procedure.cases'],
+      ['unset', 'work.note'],
+      ['overlap', 'work.target'],
+      ['cycle', 'work.depends'],
+    ];
+    for (const [kind, object] of samples) {
+      expect(parseCondition(formatCondition(kind, object))).toEqual({ kind, object });
+    }
+  });
+
+  it('offers undone only the types whose first enum field declares done, an empty done included', () => {
+    expect(conditionObjects('undone', types)).toEqual([
+      { value: 'plan', label: '计划' },
+      { value: 'work', label: '工作项' },
+    ]);
+    // done 是空列表也是写了。
+    const never = type('never', '从不', [field('state', '状态', { type: 'enum', values: ['open'], done: [] })]);
+    expect(conditionObjects('undone', [...types, never]).map((option) => option.value)).toEqual(['plan', 'work', 'never']);
+  });
+
+  it('offers every reference field for uncovered and unset, in declaration order', () => {
+    const expected = [
+      { value: 'procedure.cases', label: '测试规程 · 测试用例' },
+      { value: 'work.depends', label: '工作项 · 依赖' },
+      { value: 'work.target', label: '工作项 · 被评审对象' },
+    ];
+    expect(conditionObjects('uncovered', types)).toEqual(expected);
+    expect(conditionObjects('unset', types)).toEqual(expected);
+  });
+
+  it('keeps only the fields with independent for overlap, and only depends relations for cycle', () => {
+    expect(conditionObjects('overlap', types).map((option) => option.value)).toEqual(['work.target']);
+    expect(conditionObjects('cycle', types).map((option) => option.value)).toEqual(['work.depends']);
+  });
+
+  it('offers nothing when no type fits', () => {
+    expect(conditionObjects('cycle', [plan])).toEqual([]);
+    expect(conditionObjects('undone', [])).toEqual([]);
+  });
+
+  it('names the kind and the object with the labels of the types', () => {
+    expect(conditionLabel('undone plan', types, zhCN.doc.trace)).toBe('没做完 计划');
+    expect(conditionLabel('uncovered procedure.cases', types, zhCN.doc.trace)).toBe('未覆盖 测试规程 · 测试用例');
+    expect(conditionLabel('cycle work.depends', types, en.doc.trace)).toBe('Dependency cycle 工作项 · 依赖');
+  });
+
+  it('falls back to the raw names when the type or the field cannot be read', () => {
+    const trace = zhCN.doc.trace;
+    expect(conditionLabel('undone nosuchtype', types, trace)).toBe('没做完 nosuchtype');
+    expect(conditionLabel('uncovered plan.nope', types, trace)).toBe('未覆盖 计划 · nope');
+    expect(conditionLabel('uncovered nosuchtype.field', types, trace)).toBe('未覆盖 nosuchtype · field');
+  });
+
+  it('shows the raw value when it does not parse', () => {
+    expect(conditionLabel('foo bar', types, zhCN.doc.trace)).toBe('foo bar');
+    expect(conditionLabel('undone', types, zhCN.doc.trace)).toBe('undone');
+  });
+});

@@ -78,7 +78,7 @@ struct Collected {
 // 从一篇文档的解析结果建出索引里的条目：定 id、按类型校验、算比较键。
 // 结果只取决于这个文件的内容和路径、它所在集合的配置、类型的定义和全库的编号计数，和别的文档的内容无关。
 // 所以只改了一篇的时候，重扫和写路径都用它单独重建这一篇，不必重建整个快照。
-// 传进来的骨架要有齐的 types、collections、numberCount。
+// 传进来的骨架要有齐的 types、collections、numberCount 和 numberTypes。
 std::shared_ptr<const DocumentData> buildDocument(const LibrarySkeleton& skeleton, PendingDoc pending);
 
 // 扫描收尾：集合之间以及集合和类型之间的交叉检查，给文档定 id、做校验、建索引。
@@ -91,10 +91,9 @@ DocEditability editabilityOf(const frontmatter::Parsed& parsed, const Collection
 // 校验一篇文档的内容：结构问题、type、tags、字段、title、editability。索引和写路径共用这一份。
 // 调用方给好 path、collection、frontmatter；编号和 id 的检查不在这里，它们取决于文件名。
 // 会清空并重填 doc.issues、tags、title、typeName、editability。
-// numberCount 和 numberTypes 是全库的编号计数和编号所在的类型，引用字段的警告靠它们。
+// skeleton 是全库的骨架：引用字段的警告靠它的编号计数和编号所在的类型，condition 字段的对象对不对靠它的全部类型。
 void validateDocument(DocumentData& doc, const CollectionDef& collection, const TypeDef* type,
-                      const std::unordered_map<std::string, int>& numberCount,
-                      const std::unordered_map<std::string, std::string>& numberTypes);
+                      const LibrarySkeleton& skeleton);
 
 // 一篇文档能引用哪些附件目录：知识库根的 files/，加上它所属类型声明的目录。
 std::vector<std::string> attachmentDirectories(const LibraryState& state, const DocumentData& doc);

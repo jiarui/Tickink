@@ -89,4 +89,17 @@ describe('the index of one relation', () => {
     expect(relationNamed('note.requirement', types)).toBeUndefined();
     expect(relationNamed('task', types)).toBeUndefined();
   });
+
+  it('carries the holders whose condition is not met, and nothing when the response has none', () => {
+    const base: RelationTrace = {
+      relation: { type: 'work', field: 'waits', list: true, targetTypes: ['work'] },
+      groups: [],
+      unset: [],
+      uncovered: [],
+      missing: [],
+      cycles: [],
+    };
+    expect(indexRelation(base).unmet).toBeUndefined();
+    expect(indexRelation({ ...base, unmet: ['T-0004'] }).unmet).toEqual(['T-0004']);
+  });
 });

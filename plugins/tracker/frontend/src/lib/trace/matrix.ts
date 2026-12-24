@@ -7,6 +7,7 @@ import { soleTargetOf, targetsOf } from '../refs/targets';
 import type { BoardTone, MatrixView } from '../views/config';
 import { relationNamed, type RelationDef, type RelationIndex } from './graph';
 import { tableViewHref, tableHref } from './head';
+import { conditionFieldOf, type Verdict } from './judgments';
 import { uncoveredListState, unsetListState, type TraceNode } from './relations';
 
 // 最多画这么多列，多出来的并成一列。
@@ -29,6 +30,8 @@ export interface MatrixLink {
   colors: Record<string, BoardTone>;
   // 要取的整条关系，每条一个请求：先是关系自己，再是对面那一头的。
   relations: RelationDef[];
+  // 持有方的类型里第一个 condition 字段。有它、并且响应带了 unmet 时这条关系按求值着色；没有是 undefined。
+  condition: FieldDef | undefined;
 }
 
 // 关系所在的类型里，只指向那个类型的相关字段有几个。指向好几个类型的不算：分不清它指回来的是哪个。
@@ -78,6 +81,7 @@ export function linkOf(view: MatrixView, rowType: TypeDef | null, types: TypeDef
     status: holder.fields.find((item) => item.name === view.status),
     colors: view.colors,
     relations,
+    condition: conditionFieldOf(holder),
   };
 }
 
@@ -116,6 +120,10 @@ export interface MatrixModel {
   uncovered: readonly string[];
   unlinked: readonly string[];
   broken: readonly BrokenLink[];
+  // 持有方里条件不满足的编号。关系不带条件、或者响应里没有时是空数组。
+  unmet: readonly string[];
+  // 格子按求值着色：持有方的类型里有 condition 字段，并且引擎的响应带了 unmet。旧引擎不带，照旧按状态着色。
+  judged: boolean;
   // 并成一列的格子上“在表格中查看”用的组：和接口给的组同一个形状，条件带不带得出来由追溯现成的规则定。
   mergedGroup: TraceGroup;
 }
@@ -176,6 +184,9 @@ export function buildMatrix(
 
   const derive = link.field.trace === 'derive';
   const own = indexes[0];
+  // 顶上的“不满足”读引擎算好的清单。只在关系写在带 condition 字段的类型上、响应里有 unmet 时才下判断；
+  // 旧引擎不带 unmet：格子照旧按状态着色，顶上没有这个数。
+  const condition = link.condition !== undefined ? own.unmet : undefined;
   // 顶上的三个数是整条关系的。行旗标各看各的那一头，读引擎算好的清单，不按格子重算：
   // 格子只看得见本页的列，作废的文档也不在其中。
   const uncoveredList = derive ? own.uncovered : [];
@@ -250,6 +261,8 @@ export function buildMatrix(
     uncovered: uncoveredList,
     unlinked: unlinkedList,
     broken,
+    unmet: condition ?? [],
+    judged: condition !== undefined,
     mergedGroup,
   };
 }
@@ -310,8 +323,8 @@ export function toneOf(status: FieldDef | undefined, colors: Record<string, Boar
 }
 
 export interface LegendEntry {
-  // 取值表里的一个取值；没有值；取值表之外的取值。
-  kind: 'value' | 'none' | 'outside';
+  // 取值表里的一个取值；没有值；取值表之外的取值；条件的三种求值（按求值着色时）。
+  kind: 'value' | 'none' | 'outside' | 'verdict';
   value: string;
   tone: CellTone;
 }
@@ -330,4 +343,20 @@ export function legendOf(
     entries.push({ kind: 'outside', value: '', tone: 'danger' });
   }
   return entries;
+}
+
+// 按求值着色的格子：满足是 ok，不满足是 danger，未判沿用“没有值”的空心。不看状态。
+// 读不到求值（那一行还没取到、持有方就是行）也画成空心。
+export function verdictTone(verdict: Verdict | undefined): CellTone {
+  return verdict === 'met' ? 'ok' : verdict === 'unmet' ? 'danger' : 'none';
+}
+
+// 按求值着色时的图例：固定三项，不列状态的取值。value 是三种求值，文字由调用方按消息表给。
+// 未判那一项的色调是 none，同格子里“没有值”的：空心不是一个色调，图例的小方块要另外带上 none 这个类才画得出来。
+export function verdictLegend(): LegendEntry[] {
+  return [
+    { kind: 'verdict', value: 'met', tone: 'ok' },
+    { kind: 'verdict', value: 'unmet', tone: 'danger' },
+    { kind: 'verdict', value: 'unjudged', tone: 'none' },
+  ];
 }

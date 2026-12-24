@@ -17,6 +17,7 @@
     page,
     list,
     resolve,
+    types,
     numbering,
     onSort,
     onOpen,
@@ -27,6 +28,8 @@
     list: ListState;
     // 单个 ref 字段的“编号 → 标题”，拿不到就显示编号。
     resolve?: TitleResolver;
+    // 库里的全部类型：condition 这类字段显示文字时要用。
+    types: TypeDef[];
     // 集合的编号方式：文档所在的文件夹是本集合的一个编号时，它就是那一篇的子项，行上标出上级。
     numbering: Numbering;
     onSort: (field: string) => void;
@@ -34,6 +37,8 @@
   } = $props();
 
   const messages = $derived(i18n.messages);
+  // condition 这类要靠全部类型和消息表排文字的字段，显示时带上。
+  const fieldContext = $derived({ types, trace: messages.doc.trace });
 
   // 文档弹窗关掉后把焦点还给那一行。改过东西时表格是重新取数之后才重建的，所以要跟着这一页看。
   $effect(() => {
@@ -63,7 +68,7 @@
   }
 
   function textOf(doc: DocSummary, column: string): string {
-    return fieldText(doc, column, type, i18n.lang, resolve);
+    return fieldText(doc, column, type, i18n.lang, resolve, fieldContext);
   }
 
   function open(event: MouseEvent, id: string): void {
