@@ -229,8 +229,10 @@ export function buildMatrix(
           inbound: [],
           ids: [],
           total: 0,
+          nonDropped: 0,
           items: [],
-          distribution: null,
+          lifecycleDistribution: null,
+          verdictDistribution: null,
           missing: [],
         }
       : {
@@ -248,8 +250,10 @@ export function buildMatrix(
           })),
           ids: null,
           total: 0,
+          nonDropped: 0,
           items: [],
-          distribution: null,
+          lifecycleDistribution: null,
+          verdictDistribution: null,
           missing: [],
         };
 

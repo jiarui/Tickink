@@ -17,7 +17,9 @@ const groupsOf = (node: string): TraceGroup[] => {
     ids: side === 'upstream' ? [] : null,
     total: 0,
     items: [],
-    distribution: null,
+    nonDropped: 0,
+    lifecycleDistribution: null,
+    verdictDistribution: null,
     missing: [],
   });
   const downstream = made('down:tasks:depends', 'downstream', 'field', 'depends');
@@ -35,7 +37,9 @@ const groupsOf = (node: string): TraceGroup[] => {
               type: 'task',
               collection: 'tasks',
               folder: '',
-              state: '',
+              lifecycle: '',
+              verdict: '',
+              dropped: false,
               hasErrors: false,
               expandable: true,
             },

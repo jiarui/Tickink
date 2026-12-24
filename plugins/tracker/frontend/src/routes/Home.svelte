@@ -10,7 +10,7 @@
   import { refresh } from '../lib/state/refresh.svelte';
   import { focusFieldOf } from '../lib/state/create';
   import { requestDraft } from '../lib/state/draftRequest';
-  import { distributionOf } from '../lib/trace/judgments';
+  import { lifecycleFieldOf } from '../lib/trace/judgments';
   import Banner from '../components/Banner.svelte';
   import CollectionDialog from '../components/CollectionDialog.svelte';
   import IssueList from '../components/IssueList.svelte';
@@ -47,7 +47,7 @@
   // 卡片上的分布：每个集合一份聚合，按集合名存。没有的那一张（还没到、取失败，或者本来就不取）就没有分布。
   let facetsByName = $state<Record<string, Facets>>({});
 
-  // 要取分布的集合：没有配置错误、有文档，并且类型里第一个枚举字段在（分布看的就是它）。收成一个字符串：
+  // 要取分布的集合：没有配置错误、有文档，并且类型声明了生命周期字段（分布看的就是它）。收成一个字符串：
   // 类型重取回来（换了语言，或者点了“重新读取”之后的第二次）而名单没变时，下面的效应就不重跑。
   // 集合名是文件夹名，不会含 NUL。
   const facetTargets = $derived(
@@ -57,14 +57,14 @@
             (collection) =>
               !collection.configError &&
               collection.docCount > 0 &&
-              distributionOf(types.find((item) => item.name === collection.type) ?? null) !== undefined,
+              lifecycleFieldOf(types.find((item) => item.name === collection.type) ?? null) !== undefined,
           )
           .map((collection) => collection.name)
           .join('\u0000')
       : '',
   );
 
-  // 每张卡片：集合和它第一个枚举字段的分布。取不到时是 null，卡片上就不画。
+  // 每张卡片：集合和它生命周期字段的分布。取不到时是 null，卡片上就不画。
   const cards = $derived(
     library === null
       ? []

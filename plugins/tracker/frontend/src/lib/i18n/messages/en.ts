@@ -137,6 +137,7 @@ export const en: Messages = {
         `${counted(n, 'en', '# document', '# documents')} pointing here ${n === 1 ? 'is' : 'are'} not done yet`,
       // 这一组里有作废的：它们照实列在组里，只是不参与判断。
       dropped: (n: number) => `Dropped ${formatCount(n, 'en')}`,
+      outcome: (passed: number, total: number) => `Passed ${formatCount(passed, 'en')}/${formatCount(total, 'en')}`,
       // 字段声明了 independent：这一组里有 n 篇的 theirs 和这一篇的 mine 有一样的值（评审人也是作者）。
       overlap: (n: number, theirs: string, mine: string) =>
         `Overlap: ${counted(n, 'en', '# document', '# documents')} ${n === 1 ? 'shares' : 'share'} a “${theirs}” with the “${mine}” here`,
@@ -162,6 +163,7 @@ export const en: Messages = {
         none: 'No condition (judged by people)',
         kind: {
           undone: 'Not done',
+          unpassed: 'Not passed',
           uncovered: 'Uncovered',
           unset: 'Not set',
           overlap: 'Overlap',
@@ -402,9 +404,15 @@ export const en: Messages = {
     TYPE_FIELD_INDEPENDENT_INVALID: (p) =>
       `The 'independent' of ${p.field ?? ''} cannot be used (${p.independent ?? ''}): it only belongs on ref and refs fields, is written {by: <field>, from: <field>}, and both must be string or string-list fields of this type and of the pointed-to type. Only the reminder in the trace is affected.`,
     TYPE_ENUM_DONE_INVALID: (p) =>
-      `The 'done' of ${p.field ?? ''} cannot be used${p.value !== undefined ? ` (${p.value})` : ''}: it must be a list of this enum field's values. Only the judgments in the trace are affected.`,
+      `The 'done' of ${p.field ?? ''} cannot be used${p.value !== undefined ? ` (${p.value})` : ''}: it must be a list of this enum field's values and only belongs on a lifecycle field. Only the judgments in the trace are affected.`,
     TYPE_ENUM_DROPPED_INVALID: (p) =>
-      `The 'dropped' of ${p.field ?? ''} cannot be used${p.value !== undefined ? ` (${p.value})` : ''}: it must be a list of this enum field's values, and a value listed on both sides makes the whole 'dropped' declaration ignored. Only the judgments in the trace are affected.`,
+      `The 'dropped' of ${p.field ?? ''} cannot be used${p.value !== undefined ? ` (${p.value})` : ''}: it must be a list of this enum field's values and only belongs on a lifecycle field; a value listed on both sides makes the whole 'dropped' declaration ignored. Only the judgments in the trace are affected.`,
+    TYPE_ENUM_PASSED_INVALID: (p) =>
+      `The 'passed' of ${p.field ?? ''} cannot be used${p.value !== undefined ? ` (${p.value})` : ''}: it must be a list of this enum field's values and only belongs on a verdict field. Only the judgments in the trace are affected.`,
+    TYPE_FIELD_ROLE_INVALID: (p) =>
+      `The 'role' of ${p.field ?? ''} cannot be used: it must be lifecycle or verdict on an enum field, at most one field per role; a repeated role is ignored for all fields rather than taking the first. Only the judgments in the trace are affected.`,
+    TYPE_FIELD_ROLE_IMPLICIT: (p) =>
+      `The type declares no role; field ${p.field ?? ''} was taken as the lifecycle because it declares done or dropped. Add role: lifecycle to it.`,
     TYPE_ENUM_NO_VALUES: (p) => `Enum field ${p.field ?? ''} has no values`,
     TYPE_ENUM_VALUE_INVALID: (p) => `Invalid enum value: ${p.value ?? ''}`,
     TYPE_ENUM_VALUE_AMBIGUOUS: (p) => `Enum value ${p.value ?? ''} is ambiguous with booleans or null`,
@@ -469,7 +477,11 @@ export const en: Messages = {
         case 'field':
           return `${head}${p.object ?? ''} is not a reference relation (the type has no such field, or it is not a reference field). ${tail}`;
         case 'done':
-          return `${head}the first enum field of type ${p.object ?? ''} declares no done, so nothing can be judged as not done. ${tail}`;
+          return `${head}the lifecycle field of type ${p.object ?? ''} declares no done, so nothing can be judged as not done. ${tail}`;
+        case 'verdict':
+          return `${head}type ${p.object ?? ''} has no verdict field, or its passed is not declared, so nothing can be judged as not passed. ${tail}`;
+        case 'dropped':
+          return `${head}the lifecycle field of type ${p.object ?? ''} declares no dropped, so failed records have no way to leave the active set. ${tail}`;
         case 'depends':
           return `${head}a cycle can only be judged on a trace: depends relation. ${tail}`;
         case 'independent':
@@ -513,6 +525,8 @@ export const en: Messages = {
     VIEW_MATRIX_COLUMNS: (p) =>
       `The columns of matrix ${p.id ?? ''} must be the type at the other end of the relation, ${p.expected ?? ''}; it is ${p.columns ?? ''}`,
     VIEW_STATUS_NOT_ENUM: (p) =>
-      `The status of matrix ${p.id ?? ''} must be an enum field of the type the relation is written on: ${p.field ?? ''}. Cells are coloured by the first enum field for now`,
+      `The status of matrix ${p.id ?? ''} must be an enum field of the type the relation is written on: ${p.field ?? ''}. Fell back to the lifecycle field, or none when there is none`,
+    VIEW_STATUS_REQUIRED: (p) =>
+      `Matrix ${p.id ?? ''} sets no status and the type the relation is written on has no lifecycle field: pick an enum field to colour cells`,
   },
 };

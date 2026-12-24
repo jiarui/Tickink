@@ -112,7 +112,13 @@ std::string conditionDetail(std::string_view reason, const JudgmentTarget& targe
         return "condition names a field that is not a reference field of type " + target.type + ": " + target.field;
     }
     if (reason == "done") {
-        return "condition judges undone on a type whose first enum field declares no done: " + target.type;
+        return "condition judges undone on a type whose lifecycle field declares no done: " + target.type;
+    }
+    if (reason == "verdict") {
+        return "condition judges unpassed on a type without a verdict field declaring passed: " + target.type;
+    }
+    if (reason == "dropped") {
+        return "condition judges unpassed on a type whose lifecycle field declares no dropped: " + target.type;
     }
     if (reason == "depends") return "condition judges a cycle on a relation that is not trace: depends: " + object;
     return "condition judges overlap on a relation without independent: " + object;

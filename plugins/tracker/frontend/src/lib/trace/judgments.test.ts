@@ -5,16 +5,18 @@ import {
   conditionFieldOf,
   countOf,
   cycleOf,
-  distributionOf,
   droppedOf,
   isDropped,
   isUncovered,
   isUnsourced,
   judgedOf,
+  lifecycleFieldOf,
+  lifecycleOfFields,
   overlapOf,
+  passedOf,
   pendingOf,
   progressOf,
-  stateOfFields,
+  verdictFieldOf,
   verdictOf,
 } from './judgments';
 
@@ -29,15 +31,15 @@ const type = (name: string, fields: FieldDef[]): TypeDef => ({ name, label: name
 
 // 形状照着种子：任务的状态里只有“已完成”算做完。
 const task = type('task', [
-  field('state', { type: 'enum', values: ['todo', 'doing', 'done'], done: ['done'] }),
+  field('state', { type: 'enum', role: 'lifecycle', values: ['todo', 'doing', 'done'], done: ['done'] }),
   field('priority', { type: 'enum', values: ['low', 'high'] }),
 ]);
 const milestone = type('milestone', [field('title', { required: true })]);
 // 声明了 done 但一个取值都不算做完。
-const never = type('never', [field('state', { type: 'enum', values: ['open'], done: [] })]);
+const never = type('never', [field('state', { type: 'enum', role: 'lifecycle', values: ['open'], done: [] })]);
 // 照着种子里需求的样子：发布算做完，作废的需求不参与判断。
 const withdrawn = type('req', [
-  field('state', { type: 'enum', values: ['draft', 'released', 'withdrawn'], done: ['released'], dropped: ['withdrawn'] }),
+  field('state', { type: 'enum', role: 'lifecycle', values: ['draft', 'released', 'withdrawn'], done: ['released'], dropped: ['withdrawn'] }),
 ]);
 
 const facet = (name: string, values: [string, number][], unset = 0): FieldFacet => ({
@@ -47,25 +49,31 @@ const facet = (name: string, values: [string, number][], unset = 0): FieldFacet 
 });
 
 // 照引擎送来的样子搭一组：默认是任务这个类型的下游。
-const group = (partial: Partial<TraceGroup> = {}): TraceGroup => ({
-  key: 'g',
-  side: 'downstream',
-  kind: 'field',
-  holderType: 'task',
-  field: 'x',
-  targetTypes: ['task'],
-  collections: [],
-  inbound: [],
-  ids: null,
-  total: 0,
-  items: [],
-  distribution: null,
-  missing: [],
-  ...partial,
-});
+const group = (partial: Partial<TraceGroup> = {}): TraceGroup => {
+  const base: TraceGroup = {
+    key: 'g',
+    side: 'downstream',
+    kind: 'field',
+    holderType: 'task',
+    field: 'x',
+    targetTypes: ['task'],
+    collections: [],
+    inbound: [],
+    ids: null,
+    total: 0,
+    nonDropped: 0,
+    items: [],
+    lifecycleDistribution: null,
+    verdictDistribution: null,
+    missing: [],
+  };
+  const merged = { ...base, ...partial };
+  if (partial.nonDropped === undefined) merged.nonDropped = merged.total;
+  return merged;
+};
 // 一组有三篇，分布给了。
 const full = (partial: Partial<TraceGroup> = {}): TraceGroup =>
-  group({ total: 3, distribution: facet('state', [['todo', 1], ['doing', 1], ['done', 1]]), ...partial });
+  group({ total: 3, lifecycleDistribution: facet('state', [['todo', 1], ['doing', 1], ['done', 1]]), ...partial });
 const depends = field('depends', { type: 'refs', trace: 'depends' });
 const implements_ = field('requirement', { type: 'ref', trace: 'derive' });
 
@@ -73,34 +81,34 @@ describe('progress', () => {
   it('counts the documents in a done value over the whole group, from the distribution', () => {
     expect(progressOf(task, full())).toEqual({ done: 1, total: 3 });
     // 没有设置状态的也算在总数里。
-    expect(progressOf(task, full({ distribution: facet('state', [['done', 2]], 1) }))).toEqual({ done: 2, total: 3 });
+    expect(progressOf(task, full({ lifecycleDistribution: facet('state', [['done', 2]], 1) }))).toEqual({ done: 2, total: 3 });
     // 分布是引擎按整组算的：组大到要翻页，比例照样是对的。
     expect(progressOf(task, full({ total: 60 }))).toEqual({ done: 1, total: 60 });
   });
 
-  it('needs done on the first enum field: values are the user\'s, nobody can tell which ones count', () => {
-    // 没有枚举字段。
+  it('needs done on the explicitly declared lifecycle field: values are the user\'s, nobody can tell which ones count', () => {
+    // 没有枚举字段，也没有生命周期字段。
     expect(progressOf(milestone, group())).toBeUndefined();
-    // 第一个枚举字段没有声明 done：第二个声明了也不算，分布看的是第一个。
+    // 生命周期字段没有声明 done：别的枚举字段上写 done 不算，位置也不说明任何事。
     const secondOnly = type('x', [
-      field('state', { type: 'enum', values: ['a', 'b'] }),
+      field('state', { type: 'enum', role: 'lifecycle', values: ['a', 'b'] }),
       field('kind', { type: 'enum', values: ['u', 'v'], done: ['u'] }),
     ]);
-    expect(progressOf(secondOnly, group({ distribution: facet('state', [['a', 1]]) }))).toBeUndefined();
+    expect(progressOf(secondOnly, group({ lifecycleDistribution: facet('state', [['a', 1]]) }))).toBeUndefined();
     // 类型读不到。
     expect(progressOf(null, full())).toBeUndefined();
     // 接口没有给分布（列的类型没有枚举字段），或者给的分布不是这个字段的：不猜。
     expect(progressOf(task, group({ total: 3 }))).toBeUndefined();
-    expect(progressOf(task, group({ total: 3, distribution: facet('priority', [['low', 3]]) }))).toBeUndefined();
+    expect(progressOf(task, group({ total: 3, lifecycleDistribution: facet('priority', [['low', 3]]) }))).toBeUndefined();
   });
 
   it('is zero over everything when done is declared but empty', () => {
-    expect(progressOf(never, group({ total: 1, distribution: facet('state', [['open', 1]]) }))).toEqual({ done: 0, total: 1 });
+    expect(progressOf(never, group({ total: 1, lifecycleDistribution: facet('state', [['open', 1]]) }))).toEqual({ done: 0, total: 1 });
   });
 
   it('only counts values that are done, not ones that merely look finished', () => {
     // 取值表之外的取值（手写进去的）不算做完。
-    expect(progressOf(task, group({ total: 2, distribution: facet('state', [['Done', 1], ['done', 1]]) }))).toEqual({
+    expect(progressOf(task, group({ total: 2, lifecycleDistribution: facet('state', [['Done', 1], ['done', 1]]) }))).toEqual({
       done: 1,
       total: 2,
     });
@@ -113,8 +121,8 @@ describe('progress', () => {
         withdrawn,
         group({
           total: 3,
-          active: 2,
-          distribution: facet('state', [['released', 1], ['withdrawn', 1], ['draft', 1]]),
+          nonDropped: 2,
+          lifecycleDistribution: facet('state', [['released', 1], ['withdrawn', 1], ['draft', 1]]),
         }),
       ),
     ).toEqual({ done: 1, total: 2 });
@@ -122,7 +130,7 @@ describe('progress', () => {
     expect(
       progressOf(
         withdrawn,
-        group({ total: 3, distribution: facet('state', [['released', 1], ['withdrawn', 1], ['draft', 1]]) }),
+        group({ total: 3, lifecycleDistribution: facet('state', [['released', 1], ['withdrawn', 1], ['draft', 1]]) }),
       ),
     ).toEqual({ done: 1, total: 3 });
   });
@@ -140,13 +148,13 @@ describe('dropped', () => {
 
   it('counts the dropped documents of a group from the distribution', () => {
     expect(
-      droppedOf(withdrawn, group({ total: 3, distribution: facet('state', [['withdrawn', 1], ['draft', 2]]) })),
+      droppedOf(withdrawn, group({ total: 3, lifecycleDistribution: facet('state', [['withdrawn', 1], ['draft', 2]]) })),
     ).toBe(1);
-    expect(droppedOf(withdrawn, group({ total: 2, distribution: facet('state', [['draft', 2]]) }))).toBe(0);
+    expect(droppedOf(withdrawn, group({ total: 2, lifecycleDistribution: facet('state', [['draft', 2]]) }))).toBe(0);
     // 类型没有声明 dropped。
     expect(droppedOf(task, full())).toBe(0);
     // 分布对不上时不猜。
-    expect(droppedOf(withdrawn, group({ distribution: facet('priority', [['low', 1]]) }))).toBe(0);
+    expect(droppedOf(withdrawn, group({ lifecycleDistribution: facet('priority', [['low', 1]]) }))).toBe(0);
   });
 });
 
@@ -168,7 +176,7 @@ describe('uncovered', () => {
 
   it('still counts as uncovered when only withdrawn documents point at it', () => {
     // 引擎送的组里作废的照实列着（total 是 2），但没有不作废的指向它（active 是 0）。
-    expect(isUncovered(group({ field: 'requirement', total: 2, active: 0 }), implements_)).toBe(true);
+    expect(isUncovered(group({ field: 'requirement', total: 2, nonDropped: 0 }), implements_)).toBe(true);
   });
 });
 
@@ -198,9 +206,9 @@ describe('blocked', () => {
 
   it('counts the upstream documents of a depends relation that are not done', () => {
     expect(blockedOf(upstream(task, full()), depends, task)).toBe(2);
-    expect(blockedOf(upstream(task, { total: 1, distribution: facet('state', [['done', 1]]) }), depends, task)).toBe(0);
+    expect(blockedOf(upstream(task, { total: 1, lifecycleDistribution: facet('state', [['done', 1]]) }), depends, task)).toBe(0);
     // 没有设置状态的依赖也算没做完。
-    expect(blockedOf(upstream(task, { total: 1, distribution: facet('state', [], 1) }), depends, task)).toBe(1);
+    expect(blockedOf(upstream(task, { total: 1, lifecycleDistribution: facet('state', [], 1) }), depends, task)).toBe(1);
     // 接口没有给分布时不判。
     expect(blockedOf(upstream(task, { total: 1 }), depends, task)).toBeUndefined();
   });
@@ -218,21 +226,21 @@ describe('blocked', () => {
 describe('pending', () => {
   // 问题报告指向需求；extra 给篇数和分布。
   const affects = field('items', { type: 'refs', trace: 'affects' });
-  const report = type('report', [field('state', { type: 'enum', values: ['open', 'closed'], done: ['closed'] })]);
+  const report = type('report', [field('state', { type: 'enum', role: 'lifecycle', values: ['open', 'closed'], done: ['closed'] })]);
   const downstream = (listed: TypeDef, extra: Partial<TraceGroup> = {}): TraceGroup =>
     group({ ...extra, side: 'downstream', field: 'items', holderType: 'report', targetTypes: [listed.name] });
 
   it('counts the downstream documents of an affects relation that are not done', () => {
     // 三篇报告：一篇关闭，两篇还开着。
-    const mixed = { total: 3, distribution: facet('state', [['open', 2], ['closed', 1]]) };
+    const mixed = { total: 3, lifecycleDistribution: facet('state', [['open', 2], ['closed', 1]]) };
     expect(pendingOf(downstream(report, mixed), affects, report)).toBe(2);
-    expect(pendingOf(downstream(report, { total: 1, distribution: facet('state', [['closed', 1]]) }), affects, report)).toBe(0);
+    expect(pendingOf(downstream(report, { total: 1, lifecycleDistribution: facet('state', [['closed', 1]]) }), affects, report)).toBe(0);
     // 没有设置状态的也算没做完。
-    expect(pendingOf(downstream(report, { total: 1, distribution: facet('state', [], 1) }), affects, report)).toBe(1);
+    expect(pendingOf(downstream(report, { total: 1, lifecycleDistribution: facet('state', [], 1) }), affects, report)).toBe(1);
     // 作废的不算：它不参与判断，三篇里一篇作废、一篇开着，没做完的只有开着那篇。
     expect(
       pendingOf(
-        downstream(withdrawn, { total: 3, active: 2, distribution: facet('state', [['withdrawn', 1], ['draft', 2]]) }),
+        downstream(withdrawn, { total: 3, nonDropped: 2, lifecycleDistribution: facet('state', [['withdrawn', 1], ['draft', 2]]) }),
         affects,
         withdrawn,
       ),
@@ -291,16 +299,23 @@ describe('the shape of the counts', () => {
     expect(countOf(state, 'todo')).toBe(2);
     expect(countOf(state, 'done')).toBe(0);
     expect(countOf(null, 'todo')).toBe(0);
-    expect(distributionOf(task)?.name).toBe('state');
-    expect(distributionOf(milestone)).toBeUndefined();
+    expect(lifecycleFieldOf(task)?.name).toBe('state');
+    expect(lifecycleFieldOf(milestone)).toBeUndefined();
+    const decided = type('decided', [
+      field('state', { type: 'enum', role: 'lifecycle', values: ['active', 'voided'], dropped: ['voided'] }),
+      field('result', { type: 'enum', role: 'verdict', values: ['pass', 'fail'], passed: ['pass'] }),
+    ]);
+    expect(lifecycleFieldOf(decided)?.name).toBe('state');
+    expect(verdictFieldOf(decided)?.name).toBe('result');
+    expect(passedOf(decided, group({ total: 2, nonDropped: 2, verdictDistribution: facet('result', [['pass', 1], ['fail', 1]]) }))).toEqual({ passed: 1, total: 2 });
   });
 
-  it('takes the state value of the whole document\'s fields', () => {
-    expect(stateOfFields(withdrawn, { state: 'withdrawn' })).toBe('withdrawn');
-    // 没写、写的不是字符串、类型没有枚举字段，都是没有状态。
-    expect(stateOfFields(withdrawn, {})).toBe('');
-    expect(stateOfFields(withdrawn, { state: 3 })).toBe('');
-    expect(stateOfFields(milestone, { title: 'x' })).toBe('');
+  it('takes the lifecycle value of the whole document\'s fields', () => {
+    expect(lifecycleOfFields(withdrawn, { state: 'withdrawn' })).toBe('withdrawn');
+    // 没写、写的不是字符串、类型没有生命周期字段，都是没有状态。
+    expect(lifecycleOfFields(withdrawn, {})).toBe('');
+    expect(lifecycleOfFields(withdrawn, { state: 3 })).toBe('');
+    expect(lifecycleOfFields(milestone, { title: 'x' })).toBe('');
   });
 });
 
@@ -311,7 +326,9 @@ describe('the verdict of a condition', () => {
     type: 'criterion',
     collection: 'criteria',
     folder: '',
-    state: '',
+    lifecycle: '',
+    verdict: '',
+    dropped: false,
     hasErrors: false,
     expandable: false,
     ...partial,

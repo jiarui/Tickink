@@ -1,7 +1,7 @@
 {
   "name": "tracker",
   "version": "@TICKINK_VERSION@",
-  "requiresApi": 3,
+  "requiresApi": 4,
   "label": { "zh-CN": "追踪", "en": "Tracker" },
   "prefix": "/tracker",
   "views": ["table", "kanban", "tree", "trace", "matrix"],

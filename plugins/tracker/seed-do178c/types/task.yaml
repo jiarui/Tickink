@@ -12,8 +12,8 @@ fields:
     # 引用字段下拉框底部“新建…”的表单不问标题，缺的标题先填这个占位值。
     placeholder: { zh-CN: 无标题, en: Untitled }
     focus: true
-  # 状态排在最前面：追溯里的分布和进展、看板的分组，看的都是类型里第一个枚举字段。
   state:
+    role: lifecycle
     type: enum
     values: [todo, doing, done]
     default: todo

@@ -72,7 +72,7 @@ npm run dev        # 打开 http://127.0.0.1:5173/tracker/
 填名字、类型、编号前缀、编号格式和序号位数，视图按类型生成一套默认的，之后在 `collection.yaml` 里改。
 每张集合卡片上也有一个“新建”，到那个集合里开一篇草稿。只做新建，改名、删除和改配置仍在文件里做。
 
-类型里有枚举字段、并且有文档的集合，卡片上还带着第一个枚举字段的分布（比如各种状态各几篇），点一枚进那个集合的表格并
+类型里显式声明了生命周期字段、并且有文档的集合，卡片上还带着它的分布（比如各种状态各几篇），点一枚进那个集合的表格并
 带上筛选；没有表格视图的集合只显示数字。规则见 `docs/design.md` 的 7.4。
 
 ## 树形视图
@@ -339,6 +339,7 @@ Get-ChildItem -Recurse -Filter *.md | Where-Object { $_.FullName -notmatch '\\\.
 ```yaml
   state:
     type: enum
+    role: lifecycle       # 显式声明生命周期：位置不说明任何事
     values: [todo, doing, done]
     done: [done]          # 哪些取值算做完：进展和阻塞只认它
   requirement:
@@ -361,29 +362,34 @@ Get-ChildItem -Recurse -Filter *.md | Where-Object { $_.FullName -notmatch '\\\.
     type: refs
     of: requirement
     independent: { by: reviewer, from: author }   # 评审人不该是被评审那一篇的作者：重合的篇数提醒人来看
+  result:
+    type: enum
+    role: verdict         # 结论是另一根轴，和记录自己的生命周期分开
+    values: [pass, fail]
+    passed: [pass]        # 哪些取值算通过：通过率和不通过清单只认它
   condition:
-    type: condition       # 这一篇满足与否看哪一份清单：写成“<判断> <对象>”，比如 undone plan、uncovered test_procedure.cases；清单为空就满足
+    type: condition       # 这一篇满足与否看哪一份清单：写成“<判断> <对象>”，比如 undone plan、unpassed test_result；清单为空就满足
 ```
 
 - `trace` 只能写在 `ref`/`refs` 字段上，取值是 `derive`、`depends`、`related`、`affects` 四个；不写就是有向的关系，引用指向上游。
-- `done` 只能写在 `enum` 字段上，取值要在它的 `values` 里；空列表也是声明（没有取值算做完）。看板到现在不知道
-  哪个取值算完成，这里同样不猜：没写 `done` 的只有各取值的分布，没有比例，也不判阻塞。
-- `dropped` 也写在 `enum` 字段上，列出哪些取值算**作废**（种子的需求是 `[rejected]`）。作废的文档不参与任何判断：
-  不在进展的分母里，不算没做完，也不替谁补上覆盖。它和 `done` 是走到头的两种方式——做完的是走完了，作废的是不再走了。
-- 写错了只是警告（`TYPE_FIELD_TRACE_INVALID`、`TYPE_ENUM_DONE_INVALID`、`TYPE_ENUM_DROPPED_INVALID`），写错的那个当作没写，
-  类型照常可用。`dropped` 和 `done` 列了同一个取值时整份 `dropped` 当作没写。
+- `role` 写在 `enum` 字段上，取值 `lifecycle`（这条记录自己的生命周期）或 `verdict`（一次执行/评审的结论）；一个类型每种角色至多一个字段。
+  角色重复或写错只是警告并把该角色判空，不取第一个，也不让集合变只读。
+- `done`/`dropped` 只写在生命周期字段上，列出哪些取值算**做完**/**作废**；`passed` 只写在结论字段上。空列表也是声明。
+  作废的文档不参与任何判断：不在进展的分母里，不算没做完，也不替谁补上覆盖。结论字段上的 `fail` 是做完之后的否定结论，
+  不是没做完；重测把旧记录的生命周期标成 `superseded`/`withdrawn` 让它退出有效集合，不往 verdict 上挂 `dropped`。
+- 写错了只是警告（`TYPE_FIELD_TRACE_INVALID`、`TYPE_FIELD_ROLE_INVALID`、`TYPE_FIELD_ROLE_IMPLICIT`、`TYPE_ENUM_DONE_INVALID`、
+  `TYPE_ENUM_DROPPED_INVALID`、`TYPE_ENUM_PASSED_INVALID`），写错的那个当作没写，类型照常可用。旧类型没有 `role` 时，
+  唯一带 `done`/`dropped` 的枚举字段会被当作生命周期并给一条隐含角色警告。`dropped` 和 `done` 列了同一个取值时整份 `dropped` 当作没写。
 - `independent` 也只能写在 `ref`/`refs` 字段上，`by` 是本类型的字符串或字符串列表字段，`from` 是被指向类型的。引擎在追溯里
   数这一组里两个字段有一样值的篇数，组头上提醒；它只认字面，分不出两个人是不是同一个人，所以只提醒。写错了只是警告
   （`TYPE_FIELD_INDEPENDENT_INVALID`），当作没写。
 - `of` 可以写一串类型名（`of: [requirement, design]`），表示指向其中任何一种。候选值是各类型的并集；追溯两头照常看得见，
   但混着几个类型的那个组不给分布、不下判断；就地新建、上下文引用和相关关系的两头并组只认只指向一个类型的字段。
 
-组头上是关系的名字、篇数、第一个枚举字段的分布，以及轮得到它的判断：进展（“2/3 完成”，作废的文档照实列在分布里，
-组头另提醒“作废 N”，但分母里没有它们）、未覆盖、无来源（`trace: derive` 的上游是空的：这一篇没写它的来处）、阻塞、
-还没做完（“指向它的还有 N 篇没做完”）、重合（声明了 `independent` 的组里有一样值的篇数），以及依赖成环
+组头上是关系的名字、篇数、生命周期字段的分布（含作废的）、结论字段只按不作废文档算的分布，以及轮得到它的判断：进展（“2/3 完成”，作废的文档照实列在分布里，组头另提醒“作废 N”，但分母里没有它们）、通过率（结论字段声明了 `passed` 时另画，不当作进展）、未覆盖、无来源（`trace: derive` 的上游是空的：这一篇没写它的来处）、阻塞、还没做完（“指向它的还有 N 篇没做完”）、重合（声明了 `independent` 的组里有一样值的篇数），以及依赖成环
 （`trace: depends` 的上游里这一篇在环上时，列出环上的文档）。这一篇自己作废时，组头上不再给它下判断。
 
-指向这一篇的文档里，持有方的类型有 `condition` 字段的那一组，组头上还有“满足 N/M”和“未判 N”；这一篇的第一个枚举字段写了 `done` 时，状态和求值对不上就提醒两句（到达了还有不满足的；都满足了还没标成到达），有判不了的不提。这些文档在行上带一枚徽章：满足、不满足、未判。
+指向这一篇的文档里，持有方的类型有 `condition` 字段的那一组，组头上还有“满足 N/M”和“未判 N”；准则全部退役时组头显式画“未判”；这一篇的类型里生命周期字段写了 `done` 时，状态和求值对不上就提醒两句（到达了还有不满足的；都满足了还没标成到达），有判不了的不提。这些文档在行上带一枚徽章：满足、不满足、未判。
 
 “未覆盖”和“无来源”的徽章、矩阵顶上同名的清单旁边都有“在表格中查看”：前者带着 `uncovered.<类型>.<字段>`、后者带着
 `unset.<字段>` 的条件落到集合的表格视图里，地址栏里带着它，刷新、分享都能回到同一页；筛选条的常驻行里它们是能点掉的片。
@@ -415,7 +421,7 @@ Get-ChildItem -Recurse -Filter *.md | Where-Object { $_.FullName -notmatch '\\\.
     sort: { by: id, dir: asc }
 ```
 
-- 每条关系一行组头：方向标记、关系的名字、篇数、第一个枚举字段的分布和判断（进展、未覆盖、无来源、阻塞、依赖成环），
+- 每条关系一行组头：方向标记、关系的名字、篇数、生命周期和结论两套分布和判断（进展、通过率、未覆盖、无来源、阻塞、依赖成环），
   和文档下的面板是同一套。上游和上级的行带 ↑，相关的带 ↔，下游和子项不带。
 - 声明的关系全部可展开，不用在视图里配置：展开哪些由类型文件决定，包括同名文件夹里的上级和子项。
 - 空的组不画，除非带着判断：一条任务都没有的需求展开后只剩一行“任务 · 需求 0 · 未覆盖”；没写来源的高层需求展开后
@@ -442,7 +448,7 @@ Get-ChildItem -Recurse -Filter *.md | Where-Object { $_.FullName -notmatch '\\\.
     name: { zh-CN: 矩阵, en: Matrix }
     columns: task            # 列是哪个类型
     link: task.requirement   # 关系，写成“类型.字段”：这个集合的类型得是关系的一头，columns 是另一头
-    status: state            # 格子按持有方类型的哪个枚举字段着色，不写取第一个
+    status: state            # 格子按持有方类型的哪个枚举字段着色，不写取显式声明的生命周期字段
     colors: { doing: warn }  # 可选：按取值配色，同看板。不写时 done 的取值绿色，dropped 的更淡，其余灰色
     show: [state, priority]  # 行上除编号、标题之外显示的字段
     sort: { by: id, dir: asc }
@@ -458,7 +464,7 @@ Get-ChildItem -Recurse -Filter *.md | Where-Object { $_.FullName -notmatch '\\\.
 - 关系写在带 `condition` 字段的类型上时，格子按求值着色——满足绿色、不满足红色、未判空心——图例固定这三项，“未判”那一项的小方块也是空心；顶上多一个“不满足 N”，点开是条件还没满足的那些，清单下面没有“在表格中查看”；行是持有方时格子里是行自己，手里没有求值，画成空心。按状态着色的矩阵里，图例的“没有值”那一项也画成和格子一样的空心。
 - 点行头、列头、格子都打开那一篇。格子的链接不进 Tab 的顺序，键盘从行头和列头进。
 - `link` 没写或不是引用字段、集合的类型不在关系的两头、`columns` 不是另一头：集合页顶上报一条，这个视图不出现。
-  `status` 不是枚举字段只报，先按第一个枚举字段着色。
+  `status` 不是枚举字段只报，回落到生命周期字段；没写 `status` 而关系所在类型没有生命周期字段时报 `VIEW_STATUS_REQUIRED`，格子不上色。
 
 ## 项目管理
 
@@ -616,6 +622,21 @@ M19 之前建的 DO-178C 库没有里程碑、准则和任务。再跑一次 `ti
 `seed-do178c/types/criterion.yaml` 和 `criteria/collection.yaml`，再给自己的某个类型加一个 `type: condition` 的字段
 （写法见“里程碑和准则”）；示例不要拷。
 
+## 已有知识库：把生命周期和结论拆成显式角色
+
+M20 之前建的库，类型文件里没有 `role`，测试结果和评审把 `done: [pass]` 写在了判定字段上，准则没有生命周期。
+旧类型没有 `role` 时，加载器仍会把唯一带 `done`/`dropped` 的枚举字段当作生命周期（并给一条 `TYPE_FIELD_ROLE_IMPLICIT` 警告），
+普通任务/需求库的判断结果不变。但旧 DO-178C 库里的 `test_result.verdict`、`review.result` 会被当成生命周期，
+`CRT-013` 的 `undone test_result` 继续把历史失败当成没做完；`tickink init` 不覆盖已有文件，也不会改 `CRT-013.md`，必须手工迁移：
+
+1. `types/task.yaml`、`types/requirement.yaml`、`types/project.yaml`（以及自己的 DO-178C 类型）：在 `state` 的 `type: enum` 下加一行 `role: lifecycle`。
+2. `types/test_result.yaml`、`types/review.yaml`：加一个不带 `done` 的生命周期字段
+   `state: { type: enum, role: lifecycle, values: [active, superseded, withdrawn], default: active, dropped: [superseded, withdrawn] }`（非必填，缺键按未作废算）；
+   把 `verdict`/`result` 的 `done: [pass]` 换成 `role: verdict` 和 `passed: [pass]`。
+3. `types/criterion.yaml`：加 `state: { type: enum, role: lifecycle, values: [active, retired], default: active, dropped: [retired] }`（非必填），准则的 `met` 仍只由 `condition` 算。
+4. 把已有准则里的 `condition: undone test_result` 改成 `condition: unpassed test_result`（例如 `criteria/CRT-013.md`，以及照抄建出来的同类准则）。
+5. 旧评审、旧失败结果不想再参与判断时，把它们的 `state` 改成 `superseded` 或 `withdrawn`；新记的重测结果默认 `active`。
+
 ## DO-178C 种子
 
 同一个呈现另带一套种子 `do178c`，给按 DO-178C 做机载软件的项目起手：
@@ -663,11 +684,14 @@ tickink init <目录> --seed do178c
 （11.22）。前三个是交出去的文档，用你习惯的写法；构管记录由版本管理出；参数数据项是二进制。真要放进知识库的，
 加一个只有标题和小节的类型和一个集合就行（首页“新建集合”）。
 
-每个有状态的类型，第一个枚举字段是状态，`done` 写着哪些取值算做完：需求、组件到“已批准”，评审和测试结果到“通过”，
-问题报告到“已关闭”（延后处理的和解决了还没关闭的不算，审定时要写进完成总结）。`dropped` 写着哪些取值算作废：
-撤销的需求和组件、被取代的计划和标准、不采用的用例和规程、判定不成立的问题报告。作废的文档不参与任何判断——
-撤销的需求不需要被实现，也不算未覆盖。追溯里的分布、进展和“还没做完”都看这个字段，所以它在枚举字段里排第一个。
-里程碑到“已到达”，任务到“已完成”，“已取消”的里程碑算作废。准则没有状态：满足与否按条件算，见“里程碑和准则”。
+生命周期是显式声明 `role: lifecycle` 的字段，`done` 写着哪些取值算做完：需求、组件到“已批准”，问题报告到“已关闭”
+（延后处理的和解决了还没关闭的不算，审定时要写进完成总结），里程碑到“已到达”，任务到“已完成”。`dropped` 写着哪些取值算作废：
+撤销的需求和组件、被取代的计划和标准、不采用的用例和规程、判定不成立的问题报告、撤销或取代的评审和测试结果、已退役的准则。
+作废的文档不参与任何判断——撤销的需求不需要被实现，也不算未覆盖。
+
+测试结果和评审的判定是另一根轴：`verdict`、`result` 声明为 `role: verdict`，`passed: [pass]` 写着哪些取值算通过。
+`fail` 是做完之后的否定结论，不是没做完；重测或复评就是再记一篇，把旧记录的生命周期标成 `superseded` 或 `withdrawn` 退出有效集合。
+准则的 `state` 只有 `active`/`retired` 和 `dropped: [retired]`，满足与否始终由条件算出来，不存进状态；退役的准则留档但不计入里程碑的检查单。
 
 ### 追溯
 
@@ -732,17 +756,18 @@ tickink export <库> --relation hlr.source --format csv --out 需求追溯.csv
 
 一条准则回答“这个里程碑到了没有”，各是一篇文档（`criteria`）：`milestone` 指向它属于的里程碑，`condition` 写明看哪一份清单。
 清单为空、并且那一类文档已经有了，这条准则就满足；那一类文档一篇都还没有时是未判。所以刚建库时二十条示例准则全是未判，
-不会一上来就“满足”。五种写法：
+不会一上来就“满足”。六种写法：
 
 ```yaml
 condition: undone hlr                       # 这个类型里还没做完的
+condition: unpassed test_result             # 有效记录的结论都不是失败（需要 verdict.passed 和 lifecycle.dropped）
 condition: uncovered test_procedure.cases   # 沿这条关系，没有被指向的
 condition: unset test_result.load           # 持有方里这个字段没设置的
 condition: overlap review.target            # 评审人也是作者的
 condition: cycle task.depends               # 依赖成环的
 ```
 
-写法是“<判断> <对象>”，中间一个空格。对象是类型名（`undone`）或“类型.字段”（其余四个），同 `tickink export --relation` 的写法；
+写法是“<判断> <对象>”，中间一个空格。对象是类型名（`undone`、`unpassed`）或“类型.字段”（其余四个），同 `tickink export --relation` 的写法；
 属性面板里是两个下拉框。不写 `condition` 的准则由人判，算未判。形状写错了是文档错误（`DOC_FIELD_INVALID`），存不进去；
 对象指向不存在的类型或字段是警告（`DOC_CONDITION_INVALID`），这一条判不了。同一条关系两个方向各是一条准则：
 `unset code_unit.implements` 是“没有实现了却没写进需求的源码”，反过来 `uncovered code_unit.implements` 是
@@ -752,6 +777,9 @@ condition: cycle task.depends               # 依赖成环的
 状态和结论对不上时组头提醒一句——状态已是“已到达”但还有不满足的，或者条件都满足了还没标成“已到达”——只提醒，不拦。
 每一行准则带“满足 / 不满足 / 未判”的徽章。`milestones` 集合的矩阵视图一行是一个里程碑、一列是一条准则，格子按这三种结论着色，
 顶上的“不满足”点开是清单。
+
+准则自己也有生命周期：把 `state` 改成 `retired` 就退役了，文件留着、计算出的 `met` 仍可查看，但不再计入组头的满足数和“不满足”清单；
+全部准则都退役时组头显示“未判”，不是“全部满足”。`CRT-013` 用的是 `unpassed test_result`：重测时把旧的失败结果标成已被取代，新结果通过后准则才满足。
 
 种子带了六个示例里程碑（`MS-001` 到 `MS-006`）和二十条示例准则（`CRT-001` 到 `CRT-020`），每篇正文第一行都写着
 “这是种子给的起点”：按本项目的情况增删、改写，不要就删掉。`criterion.milestone` 故意不写 `trace: derive`：

@@ -20,8 +20,13 @@ struct TraceRow {
     std::string type;
     std::string collection;
     std::string folder;  // 相对集合根；在集合根目录时为空
-    // 类型里第一个枚举字段的值，或者调用方指定要的那个枚举字段的值；类型没有这个枚举字段、或者这一篇没有值时为空
-    std::string state;
+    // 生命周期字段和结论字段的取值；类型没有该角色、或者这一篇没有值时为空。
+    std::string lifecycle;
+    std::string verdict;
+    // 这一篇自己的生命周期取值是否在 dropped 里。引擎算好，界面不必再拿字符串比一遍。
+    bool dropped = false;
+    // 调用方在按编号取行时显式指定了 by 才有：那个枚举字段在这一篇上的取值，没值、不是枚举字段时为空。
+    std::optional<std::string> value;
     bool hasErrors = false;
     // 这一篇自己还有没有组可展开：有引用字段、有谁指向它的类型，或者带编号（有子项那一组）。
     // 组只取决于类型和编号，引擎顺手算出来，界面不必为了知道能不能展开先取一次。
@@ -56,7 +61,7 @@ struct TraceGroup {
         std::string field;  // 子项那一组没有字段，为空
     };
 
-    // 按条件取的入向组里，列的文档各自的条件算出来是满足、不满足、判不了的篇数。只数不作废的，三者之和是 active。
+    // 按条件取的入向组里，列的文档各自的条件算出来是满足、不满足、判不了的篇数。只数不作废的，三者之和是 nonDropped。
     struct Judged {
         std::size_t met = 0;
         std::size_t unmet = 0;
@@ -69,7 +74,7 @@ struct TraceGroup {
     std::string holderType;  // 关系写在哪个类型上；文件夹里的上级和子项是这一篇自己的类型
     std::string field;       // 关系落在哪个字段上；上级和子项为空
     // 列的文档的类型：分布、进展、阻塞看它。引用字段的 of 可以写好几个类型，所以是一个列表；不止一个时
-    // 列的文档类型混杂，没有“第一个枚举字段”可言，不下判断。入向的组列的都是持有方，只有一个。
+    // 列的文档类型混杂，没有单一的类型可读，不下判断。入向的组列的都是持有方，只有一个。
     std::vector<std::string> targetTypes;
     // 按编号取：这一篇的字段里写着哪些编号，要列的就是它们，顺序照字段里的；找不到的在 missing 里。
     // 上游、文件夹里的上级和相关自己这一头是这一种。
@@ -80,10 +85,12 @@ struct TraceGroup {
     std::vector<Inbound> inbound;
     std::size_t total = 0;  // 不含找不到的编号
     // 其中不作废的篇数。作废的文档照实列在组里，但不参与任何判断：进展、没做完这些的分母是它。
-    std::size_t active = 0;
+    std::size_t nonDropped = 0;
     std::vector<TraceRow> items;  // 第一页
-    // 列的文档的类型里第一个枚举字段的分布：取值按声明顺序，没出现的也在。类型没有枚举字段时没有。
-    std::optional<FieldFacet> distribution;
+    // 生命周期字段的分布，统计全部列出的文档（含作废）：取值按声明顺序，没出现的也在。
+    std::optional<FieldFacet> lifecycleDistribution;
+    // 结论字段的分布，只统计不作废的文档：通过率的分子分母都从它和 nonDropped 来。
+    std::optional<FieldFacet> verdictDistribution;
     // 引用指向的编号找不到：断链、指向别的类型的文档、缺上级。
     std::vector<std::string> missing;
     // trace: depends 的上游：这一篇在环上时，它所在的那个环。

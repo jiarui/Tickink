@@ -22,7 +22,9 @@ const typeFiles = import.meta.glob<string>('../../../../seed*/types/*.yaml', {
 
 interface SeedField {
   type: string;
+  role?: 'lifecycle' | 'verdict';
   values?: string[];
+  passed?: string[];
   // 文件里写一个类型名也行，引擎读成一项；这里照引擎的做法包成列表。
   of?: string | string[];
 }
@@ -52,7 +54,9 @@ function typeNamed(seed: string, name: string): TypeDef {
       type: definition.type as FieldType,
       required: false,
       label: field,
+      role: definition.role,
       values: definition.values ?? [],
+      passed: definition.passed,
       of: definition.of === undefined ? undefined : typeof definition.of === 'string' ? [definition.of] : definition.of,
     })),
   };

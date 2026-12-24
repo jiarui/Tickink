@@ -9,15 +9,17 @@ import {
   blockedOf,
   countOf,
   cycleOf,
-  distributionOf,
   droppedOf,
   isDropped,
   isUncovered,
   isUnsourced,
   judgedOf,
+  lifecycleFieldOf,
   overlapOf,
+  passedOf,
   pendingOf,
   progressOf,
+  verdictFieldOf,
   type Verdict,
 } from './judgments';
 import {
@@ -50,7 +52,11 @@ export function markOf(side: TraceSide): string {
 
 export interface HeadView {
   values: { value: string; label: string; hits: number }[];
+  // 结论字段的分布（只数不作废的）：记录型类型的组头画这一排。
+  outcomeValues: { value: string; label: string; hits: number }[];
   progress: string;
+  // 通过率，只在结论字段声明了 passed 时有；作废的文档不进分母。
+  outcome: string;
   // 这一组里作废的篇数。作废的照实列在组里，提醒一声；进展的分母里没有它们。
   dropped: number;
   uncovered: boolean;
@@ -66,20 +72,24 @@ export interface HeadView {
   satisfied: string;
   // 按条件取的组里判不了的篇数；没有求值、这一篇作废时是 0。
   unjudged: number;
+  // 按条件取的组里一篇能判的都没有（比如准则全退役了）：显式显示“未判”，不留空。
+  unconcluded: boolean;
   // 这一篇的状态和它下面那一组的求值对不上时的那一句；对得上、没有结论、这一篇作废、类型没写 done 时是空串。
   mismatch: string;
 }
 
-// 组头的分布、进展和判断。nodeType 和 nodeState 是这一篇自己的类型和它在第一个枚举字段上的值：重合的文字
+// 组头的分布、进展和判断。nodeType 和 nodeLifecycle 是这一篇自己的类型和它在生命周期字段上的值：重合的文字
 // 要点明这一篇上比的是哪个字段（它不在 defs 里，defs 说的是关系和列出来那一侧）；这一篇作废了就不给它
 // 下判断——作废的文档不参与任何判断，组头的分布和“作废”的提醒照旧。
-export function headOf(group: TraceGroup, defs: GroupDefs, trace: Trace, nodeType: TypeDef | null, nodeState = ''): HeadView {
-  const dist = distributionOf(defs.target);
+export function headOf(group: TraceGroup, defs: GroupDefs, trace: Trace, nodeType: TypeDef | null, nodeLifecycle = ''): HeadView {
+  const lifecycleField = lifecycleFieldOf(defs.target);
+  const verdictField = verdictFieldOf(defs.target);
   const progress = progressOf(defs.target, group);
+  const outcome = passedOf(defs.target, group);
   const blocked = blockedOf(group, defs.field, defs.target);
   const pending = pendingOf(group, defs.field, defs.target);
   const cycle = cycleOf(group, defs.field);
-  const judged = !isDropped(nodeState, nodeType);
+  const judged = !isDropped(nodeLifecycle, nodeType);
   // 重合的文字要说清是哪两个字段：自己指向的比的是这一篇的 by 和列出来那篇的 from，对面指向这一篇的反过来。
   // 列出来那一侧的类型在 defs 里：自己指向的是被指向的那一头，对面指向的是持有方。
   const rule = defs.field?.independent;
@@ -99,27 +109,34 @@ export function headOf(group: TraceGroup, defs: GroupDefs, trace: Trace, nodeTyp
   const concluded = counts === undefined ? 0 : counts.met + counts.unmet;
   const satisfied = counts !== undefined && concluded > 0 ? trace.satisfied(counts.met, concluded) : '';
   const unjudged = counts?.unjudged ?? 0;
-  // 和状态对不对得上：类型里第一个枚举字段写了 done、至少一个取值算到达时才有得比。有判不了的不说对不上：
+  const unconcluded = counts !== undefined && concluded === 0 && unjudged === 0 && group.total > 0;
+  // 和状态对不对得上：生命周期字段写了 done、至少一个取值算到达时才有得比。有判不了的不说对不上：
   // 没结论时说“都满足了”或“还有不满足的”都是猜。
-  const stateField = distributionOf(nodeType);
+  const stateField = lifecycleFieldOf(nodeType);
   const done = stateField?.done ?? [];
   let mismatch = '';
   if (counts !== undefined && stateField !== undefined && done.length > 0) {
     const label = (value: string): string => stateField.labels?.[value] ?? value;
-    if (nodeState !== '' && done.includes(nodeState)) {
-      if (counts.unmet > 0) mismatch = trace.stateButUnmet(label(nodeState), counts.unmet);
+    if (nodeLifecycle !== '' && done.includes(nodeLifecycle)) {
+      if (counts.unmet > 0) mismatch = trace.stateButUnmet(label(nodeLifecycle), counts.unmet);
     } else if (counts.unmet === 0 && counts.unjudged === 0 && counts.met > 0) {
       mismatch = trace.metButState(label(done[0]));
     }
   }
   return {
-    values: (dist?.values ?? []).map((value) => ({
+    values: (lifecycleField?.values ?? []).map((value) => ({
       value,
-      label: dist?.labels?.[value] ?? value,
-      hits: countOf(group.distribution, value),
+      label: lifecycleField?.labels?.[value] ?? value,
+      hits: countOf(group.lifecycleDistribution, value),
+    })),
+    outcomeValues: (verdictField?.values ?? []).map((value) => ({
+      value,
+      label: verdictField?.labels?.[value] ?? value,
+      hits: countOf(group.verdictDistribution, value),
     })),
     // 空的组没有进展可说（0/0 只是噪音）。
     progress: !judged || progress === undefined || group.total === 0 ? '' : trace.progress(progress.done, progress.total),
+    outcome: !judged || outcome === undefined || group.total === 0 ? '' : trace.outcome(outcome.passed, outcome.total),
     dropped: droppedOf(defs.target, group),
     uncovered: judged && isUncovered(group, defs.field),
     unsourced: judged && isUnsourced(group, defs.field),
@@ -129,6 +146,7 @@ export function headOf(group: TraceGroup, defs: GroupDefs, trace: Trace, nodeTyp
     overlap: overlapText,
     satisfied,
     unjudged,
+    unconcluded,
     mismatch,
   };
 }

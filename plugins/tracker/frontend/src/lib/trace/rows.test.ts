@@ -10,7 +10,9 @@ const row = (id: string, extra: Partial<TraceRow> = {}): TraceRow => ({
   type: 'task',
   collection: 'tasks',
   folder: '',
-  state: '',
+  lifecycle: '',
+  verdict: '',
+  dropped: false,
   hasErrors: false,
   expandable: true,
   ...extra,
@@ -28,7 +30,9 @@ const group = (key: string, extra: Partial<TraceGroup> = {}): TraceGroup => ({
   ids: key.startsWith('up:') ? [] : null,
   total: 0,
   items: [],
-  distribution: null,
+  nonDropped: 0,
+  lifecycleDistribution: null,
+  verdictDistribution: null,
   missing: [],
   ...extra,
 });
@@ -47,7 +51,7 @@ const docRows = (rows: PanelRow[]): Extract<PanelRow, { kind: 'doc' }>[] =>
   rows.filter((row): row is Extract<PanelRow, { kind: 'doc' }> => row.kind === 'doc');
 
 describe('the rows of the trace panel', () => {
-  const upstream = filled('up:depends', [row('T-0002', { state: 'done' })], { missing: ['T-0009'], field: 'depends' });
+  const upstream = filled('up:depends', [row('T-0002', { lifecycle: 'done' })], { missing: ['T-0009'], field: 'depends' });
   const downstream = filled('down:tasks:depends', [row('T-0003')], { field: 'depends' });
 
   it('draws a node that is still loading as one line', () => {

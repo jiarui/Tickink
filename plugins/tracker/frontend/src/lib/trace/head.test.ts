@@ -31,6 +31,11 @@ const review = type('review', '评审记录', [
   }),
 ]);
 const hlr = type('hlr', '高层需求', [field('author', '作者', { type: 'strings' })]);
+const facetOf = (name: string, values: [string, number][], unset = 0) => ({
+  field: name,
+  values: values.map(([value, count]) => ({ value, count })),
+  unset,
+});
 const types = [review, hlr];
 
 // 照引擎送来的样子搭评审记录指向高层需求的那条关系上的一组，默认是对面指向这一篇的（入向），重合一篇。
@@ -45,8 +50,10 @@ const group = (partial: Partial<TraceGroup> = {}): TraceGroup => ({
   inbound: [{ collection: 'reviews', type: 'review', field: 'target' }],
   ids: null,
   total: 1,
+  nonDropped: 1,
   items: [],
-  distribution: null,
+  lifecycleDistribution: null,
+  verdictDistribution: null,
   missing: [],
   overlap: 1,
   ...partial,
@@ -80,6 +87,7 @@ describe('the overlap text on a group head', () => {
 const requirement = type('requirement', '需求', [
   field('state', '状态', {
     type: 'enum',
+    role: 'lifecycle',
     values: ['draft', 'released', 'withdrawn'],
     done: ['released'],
     dropped: ['withdrawn'],
@@ -94,8 +102,8 @@ const listed = group({
   targetTypes: ['requirement'],
   ids: ['REQ-0001', 'REQ-0002'],
   total: 2,
-  active: 1,
-  distribution: { field: 'state', values: [{ value: 'draft', count: 1 }, { value: 'withdrawn', count: 1 }], unset: 0 },
+  nonDropped: 1,
+  lifecycleDistribution: { field: 'state', values: [{ value: 'draft', count: 1 }, { value: 'withdrawn', count: 1 }], unset: 0 },
 });
 
 describe('the dropped documents of a group', () => {
@@ -139,6 +147,7 @@ describe('the unsourced badge', () => {
 const gate = type('milestone', '里程碑', [
   field('state', '状态', {
     type: 'enum',
+    role: 'lifecycle',
     values: ['planned', 'reached', 'cancelled'],
     done: ['reached'],
     dropped: ['cancelled'],
@@ -152,6 +161,8 @@ const criteria = (judged: { met: number; unmet: number; unjudged: number }): Tra
     targetTypes: ['criterion'],
     inbound: [{ collection: 'criteria', type: 'criterion', field: 'milestone' }],
     ids: null,
+    total: 0,
+    nonDropped: 0,
     judged,
   });
 const head = (g: TraceGroup, nodeType: TypeDef | null, state = ''): HeadView =>
@@ -197,10 +208,52 @@ describe('the satisfied count on a group head', () => {
     expect(head(criteria({ met: 2, unmet: 0, unjudged: 1 }), gate, 'reached').mismatch).toBe('');
   });
 
+  it('says unjudged when every criterion was retired and nothing is left to judge', () => {
+    const retired = group({
+      holderType: 'criterion',
+      targetTypes: ['criterion'],
+      inbound: [{ collection: 'criteria', type: 'criterion', field: 'milestone' }],
+      ids: null,
+      total: 3,
+      nonDropped: 0,
+      judged: { met: 0, unmet: 0, unjudged: 0 },
+    });
+    const view = head(retired, gate, 'planned');
+    expect(view.unconcluded).toBe(true);
+    expect(view.satisfied).toBe('');
+    expect(view.unjudged).toBe(0);
+    // 空组不画“未判”。
+    expect(head(criteria({ met: 0, unmet: 0, unjudged: 0 }), gate, 'planned').unconcluded).toBe(false);
+  });
+
+  it('shows the verdict distribution and pass rate separately from progress', () => {
+    const record = type('record', '记录', [
+      field('state', '状态', { type: 'enum', role: 'lifecycle', values: ['active', 'superseded'], dropped: ['superseded'] }),
+      field('verdict', '判定', { type: 'enum', role: 'verdict', values: ['pass', 'fail'], passed: ['pass'], labels: { pass: '通过', fail: '不通过' } }),
+    ]);
+    const listed = group({
+      side: 'upstream',
+      holderType: 'record',
+      field: 'x',
+      targetTypes: ['record'],
+      total: 3,
+      nonDropped: 2,
+      lifecycleDistribution: facetOf('state', [['active', 2], ['superseded', 1]]),
+      verdictDistribution: facetOf('verdict', [['pass', 1], ['fail', 1]]),
+    });
+    const view = headOf(listed, definitionsOf(listed, [record]), zhCN.doc.trace, record);
+    expect(view.progress).toBe('');
+    expect(view.outcome).toBe('通过 1/2');
+    expect(view.outcomeValues).toEqual([
+      { value: 'pass', label: '通过', hits: 1 },
+      { value: 'fail', label: '不通过', hits: 1 },
+    ]);
+  });
+
   it('compares nothing without a done value, on a dropped document, or when the engine sent no counts', () => {
     // 第一个枚举字段没写 done；写了但是空的（没有一个取值算到达，第二句提醒点不出名字来）。
-    const plain = type('plain', 'x', [field('state', '状态', { type: 'enum', values: ['a'] })]);
-    const never = type('never', 'x', [field('state', '状态', { type: 'enum', values: ['a'], done: [] })]);
+    const plain = type('plain', 'x', [field('state', '状态', { type: 'enum', role: 'lifecycle', values: ['a'] })]);
+    const never = type('never', 'x', [field('state', '状态', { type: 'enum', role: 'lifecycle', values: ['a'], done: [] })]);
     expect(head(criteria({ met: 1, unmet: 0, unjudged: 0 }), plain, 'a').mismatch).toBe('');
     expect(head(criteria({ met: 1, unmet: 0, unjudged: 0 }), never, 'a').mismatch).toBe('');
     // 这一篇自己作废：满足、未判和提醒都不出。
@@ -213,7 +266,7 @@ describe('the satisfied count on a group head', () => {
     const old = group({ holderType: 'criterion', targetTypes: ['criterion'], inbound: [], ids: null });
     expect(head(old, gate, 'planned')).toMatchObject({ satisfied: '', unjudged: 0, mismatch: '' });
     // 枚举没有显示名时用取值本身。
-    const bare = type('bare', 'x', [field('state', '状态', { type: 'enum', values: ['a', 'b'], done: ['a'] })]);
+    const bare = type('bare', 'x', [field('state', '状态', { type: 'enum', role: 'lifecycle', values: ['a', 'b'], done: ['a'] })]);
     expect(head(criteria({ met: 1, unmet: 1, unjudged: 0 }), bare, 'a').mismatch).toBe('状态已是“a”，但还有 1 条不满足');
     expect(head(criteria({ met: 1, unmet: 0, unjudged: 0 }), bare, 'b').mismatch).toBe('条件都满足了，还没标成“a”');
   });

@@ -63,7 +63,8 @@ export interface TraceView extends ViewBase {
 
 // 矩阵视图：行是集合里的文档（列表的一页），列是另一个类型的文档，格子是连接它们的持有方。link 是关系，配置里写成
 // “类型.字段”；columns 是列的类型，只能是关系的另一头。status 是格子按持有方的哪个枚举字段着色：写了的是持有方
-// 类型的枚举字段，没写是它的第一个，类型没有枚举字段时是空串。colors 同看板，按 status 的取值配色。
+// 类型的枚举字段，没写取它显式声明的生命周期字段；没有生命周期字段也没写时是空串并报配置问题。
+// colors 同看板，按 status 的取值配色。
 export interface MatrixView extends ViewBase {
   type: 'matrix';
   columns: string;
@@ -321,7 +322,7 @@ function parseColors(
   return colors;
 }
 
-// 矩阵视图：link、行是哪一头和 columns 要对得上，对不上就画不出矩阵，视图不可用。status 写错了只报，回落到第一个
+// 矩阵视图：link、行是哪一头和 columns 要对得上，对不上就画不出矩阵，视图不可用。status 写错了只报，回落到生命周期
 // 枚举字段：格子的颜色是装饰性的问题。
 function parseMatrix(
   item: Record<string, unknown>,
@@ -360,11 +361,13 @@ function parseMatrix(
     return null;
   }
 
-  let status = holder.fields.find((entry) => entry.type === 'enum');
+  let status = holder.fields.find((entry) => entry.role === 'lifecycle');
   if (item.status !== undefined) {
     const wanted = holder.fields.find((entry) => entry.name === item.status);
     if (wanted?.type === 'enum') status = wanted;
     else issues.push({ code: 'VIEW_STATUS_NOT_ENUM', params: { id: head.id, field: String(item.status) } });
+  } else if (status === undefined) {
+    issues.push({ code: 'VIEW_STATUS_REQUIRED', params: { id: head.id } });
   }
 
   return {

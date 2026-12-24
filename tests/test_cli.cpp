@@ -198,7 +198,7 @@ void makeExportLibrary(const test::TempDir& dir) {
     dir.write("types/task.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, values: [todo, done] }\n"
+              "  state: { type: enum, role: lifecycle, values: [todo, done], done: [done] }\n"
               "  depends: { type: refs, of: task, trace: depends }\n");
     dir.write("tasks/collection.yaml", kCollection);
     dir.write("tasks/T-0001.md", task("T-0001", "T-0002, T-0009"));
@@ -211,7 +211,7 @@ void makeExportLibraryWithConditions(const test::TempDir& dir) {
     dir.write("types/milestone.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, values: [planned, reached], done: [reached] }\n");
+              "  state: { type: enum, role: lifecycle, values: [planned, reached], done: [reached] }\n");
     dir.write("types/criterion.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"

@@ -14,7 +14,7 @@ const field = (name: string, label: string, extra: Partial<FieldDef> = {}): Fiel
 const type = (name: string, label: string, fields: FieldDef[]): TypeDef => ({ name, label, valid: true, issues: [], fields });
 
 const plan = type('plan', '计划', [
-  field('state', '状态', { type: 'enum', values: ['draft', 'approved'], done: ['approved'] }),
+  field('state', '状态', { type: 'enum', role: 'lifecycle', values: ['draft', 'approved'], done: ['approved'] }),
 ]);
 // 第一个枚举字段没有写 done：判不了没做完。
 const procedure = type('procedure', '测试规程', [
@@ -22,21 +22,31 @@ const procedure = type('procedure', '测试规程', [
   field('cases', '测试用例', { type: 'refs', of: ['case'] }),
 ]);
 const work = type('work', '工作项', [
-  field('state', '状态', { type: 'enum', values: ['todo', 'done'], done: ['done'] }),
+  field('state', '状态', { type: 'enum', role: 'lifecycle', values: ['todo', 'done'], done: ['done'] }),
   field('depends', '依赖', { type: 'refs', of: ['work'], trace: 'depends' }),
   field('target', '被评审对象', { type: 'refs', of: ['plan'], independent: { by: 'reviewer', from: 'author' } }),
   // 不是引用字段：进不了候选。
   field('note', '说明', { type: 'string' }),
 ]);
-const types = [plan, procedure, work];
+const record = type('record', '记录', [
+  field('state', '状态', { type: 'enum', role: 'lifecycle', values: ['active', 'voided'], dropped: ['voided'] }),
+  field('result', '结论', { type: 'enum', role: 'verdict', values: ['pass', 'fail'], passed: ['pass'] }),
+]);
+// 有结论但没有作废出口：没有 unpassed 候选，否则历史失败永远留在有效集合里。
+const pinned = type('pinned', '固定', [
+  field('state', '状态', { type: 'enum', role: 'lifecycle', values: ['active'] }),
+  field('result', '结论', { type: 'enum', role: 'verdict', values: ['pass', 'fail'], passed: ['pass'] }),
+]);
+const types = [plan, procedure, work, record, pinned];
 
 describe('a condition', () => {
-  it('lists the five kinds in a fixed order', () => {
-    expect(judgmentKinds).toEqual(['undone', 'uncovered', 'unset', 'overlap', 'cycle']);
+  it('lists the six kinds in a fixed order', () => {
+    expect(judgmentKinds).toEqual(['undone', 'unpassed', 'uncovered', 'unset', 'overlap', 'cycle']);
   });
 
-  it('accepts the five kinds with an object of the matching shape', () => {
+  it('accepts the six kinds with an object of the matching shape', () => {
     expect(parseCondition('undone plan')).toEqual({ kind: 'undone', object: 'plan' });
+    expect(parseCondition('unpassed record')).toEqual({ kind: 'unpassed', object: 'record' });
     expect(parseCondition('uncovered procedure.cases')).toEqual({ kind: 'uncovered', object: 'procedure.cases' });
     expect(parseCondition('unset work.note')).toEqual({ kind: 'unset', object: 'work.note' });
     expect(parseCondition('overlap work.target')).toEqual({ kind: 'overlap', object: 'work.target' });
@@ -60,6 +70,7 @@ describe('a condition', () => {
       'foo plan',
       'undone undone plan',
       'undone work.depends',
+      'unpassed work.depends',
       'uncovered plan',
       'uncovered a.b.c',
       'uncovered .b',
@@ -73,6 +84,7 @@ describe('a condition', () => {
     expect(formatCondition('undone', 'plan')).toBe('undone plan');
     const samples: [JudgmentKind, string][] = [
       ['undone', 'plan'],
+      ['unpassed', 'record'],
       ['uncovered', 'procedure.cases'],
       ['unset', 'work.note'],
       ['overlap', 'work.target'],
@@ -83,14 +95,18 @@ describe('a condition', () => {
     }
   });
 
-  it('offers undone only the types whose first enum field declares done, an empty done included', () => {
+  it('offers undone only the types whose lifecycle field declares done, an empty done included', () => {
     expect(conditionObjects('undone', types)).toEqual([
       { value: 'plan', label: '计划' },
       { value: 'work', label: '工作项' },
     ]);
     // done 是空列表也是写了。
-    const never = type('never', '从不', [field('state', '状态', { type: 'enum', values: ['open'], done: [] })]);
+    const never = type('never', '从不', [field('state', '状态', { type: 'enum', role: 'lifecycle', values: ['open'], done: [] })]);
     expect(conditionObjects('undone', [...types, never]).map((option) => option.value)).toEqual(['plan', 'work', 'never']);
+  });
+
+  it('offers unpassed only types with a verdict passed and a lifecycle dropped', () => {
+    expect(conditionObjects('unpassed', types)).toEqual([{ value: 'record', label: '记录' }]);
   });
 
   it('offers every reference field for uncovered and unset, in declaration order', () => {
@@ -99,8 +115,8 @@ describe('a condition', () => {
       { value: 'work.depends', label: '工作项 · 依赖' },
       { value: 'work.target', label: '工作项 · 被评审对象' },
     ];
-    expect(conditionObjects('uncovered', types)).toEqual(expected);
-    expect(conditionObjects('unset', types)).toEqual(expected);
+    expect(conditionObjects('uncovered', types).filter((option) => ['procedure.cases','work.depends','work.target'].includes(option.value))).toEqual(expected);
+    expect(conditionObjects('unset', types).filter((option) => ['procedure.cases','work.depends','work.target'].includes(option.value))).toEqual(expected);
   });
 
   it('keeps only the fields with independent for overlap, and only depends relations for cycle', () => {

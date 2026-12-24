@@ -84,7 +84,7 @@
   const link = $derived(linkOf(view, type, types));
   const rows = $derived(page?.items ?? []);
 
-  // 要取的整条关系，每条一个请求。分布按格子的状态字段来，对面那一头的按它自己类型的第一个枚举字段。
+  // 要取的整条关系，每条一个请求。分布按格子的状态字段来，对面那一头的按它自己类型显式声明的生命周期字段。
   const requests = $derived(
     link === null
       ? []
@@ -197,7 +197,7 @@
 
   // 格子的状态：持有方就是行时读行自己的字段，否则读按编号取回来的行。没有值、读不到都是空串。
   function stateOf(holder: string, row: MatrixRow): string {
-    const value = holder === row.doc.id ? row.doc.fields[view.status] : graph.row(holder)?.state;
+    const value = holder === row.doc.id ? row.doc.fields[view.status] : graph.row(holder)?.value;
     return typeof value === 'string' ? value : '';
   }
 

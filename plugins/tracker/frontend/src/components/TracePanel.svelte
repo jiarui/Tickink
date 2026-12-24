@@ -11,14 +11,13 @@
   import type { QuickTarget } from '../lib/refs/quickCreate';
   import type { CreateTarget } from '../lib/state/draft';
   import { createTracePanel } from '../lib/trace/panel.svelte';
-  import { distributionOf, isUnsourced, stateOfFields, verdictOf } from '../lib/trace/judgments';
+  import { isUnsourced, lifecycleFieldOf, lifecycleOfFields, verdictFieldOf, verdictOf } from '../lib/trace/judgments';
   import { tableHref, verdictText } from '../lib/trace/head';
   import {
     definitionsOf,
     draftTargetOf,
     quickTargetOf,
     typeLabelOf,
-    type GroupDefs,
     type TraceNode,
   } from '../lib/trace/relations';
   import { traceRows } from '../lib/trace/rows';
@@ -64,7 +63,7 @@
     type: doc.type,
     collection: doc.collection,
     folder: doc.folder,
-    state: stateOfFields(types.find((item) => item.name === doc.type) ?? null, fields),
+    lifecycle: lifecycleOfFields(types.find((item) => item.name === doc.type) ?? null, fields),
   });
   // 换了一篇文档、保存过、点了“重新读取”：这些都要重取，而且之前取过的都算旧了。显示名在这里按类型排，
   // 切换语言不用重取。
@@ -166,11 +165,19 @@
     onRefCreated?.();
   }
 
-  // 行上的状态：列的文档的类型里第一个枚举字段的值。行里带的是取值本身，显示名在这里按类型排。
-  function stateOf(node: TraceRow, defs: GroupDefs): string {
-    const dist = distributionOf(defs.target);
-    if (dist === undefined || node.state === '') return '';
-    return dist.labels?.[node.state] ?? node.state;
+  // 行上的状态和结论：取值本身由引擎送，显示名按这一行自己的类型和对应角色字段排，不拿组的类型顶替。
+  function typeOf(node: TraceRow): TypeDef | null {
+    return types.find((item) => item.name === node.type) ?? null;
+  }
+  function lifecycleText(node: TraceRow): string {
+    const field = lifecycleFieldOf(typeOf(node));
+    if (field === undefined || node.lifecycle === '') return '';
+    return field.labels?.[node.lifecycle] ?? node.lifecycle;
+  }
+  function verdictValueText(node: TraceRow): string {
+    const field = verdictFieldOf(typeOf(node));
+    if (field === undefined || node.verdict === '') return '';
+    return field.labels?.[node.verdict] ?? node.verdict;
   }
 </script>
 
@@ -204,7 +211,8 @@
               {/if}
             </TraceGroupHead>
           {:else if row.kind === 'doc'}
-            {@const state = stateOf(row.node, definitionsOf(row.group, types))}
+            {@const state = lifecycleText(row.node)}
+            {@const outcome = verdictValueText(row.node)}
             {@const verdict = verdictOf(row.node)}
             {@const title = row.node.title || messages.doc.noTitle}
             <div
@@ -231,6 +239,7 @@
               </a>
               <span class="trace-doc-id">{row.node.id}</span>
               {#if state !== ''}<span class="badge enum">{state}</span>{/if}
+              {#if outcome !== ''}<span class="badge enum">{outcome}</span>{/if}
               {#if verdict !== undefined}
                 <!-- 这一篇自己的条件求值：满足、不满足、未判。它是这一行的性质，不管展开它的那一篇作废没作废。 -->
                 <span class="badge {verdict === 'met' ? 'enum ' : verdict === 'unmet' ? 'warn ' : ''}trace-{verdict}">

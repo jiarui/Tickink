@@ -46,25 +46,16 @@ bool pointsAt(const TypeDef& holder, const FieldDef& field, const std::string& d
     return std::find(targets.begin(), targets.end(), docType) != targets.end();
 }
 
-// 类型里第一个枚举字段，比如任务的状态。分布、进展和行上的状态都看它。
-const FieldDef* firstEnum(const TypeDef* type) {
-    if (type == nullptr) return nullptr;
-    for (const FieldDef& field : type->fields) {
-        if (field.type == FieldType::Enum) return &field;
-    }
-    return nullptr;
-}
-
 }  // namespace
 
-// 见 library/trace.hpp 的声明。作废和行上的状态看同一个字段：类型里第一个枚举字段。没值的当作没作废。
+// 见 library/trace.hpp 的声明。作废只看显式声明的生命周期字段。没值的当作没作废。
 bool isDropped(const TypeDef* type, const DocumentData& doc) {
-    const FieldDef* stateField = firstEnum(type);
-    if (stateField == nullptr || !stateField->dropped) return false;
-    if (const frontmatter::KeyBlock* block = doc.find(stateField->name);
+    const FieldDef* lifecycle = type != nullptr ? type->lifecycleField() : nullptr;
+    if (lifecycle == nullptr || !lifecycle->dropped) return false;
+    if (const frontmatter::KeyBlock* block = doc.find(lifecycle->name);
         block != nullptr && block->value.isScalar()) {
-        return std::find(stateField->dropped->begin(), stateField->dropped->end(), block->value.text) !=
-               stateField->dropped->end();
+        return std::find(lifecycle->dropped->begin(), lifecycle->dropped->end(), block->value.text) !=
+               lifecycle->dropped->end();
     }
     return false;
 }
@@ -74,9 +65,17 @@ std::optional<std::string_view> conditionProblem(const LibrarySkeleton& skeleton
     const TypeDef* type = skeleton.type(target.type);
     if (type == nullptr) return "type";
     if (target.kind == Judgment::Undone) {
-        // 没做完看的是类型里第一个枚举字段和它的 done，和进展、阻塞、作废看的是同一个字段。
-        const FieldDef* state = firstEnum(type);
-        if (state == nullptr || !state->done) return "done";
+        // 没做完看显式声明的生命周期字段和它的 done，和进展、阻塞、作废看的是同一个字段。
+        const FieldDef* lifecycle = type->lifecycleField();
+        if (lifecycle == nullptr || !lifecycle->done) return "done";
+        return std::nullopt;
+    }
+    if (target.kind == Judgment::Unpassed) {
+        // 没通过要看结论怎么算通过，也要有作废出口，否则历史失败永远留在有效集合里。
+        const FieldDef* verdict = type->verdictField();
+        if (verdict == nullptr || !verdict->passed) return "verdict";
+        const FieldDef* lifecycle = type->lifecycleField();
+        if (lifecycle == nullptr || !lifecycle->dropped) return "dropped";
         return std::nullopt;
     }
     const FieldDef* field = type->field(target.field);
@@ -673,9 +672,9 @@ std::size_t activeIn(const LibraryState& state, const std::vector<std::string>& 
     return out;
 }
 
-// 没做完：一个类型的全部集合里，不作废、第一个枚举字段的取值不在它的 done 里的文档。没有取值的也算没做完。
-// 调用处已经过 conditionProblem：stateField 一定写了 done。
-JudgmentList undoneIn(const LibraryState& state, const TypeDef& type, const FieldDef& stateField) {
+// 没做完：一个类型的全部集合里，不作废、生命周期字段的取值不在它的 done 里的文档。没有取值的也算没做完。
+// 调用处已经过 conditionProblem：lifecycle 一定写了 done。
+JudgmentList undoneIn(const LibraryState& state, const TypeDef& type, const FieldDef& lifecycle) {
     JudgmentList out;
     for (const std::string& name : collectionsOfType(*state.skeleton, type.name)) {
         const auto [begin, end] = state.collectionRange(name);
@@ -683,11 +682,31 @@ JudgmentList undoneIn(const LibraryState& state, const TypeDef& type, const Fiel
             const DocumentData& doc = *state.docs[i];
             if (isDropped(&type, doc)) continue;
             ++out.active;
-            const frontmatter::KeyBlock* block = doc.find(stateField.name);
+            const frontmatter::KeyBlock* block = doc.find(lifecycle.name);
             const bool done = block != nullptr && block->value.isScalar() &&
-                              std::find(stateField.done->begin(), stateField.done->end(), block->value.text) !=
-                                  stateField.done->end();
+                              std::find(lifecycle.done->begin(), lifecycle.done->end(), block->value.text) !=
+                                  lifecycle.done->end();
             if (!done) out.listed.push_back(doc.id);
+        }
+    }
+    return out;
+}
+
+// 没通过：一个类型的全部集合里，不作废、结论字段的取值不在 passed 里的文档。没有值的和取值非法的也算没通过。
+// 调用处已经过 conditionProblem：verdict 一定写了 passed，类型也一定有带 dropped 的生命周期。
+JudgmentList unpassedIn(const LibraryState& state, const TypeDef& type, const FieldDef& verdict) {
+    JudgmentList out;
+    for (const std::string& name : collectionsOfType(*state.skeleton, type.name)) {
+        const auto [begin, end] = state.collectionRange(name);
+        for (std::size_t i = begin; i < end; ++i) {
+            const DocumentData& doc = *state.docs[i];
+            if (isDropped(&type, doc)) continue;
+            ++out.active;
+            const frontmatter::KeyBlock* block = doc.find(verdict.name);
+            const bool passed = block != nullptr && block->value.isScalar() &&
+                                std::find(verdict.passed->begin(), verdict.passed->end(), block->value.text) !=
+                                    verdict.passed->end();
+            if (!passed) out.listed.push_back(doc.id);
         }
     }
     return out;
@@ -745,7 +764,10 @@ private:
         JudgmentList list;
         switch (target->kind) {
             case Judgment::Undone:
-                list = undoneIn(state, holder, *firstEnum(&holder));
+                list = undoneIn(state, holder, *holder.lifecycleField());
+                break;
+            case Judgment::Unpassed:
+                list = unpassedIn(state, holder, *holder.verdictField());
                 break;
             case Judgment::Uncovered: {
                 const FieldDef& field = *holder.field(target->field);
@@ -788,7 +810,16 @@ private:
     std::map<std::string, std::optional<bool>> cache_;
 };
 
-TraceRow rowOf(const LibrarySkeleton& skeleton, const DocumentData& doc, const FieldDef* stateField, const Reach& reach,
+// 读一个字段的标量取值，没有或者不是标量时为空。
+std::string scalarValueOf(const DocumentData& doc, const FieldDef* field) {
+    if (field == nullptr) return {};
+    if (const frontmatter::KeyBlock* block = doc.find(field->name); block != nullptr && block->value.isScalar()) {
+        return block->value.text;
+    }
+    return {};
+}
+
+TraceRow rowOf(const LibrarySkeleton& skeleton, const DocumentData& doc, const FieldDef* byField, const Reach& reach,
                Evaluator& verdicts) {
     TraceRow row;
     row.id = doc.id;
@@ -797,11 +828,11 @@ TraceRow rowOf(const LibrarySkeleton& skeleton, const DocumentData& doc, const F
     row.collection = doc.collection;
     row.folder = doc.folder;
     row.hasErrors = doc.hasErrors();
-    if (stateField != nullptr) {
-        if (const frontmatter::KeyBlock* block = doc.find(stateField->name); block != nullptr && block->value.isScalar()) {
-            row.state = block->value.text;
-        }
-    }
+    const TypeDef* type = skeleton.type(doc.typeName);
+    row.lifecycle = scalarValueOf(doc, type != nullptr ? type->lifecycleField() : nullptr);
+    row.verdict = scalarValueOf(doc, type != nullptr ? type->verdictField() : nullptr);
+    row.dropped = isDropped(type, doc);
+    if (byField != nullptr) row.value = scalarValueOf(doc, byField);
     row.expandable =
         !doc.number.empty() || reach.withRefs.count(doc.typeName) != 0 || reach.pointed.count(doc.typeName) != 0;
     // 求值跟着这一篇自己的类型走，和它出现在哪种组里无关。类型里没有 condition 字段时不带：没有这一项就是不下判断。
@@ -904,21 +935,30 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
                 }
                 found[k] = std::move(unique);
             }
-            // 分布、进展看列的文档的类型里第一个枚举字段。指向好几个类型的组里文档类型混杂，没有“第一个”可言，不判。
+            // 分布、进展看列的文档的类型显式声明的生命周期和结论字段。指向好几个类型的组里类型混杂，不判。
             const TypeDef* targetType =
                 group.targetTypes.size() == 1 ? skeleton.type(group.targetTypes.front()) : nullptr;
-            const FieldDef* stateField = firstEnum(targetType);
-            if (stateField != nullptr) {
-                EnumCount counter(*stateField);
+            const FieldDef* lifecycleField = targetType != nullptr ? targetType->lifecycleField() : nullptr;
+            const FieldDef* verdictField = targetType != nullptr ? targetType->verdictField() : nullptr;
+            if (lifecycleField != nullptr) {
+                EnumCount counter(*lifecycleField);
                 for (const DocumentData* doc : found[k]) counter.add(*doc);
-                group.distribution = counter.finish();
+                group.lifecycleDistribution = counter.finish();
+            }
+            if (verdictField != nullptr) {
+                EnumCount counter(*verdictField);
+                for (const DocumentData* doc : found[k]) {
+                    if (!isDropped(targetType, *doc)) counter.add(*doc);
+                }
+                group.verdictDistribution = counter.finish();
             }
             group.total = found[k].size();
             // 作废的文档照实列在组里，但不参与任何判断：进展这些的分母是没作废的那些。
-            group.active = static_cast<std::size_t>(std::count_if(found[k].begin(), found[k].end(),
-                                                                  [&](const DocumentData* doc) {
-                                                                      return !isDropped(targetType, *doc);
-                                                                  }));
+            // 混着几个类型的组也按每篇自己的类型判作废，不拿某个代表类型顶替。
+            group.nonDropped = static_cast<std::size_t>(std::count_if(found[k].begin(), found[k].end(),
+                                                                     [&](const DocumentData* doc) {
+                                                                         return !isDropped(skeleton.type(doc->typeName), *doc);
+                                                                     }));
             // 条件的求值：只有列的是带 condition 字段的类型的文档、按条件取的入向组才有。作废的照实列着，不数。
             if (group.kind == TraceGroup::Kind::Field && !group.ids && conditionFieldOf(targetType) != nullptr) {
                 TraceGroup::Judged judged;
@@ -940,7 +980,7 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
                 request.pageSize > 0 ? (std::min)(found[k].size(), static_cast<std::size_t>(request.pageSize)) : 0;
             group.items.reserve(shown);
             for (std::size_t i = 0; i < shown; ++i) {
-                group.items.push_back(rowOf(skeleton, *found[k][i], stateField, reach, verdicts));
+                group.items.push_back(rowOf(skeleton, *found[k][i], nullptr, reach, verdicts));
             }
         }
 
@@ -1104,12 +1144,11 @@ std::vector<TraceRow> TraceService::traceRows(const std::vector<DocId>& ids, con
         const auto hit = skeleton.byId.find(id);
         if (hit == skeleton.byId.end()) continue;
         const DocumentData& doc = *state.docs[hit->second];
-        // 行上的状态取哪个枚举字段：调用方指定的，没指定是类型里的第一个。指定的那个在这个类型里不是枚举字段时
-        // 没有状态：行可以跨类型，同一个字段名不会每个类型都有。
+        // 调用方显式指定 by 时，把那个枚举字段的取值另放在 value 里；没指定就不带。生命周期和结论字段一直按角色给。
         const TypeDef* type = skeleton.type(doc.typeName);
-        const FieldDef* wanted = by ? (type != nullptr ? type->field(*by) : nullptr) : firstEnum(type);
-        const FieldDef* stateField = wanted != nullptr && wanted->type == FieldType::Enum ? wanted : nullptr;
-        out.push_back(rowOf(skeleton, doc, stateField, reach, verdicts));
+        const FieldDef* wanted = by ? (type != nullptr ? type->field(*by) : nullptr) : nullptr;
+        const FieldDef* byField = wanted != nullptr && wanted->type == FieldType::Enum ? wanted : nullptr;
+        out.push_back(rowOf(skeleton, doc, byField, reach, verdicts));
     }
     return out;
 }

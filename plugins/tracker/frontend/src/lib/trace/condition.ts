@@ -3,11 +3,11 @@
 // 是同一条规则；对象在全库里对不对由引擎判，是那一篇的文档问题。纯逻辑，不认识 Svelte，消息表只收它的类型。
 import type { FieldDef, TypeDef } from '../api/types';
 import type { Messages } from '../i18n/messages/zh-CN';
-import { distributionOf } from './judgments';
+import { lifecycleFieldOf, verdictFieldOf } from './judgments';
 
-export type JudgmentKind = 'undone' | 'uncovered' | 'unset' | 'overlap' | 'cycle';
+export type JudgmentKind = 'undone' | 'unpassed' | 'uncovered' | 'unset' | 'overlap' | 'cycle';
 
-export const judgmentKinds: readonly JudgmentKind[] = ['undone', 'uncovered', 'unset', 'overlap', 'cycle'];
+export const judgmentKinds: readonly JudgmentKind[] = ['undone', 'unpassed', 'uncovered', 'unset', 'overlap', 'cycle'];
 
 export interface ConditionTarget {
   kind: JudgmentKind;
@@ -32,7 +32,7 @@ export function parseCondition(text: string): ConditionTarget | null {
   const kind = text.slice(0, at);
   const object = text.slice(at + 1);
   if (!isJudgmentKind(kind)) return null;
-  if (!(kind === 'undone' ? identifier : relation).test(object)) return null;
+  if (!(kind === 'undone' || kind === 'unpassed' ? identifier : relation).test(object)) return null;
   return { kind, object };
 }
 
@@ -44,9 +44,19 @@ export function formatCondition(kind: JudgmentKind, object: string): string {
 // 一种种类的全部候选对象：值是对象原文，文字是它的名字。按类型的顺序、类型里字段的顺序。
 export function conditionObjects(kind: JudgmentKind, types: TypeDef[]): { value: string; label: string }[] {
   if (kind === 'undone') {
-    // 没做完看类型里第一个枚举字段的 done：写了的类型才判得了，空列表也是写了。
+    // 没做完看显式声明的生命周期字段的 done：写了的类型才判得了，空列表也是写了。
     return types
-      .filter((type) => distributionOf(type)?.done !== undefined)
+      .filter((type) => lifecycleFieldOf(type)?.done !== undefined)
+      .map((type) => ({ value: type.name, label: type.label }));
+  }
+  if (kind === 'unpassed') {
+    // 没通过要有结论字段的 passed，也要有带 dropped 的生命周期，否则历史失败没有出口。
+    return types
+      .filter((type) => {
+        const verdict = verdictFieldOf(type);
+        const lifecycle = lifecycleFieldOf(type);
+        return verdict?.passed !== undefined && lifecycle?.dropped !== undefined;
+      })
       .map((type) => ({ value: type.name, label: type.label }));
   }
   // 其余四个都落在引用字段上：未覆盖和未设置对关系没有要求，重合要写了 independent，依赖成环要是 trace: depends。

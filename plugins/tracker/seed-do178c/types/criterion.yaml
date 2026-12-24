@@ -12,6 +12,18 @@ fields:
     focus: true
   # 看哪一份清单：写成“<判断> <对象>”，比如 undone hlr、uncovered test_procedure.cases。
   # 不写就是由人判，组头上算作未判。形状写错了是文档错误；对象指向不存在的类型或字段是警告 DOC_CONDITION_INVALID。
+  # 准则自己的生命周期：退役的准则留档，但不再计入里程碑的检查单。
+  # 满足与否始终由引擎按 condition 算出来，不存进这个字段。
+  state:
+    type: enum
+    role: lifecycle
+    values: [active, retired]
+    default: active
+    dropped: [retired]
+    labels:
+      active: { zh-CN: 有效, en: Active }
+      retired: { zh-CN: 已退役, en: Retired }
+    label: { zh-CN: 状态, en: Status }
   condition:
     type: condition
     label: { zh-CN: 条件, en: Condition }

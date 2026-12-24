@@ -141,6 +141,8 @@ export const zhCN = {
       pending: (n: number) => `指向它的还有 ${formatCount(n, 'zh-CN')} 篇没做完`,
       // 这一组里有作废的：它们照实列在组里，只是不参与判断。
       dropped: (n: number) => `作废 ${formatCount(n, 'zh-CN')}`,
+      // 结论字段声明了 passed 时组头上的通过率：只数不作废的文档。
+      outcome: (passed: number, total: number) => `通过 ${formatCount(passed, 'zh-CN')}/${formatCount(total, 'zh-CN')}`,
       // 字段声明了 independent：这一组里有 n 篇的 theirs 和这一篇的 mine 有一样的值（评审人也是作者）。
       overlap: (n: number, theirs: string, mine: string) =>
         `重合：${formatCount(n, 'zh-CN')} 篇的${theirs}和${mine}有一样的值`,
@@ -169,6 +171,7 @@ export const zhCN = {
         none: '不设条件（由人判）',
         kind: {
           undone: '没做完',
+          unpassed: '没通过',
           uncovered: '未覆盖',
           unset: '未设置',
           overlap: '重合',
@@ -326,7 +329,7 @@ export const zhCN = {
       traceCopy: '复制追溯视图配置片段',
       copied: '已复制',
       where: '粘到 <集合>/collection.yaml 的 views: 列表末尾，缩进两个空格。',
-      noEnum: '这个类型的字段里没有枚举，看板的分组列没有可用的字段。',
+      noEnum: '这个类型没有显式声明的生命周期字段，看板的分组列没有可用的字段。',
       // 类型没有连着别的关系：追溯视图只能展开同名文件夹里的子项，不值得多加一个视图。
       noRelation: '这个类型没有连着别的关系，追溯视图里只能展开同名文件夹里的子项；层级看树形视图就够了。',
       failed: '复制失败，请手动选中下面的文本复制。',
@@ -407,9 +410,15 @@ export const zhCN = {
     TYPE_FIELD_INDEPENDENT_INVALID: (p) =>
       `字段 ${p.field ?? ''} 的 independent 不可用（${p.independent ?? ''}）：它只能写在 ref 和 refs 字段上，形如 {by: <字段>, from: <字段>}，两个都得是本类型和被指向类型里的字符串或字符串列表字段。只影响追溯里的提醒。`,
     TYPE_ENUM_DONE_INVALID: (p) =>
-      `字段 ${p.field ?? ''} 的 done 不可用${p.value !== undefined ? `（${p.value}）` : ''}：它只能是这个枚举字段的取值组成的列表。只影响追溯里的判断。`,
+      `字段 ${p.field ?? ''} 的 done 不可用${p.value !== undefined ? `（${p.value}）` : ''}：它只能是这个枚举字段的取值组成的列表，并且只写在角色为 lifecycle 的字段上。只影响追溯里的判断。`,
     TYPE_ENUM_DROPPED_INVALID: (p) =>
-      `字段 ${p.field ?? ''} 的 dropped 不可用${p.value !== undefined ? `（${p.value}）` : ''}：它只能是这个枚举字段的取值组成的列表，两边都列了同一个取值时整份当作没写。只影响追溯里的判断。`,
+      `字段 ${p.field ?? ''} 的 dropped 不可用${p.value !== undefined ? `（${p.value}）` : ''}：它只能是这个枚举字段的取值组成的列表，并且只写在角色为 lifecycle 的字段上；两边都列了同一个取值时整份当作没写。只影响追溯里的判断。`,
+    TYPE_ENUM_PASSED_INVALID: (p) =>
+      `字段 ${p.field ?? ''} 的 passed 不可用${p.value !== undefined ? `（${p.value}）` : ''}：它只能是这个枚举字段的取值组成的列表，并且只写在角色为 verdict 的字段上。只影响追溯里的判断。`,
+    TYPE_FIELD_ROLE_INVALID: (p) =>
+      `字段 ${p.field ?? ''} 的 role 不可用：它只能是 lifecycle 或 verdict，写在枚举字段上，一个类型里每种角色至多一个；重复的角色整份判空，不取第一个。只影响追溯里的判断。`,
+    TYPE_FIELD_ROLE_IMPLICIT: (p) =>
+      `类型没有写 role，按字段 ${p.field ?? ''} 上的 done/dropped 认作了生命周期；请在这个字段上补 role: lifecycle。`,
     TYPE_ENUM_NO_VALUES: (p) => `枚举字段 ${p.field ?? ''} 没有取值`,
     TYPE_ENUM_VALUE_INVALID: (p) => `枚举取值不合法：${p.value ?? ''}`,
     TYPE_ENUM_VALUE_AMBIGUOUS: (p) => `枚举取值 ${p.value ?? ''} 会和布尔或空值混淆`,
@@ -474,7 +483,11 @@ export const zhCN = {
         case 'field':
           return `${head}${p.object ?? ''} 不是一条引用关系（类型里没有这个字段，或者它不是引用字段）。${tail}`;
         case 'done':
-          return `${head}类型 ${p.object ?? ''} 的第一个枚举字段没有写 done，判不了没做完。${tail}`;
+          return `${head}类型 ${p.object ?? ''} 的生命周期字段没有写 done，判不了没做完。${tail}`;
+        case 'verdict':
+          return `${head}类型 ${p.object ?? ''} 没有声明结论字段，或者它的 passed 没写，判不了没通过。${tail}`;
+        case 'dropped':
+          return `${head}类型 ${p.object ?? ''} 的生命周期字段没有写 dropped，没通过的记录没有作废出口。${tail}`;
         case 'depends':
           return `${head}依赖成环只能写在 trace: depends 的关系上。${tail}`;
         case 'independent':
@@ -517,7 +530,9 @@ export const zhCN = {
     VIEW_MATRIX_COLUMNS: (p) =>
       `矩阵 ${p.id ?? ''} 的 columns 要写关系另一头的类型 ${p.expected ?? ''}，现在写的是 ${p.columns ?? ''}`,
     VIEW_STATUS_NOT_ENUM: (p) =>
-      `矩阵 ${p.id ?? ''} 的 status 必须是关系所在类型的枚举字段：${p.field ?? ''}。先按第一个枚举字段着色`,
+      `矩阵 ${p.id ?? ''} 的 status 必须是关系所在类型的枚举字段：${p.field ?? ''}。已回落到生命周期字段，没有就不着色`,
+    VIEW_STATUS_REQUIRED: (p) =>
+      `矩阵 ${p.id ?? ''} 没有写 status，关系所在类型也没有声明生命周期字段：请显式选一个枚举字段着色`,
   } satisfies Record<ViewCode, (p: CodeParams) => string>,
 };
 

@@ -10,8 +10,8 @@ fields:
     # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
     placeholder: { zh-CN: 无标题, en: Untitled }
     focus: true
-  # 状态排在其余枚举字段的前面：追溯里的分布和进展、看板的分组，看的都是类型里第一个枚举字段。
   state:
+    role: lifecycle
     type: enum
     values: [draft, reviewing, approved, superseded]
     default: draft

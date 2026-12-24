@@ -30,7 +30,7 @@ struct Parsed;
 }
 
 // 库接口的主版本。呈现插件的 requiresApi 要和它一致。
-inline constexpr int kApiVersion = 3;
+inline constexpr int kApiVersion = 4;
 
 // 一页最多多少篇：列表、聚合和追溯共用一个上限。
 inline constexpr int kMaxPageSize = 500;
@@ -167,7 +167,7 @@ public:
     // 链接到这篇文档的文档。第一版是空的，为笔记呈现预留。
     std::vector<std::shared_ptr<const DocSummary>> backlinks(const DocId& id);
     // 追溯由快照上的只读视图 TraceService 现算，下面四个方法只取快照并转发。
-    // 一篇文档的追溯：上游、下游、相关各组，每组带篇数、第一页和第一个枚举字段的分布，在同一份快照里算出来；
+    // 一篇文档的追溯：上游、下游、相关各组，每组带篇数、第一页、生命周期和结论两套分布，在同一份快照里算出来；
     // 类型里有 condition 字段的文档，行上另带它条件的求值，按条件取的入向组另带满足、不满足、判不了的篇数。
     // 读的时候现算，不建索引。文档不存在时抛 DOC_NOT_FOUND，pageSize 越界抛 BAD_REQUEST。
     DocumentTrace trace(const DocId& id, int pageSize, bool refresh, TraceGrouping grouping = TraceGrouping::PerCollection);

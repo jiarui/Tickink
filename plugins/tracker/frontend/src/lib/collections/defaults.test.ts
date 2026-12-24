@@ -24,7 +24,7 @@ const task: TypeDef = {
   issues: [],
   fields: [
     field('title', { required: true }),
-    field('state', { type: 'enum', values: ['todo', 'done'] }),
+    field('state', { type: 'enum', role: 'lifecycle', values: ['todo', 'done'] }),
     field('priority', { type: 'enum', values: ['low', 'high'] }),
     field('due', { type: 'date' }),
     field('milestone', { type: 'ref', of: ['milestone'] }),
@@ -61,7 +61,7 @@ describe('the form for a new collection', () => {
 });
 
 describe('the default views of a new collection', () => {
-  it('list every enum, date and ref field, add a board when there is an enum, and a tree', () => {
+  it('list every enum, date and ref field, add a board when there is a lifecycle field, and a tree', () => {
     const views = defaultViews(task);
     expect(views.length).toBe(3);
     expect(views[0]).toMatchObject({
@@ -75,7 +75,7 @@ describe('the default views of a new collection', () => {
     expect(views[0]).toMatchObject({ name: { 'zh-CN': '列表', en: 'List' } });
   });
 
-  it('leaves the board out when the type has no enum', () => {
+  it('leaves the board out when the type has no lifecycle field', () => {
     expect(defaultViews(note).map((view) => (view as { view: string }).view)).toEqual(['table', 'tree']);
     expect(defaultViews(note)[0]).toMatchObject({ columns: ['id', 'title', 'tags'] });
   });

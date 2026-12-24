@@ -14,7 +14,7 @@ export interface RelationDef {
   trace?: TraceKind;
 }
 
-// 一次取这条关系要带的参数：by 是持有方类型里第一个枚举字段（有才带），cycles 只对 depends 的关系有用。
+// 一次取这条关系要带的参数：by 是持有方类型显式声明的生命周期字段（有才带），cycles 只对 depends 的关系有用。
 export interface RelationRequest {
   by?: string;
   cycles?: boolean;
@@ -37,7 +37,7 @@ function defOf(holder: TypeDef, field: FieldDef): RelationDef {
 }
 
 export function requestOf(def: RelationDef, types: TypeDef[]): RelationRequest {
-  const state = types.find((item) => item.name === def.holder)?.fields.find((field) => field.type === 'enum');
+  const state = types.find((item) => item.name === def.holder)?.fields.find((field) => field.role === 'lifecycle');
   const request: RelationRequest = {};
   if (state !== undefined) request.by = state.name;
   if (def.trace === 'depends') request.cycles = true;

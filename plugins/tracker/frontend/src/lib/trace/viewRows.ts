@@ -2,7 +2,7 @@
 // 组由引擎算好，这里只决定哪些行画出来、哪些节点的组还要取。和树形视图、追溯面板同一个做法：组件只管画行，
 // 不递归。纯逻辑，不认识 Svelte 和消息表。
 import type { DocSummary, TraceGroup, TraceRow, TypeDef } from '../api/types';
-import { blockedOf, cycleOf, isUncovered, isUnsourced, stateOfFields } from './judgments';
+import { blockedOf, cycleOf, isUncovered, isUnsourced, lifecycleOfFields } from './judgments';
 import { definitionsOf, type TraceNode } from './relations';
 
 // 一个节点的组。只有组头时 full 是 false：篇数、分布和找不到的编号都在，行没有，够判断能不能展开。
@@ -120,13 +120,13 @@ export function viewRows(model: ViewModel): ViewRows {
 
   for (const doc of model.roots) {
     wantedHeads.add(doc.id);
-    // 根行的状态从手里的字段算：作废的一篇，它的组头上不再给它下判断。展开出来的行由引擎送状态。
+    // 根行的生命周期从手里的字段算：作废的一篇，它的组头上不再给它下判断。展开出来的行由引擎送生命周期。
     const node: TraceNode = {
       id: doc.id,
       type: doc.type,
       collection: doc.collection,
       folder: doc.folder,
-      state: stateOfFields(model.types.find((item) => item.name === doc.type) ?? null, doc.fields),
+      lifecycle: lifecycleOfFields(model.types.find((item) => item.name === doc.type) ?? null, doc.fields),
     };
     const canOpen = expandable(node.id);
     const expanded = canOpen && model.isOpen(doc.id);

@@ -51,7 +51,7 @@ export function collectionDefaults(): Record<string, FieldValue> {
   return { idFormat: 'plain', idWidth: 4 };
 }
 
-// 默认的视图：列表、有枚举字段才有看板、树。视图的名字是写进配置文件的本地化文本，不是界面文案。
+// 默认的视图：列表、有生命周期字段才有看板、树。看板不拿别的枚举字段顶替。视图的名字是写进配置文件的本地化文本，不是界面文案。
 const viewName = (zh: string, en: string) => ({ 'zh-CN': zh, en });
 
 export function defaultViews(type: TypeDef): unknown[] {
@@ -68,13 +68,14 @@ export function defaultViews(type: TypeDef): unknown[] {
       sort: { by: 'id', dir: 'desc' },
     },
   ];
-  if (enums.length > 0) {
+  const lifecycle = type.fields.find((field) => field.role === 'lifecycle');
+  if (lifecycle !== undefined && lifecycle.type === 'enum') {
     views.push({
       view: 'kanban',
       id: 'board',
       name: viewName('看板', 'Board'),
-      groupBy: enums[0].name,
-      order: enums[0].values ?? [],
+      groupBy: lifecycle.name,
+      order: lifecycle.values ?? [],
     });
   }
   views.push({

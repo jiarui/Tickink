@@ -76,8 +76,10 @@ const group = (partial: Partial<TraceGroup> = {}): TraceGroup => ({
   inbound: [{ collection: 'tasks', type: 'task', field: 'depends' }],
   ids: null,
   total: 0,
+  nonDropped: 0,
   items: [],
-  distribution: null,
+  lifecycleDistribution: null,
+  verdictDistribution: null,
   missing: [],
   ...partial,
 });

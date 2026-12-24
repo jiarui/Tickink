@@ -40,10 +40,15 @@ export interface FieldDef {
   // 追溯的声明。没读到就是不下判断：看得见关系不需要声明。
   // ref / refs 上：这条关系在追溯里算哪一种。不写就是有向的关系，引用指向上游。
   trace?: TraceKind;
-  // enum 上：哪些取值算做完。进展、阻塞和还没做完只认它；空列表也是声明，没有取值算做完。
+  // enum 上：在追溯里的角色。lifecycle 是记录自己的生命周期，verdict 是这次执行或评审的结论。
+  // 一个类型至多各有一个，位置不说明任何事；重复或写错时引擎不给角色并报警告。
+  role?: 'lifecycle' | 'verdict';
+  // 生命周期字段上：哪些取值算做完。进展、阻塞和还没做完只认它；空列表也是声明，没有取值算做完。
   done?: string[];
-  // enum 上：哪些取值算作废。作废的文档不参与任何判断：不在进展的分母里，不算没做完，也不替谁补上覆盖。
+  // 生命周期字段上：哪些取值算作废。作废的文档不参与任何判断：不在进展的分母里，不算没做完，也不替谁补上覆盖。
   dropped?: string[];
+  // 结论字段上：哪些取值算通过。空列表也是声明，没有取值算通过。
+  passed?: string[];
   // ref / refs 上：持有方的 by 字段和被指向方的 from 字段不该有一样的值（评审人不该是作者）。
   // 引擎分不出两个人是不是同一个人，只在追溯里数重合的篇数，提醒人来看。
   independent?: { by: string; from: string };
@@ -145,15 +150,18 @@ export interface Facets {
 export type TraceSide = 'upstream' | 'downstream' | 'related';
 
 // 追溯接口（GET /api/doc/trace）里的一行。紧凑的：只有编号、标题、类型、集合、子文件夹、状态和有没有错误，
-// 不是整篇摘要。state 是列的文档的类型里第一个枚举字段的取值本身（按编号取行时可以换成请求指定的枚举字段），
-// 显示名按类型排；没有枚举字段或者没有值时是空串。
+// 不是整篇摘要。lifecycle 和 verdict 分别是这一篇的类型里显式声明的生命周期和结论字段的取值本身，显示名按行自己
+// 的类型排；没有角色或者没有值时是空串。dropped 由引擎算好。按编号取行时显式指定了 by 才有 value。
 export interface TraceRow {
   id: string;
   title: string;
   type: string;
   collection: string;
   folder: string;
-  state: string;
+  lifecycle: string;
+  verdict: string;
+  dropped: boolean;
+  value?: string;
   hasErrors: boolean;
   // 这一篇自己还有没有组可展开。
   expandable: boolean;
@@ -187,7 +195,7 @@ export interface TraceGroup {
   holderType: string;
   field: string;
   // 列的文档的类型：分布、进展、阻塞看它。引用字段的 of 可以写好几个类型，所以是一个列表；不止一个时列的文档
-  // 类型混杂，没有“第一个枚举字段”可言，引擎不给分布、界面不下判断。入向的组列的都是持有方，只有一个。
+  // 类型混杂，引擎不给分布、界面不下判断。入向的组列的都是持有方，只有一个。
   targetTypes: string[];
   // 按编号取时，编号到哪些集合里找。
   collections: string[];
@@ -197,12 +205,14 @@ export interface TraceGroup {
   ids: string[] | null;
   // 一共几篇，不含找不到的编号。
   total: number;
-  // 其中不作废的篇数：作废的文档照实列在组里，但不参与任何判断。旧接口没有这一项，当作全作数。
-  active?: number;
+  // 其中不作废的篇数：作废的文档照实列在组里，但不参与任何判断。
+  nonDropped: number;
   // 第一页。
   items: TraceRow[];
-  // 列的文档的类型里第一个枚举字段的分布，按整组算：取值按声明顺序，没出现的也在。没有枚举字段时是 null。
-  distribution: FieldFacet | null;
+  // 生命周期字段的分布，按整组算、含作废的文档：取值按声明顺序，没出现的也在。类型没有生命周期字段时是 null。
+  lifecycleDistribution: FieldFacet | null;
+  // 结论字段的分布，只统计不作废的文档；类型没有结论字段时是 null。通过率的分母是 nonDropped。
+  verdictDistribution: FieldFacet | null;
   // 引用指向的编号找不到：断链、指向别的类型的文档、缺上级。
   missing: string[];
   // trace: depends 的上游：这一篇在环上时才有。
@@ -210,7 +220,7 @@ export interface TraceGroup {
   // 字段声明了 independent 时才有：这一组里两头的字段有一样值的篇数。没有这一项就是不判。
   overlap?: number;
   // 按条件取的组、列的是带 condition 字段的类型的文档时才有：满足、不满足、判不了的篇数，只数不作废的，
-  // 三者之和等于 active；空的组是三个 0。上游的组、子项、持有方的类型里没有 condition 字段、旧引擎，都没有这一项。
+  // 三者之和等于 nonDropped；空的组是三个 0。上游的组、子项、持有方的类型里没有 condition 字段时没有这一项。
   judged?: { met: number; unmet: number; unjudged: number };
 }
 

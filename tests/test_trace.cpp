@@ -27,7 +27,7 @@ namespace {
 // 两头都写了的相关（任务 ↔ 需求）、只在对面写了的相关（备注阻塞任务），和一个不写 trace 的普通引用。
 const char* const kTaskType = R"yaml(fields:
   title: { type: string, required: true }
-  state: { type: enum, values: [todo, doing, done], done: [done] }
+  state: { type: enum, role: lifecycle, values: [todo, doing, done], done: [done] }
   requirement: { type: ref, of: requirement, trace: derive }
   depends: { type: refs, of: task, trace: depends }
   conflict: { type: refs, of: task, trace: related }
@@ -35,7 +35,7 @@ const char* const kTaskType = R"yaml(fields:
 )yaml";
 const char* const kRequirementType = R"yaml(fields:
   title: { type: string, required: true }
-  state: { type: enum, values: [draft, released], done: [released] }
+  state: { type: enum, role: lifecycle, values: [draft, released], done: [released] }
   tasks: { type: refs, of: task, trace: related }
 )yaml";
 const char* const kNoteType = R"yaml(fields:
@@ -155,13 +155,13 @@ bool sameGroup(const TraceGroup& a, const TraceGroup& b) {
     const auto rows = [](const std::vector<TraceRow>& items) {
         std::vector<std::string> out;
         for (const TraceRow& row : items) {
-            out.push_back(row.id + "|" + row.folder + "|" + row.state + (row.expandable ? "+" : "-") + "|" +
-                          verdictText(row));
+            out.push_back(row.id + "|" + row.folder + "|" + row.lifecycle + "|" + row.verdict + "|" +
+                          (row.dropped ? "d" : "-") + (row.expandable ? "+" : "-") + "|" + verdictText(row));
         }
         return out;
     };
     const auto spread = [](const TraceGroup& group) {
-        return group.distribution ? tally(*group.distribution) : std::vector<std::string>{"none"};
+        return group.lifecycleDistribution ? tally(*group.lifecycleDistribution) : std::vector<std::string>{"none"};
     };
     const auto sameCycle = [](const std::optional<TraceCycle>& one, const std::optional<TraceCycle>& other) {
         if (!one || !other) return one.has_value() == other.has_value();
@@ -169,7 +169,8 @@ bool sameGroup(const TraceGroup& a, const TraceGroup& b) {
     };
     return a.key == b.key && a.side == b.side && a.kind == b.kind && a.holderType == b.holderType &&
            a.field == b.field && a.targetTypes == b.targetTypes && a.collections == b.collections &&
-           inboundOf(a) == inboundOf(b) && a.ids == b.ids && a.total == b.total && rows(a.items) == rows(b.items) &&
+           inboundOf(a) == inboundOf(b) && a.ids == b.ids && a.total == b.total && a.nonDropped == b.nonDropped &&
+           rows(a.items) == rows(b.items) &&
            spread(a) == spread(b) && a.missing == b.missing && sameCycle(a.cycle, b.cycle) && a.overlap == b.overlap &&
            judgedText(a) == judgedText(b);
 }
@@ -235,14 +236,14 @@ TEST_CASE("the trace of a document lists its upstream, downstream and related gr
     CHECK(requirement.items[0].type == "requirement");
     CHECK(requirement.items[0].collection == "requirements");
     CHECK(requirement.items[0].folder.empty());
-    CHECK(requirement.items[0].state == "draft");
+    CHECK(requirement.items[0].lifecycle == "draft");
     CHECK(requirement.items[0].hasErrors == false);
     // 需求自己有相关字段：能展开。
     CHECK(requirement.items[0].expandable == true);
-    REQUIRE(requirement.distribution.has_value());
-    CHECK(requirement.distribution->field == "state");
+    REQUIRE(requirement.lifecycleDistribution.has_value());
+    CHECK(requirement.lifecycleDistribution->field == "state");
     // 取值按声明顺序，没出现的也在，计数是 0。
-    CHECK(tally(*requirement.distribution) == list("draft=1", "released=0", "unset=0"));
+    CHECK(tally(*requirement.lifecycleDistribution) == list("draft=1", "released=0", "unset=0"));
     CHECK(requirement.missing.empty());
 
     const TraceGroup& depends = *groupOf(trace, "up:depends");
@@ -253,8 +254,8 @@ TEST_CASE("the trace of a document lists its upstream, downstream and related gr
     CHECK(depends.missing == list("T-0009"));
     CHECK(depends.total == 1);
     CHECK(rowIds(depends.items) == list("T-0002"));
-    CHECK(depends.items[0].state == "done");
-    CHECK(tally(*depends.distribution) == list("todo=0", "doing=0", "done=1", "unset=0"));
+    CHECK(depends.items[0].lifecycle == "done");
+    CHECK(tally(*depends.lifecycleDistribution) == list("todo=0", "doing=0", "done=1", "unset=0"));
 
     const TraceGroup& notes = *groupOf(trace, "down:notes:task");
     CHECK(notes.side == TraceGroup::Side::Downstream);
@@ -267,8 +268,8 @@ TEST_CASE("the trace of a document lists its upstream, downstream and related gr
     CHECK(notes.total == 1);
     CHECK(rowIds(notes.items) == list("N-0001"));
     // 备注没有枚举字段：没有分布，行上也没有状态。
-    CHECK(!notes.distribution.has_value());
-    CHECK(notes.items[0].state.empty());
+    CHECK(!notes.lifecycleDistribution.has_value());
+    CHECK(notes.items[0].lifecycle.empty());
     CHECK(notes.items[0].expandable == true);
 
     const TraceGroup& children = *groupOf(trace, "down:@children");
@@ -312,11 +313,11 @@ TEST_CASE("a relation marked affects groups like a plain reference: the holder l
     dir.write("types/requirement.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, values: [draft, released], done: [released] }\n");
+              "  state: { type: enum, role: lifecycle, values: [draft, released], done: [released] }\n");
     dir.write("types/report.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, values: [open, closed], done: [closed] }\n"
+              "  state: { type: enum, role: lifecycle, values: [open, closed], done: [closed] }\n"
               "  items: { type: refs, of: requirement, trace: affects }\n");
     dir.write("requirements/collection.yaml", std::string("type: requirement\nidPrefix: REQ\n") + kViews);
     dir.write("reports/collection.yaml", std::string("type: report\nidPrefix: PR\n") + kViews);
@@ -343,7 +344,7 @@ TEST_CASE("a relation marked affects groups like a plain reference: the holder l
     CHECK(reports.side == TraceGroup::Side::Downstream);
     CHECK(reports.targetTypes == list("report"));
     CHECK(reports.total == 2);
-    CHECK(tally(*reports.distribution) == list("open=1", "closed=1", "unset=0"));
+    CHECK(tally(*reports.lifecycleDistribution) == list("open=1", "closed=1", "unset=0"));
 
     // 整条关系照常给出，标记跟着走；这种关系不找环。
     const RelationTrace relation = library.relation("report", "items", std::nullopt, true, false);
@@ -359,7 +360,7 @@ TEST_CASE("a dropped document is still listed but takes no part in the judgments
     dir.write("types/task.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, values: [todo, doing, done], done: [done], dropped: [doing] }\n"
+              "  state: { type: enum, role: lifecycle, values: [todo, doing, done], done: [done], dropped: [doing] }\n"
               "  reviewer: { type: strings }\n"
               "  depends: { type: refs, of: task, trace: depends, independent: { by: reviewer, from: reviewer } }\n");
     dir.write("tasks/collection.yaml", std::string("type: task\nidPrefix: T\n") + kViews);
@@ -395,13 +396,13 @@ TEST_CASE("a dropped document is still listed but takes no part in the judgments
     // 作废的那篇在环上：环散了，谁都不在环上。
     CHECK(library.relation("task", "depends", std::nullopt, true, false).cycles.empty());
 
-    // 单篇：T-0006 指着作废的 T-0005，列出来，但不作数（active 是 0），也没有环。
+    // 单篇：T-0006 指着作废的 T-0005，列出来，但不作数（nonDropped 是 0），也没有环。
     const DocumentTrace fromSix = library.trace("T-0006", 50, false);
     const TraceGroup* up = groupOf(fromSix, "up:depends");
     REQUIRE(up != nullptr);
     CHECK(rowIds(up->items) == list("T-0005"));
     CHECK(up->total == 1);
-    CHECK(up->active == 0);
+    CHECK(up->nonDropped == 0);
     CHECK_FALSE(up->cycle.has_value());
 
     // T-0002 被作废的 T-0001 指着：组里列出来，进展的分母是 0，独立性也不拿作废的那篇比。
@@ -410,10 +411,10 @@ TEST_CASE("a dropped document is still listed but takes no part in the judgments
     REQUIRE(down != nullptr);
     CHECK(rowIds(down->items) == list("T-0001"));
     CHECK(down->total == 1);
-    CHECK(down->active == 0);
+    CHECK(down->nonDropped == 0);
     // 分布照实数：作废的也在。
-    REQUIRE(down->distribution.has_value());
-    CHECK(tally(*down->distribution) == list("todo=0", "doing=1", "done=0", "unset=0"));
+    REQUIRE(down->lifecycleDistribution.has_value());
+    CHECK(tally(*down->lifecycleDistribution) == list("todo=0", "doing=1", "done=0", "unset=0"));
     REQUIRE(down->overlap.has_value());
     CHECK(*down->overlap == 0);
 
@@ -429,13 +430,13 @@ TEST_CASE("a reference whose of lists several types finds its targets in every o
     dir.write("types/item.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, values: [new, old], done: [old] }\n");
+              "  state: { type: enum, role: lifecycle, values: [new, old], done: [old] }\n");
     dir.write("types/note.yaml", "fields:\n  title: { type: string, required: true }\n");
     // 指向两个类型：东西和备注。备注没有枚举字段。
     dir.write("types/report.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, values: [open, closed], done: [closed] }\n"
+              "  state: { type: enum, role: lifecycle, values: [open, closed], done: [closed] }\n"
               "  items: { type: refs, of: [item, note], trace: affects }\n");
     dir.write("items/collection.yaml", std::string("type: item\nidPrefix: I\n") + kViews);
     dir.write("notes/collection.yaml", std::string("type: note\nidPrefix: N\n") + kViews);
@@ -457,18 +458,19 @@ TEST_CASE("a reference whose of lists several types finds its targets in every o
     CHECK(items.targetTypes == list("item", "note"));
     CHECK(items.collections == list("items", "notes"));
     CHECK(rowIds(items.items) == list("I-0001", "N-0001"));
-    CHECK(items.items[0].state.empty());
-    CHECK(items.items[1].state.empty());
+    // 行上的生命周期按这一篇自己的类型给，不按组：东西有 state，备注没有。
+    CHECK(items.items[0].lifecycle == "new");
+    CHECK(items.items[1].lifecycle.empty());
     CHECK(items.missing == list("I-0009"));
-    CHECK_FALSE(items.distribution.has_value());
+    CHECK_FALSE(items.lifecycleDistribution.has_value());
 
     // 被指向的每一个类型都看得到指向它的报告：组里列的都是报告，只有一个类型，分布照常。
     const DocumentTrace item = library.trace("I-0001", 50, false);
     const TraceGroup& itemReports = *groupOf(item, "down:reports:items");
     CHECK(itemReports.targetTypes == list("report"));
     CHECK(itemReports.total == 2);
-    CHECK(tally(*itemReports.distribution) == list("open=1", "closed=1", "unset=0"));
-    CHECK(itemReports.items[0].state == "open");
+    CHECK(tally(*itemReports.lifecycleDistribution) == list("open=1", "closed=1", "unset=0"));
+    CHECK(itemReports.items[0].lifecycle == "open");
     const DocumentTrace note = library.trace("N-0001", 50, false);
     CHECK(groupOf(note, "down:reports:items")->total == 1);
 
@@ -694,9 +696,9 @@ TEST_CASE("a group carries the distribution of the first enum field over all of 
     CHECK(rowIds(page.items) == list("T-0002", "T-0003"));
     CHECK(page.items[0].folder.empty());
     // 分布按整组算，不是按这一页。
-    REQUIRE(page.distribution.has_value());
-    CHECK(page.distribution->field == "state");
-    CHECK(tally(*page.distribution) == list("todo=1", "doing=0", "done=1", "paused=1", "unset=1"));
+    REQUIRE(page.lifecycleDistribution.has_value());
+    CHECK(page.lifecycleDistribution->field == "state");
+    CHECK(tally(*page.lifecycleDistribution) == list("todo=1", "doing=0", "done=1", "paused=1", "unset=1"));
 
     // 一页装得下时全在。
     const DocumentTrace five = library.trace("T-0001", 5, false);
@@ -704,8 +706,8 @@ TEST_CASE("a group carries the distribution of the first enum field over all of 
     // 行上的状态是取值本身，显示名由界面按类型排。
     const DocumentTrace whole = library.trace("T-0001", 50, false);
     const TraceGroup& full = *groupOf(whole, "down:tasks:depends");
-    CHECK(full.items[2].state.empty());
-    CHECK(full.items[3].state == "paused");
+    CHECK(full.items[2].lifecycle.empty());
+    CHECK(full.items[3].lifecycle == "paused");
     CHECK(full.items[3].hasErrors == true);
 
     CHECK(codeOf([&] { library.trace("T-0001", 0, false); }) == errors::kBadRequest);
@@ -854,7 +856,7 @@ TEST_CASE("rows come by id, in the order asked, and ids that are not there are l
     dir.write("types/task.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, values: [todo, doing, done], done: [done] }\n"
+              "  state: { type: enum, role: lifecycle, values: [todo, doing, done], done: [done] }\n"
               "  priority: { type: enum, values: [low, high] }\n");
     dir.write("tasks/T-0001.md", document("task", "T-0001", "state: done\npriority: high\n"));
     dir.write("tasks/T-0002.md", document("task", "T-0002"));
@@ -870,13 +872,13 @@ TEST_CASE("rows come by id, in the order asked, and ids that are not there are l
     CHECK(rows[0].collection == "tasks");
     CHECK(rows[0].folder == "T-0001");
     CHECK(rows[0].title == "杂项");
-    CHECK(rows[0].state == "");
+    CHECK(rows[0].lifecycle == "");
     CHECK(rows[0].hasErrors == true);
     CHECK(rows[1].expandable == true);  // 带编号：有子项那一组
-    CHECK(rows[2].state == "");
+    CHECK(rows[2].lifecycle == "");
     CHECK(rows[2].folder == "");
     CHECK(rows[2].expandable == true);  // 任务类型有引用字段
-    CHECK(rows[3].state == "done");
+    CHECK(rows[3].lifecycle == "done");
     CHECK(rows[3].title == "T-0001");
     CHECK(rows[3].hasErrors == false);
 
@@ -884,17 +886,17 @@ TEST_CASE("rows come by id, in the order asked, and ids that are not there are l
     // 行可以跨类型。
     const std::vector<TraceRow> byPriority =
         library.traceRows(list("T-0001", "L-0001"), std::string("priority"), false);
-    CHECK(byPriority[0].state == "high");
-    CHECK(byPriority[1].state == "");
-    CHECK(library.traceRows(list("T-0001"), std::string("title"), false)[0].state == "");
-    CHECK(library.traceRows(list("T-0001"), std::string("nope"), false)[0].state == "");
+    CHECK(byPriority[0].value == std::optional<std::string>("high"));
+    CHECK_FALSE(byPriority[1].value.has_value());
+    CHECK_FALSE(library.traceRows(list("T-0001"), std::string("title"), false)[0].value.has_value());
+    CHECK_FALSE(library.traceRows(list("T-0001"), std::string("nope"), false)[0].value.has_value());
 
     // 保存之后读到的是新的，不用等重扫。
     Library::DocEdit edit;
     edit.hasFields = true;
     edit.fields.emplace_back("state", text("doing"));
     library.patch("T-0002", edit, library.document("T-0002", false)->rev);
-    CHECK(library.traceRows(list("T-0002"), std::nullopt, false)[0].state == "doing");
+    CHECK(library.traceRows(list("T-0002"), std::nullopt, false)[0].lifecycle == "doing");
 
     CHECK(library.traceRows({}, std::nullopt, false).empty());
 }
@@ -1043,7 +1045,7 @@ TEST_CASE("the groups of a document can be read one per relation instead of one 
     CHECK(depends.total == 2);
     // 行按集合再按编号排：归档的排在前面。分布是整组一起数的。
     CHECK(rowIds(depends.items) == list("A-0002", "T-0004"));
-    CHECK(tally(*depends.distribution) == list("todo=1", "doing=0", "done=1", "unset=0"));
+    CHECK(tally(*depends.lifecycleDistribution) == list("todo=1", "doing=0", "done=1", "unset=0"));
 
     const TraceGroup& conflict = *groupOf(whole, "rel:conflict");
     CHECK(inboundOf(conflict) == list("archive:task:conflict", "tasks:task:conflict"));
@@ -1215,7 +1217,7 @@ TEST_CASE("the trace service reads a snapshot directly, without a library on dis
     Collected collected;
     collected.types.emplace("task", loadType("task", R"yaml(fields:
   title: { type: string, required: true }
-  state: { type: enum, values: [todo, done], done: [done] }
+  state: { type: enum, role: lifecycle, values: [todo, done], done: [done] }
   next: { type: ref, trace: depends }
 )yaml",
                                             "types/task.yaml"));
@@ -1268,26 +1270,26 @@ TEST_CASE("a condition is met only when the list of its judgment is empty and th
     dir.write("types/item.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, values: [new, old, voided], done: [old], dropped: [voided] }\n"
+              "  state: { type: enum, role: lifecycle, values: [new, old, voided], done: [old], dropped: [voided] }\n"
               "  author: { type: strings }\n");
     dir.write("types/note.yaml", "fields:\n  title: { type: string, required: true }\n");
     dir.write("types/report.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, values: [open, closed, voided], dropped: [voided] }\n"
+              "  state: { type: enum, role: lifecycle, values: [open, closed, voided], dropped: [voided] }\n"
               "  items: { type: refs, of: [item, note] }\n");
     // reviewed 带 independent，waits 是一条不指向自己类型的依赖：cycle 写在它上头，走不回来，清单是空的。
     dir.write("types/review.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, values: [open, closed, voided], dropped: [voided] }\n"
+              "  state: { type: enum, role: lifecycle, values: [open, closed, voided], dropped: [voided] }\n"
               "  reviewer: { type: strings }\n"
               "  reviewed: { type: ref, of: item, independent: { by: reviewer, from: author } }\n"
               "  waits: { type: ref, of: note, trace: depends }\n");
     dir.write("types/task.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, values: [todo, done, voided], done: [done], dropped: [voided] }\n"
+              "  state: { type: enum, role: lifecycle, values: [todo, done, voided], done: [done], dropped: [voided] }\n"
               "  depends: { type: refs, of: task, trace: depends }\n");
     const auto collection = [](const char* type, const char* prefix) {
         return std::string("type: ") + type + "\nidPrefix: " + prefix + "\n" + kViews;
@@ -1420,17 +1422,17 @@ TEST_CASE("the verdict of a condition rides on the group, the rows and the relat
     dir.write("types/milestone.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, values: [planned, reached, cancelled], done: [reached], dropped: [cancelled] }\n");
+              "  state: { type: enum, role: lifecycle, values: [planned, reached, cancelled], done: [reached], dropped: [cancelled] }\n");
     dir.write("types/criterion.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
               "  condition: { type: condition }\n"
               "  milestone: { type: ref, of: milestone }\n"
-              "  state: { type: enum, values: [active, voided], dropped: [voided] }\n");
+              "  state: { type: enum, role: lifecycle, values: [active, voided], dropped: [voided] }\n");
     dir.write("types/task.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, values: [todo, done], done: [done] }\n"
+              "  state: { type: enum, role: lifecycle, values: [todo, done], done: [done] }\n"
               "  milestone: { type: ref, of: milestone }\n"
               "  depends: { type: refs, of: task, trace: depends }\n");
     const auto collection = [](const char* type, const char* prefix) {
@@ -1467,7 +1469,7 @@ TEST_CASE("the verdict of a condition rides on the group, the rows and the relat
     const TraceGroup* criteria = groupOf(trace, "down:criteria:milestone");
     REQUIRE(criteria != nullptr);
     CHECK(criteria->total == 4);
-    CHECK(criteria->active == 4);
+    CHECK(criteria->nonDropped == 4);
     // 行上的求值：false、true、空。
     REQUIRE(criteria->items.size() == 4);
     CHECK(rowIds(criteria->items) == list("CRT-0001", "CRT-0002", "CRT-0003", "CRT-0006"));
@@ -1510,7 +1512,7 @@ TEST_CASE("the verdict of a condition rides on the group, the rows and the relat
     const TraceGroup* dropped = groupOf(second, "down:criteria:milestone");
     REQUIRE(dropped != nullptr);
     CHECK(dropped->total == 1);
-    CHECK(dropped->active == 0);
+    CHECK(dropped->nonDropped == 0);
     CHECK(judgedText(*dropped) == "0,0,0");
     CHECK(verdictText(dropped->items[0]) == "false");
 
@@ -1529,4 +1531,133 @@ TEST_CASE("the verdict of a condition rides on the group, the rows and the relat
     CHECK(verdictText(rows[0]) == "true");
     CHECK(verdictText(rows[1]) == "none");
     CHECK(verdictText(rows[2]) == "unjudged");
+}
+
+TEST_CASE("a record has its own lifecycle and a verdict, and unpassed needs both") {
+    test::TempDir dir;
+    dir.write("types/procedure.yaml", "fields:\n  title: { type: string, required: true }\n");
+    dir.write("types/test_result.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, role: lifecycle, values: [active, superseded, withdrawn], dropped: [superseded, withdrawn] }\n"
+              "  verdict: { type: enum, role: verdict, values: [pass, fail], passed: [pass] }\n"
+              "  procedure: { type: ref, of: procedure, trace: derive }\n");
+    dir.write("types/milestone.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, role: lifecycle, values: [planned, reached, cancelled], done: [reached], dropped: [cancelled] }\n");
+    dir.write("types/criterion.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, role: lifecycle, values: [active, retired], dropped: [retired] }\n"
+              "  condition: { type: condition }\n"
+              "  milestone: { type: ref, of: milestone }\n");
+    dir.write("types/bad_verdict.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, role: lifecycle, values: [active, voided], dropped: [voided] }\n"
+              "  result: { type: enum, role: verdict, values: [pass, fail] }\n");
+    dir.write("types/bad_drop.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, role: lifecycle, values: [active, voided] }\n"
+              "  result: { type: enum, role: verdict, values: [pass, fail], passed: [pass] }\n");
+    const auto collection = [](const char* type, const char* prefix) {
+        return std::string("type: ") + type + "\nidPrefix: " + prefix + "\n" + kViews;
+    };
+    dir.write("procedures/collection.yaml", collection("procedure", "P"));
+    dir.write("test_results/collection.yaml", collection("test_result", "TR"));
+    dir.write("milestones/collection.yaml", collection("milestone", "MS"));
+    dir.write("criteria/collection.yaml", collection("criterion", "CRT"));
+    dir.write("bad_verdicts/collection.yaml", collection("bad_verdict", "BV"));
+    dir.write("bad_drops/collection.yaml", collection("bad_drop", "BD"));
+    dir.write("procedures/P-0001.md", document("procedure", "P-0001"));
+    dir.write("test_results/TR-0001.md",
+              document("test_result", "TR-0001", "state: active\nverdict: fail\nprocedure: P-0001\n"));
+    dir.write("test_results/TR-0002.md",
+              document("test_result", "TR-0002", "state: active\nverdict: pass\nprocedure: P-0001\n"));
+    dir.write("milestones/MS-0001.md", document("milestone", "MS-0001", "state: planned\n"));
+    dir.write("criteria/CRT-0001.md",
+              document("criterion", "CRT-0001", "condition: unpassed test_result\nmilestone: MS-0001\n"));
+    dir.write("criteria/CRT-0002.md",
+              document("criterion", "CRT-0002", "state: retired\ncondition: unpassed test_result\nmilestone: MS-0001\n"));
+    dir.write("criteria/CRT-0003.md", document("criterion", "CRT-0003", "condition: unpassed bad_verdict\n"));
+    dir.write("criteria/CRT-0004.md", document("criterion", "CRT-0004", "condition: unpassed bad_drop\n"));
+    dir.write("criteria/CRT-0005.md", document("criterion", "CRT-0005", "condition: undone test_result\n"));
+    Library library(dir.path);
+
+    const auto met = [&](const char* id) { return library.traceRows(list(id), std::nullopt, true)[0].met; };
+    // 一条失败还挂着：有失败结论的有效记录还在清单里，不满足。重测加了通过记录也不掩盖旧失败。
+    CHECK(met("CRT-0001") == std::optional<bool>(false));
+    dir.write("test_results/TR-0001.md",
+              document("test_result", "TR-0001", "state: superseded\nverdict: fail\nprocedure: P-0001\n"));
+    // 旧失败标成已被取代：退出有效集合，只剩通过的有效结果，满足。它的失败结论仍然留着。
+    CHECK(met("CRT-0001") == std::optional<bool>(true));
+    CHECK(library.traceRows(list("TR-0001"), std::nullopt, true)[0].verdict == "fail");
+    CHECK(library.traceRows(list("TR-0001"), std::nullopt, true)[0].dropped == true);
+
+    // 有效记录写了状态但没有结论：算进未通过清单，不能因为“没填结论”就放过。
+    dir.write("test_results/TR-0003.md", document("test_result", "TR-0003", "state: active\nprocedure: P-0001\n"));
+    CHECK(met("CRT-0001") == std::optional<bool>(false));
+    // 组里两套分布分开：生命周期分布含作废的，结论分布只数不作废的。
+    const DocumentTrace procedure = library.trace("P-0001", 50, true);
+    const TraceGroup* results = groupOf(procedure, "down:test_results:procedure");
+    REQUIRE(results != nullptr);
+    CHECK(results->total == 3);
+    CHECK(results->nonDropped == 2);
+    REQUIRE(results->lifecycleDistribution.has_value());
+    CHECK(tally(*results->lifecycleDistribution) == list("active=2", "superseded=1", "withdrawn=0", "unset=0"));
+    REQUIRE(results->verdictDistribution.has_value());
+    CHECK(tally(*results->verdictDistribution) == list("pass=1", "fail=0", "unset=1"));
+    CHECK(results->items[0].lifecycle == "superseded");
+    CHECK(results->items[0].verdict == "fail");
+    CHECK(results->items[0].dropped == true);
+    CHECK(results->items[1].lifecycle == "active");
+    CHECK(results->items[1].verdict == "pass");
+    CHECK(results->items[1].dropped == false);
+
+    // 全被取代：范围里一篇有效的都没有，未判，不是满足。
+    dir.write("test_results/TR-0002.md",
+              document("test_result", "TR-0002", "state: superseded\nverdict: pass\nprocedure: P-0001\n"));
+    dir.write("test_results/TR-0003.md",
+              document("test_result", "TR-0003", "state: withdrawn\nprocedure: P-0001\n"));
+    CHECK(met("CRT-0001") == std::nullopt);
+    CHECK(library.relation("test_result", "procedure", std::nullopt, false, true).uncovered == list("P-0001"));
+
+    // 准则自己的生命周期也生效：退役的准则留档，不进 judged 的计数，也不进 unmet 清单。
+    const DocumentTrace milestone = library.trace("MS-0001", 50, true);
+    const TraceGroup* criteria = groupOf(milestone, "down:criteria:milestone");
+    REQUIRE(criteria != nullptr);
+    CHECK(criteria->total == 2);
+    CHECK(criteria->nonDropped == 1);
+    CHECK(judgedText(*criteria) == "0,0,1");
+    CHECK(criteria->items[1].dropped == true);
+    dir.write("test_results/TR-0002.md",
+              document("test_result", "TR-0002", "state: active\nverdict: pass\nprocedure: P-0001\n"));
+    CHECK(met("CRT-0001") == std::optional<bool>(true));
+    dir.write("criteria/CRT-0001.md",
+              document("criterion", "CRT-0001", "state: retired\ncondition: unpassed test_result\nmilestone: MS-0001\n"));
+    const DocumentTrace retired = library.trace("MS-0001", 50, true);
+    const TraceGroup* allRetired = groupOf(retired, "down:criteria:milestone");
+    REQUIRE(allRetired != nullptr);
+    CHECK(allRetired->total == 2);
+    CHECK(allRetired->nonDropped == 0);
+    CHECK(judgedText(*allRetired) == "0,0,0");
+    CHECK(library.relation("criterion", "milestone", std::nullopt, false, false).unmet == std::vector<std::string>{});
+
+    // 条件对象对不上时的原因：缺 passed、缺 dropped、缺 done，各自分开。
+    const auto reasonOf = [&](const char* id) {
+        const auto doc = library.document(id, true);
+        for (const Issue& issue : doc->issues) {
+            if (issue.code == issue_code::kDocConditionInvalid) {
+                for (const auto& [key, value] : issue.params) {
+                    if (key == "reason") return value;
+                }
+            }
+        }
+        return std::string();
+    };
+    CHECK(reasonOf("CRT-0003") == "verdict");
+    CHECK(reasonOf("CRT-0004") == "dropped");
+    CHECK(reasonOf("CRT-0005") == "done");
 }

@@ -14,7 +14,7 @@ const project: TypeDef = {
   label: 'Project',
   valid: true,
   issues: [],
-  fields: [field('state', { type: 'enum', values: ['active'] })],
+  fields: [field('state', { type: 'enum', role: 'lifecycle', values: ['active'] })],
 };
 // 任务落实需求（derive）：空的下游是未覆盖，要画出来；任务依赖任务，依赖的关系上没有未覆盖这一说。
 const task: TypeDef = {
@@ -23,7 +23,7 @@ const task: TypeDef = {
   valid: true,
   issues: [],
   fields: [
-    field('state', { type: 'enum', values: ['todo', 'done'], done: ['done'] }),
+    field('state', { type: 'enum', role: 'lifecycle', values: ['todo', 'done'], done: ['done'] }),
     field('project', { type: 'ref', of: ['project'] }),
     field('requirement', { type: 'ref', of: ['requirement'], trace: 'derive' }),
     field('depends', { type: 'refs', of: ['task'], trace: 'depends' }),
@@ -51,7 +51,9 @@ const row = (id: string, type = 'task', expandable = true): TraceRow => ({
   type,
   collection: 'tasks',
   folder: '',
-  state: '',
+  lifecycle: '',
+  verdict: '',
+  dropped: false,
   hasErrors: false,
   expandable,
 });
@@ -71,7 +73,9 @@ const group = (key: string, side: TraceGroup['side'], ids: string[], extra: Part
     ids: downstream ? null : [...ids],
     total: ids.length,
     items: [],
-    distribution: null,
+    nonDropped: 0,
+    lifecycleDistribution: null,
+    verdictDistribution: null,
     missing: [],
     ...extra,
   };

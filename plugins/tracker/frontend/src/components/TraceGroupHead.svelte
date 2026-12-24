@@ -28,7 +28,7 @@
   // 这一篇自己的类型和它带着的状态：重合的文字要点明它上面比的是哪个字段，defs 里只有关系和列出来那一侧的
   // 类型；作废的判断看状态，作废的一篇不再给它下判断。
   const nodeType = $derived(types.find((item) => item.name === node.type) ?? null);
-  const view = $derived(headOf(group, defs, messages.doc.trace, nodeType, node.state ?? ''));
+  const view = $derived(headOf(group, defs, messages.doc.trace, nodeType, node.lifecycle ?? ''));
   const href = $derived(tableHref(group, node, types, collections, i18n.lang));
   // 未覆盖的组是空的：普通的那条链接带不出东西，另给一条到这个集合里所有没被指向的。无来源的组一样。
   const uncoveredHref = $derived(uncoveredHrefOf(group, node, defs, types, collections, i18n.lang));
@@ -61,6 +61,12 @@
       <span class="badge enum">{entry.label} {formatCount(entry.hits, i18n.lang)}</span>
     {/if}
   {/each}
+  <!-- 结论分布是另一根轴：只数不作废的文档。 -->
+  {#each view.outcomeValues as entry (entry.value)}
+    {#if entry.hits > 0}
+      <span class="badge enum">{entry.label} {formatCount(entry.hits, i18n.lang)}</span>
+    {/if}
+  {/each}
   <!-- 作废的照实列在组里：提醒一声，进展的分母里没有它们。 -->
   {#if view.dropped > 0}
     <span class="badge enum trace-dropped">{messages.doc.trace.dropped(view.dropped)}</span>
@@ -71,6 +77,9 @@
   {/if}
   {#if view.unjudged > 0}
     <span class="badge trace-unjudged">{messages.doc.trace.unjudged(view.unjudged)}</span>
+  {/if}
+  {#if view.unconcluded}
+    <span class="badge trace-unjudged">{messages.doc.trace.noVerdict}</span>
   {/if}
   <!-- 这一篇的状态和这一组的求值对不上：状态到了还有不满足的，或者都满足了还没标。 -->
   {#if view.mismatch !== ''}
@@ -84,6 +93,9 @@
     {/if}
   {:else if view.progress !== ''}
     <span class="badge trace-progress">{view.progress}</span>
+  {/if}
+  {#if view.outcome !== ''}
+    <span class="badge trace-progress">{view.outcome}</span>
   {/if}
   <!-- 无来源的组也是空的：这一篇没有写它的来处，徽章旁边同样给一条到“字段未设置”的清单的链接。 -->
   {#if view.unsourced}

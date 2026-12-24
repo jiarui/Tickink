@@ -7,7 +7,7 @@ const taskType: TypeDef = {
   label: '任务',
   valid: true,
   fields: [
-    { name: 'state', type: 'enum', required: false, label: '状态', values: ['todo', 'doing', 'done'] },
+    { name: 'state', type: 'enum', role: 'lifecycle', required: false, label: '状态', values: ['todo', 'doing', 'done'] },
     { name: 'title', type: 'string', required: false, label: '标题' },
     { name: 'due', type: 'date', required: false, label: '截止' },
   ],
@@ -53,7 +53,7 @@ const presentations: Presentations = {
 };
 
 describe('boardSnippet', () => {
-  it('takes the first enum field and lists every value', () => {
+  it('takes the lifecycle field and lists every value', () => {
     expect(boardSnippet(taskType)).toBe(
       [
         '  - view: kanban',
@@ -74,7 +74,7 @@ describe('boardSnippet', () => {
   it('writes identifiers verbatim without escaping', () => {
     const type: TypeDef = {
       ...taskType,
-      fields: [{ name: 'my-state', type: 'enum', required: false, label: 'x', values: ['a b', 'c:d'] }],
+      fields: [{ name: 'my-state', type: 'enum', role: 'lifecycle', required: false, label: 'x', values: ['a b', 'c:d'] }],
     };
     expect(boardSnippet(type)).toContain('groupBy: my-state');
     expect(boardSnippet(type)).toContain('order: [a b, c:d]');
@@ -205,7 +205,7 @@ describe('traceSnippet', () => {
     label: '项目',
     valid: true,
     issues: [],
-    fields: [{ name: 'state', type: 'enum', required: false, label: '状态', values: ['active'] }],
+    fields: [{ name: 'state', type: 'enum', role: 'lifecycle', required: false, label: '状态', values: ['active'] }],
   };
   const linkedTask: TypeDef = {
     ...taskType,
@@ -220,7 +220,7 @@ describe('traceSnippet', () => {
   };
   const types = [linkedTask, project, memo];
 
-  it('writes show from the first enum field, and no show when there is none', () => {
+  it('writes show from the lifecycle field, and no show when there is none', () => {
     expect(traceSnippet(taskType)).toBe(
       [
         '  - view: trace',

@@ -446,7 +446,7 @@ struct ExportRow {
     std::string id;     // 这一行的主角：link 和 uncovered 是被指向的那一篇，其余是持有方
     std::string title;
     std::string other;  // link 是持有方的编号，missing 是它指向的、找不到的编号
-    std::string state;  // 持有方按它第一个枚举字段的取值；被指向的那一头没有
+    std::string state;  // 持有方的生命周期字段取值；被指向的那一头没有
     std::string met;    // 第六格：主角的类型里没有 condition 字段时是空的；有则是 true、false、unjudged
 };
 
@@ -551,17 +551,7 @@ int runExport(const std::vector<std::string>& args) {
         const RelationTrace trace = library.relation(type, field, std::nullopt, false, true);
 
         // 标题和状态按编号另取，一次取全（接口上分批的上限是给地址栏用的，这里不分批）。
-        // 状态取持有方类型里第一个枚举字段的取值。
-        std::optional<std::string> by;
-        for (const TypeDef& definition : library.types(false)) {
-            if (definition.name != type) continue;
-            for (const FieldDef& column : definition.fields) {
-                if (column.type == FieldType::Enum) {
-                    by = column.name;
-                    break;
-                }
-            }
-        }
+        // 状态取持有方类型显式声明的生命周期字段。
         std::vector<std::string> ids;
         for (const RelationTrace::Group& group : trace.groups) {
             ids.push_back(group.id);
@@ -571,7 +561,7 @@ int runExport(const std::vector<std::string>& args) {
         ids.insert(ids.end(), trace.unset.begin(), trace.unset.end());
         for (const RelationTrace::Missing& missing : trace.missing) ids.push_back(missing.id);
         std::map<std::string, TraceRow> looked;
-        for (const TraceRow& row : library.traceRows(ids, by, true)) looked.emplace(row.id, row);
+        for (const TraceRow& row : library.traceRows(ids, std::nullopt, true)) looked.emplace(row.id, row);
         // 找不到的编号不在 looked 里：退回只写编号，没有标题也没有状态。
         const auto title = [&](const std::string& id) {
             const auto hit = looked.find(id);
@@ -579,7 +569,7 @@ int runExport(const std::vector<std::string>& args) {
         };
         const auto state = [&](const std::string& id) {
             const auto hit = looked.find(id);
-            return hit != looked.end() ? hit->second.state : std::string();
+            return hit != looked.end() ? hit->second.lifecycle : std::string();
         };
         // 条件的求值从行上取：link、unset、missing 行是持有方的，uncovered 行是被指向的那一篇的。
         // 类型里没有 condition 字段、或者编号找不到时是空的，所以导出别的关系只是多一列表头和一列空格。

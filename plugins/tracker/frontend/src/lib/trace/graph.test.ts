@@ -13,12 +13,12 @@ const type = (name: string, fields: FieldDef[]): TypeDef => ({ name, label: name
 
 // 同种子的形状：任务落实需求、依赖任务，需求另有指向任务的相关字段。
 const task = type('task', [
-  field('state', { type: 'enum', values: ['todo', 'done'] }),
+  field('state', { type: 'enum', role: 'lifecycle', values: ['todo', 'done'] }),
   field('requirement', { type: 'ref', of: ['requirement'], trace: 'derive' }),
   field('depends', { type: 'refs', of: ['task'], trace: 'depends' }),
 ]);
 const requirement = type('requirement', [
-  field('state', { type: 'enum', values: ['draft', 'released'] }),
+  field('state', { type: 'enum', role: 'lifecycle', values: ['draft', 'released'] }),
   field('tasks', { type: 'refs', of: ['task'], trace: 'related' }),
 ]);
 const types = [task, requirement];
@@ -31,12 +31,16 @@ const named = (key: string): RelationDef => {
 };
 
 describe('what a relation asks for', () => {
-  it('asks for the distribution by the first enum field of the holder, and for cycles only on depends', () => {
+  it('asks for the distribution by the lifecycle field of the holder, and for cycles only on depends', () => {
     expect(requestOf(named('task.requirement'), types)).toEqual({ by: 'state' });
     expect(requestOf(named('task.depends'), types)).toEqual({ by: 'state', cycles: true });
     // 文件夹里的层级不落在字段上：没有分布可要，也没有环。
     const hierarchy: RelationDef = { key: 'leaf.@children', holder: 'leaf', field: '@children', targets: ['leaf'], list: true };
     expect(requestOf(hierarchy, types)).toEqual({});
+    // 类型没有显式生命周期字段时不带 by，不拿别的枚举顶替。
+    const note = type('note', [field('priority', { type: 'enum', values: ['low', 'high'] })]);
+    const noteDef: RelationDef = { key: 'note.x', holder: 'note', field: 'x', targets: ['note'], list: false };
+    expect(requestOf(noteDef, [note])).toEqual({});
   });
 });
 

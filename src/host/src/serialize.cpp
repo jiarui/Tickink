@@ -72,9 +72,10 @@ nlohmann::json toJson(const TraceGroup& group) {
         {"inbound", std::move(inbound)},
         {"ids", group.ids ? nlohmann::json(*group.ids) : nlohmann::json(nullptr)},
         {"total", group.total},
-        {"active", group.active},
+        {"nonDropped", group.nonDropped},
         {"items", std::move(items)},
-        {"distribution", toJson(group.distribution)},
+        {"lifecycleDistribution", toJson(group.lifecycleDistribution)},
+        {"verdictDistribution", toJson(group.verdictDistribution)},
         {"missing", group.missing},
     };
     // 只在环上时才带：没有这一项就是不在环上。
@@ -95,10 +96,13 @@ nlohmann::json toJson(const TraceRow& row) {
         {"type", row.type},
         {"collection", row.collection},
         {"folder", row.folder},
-        {"state", row.state},
+        {"lifecycle", row.lifecycle},
+        {"verdict", row.verdict},
+        {"dropped", row.dropped},
         {"hasErrors", row.hasErrors},
         {"expandable", row.expandable},
     };
+    if (row.value) out["value"] = *row.value;
     // 只在类型里有 condition 字段的文档上才有：true 满足、false 不满足、null 判不了。没有这一项就是不下判断。
     // 显式分成三个值写，不指望 nlohmann 认得 std::optional：它认不认取决于版本和编译器。
     if (row.hasCondition) out["met"] = row.met ? nlohmann::json(*row.met) : nlohmann::json(nullptr);
@@ -227,8 +231,10 @@ nlohmann::json toJson(const TypeDef& type, std::string_view lang) {
         }
         // 追溯的三个声明同样只送写了的：判断是界面按它们算的，没读到就是不下判断。
         if (field.trace) entry["trace"] = traceName(*field.trace);
+        if (field.role != Role::None) entry["role"] = roleName(field.role);
         if (field.done) entry["done"] = *field.done;
         if (field.dropped) entry["dropped"] = *field.dropped;
+        if (field.passed) entry["passed"] = *field.passed;
         if (field.independent) {
             entry["independent"] = nlohmann::json{{"by", field.independent->by}, {"from", field.independent->from}};
         }

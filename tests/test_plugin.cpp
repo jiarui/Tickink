@@ -253,13 +253,13 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     REQUIRE(health != nullptr);
     CHECK(health->type == FieldType::Enum);
     CHECK_FALSE(health->default_.has_value());
-    // 分布和看板的分组看类型里第一个枚举字段：项目里那是状态，不是健康度。
-    const auto firstEnum = std::find_if(projectType->fields.begin(), projectType->fields.end(),
-                                        [](const FieldDef& field) { return field.type == FieldType::Enum; });
-    REQUIRE(firstEnum != projectType->fields.end());
-    CHECK(firstEnum->name == "state");
-    CHECK(firstEnum->done == std::vector<std::string>{"completed"});
-    // 健康度不是第一个枚举字段，也没有声明哪些取值算做完。
+    // 生命周期靠显式角色认：项目里是 state，不是位置靠前的枚举都算。
+    const FieldDef* lifecycle = projectType->lifecycleField();
+    REQUIRE(lifecycle != nullptr);
+    CHECK(lifecycle->name == "state");
+    CHECK(lifecycle->done == std::vector<std::string>{"completed"});
+    // 健康度没有角色，也没有声明哪些取值算做完。
+    CHECK(health->role == Role::None);
     CHECK(health->done == std::nullopt);
 }
 
@@ -305,8 +305,8 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
         return *field;
     };
 
-    // 有状态的类型，第一个枚举字段是带 done 的状态：追溯里的分布、进展、阻塞、还没做完都看它。
-    // 走到头的另一头在 dropped 里：作废的文档不参与任何判断。
+    // 生命周期是显式声明的 role: lifecycle 字段，done/dropped 只挂在它上面。
+    // 工作型类型各有 done；记录型没有 done，但带 dropped 的作废出口。准则的满足与否仍只由条件算。
     struct Status {
         const char* type;
         const char* field;
@@ -322,28 +322,40 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
         {"code_unit", "state", {"done"}, {}},
         {"test_case", "state", {"approved"}, {"rejected"}},
         {"test_procedure", "state", {"approved"}, {"rejected"}},
-        {"test_result", "verdict", {"pass"}, {}},
-        {"review", "result", {"pass"}, {}},
+        {"test_result", "state", {}, {"superseded", "withdrawn"}},
+        {"review", "state", {}, {"superseded", "withdrawn"}},
         {"problem_report", "state", {"closed"}, {"rejected"}},
         {"sqa_record", "state", {"closed"}, {}},
         {"milestone", "state", {"reached"}, {"cancelled"}},
         {"task", "state", {"done"}, {}},
+        {"criterion", "state", {}, {"retired"}},
+        {"load", "state", {}, {}},
     };
     for (const Status& status : statuses) {
         INFO(status.type);
         const std::optional<TypeDef> type = library.type(status.type, false);
         REQUIRE(type.has_value());
-        const auto firstEnum = std::find_if(type->fields.begin(), type->fields.end(),
-                                            [](const FieldDef& field) { return field.type == FieldType::Enum; });
-        REQUIRE(firstEnum != type->fields.end());
-        CHECK(firstEnum->name == status.field);
-        CHECK(firstEnum->done == status.done);
-        CHECK(firstEnum->dropped == (status.dropped.empty() ? std::nullopt : std::optional(status.dropped)));
+        const FieldDef* lifecycle = type->lifecycleField();
+        REQUIRE(lifecycle != nullptr);
+        CHECK(lifecycle->name == status.field);
+        CHECK(lifecycle->done == (status.done.empty() ? std::nullopt : std::optional(status.done)));
+        CHECK(lifecycle->dropped == (status.dropped.empty() ? std::nullopt : std::optional(status.dropped)));
     }
-    // 剩下四个没有状态：系统需求归系统过程管，加载件没有做完一说，目标是被指的那一头；
-    // 准则满足与否是按条件算出来的（见下面），不由人改，所以也没有状态。
-    for (const char* name : {"sysreq", "load", "objective", "criterion"}) {
+    // 结论是另一根轴：记录的判定字段声明为 verdict，哪些取值算通过写在 passed 里。
+    for (const char* name : {"test_result", "review"}) {
         INFO(name);
+        const std::optional<TypeDef> type = library.type(name, false);
+        REQUIRE(type.has_value());
+        const FieldDef* verdict = type->verdictField();
+        REQUIRE(verdict != nullptr);
+        CHECK(verdict->passed == std::vector<std::string>{"pass"});
+        CHECK_FALSE(verdict->done.has_value());
+        CHECK_FALSE(verdict->dropped.has_value());
+    }
+    // 没有生命周期的类型只有系统需求和目标：它们的状态不归这个库管，也没有可退役的记录。
+    for (const char* name : {"sysreq", "objective"}) {
+        INFO(name);
+        CHECK(library.type(name, false)->lifecycleField() == nullptr);
         CHECK(fieldOf(name, "title").type == FieldType::String);
     }
 
@@ -392,11 +404,13 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
     CHECK(fieldOf("test_case", "objectives").trace == std::optional<Trace>(Trace::Derive));
 
     // 里程碑、准则、任务是后加的三个类型：库就是项目，里程碑不挂在项目下。
-    // 准则满足与否按条件算，所以它没有枚举字段；里程碑和任务的状态由人改。
+    // 准则满足与否只按条件算；它另有只有 dropped 的生命周期，退役了留档但不进检查单。
     const std::optional<TypeDef> criterion = library.type("criterion", false);
     REQUIRE(criterion.has_value());
-    CHECK(std::none_of(criterion->fields.begin(), criterion->fields.end(),
-                       [](const FieldDef& field) { return field.type == FieldType::Enum; }));
+    const FieldDef* criterionState = criterion->lifecycleField();
+    REQUIRE(criterionState != nullptr);
+    CHECK_FALSE(criterionState->done.has_value());
+    CHECK(criterionState->dropped == std::vector<std::string>{"retired"});
     // 条件是新的字段类型：值是“<判断> <对象>”，引擎切开、校验、求值。不必填：由人判的准则可以不写。
     CHECK(fieldOf("criterion", "condition").type == FieldType::Condition);
     CHECK_FALSE(fieldOf("criterion", "condition").required);
@@ -469,19 +483,21 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
         CHECK(reviews->total == 2);
         REQUIRE(reviews->overlap.has_value());
         CHECK(*reviews->overlap == 1);
-        REQUIRE(reviews->distribution.has_value());
-        CHECK(reviews->distribution->field == "result");
-        CHECK(countOf(*reviews->distribution, "pass") == 1);
-        CHECK(countOf(*reviews->distribution, "fail") == 1);
-        // 问题报告一组两篇：一篇打开一篇判定不成立。“还有几篇没做完”是界面上按分布和 active 算的，
+        REQUIRE(reviews->lifecycleDistribution.has_value());
+        CHECK(reviews->lifecycleDistribution->field == "state");
+        REQUIRE(reviews->verdictDistribution.has_value());
+        CHECK(reviews->verdictDistribution->field == "result");
+        CHECK(countOf(*reviews->verdictDistribution, "pass") == 1);
+        CHECK(countOf(*reviews->verdictDistribution, "fail") == 1);
+        // 问题报告一组两篇：一篇打开一篇判定不成立。“还有几篇没做完”是界面上按分布和 nonDropped 算的，
         // 引擎给的是分布和不作废的篇数：作废的那篇不算还没做完。
         const TraceGroup* reports = groupOf(trace, TraceGroup::Side::Downstream, "affects");
         REQUIRE(reports != nullptr);
         CHECK(reports->total == 2);
-        CHECK(reports->active == 1);
-        REQUIRE(reports->distribution.has_value());
-        CHECK(countOf(*reports->distribution, "open") == 1);
-        CHECK(countOf(*reports->distribution, "rejected") == 1);
+        CHECK(reports->nonDropped == 1);
+        REQUIRE(reports->lifecycleDistribution.has_value());
+        CHECK(countOf(*reports->lifecycleDistribution, "open") == 1);
+        CHECK(countOf(*reports->lifecycleDistribution, "rejected") == 1);
     }
 }
 
@@ -559,7 +575,8 @@ TEST_CASE("the sample milestones and criteria are a starting point that loads cl
         kinds.push_back(condition->text.substr(0, condition->text.find(' ')));
     }
     const auto ofKind = [&](const char* kind) { return std::count(kinds.begin(), kinds.end(), std::string(kind)); };
-    CHECK(ofKind("undone") == 10);
+    CHECK(ofKind("undone") == 9);
+    CHECK(ofKind("unpassed") == 1);
     CHECK(ofKind("uncovered") == 5);
     CHECK(ofKind("unset") == 3);
     CHECK(ofKind("overlap") == 1);
@@ -575,7 +592,7 @@ TEST_CASE("the sample milestones and criteria are a starting point that loads cl
         const TraceGroup* owned = groupFrom(trace, TraceGroup::Side::Downstream, "criterion", "milestone");
         REQUIRE(owned != nullptr);
         CHECK(owned->total == expected[i]);
-        CHECK(owned->active == expected[i]);
+        CHECK(owned->nonDropped == expected[i]);
         REQUIRE(owned->items.size() == expected[i]);
         for (const TraceRow& row : owned->items) {
             INFO(row.id);
@@ -586,8 +603,10 @@ TEST_CASE("the sample milestones and criteria are a starting point that loads cl
         CHECK(owned->judged->met == 0);
         CHECK(owned->judged->unmet == 0);
         CHECK(owned->judged->unjudged == expected[i]);
-        // 准则没有枚举字段：这一组没有分布。任务那一组没有条件字段：没有求值。
-        CHECK_FALSE(owned->distribution.has_value());
+        // 准则有生命周期字段（全有效），没有结论字段：生命周期分布有，结论分布没有。
+        REQUIRE(owned->lifecycleDistribution.has_value());
+        CHECK(owned->lifecycleDistribution->field == "state");
+        CHECK_FALSE(owned->verdictDistribution.has_value());
         const TraceGroup* tasks = groupFrom(trace, TraceGroup::Side::Downstream, "task", "milestone");
         REQUIRE(tasks != nullptr);
         CHECK(tasks->total == 0);

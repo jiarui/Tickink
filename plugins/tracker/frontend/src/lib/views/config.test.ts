@@ -9,7 +9,7 @@ const type: TypeDef = {
   issues: [],
   fields: [
     { name: 'title', type: 'string', required: true, label: 'Title' },
-    { name: 'state', type: 'enum', required: false, label: 'State', values: ['todo', 'done'] },
+    { name: 'state', type: 'enum', role: 'lifecycle', required: false, label: 'State', values: ['todo', 'done'] },
     { name: 'due', type: 'date', required: false, label: 'Due' },
     { name: 'depends', type: 'refs', required: false, label: 'Depends' },
     { name: 'assignee', type: 'strings', required: false, label: 'Assignee' },
@@ -199,7 +199,7 @@ describe('view configuration', () => {
       issues: [],
       fields: [
         { name: 'title', type: 'string', required: true, label: 'Title' },
-        { name: 'state', type: 'enum', required: false, label: 'State', values: ['draft', 'released'], done: ['released'] },
+        { name: 'state', type: 'enum', role: 'lifecycle', required: false, label: 'State', values: ['draft', 'released'], done: ['released'] },
       ],
     };
     const other: TypeDef = { ...target, name: 'note', label: 'Note' };
@@ -264,13 +264,13 @@ describe('view configuration', () => {
       );
       expect(wrong.views[0]).toMatchObject({ status: 'state' });
       expect(wrong.issues).toEqual([{ code: 'VIEW_STATUS_NOT_ENUM', params: { id: 'coverage', field: 'title' } }]);
-      // 持有方的类型没有枚举字段时 status 是空串，格子不上色。
+      // 持有方的类型没有生命周期字段也没写 status 时是空串并报配置问题，格子不上色，不回落到别的枚举。
       const bare: TypeDef = { ...holder, fields: [holder.fields[6]!] };
       const none = parseViews([{ ...matrix, columns: 'task', link: 'task.requirement' }], target, withMatrix, 'en', [
         bare,
         target,
       ]);
-      expect(none.issues).toEqual([]);
+      expect(none.issues).toEqual([{ code: 'VIEW_STATUS_REQUIRED', params: { id: 'coverage' } }]);
       expect(none.views[0]).toMatchObject({ status: '' });
     });
 

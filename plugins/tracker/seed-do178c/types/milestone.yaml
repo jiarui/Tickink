@@ -11,9 +11,9 @@ fields:
     focus: true
     # 里程碑多半是在准则或任务里就地新建的，建好之后不打开它：标题和目标日期要在新建的表单里问。
     ask: true
-  # 状态排在最前面：追溯里的分布、看板的分组，看的都是类型里第一个枚举字段。
   # 状态由人改。准则满足了几条是引擎按条件算出来的，写在准则那一组的组头上；两边对不上时组头提醒，不拦。
   state:
+    role: lifecycle
     type: enum
     values: [planned, reached, cancelled]
     default: planned

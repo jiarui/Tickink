@@ -32,9 +32,9 @@ enum class Trace : std::uint8_t { Derive, Depends, Related, Affects };
 std::string_view traceName(Trace trace);
 std::optional<Trace> parseTrace(std::string_view name);
 
-// condition 字段的值说的是哪一种判断。对象是一个类型名（没做完）或一条关系“类型.字段”（其余四种）。
-// 种类是封闭的五个：每种的清单由追溯里的一份算法给，界面上按种类出下拉框，所以不做解析器、不放开写法。
-enum class Judgment : std::uint8_t { Undone, Uncovered, Unset, Overlap, Cycle };
+// condition 字段的值说的是哪一种判断。对象是一个类型名（没做完、没通过）或一条关系“类型.字段”（其余四种）。
+// 种类是封闭的六个：每种的清单由追溯里的一份算法给，界面上按种类出下拉框，所以不做解析器、不放开写法。
+enum class Judgment : std::uint8_t { Undone, Unpassed, Uncovered, Unset, Overlap, Cycle };
 
 std::string_view judgmentName(Judgment kind);
 std::optional<Judgment> parseJudgment(std::string_view name);
@@ -49,6 +49,13 @@ struct JudgmentTarget {
 // 按第一个空格把一段文字切成种类和对象。形状不对时是空：没有空格、空格在两头、种类不是那五个（大小写敏感）、
 // 对象不是类型名，或者不是“类型.字段”（恰好一个点，两边都是标识符）。只切一刀，不规范化、不替人改写。
 std::optional<JudgmentTarget> parseJudgmentTarget(std::string_view text);
+
+// 枚举字段在追溯里的角色。生命周期的取值里可以声明哪些算做完、哪些算作废；结论的取值里可以声明哪些算通过。
+// 一个类型至多各有一个，位置不说明任何事。
+enum class Role : std::uint8_t { None, Lifecycle, Verdict };
+
+std::string_view roleName(Role role);
+std::optional<Role> parseRole(std::string_view name);
 
 // 引用字段上的独立性声明：持有方的 by 字段不该和被指向方的 from 字段有一样的值，比如评审人不该是作者。
 // 引擎分不出两个人是不是同一个人，只在追溯里数重合的篇数，提醒人来看。
@@ -80,11 +87,16 @@ struct FieldDef {
     // 阻塞这些判断是显示时由界面算的，所以写错了只是警告，不让类型失效。
     // 写在 ref / refs 上：这条关系是哪一种。不写就是有向的关系。
     std::optional<Trace> trace;
+    // 显式声明的角色。没写就是 None；旧类型的隐式生命周期在加载时补上，同样写在这里。
+    Role role = Role::None;
     // 写在 enum 上：哪些取值算做完。空列表也是声明（没有取值算做完），所以用 optional 区分没写。
+    // 只在生命周期字段上有效。
     std::optional<std::vector<std::string>> done;
     // 写在 enum 上：哪些取值算作废。作废的文档不参与任何判断：不在进展的分母里，不算没做完，
     // 也不替谁补上覆盖。和 done 是同一种形状的声明，检查共用一份；两边列了同一个取值时整份当作没写。
     std::optional<std::vector<std::string>> dropped;
+    // 写在结论字段上：哪些取值算通过。空列表也是声明（没有取值算通过）。
+    std::optional<std::vector<std::string>> passed;
     // 写在 ref / refs 上：持有方的哪个字段和被指向方的哪个字段不该有一样的值。同 trace 和 done，引擎只校验
     // 它的形状、按原样送到接口上；重合的篇数是追溯读的时候现算的。
     std::optional<Independence> independent;
@@ -111,6 +123,9 @@ struct TypeDef {
     // 有错误级问题的类型不能用来校验文档，引用它的集合标成“配置错误”。
     bool valid() const;
     const FieldDef* field(std::string_view name) const;
+    // 显式声明的生命周期字段和结论字段。角色重复或写错时加载阶段已经把它们清掉，这里最多一个。
+    const FieldDef* lifecycleField() const;
+    const FieldDef* verdictField() const;
     std::string labelFor(std::string_view lang) const;
 };
 

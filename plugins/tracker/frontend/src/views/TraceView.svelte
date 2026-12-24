@@ -12,9 +12,9 @@
   import type { ListState } from '../lib/state/listState';
   import { docHref } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
-  import { distributionOf, verdictOf } from '../lib/trace/judgments';
+  import { lifecycleFieldOf, verdictFieldOf, verdictOf } from '../lib/trace/judgments';
   import { markOf, tableHref, verdictText } from '../lib/trace/head';
-  import { definitionsOf, type TraceNode } from '../lib/trace/relations';
+  import type { TraceNode } from '../lib/trace/relations';
   import { createTraceView } from '../lib/trace/view.svelte';
   import { viewRows, type ViewRow } from '../lib/trace/viewRows';
   import Banner from '../components/Banner.svelte';
@@ -144,11 +144,19 @@
     else onSort(key);
   }
 
-  // 行上的状态：列的文档的类型里第一个枚举字段的值。行里带的是取值本身，显示名在这里按类型排。
-  function stateOf(node: TraceRow, group: TraceGroup): string {
-    const dist = distributionOf(definitionsOf(group, types).target);
-    if (dist === undefined || node.state === '') return '';
-    return dist.labels?.[node.state] ?? node.state;
+  // 行上的状态和结论：取值本身由引擎送，显示名按这一行自己的类型和对应角色字段排，不拿组的类型顶替。
+  function typeOf(node: TraceRow): TypeDef | null {
+    return types.find((item) => item.name === node.type) ?? null;
+  }
+  function lifecycleText(node: TraceRow): string {
+    const field = lifecycleFieldOf(typeOf(node));
+    if (field === undefined || node.lifecycle === '') return '';
+    return field.labels?.[node.lifecycle] ?? node.lifecycle;
+  }
+  function verdictValueText(node: TraceRow): string {
+    const field = verdictFieldOf(typeOf(node));
+    if (field === undefined || node.verdict === '') return '';
+    return field.labels?.[node.verdict] ?? node.verdict;
   }
 
   function sideText(side: TraceGroup['side']): string {
@@ -244,7 +252,8 @@
       {:else if row.kind === 'group'}
         <TraceGroupHead group={row.group} node={row.node} {types} {collections} />
       {:else if row.kind === 'doc'}
-        {@const state = stateOf(row.node, row.group)}
+        {@const state = lifecycleText(row.node)}
+        {@const outcome = verdictValueText(row.node)}
         {@const verdict = verdictOf(row.node)}
         <span class="tree-toggle">
           {#if row.expandable}
@@ -266,6 +275,7 @@
           {rowTitle}
         </a>
         {#if state !== ''}<span class="badge enum">{state}</span>{/if}
+        {#if outcome !== ''}<span class="badge enum">{outcome}</span>{/if}
         {#if verdict !== undefined}
           <!-- 这一篇自己的条件求值：满足、不满足、未判。它是这一行的性质，不管展开它的那一篇作废没作废。 -->
           <span class="badge {verdict === 'met' ? 'enum ' : verdict === 'unmet' ? 'warn ' : ''}trace-{verdict}">

@@ -11,14 +11,26 @@ fields:
     # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
     placeholder: { zh-CN: 无标题, en: Untitled }
     focus: true
-  # 结论排在最前面：追溯里的分布和进展、看板的分组，看的都是类型里第一个枚举字段。
+  # 这条记录还有没有效：被取代或撤回的评审留档，但不再参与任何判断。
+  state:
+    type: enum
+    role: lifecycle
+    values: [active, superseded, withdrawn]
+    default: active
+    dropped: [superseded, withdrawn]
+    labels:
+      active: { zh-CN: 有效, en: Active }
+      superseded: { zh-CN: 已被取代, en: Superseded }
+      withdrawn: { zh-CN: 已撤回, en: Withdrawn }
+    label: { zh-CN: 状态, en: Status }
+  # 结论是这次评审的判定，和记录本身的生命周期是两回事：不通过是做完之后的结论，不是还没做完。
   # 必填、没有默认值：通过还是不通过只能由评审人写。
   result:
     type: enum
+    role: verdict
     values: [pass, fail]
     required: true
-    # 追溯里的进展只认它：通过的才算做完。
-    done: [pass]
+    passed: [pass]
     labels:
       pass: { zh-CN: 通过, en: Pass }
       fail: { zh-CN: 不通过, en: Fail }

@@ -74,11 +74,11 @@ function declares(collection: Collection, kind: string): boolean {
   );
 }
 
-// groupBy 取第一个 enum 字段，order 列出它的全部取值。标识符按原样写，不需要 YAML 转义。
+// groupBy 取显式声明的生命周期字段，order 列出它的全部取值。没有生命周期字段就不给片段。
 // 不写 show 和 sort：不同字段该显示什么差别太大，留空最不容易写错。
 export function boardSnippet(type: TypeDef | null): string | null {
   if (type === null) return null;
-  const field = type.fields.find((item) => item.type === 'enum');
+  const field = type.fields.find((item) => item.role === 'lifecycle');
   if (field === undefined || !field.values || field.values.length === 0) return null;
   return [
     '  - view: kanban',
@@ -89,10 +89,10 @@ export function boardSnippet(type: TypeDef | null): string | null {
   ].join('\n');
 }
 
-// 追溯视图的配置只有 show 和 sort：展开哪些关系由类型决定，不用写。show 取第一个枚举字段，没有就不写。
+// 追溯视图的配置只有 show 和 sort：展开哪些关系由类型决定，不用写。show 取生命周期字段，没有就不写。
 export function traceSnippet(type: TypeDef | null): string | null {
   if (type === null) return null;
-  const state = type.fields.find((item) => item.type === 'enum');
+  const state = type.fields.find((item) => item.role === 'lifecycle');
   return [
     '  - view: trace',
     '    id: trace',

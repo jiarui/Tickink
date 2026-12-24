@@ -20,7 +20,9 @@ const rowOf = (id: string): TraceRow => ({
   type: 'task',
   collection: 'tasks',
   folder: '',
-  state: '',
+  lifecycle: '',
+  verdict: '',
+  dropped: false,
   hasErrors: false,
   expandable: true,
 });

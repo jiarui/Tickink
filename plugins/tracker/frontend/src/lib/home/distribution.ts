@@ -1,8 +1,8 @@
-// 首页每张集合卡片上的分布：类型里第一个枚举字段的各个取值各几篇，作废的另成一个数。纯逻辑，不认识 Svelte
+// 首页每张集合卡片上的分布：类型显式声明的生命周期字段的各个取值各几篇，作废的另成一个数。纯逻辑，不认识 Svelte
 // 和消息表：卡片上的文字由卡片排（显示名加篇数，“作废 N”用 doc.trace.dropped），这里只给名字、数和地址。
 import type { Collection, Facets, FieldDef, TypeDef } from '../api/types';
 import type { ConditionState, ListState } from '../state/listState';
-import { countOf, distributionOf } from '../trace/judgments';
+import { countOf, lifecycleFieldOf } from '../trace/judgments';
 import { tableViewHref } from '../trace/head';
 
 // 卡片上的一枚：一个取值，或者合成一个数的“作废”。href 有就是进表格的链接，没有（那个集合没有表格视图）就只画徽章。
@@ -16,10 +16,10 @@ export interface CardHit {
 }
 
 export interface CardDistribution {
-  // 分布看的是哪个字段：类型里第一个枚举字段。
+  // 分布看的是哪个字段：类型显式声明的生命周期字段。
   field: string;
   values: CardHit[];
-  // 作废的篇数合成一枚：第一个枚举字段写了 dropped、并且真有作废的时才有，否则是 null。
+  // 作废的篇数合成一枚：生命周期字段写了 dropped、并且真有作废的时才有，否则是 null。
   dropped: CardHit | null;
 }
 
@@ -28,7 +28,7 @@ export function homeListState(collection: string, conditions: ConditionState[] =
   return { collection, q: '', tags: [], conditions, folder: undefined, sort: [], page: 1 };
 }
 
-// 第一个枚举字段的分布。类型没有枚举字段、聚合还没到，或者聚合里对不上这个字段（类型刚改过）时是 null：
+// 生命周期字段的分布。类型没有生命周期字段、聚合还没到，或者聚合里对不上这个字段（类型刚改过）时是 null：
 // 不猜，卡片上就没有分布。
 export function cardDistribution(
   collection: Pick<Collection, 'name' | 'views'>,
@@ -37,7 +37,7 @@ export function cardDistribution(
   types: TypeDef[],
   lang: string,
 ): CardDistribution | null {
-  const field: FieldDef | undefined = distributionOf(type);
+  const field: FieldDef | undefined = lifecycleFieldOf(type);
   if (field === undefined || facets === null || facets === undefined) return null;
   const facet = facets.fields.find((item) => item.field === field.name);
   if (facet === undefined) return null;

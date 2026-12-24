@@ -49,9 +49,25 @@ std::optional<Trace> parseTrace(std::string_view name) {
     return std::nullopt;
 }
 
+std::string_view roleName(Role role) {
+    switch (role) {
+        case Role::None: return "";
+        case Role::Lifecycle: return "lifecycle";
+        case Role::Verdict: return "verdict";
+    }
+    return "";
+}
+
+std::optional<Role> parseRole(std::string_view name) {
+    if (name == "lifecycle") return Role::Lifecycle;
+    if (name == "verdict") return Role::Verdict;
+    return std::nullopt;
+}
+
 std::string_view judgmentName(Judgment kind) {
     switch (kind) {
         case Judgment::Undone: return "undone";
+        case Judgment::Unpassed: return "unpassed";
         case Judgment::Uncovered: return "uncovered";
         case Judgment::Unset: return "unset";
         case Judgment::Overlap: return "overlap";
@@ -61,8 +77,8 @@ std::string_view judgmentName(Judgment kind) {
 }
 
 std::optional<Judgment> parseJudgment(std::string_view name) {
-    static const Judgment kinds[] = {Judgment::Undone, Judgment::Uncovered, Judgment::Unset, Judgment::Overlap,
-                                     Judgment::Cycle};
+    static const Judgment kinds[] = {Judgment::Undone, Judgment::Unpassed, Judgment::Uncovered,
+                                     Judgment::Unset,  Judgment::Overlap, Judgment::Cycle};
     for (const Judgment kind : kinds) {
         if (judgmentName(kind) == name) return kind;
     }
@@ -79,7 +95,7 @@ std::optional<JudgmentTarget> parseJudgmentTarget(std::string_view text) {
 
     JudgmentTarget target;
     target.kind = *kind;
-    if (*kind == Judgment::Undone) {
+    if (*kind == Judgment::Undone || *kind == Judgment::Unpassed) {
         if (!isIdentifier(object)) return std::nullopt;
         target.type = std::string(object);
         return target;
@@ -129,6 +145,20 @@ bool TypeDef::valid() const {
 const FieldDef* TypeDef::field(std::string_view fieldName) const {
     for (const FieldDef& def : fields) {
         if (def.name == fieldName) return &def;
+    }
+    return nullptr;
+}
+
+const FieldDef* TypeDef::lifecycleField() const {
+    for (const FieldDef& def : fields) {
+        if (def.role == Role::Lifecycle) return &def;
+    }
+    return nullptr;
+}
+
+const FieldDef* TypeDef::verdictField() const {
+    for (const FieldDef& def : fields) {
+        if (def.role == Role::Verdict) return &def;
     }
     return nullptr;
 }

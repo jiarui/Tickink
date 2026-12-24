@@ -13,6 +13,7 @@ fields:
     # 不写占位值：表单问了的必填字段空着建不出来，建出来的项目都有自己的名字，不是一篇“无标题”。
     ask: true
   state:
+    role: lifecycle
     type: enum
     values: [planned, active, paused, completed]
     default: planned
@@ -35,7 +36,6 @@ fields:
     type: date
     label: { zh-CN: 目标日期, en: Target date }
   # 健康度是人的判断，不按逾期或任务的状态自动改：没有默认值，没判断过就不设置。
-  # 它排在 state 后面：“追溯”面板各组的分布、看板的分组，看的都是类型里第一个枚举字段，那是状态。
   health:
     type: enum
     values: [on_track, at_risk, off_track]

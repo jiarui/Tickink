@@ -542,6 +542,7 @@ TEST_CASE("'dropped' lists the enum values that are withdrawn, and bad ones only
         "fields:\n"                    // 1
         "  f:\n"                       // 2
         "    type: enum\n"             // 3
+        "    role: lifecycle\n"        // 4
         "    values: [a, b]\n"         // 4
         "    done: [b]\n"              // 5
         "    dropped: [a, b]\n",       // 6
@@ -550,7 +551,7 @@ TEST_CASE("'dropped' lists the enum values that are withdrawn, and bad ones only
     REQUIRE(clash.issues.size() == 1);
     CHECK(clash.issues[0].code == issue_code::kTypeEnumDroppedInvalid);
     CHECK(clash.issues[0].severity == Issue::Severity::Warning);
-    CHECK(clash.issues[0].line == 6);
+    CHECK(clash.issues[0].line == 7);
     REQUIRE(clash.issues[0].params.size() == 2);
     CHECK(clash.issues[0].params[0] == Issue::Param("field", "f"));
     CHECK(clash.issues[0].params[1] == Issue::Param("value", "b"));
@@ -1048,4 +1049,124 @@ TEST_CASE("the revision hash is stable and prints as sixteen hex digits") {
     CHECK(revToString(0) == "0000000000000000");
     CHECK(revToString(0x0123456789ABCDEFULL) == "0123456789abcdef");
     CHECK(revToString(a).size() == 16);
+}
+
+TEST_CASE("roles are declared explicitly, never by field order, and bad roles fail closed") {
+    const TypeDef ordered = loadType(
+        "x",
+        "fields:\n"
+        "  priority: { type: enum, values: [low, high] }\n"
+        "  state: { type: enum, role: lifecycle, values: [open, closed, voided], done: [closed], dropped: [voided] }\n"
+        "  result: { type: enum, role: verdict, values: [pass, fail], passed: [pass] }\n",
+        "types/x.yaml");
+    REQUIRE(ordered.valid());
+    CHECK(ordered.issues.empty());
+    REQUIRE(ordered.lifecycleField() != nullptr);
+    CHECK(ordered.lifecycleField()->name == "state");
+    CHECK(ordered.lifecycleField()->done == std::vector<std::string>{"closed"});
+    CHECK(ordered.lifecycleField()->dropped == std::vector<std::string>{"voided"});
+    REQUIRE(ordered.verdictField() != nullptr);
+    CHECK(ordered.verdictField()->name == "result");
+    CHECK(ordered.verdictField()->passed == std::vector<std::string>{"pass"});
+
+    // 重复角色整份判空，不取第一个；类型仍然有效，集合不因此只读。
+    const TypeDef duplicate = loadType(
+        "x",
+        "fields:\n"
+        "  a: { type: enum, role: lifecycle, values: [one], done: [one] }\n"
+        "  b: { type: enum, role: lifecycle, values: [two], done: [two] }\n",
+        "types/x.yaml");
+    CHECK(duplicate.valid());
+    CHECK(duplicate.lifecycleField() == nullptr);
+    CHECK_FALSE(duplicate.fields[0].role == Role::Lifecycle);
+    CHECK_FALSE(duplicate.fields[1].role == Role::Lifecycle);
+    CHECK_FALSE(duplicate.fields[0].done.has_value());
+    CHECK_FALSE(duplicate.fields[1].done.has_value());
+    std::size_t roleWarnings = 0;
+    for (const Issue& issue : duplicate.issues) {
+        if (issue.code == issue_code::kTypeFieldRoleInvalid) ++roleWarnings;
+    }
+    CHECK(roleWarnings == 2);
+
+    // role 不认识，或者写在非枚举字段上：警告并当作没写。
+    const TypeDef unknown = field("{ type: enum, role: kind, values: [a] }");
+    CHECK(unknown.valid());
+    REQUIRE(unknown.issues.size() == 1);
+    CHECK(unknown.issues[0].code == issue_code::kTypeFieldRoleInvalid);
+    CHECK(unknown.fields[0].role == Role::None);
+    const TypeDef notEnum = field("{ type: string, role: lifecycle }");
+    CHECK(notEnum.valid());
+    REQUIRE(notEnum.issues.size() == 1);
+    CHECK(notEnum.issues[0].code == issue_code::kTypeFieldRoleInvalid);
+
+    // done/dropped 只属于 lifecycle，passed 只属于 verdict；写错的位置警告并清掉。
+    const TypeDef misplaced = loadType(
+        "x",
+        "fields:\n"
+        "  state: { type: enum, role: lifecycle, values: [open, closed], done: [closed], passed: [closed] }\n"
+        "  result: { type: enum, role: verdict, values: [pass, fail], passed: [pass], done: [pass] }\n",
+        "types/x.yaml");
+    CHECK(misplaced.valid());
+    CHECK(misplaced.lifecycleField()->done == std::vector<std::string>{"closed"});
+    CHECK_FALSE(misplaced.lifecycleField()->passed.has_value());
+    CHECK(misplaced.verdictField()->passed == std::vector<std::string>{"pass"});
+    CHECK_FALSE(misplaced.verdictField()->done.has_value());
+    std::size_t passedWarnings = 0;
+    std::size_t doneWarnings = 0;
+    for (const Issue& issue : misplaced.issues) {
+        if (issue.code == issue_code::kTypeEnumPassedInvalid) ++passedWarnings;
+        if (issue.code == issue_code::kTypeEnumDoneInvalid) ++doneWarnings;
+    }
+    CHECK(passedWarnings == 1);
+    CHECK(doneWarnings == 1);
+
+    // passed 的取值必须在取值表里；空列表是声明。
+    const TypeDef badPassed = field("{ type: enum, role: verdict, values: [pass, fail], passed: [nope] }");
+    REQUIRE(badPassed.issues.size() == 1);
+    CHECK(badPassed.issues[0].code == issue_code::kTypeEnumPassedInvalid);
+    CHECK_FALSE(badPassed.fields[0].passed.has_value());
+    const TypeDef emptyPassed = field("{ type: enum, role: verdict, values: [pass, fail], passed: [] }");
+    CHECK(emptyPassed.issues.empty());
+    CHECK(emptyPassed.fields[0].passed == std::vector<std::string>{});
+}
+
+TEST_CASE("a type without a role falls back to the unique enum declaring done or dropped") {
+    const TypeDef legacy = field("{ type: enum, values: [a, b], done: [b], dropped: [] }");
+    CHECK(legacy.valid());
+    REQUIRE(legacy.lifecycleField() != nullptr);
+    CHECK(legacy.lifecycleField()->name == "f");
+    CHECK(legacy.lifecycleField()->done == std::vector<std::string>{"b"});
+    bool implicit = false;
+    for (const Issue& issue : legacy.issues) {
+        if (issue.code == issue_code::kTypeFieldRoleImplicit) implicit = true;
+    }
+    CHECK(implicit);
+
+    // 两个字段分别带 done/dropped：判歧义，不给角色，也不留半份声明。
+    const TypeDef ambiguous = loadType(
+        "x",
+        "fields:\n"
+        "  one: { type: enum, values: [a, b], done: [a] }\n"
+        "  two: { type: enum, values: [c, d], dropped: [c] }\n",
+        "types/x.yaml");
+    CHECK(ambiguous.valid());
+    CHECK(ambiguous.lifecycleField() == nullptr);
+    CHECK_FALSE(ambiguous.fields[0].done.has_value());
+    CHECK_FALSE(ambiguous.fields[1].dropped.has_value());
+    std::size_t ambiguousWarnings = 0;
+    for (const Issue& issue : ambiguous.issues) {
+        if (issue.code == issue_code::kTypeFieldRoleInvalid) ++ambiguousWarnings;
+    }
+    CHECK(ambiguousWarnings == 2);
+
+    // 有显式角色时，旧位置上的 done/dropped 一律不生效。
+    const TypeDef explicitOnly = loadType(
+        "x",
+        "fields:\n"
+        "  state: { type: enum, role: lifecycle, values: [open, closed], done: [closed] }\n"
+        "  legacy: { type: enum, values: [a, b], done: [b] }\n",
+        "types/x.yaml");
+    CHECK(explicitOnly.lifecycleField()->name == "state");
+    CHECK_FALSE(explicitOnly.fields[1].done.has_value());
+    CHECK(explicitOnly.fields[1].role == Role::None);
 }

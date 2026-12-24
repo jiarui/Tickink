@@ -3,10 +3,11 @@ import type { Facets, FieldDef, TypeDef } from '../api/types';
 import { buildQuery, buildSearch } from '../state/listState';
 import { cardDistribution, homeListState } from './distribution';
 
-// 照种子里带状态的文档的样子：状态排在最前面，到达算做完，取消算作废。
+// 照种子里带状态的文档的样子：生命周期是显式声明的角色，到达算做完，取消算作废。
 const state: FieldDef = {
   name: 'state',
   type: 'enum',
+  role: 'lifecycle',
   required: false,
   label: '状态',
   values: ['planned', 'reached', 'cancelled'],

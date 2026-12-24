@@ -11,14 +11,14 @@ import { childFolderOf, type Numbering } from '../tree/tree';
 export type LibraryShape = Pick<Collection, 'name' | 'type'> & Numbering;
 
 // 面板上的一个节点：正在打开的那一篇，或者展开出来的紧凑的行。操作只认这几样。
-// state 是这一篇在第一个枚举字段上的值：作废的判断看它，这一篇作废了组头上就不再给它下判断。
-// 引擎送的行里有它（TraceRow.state）；根行由调用方从整篇的字段算。
+// lifecycle 是这一篇在显式生命周期字段上的值：作废的判断看它，这一篇作废了组头上就不再给它下判断。
+// 引擎送的行里有它（TraceRow.lifecycle）；根行由调用方从整篇的字段算。
 export interface TraceNode {
   id: string;
   type: string;
   collection: string;
   folder: string;
-  state?: string;
+  lifecycle?: string;
 }
 
 // 一组里关系和目标的定义，从类型里按名字找出来。类型读不到的那几项是 null。

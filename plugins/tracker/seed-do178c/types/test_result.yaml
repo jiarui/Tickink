@@ -1,5 +1,5 @@
 # 测试结果的种子文件（DO-178C 那一套）：一份规程的一次执行。tickink init 会把它拷进知识库，已有文件不覆盖。
-# 重测就是再记一篇：同一条规程的新结果指向同一个规程，指向新的加载件。
+# 重测就是再记一篇：同一条规程的新结果指向同一个规程，指向新的加载件；旧的失败结果标成已被取代。
 label: { zh-CN: 测试结果, en: Test result }
 sections: [执行记录, 实际结果, 偏差说明]
 fields:
@@ -10,14 +10,26 @@ fields:
     # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
     placeholder: { zh-CN: 无标题, en: Untitled }
     focus: true
-  # 判定排在最前面：追溯里的分布和进展、看板的分组，看的都是类型里第一个枚举字段。
+  # 这条记录还有没有效：被重测取代或撤回的结果留档，但不再参与任何判断。
+  state:
+    type: enum
+    role: lifecycle
+    values: [active, superseded, withdrawn]
+    default: active
+    dropped: [superseded, withdrawn]
+    labels:
+      active: { zh-CN: 有效, en: Active }
+      superseded: { zh-CN: 已被取代, en: Superseded }
+      withdrawn: { zh-CN: 已撤回, en: Withdrawn }
+    label: { zh-CN: 状态, en: Status }
+  # 判定是这次执行的结论，不是进度：不通过是做完之后的结论，要开问题报告或重测；重测时把旧结果标成已被取代。
   # 必填、没有默认值：通过还是不通过只能由执行的人写，不替他选一个。
   verdict:
     type: enum
+    role: verdict
     values: [pass, fail]
     required: true
-    # 追溯里的进展只认它：通过的才算做完。不通过的要开问题报告，在问题报告里跟到关闭。
-    done: [pass]
+    passed: [pass]
     labels:
       pass: { zh-CN: 通过, en: Pass }
       fail: { zh-CN: 不通过, en: Fail }
