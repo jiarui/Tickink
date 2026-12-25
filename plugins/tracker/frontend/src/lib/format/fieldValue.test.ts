@@ -80,6 +80,10 @@ describe('a condition', () => {
         trace: zhCN.doc.trace,
       }),
     ).toBe('未覆盖 Task · Depends');
+    // 限定了范围的接一句按哪个字段限定：锚点的名字取自写这个字段的类型（这里的类型自己就有 milestone 字段）。
+    expect(fieldText(withCondition('undone task in milestone'), 'condition', type, 'en', undefined, context)).toBe(
+      'Not done Task (limited by Milestone)',
+    );
     // 读不到候选退回原名；切不开的照原值显示。
     expect(fieldText(withCondition('undone nosuchtype'), 'condition', type, 'en', undefined, context)).toBe(
       'Not done nosuchtype',

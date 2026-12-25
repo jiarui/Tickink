@@ -41,7 +41,10 @@ export function fieldText(
   if (Array.isArray(value)) return value.join(', ');
   if (field?.type === 'enum') return field.labels?.[value] ?? value;
   if (field?.type === 'judgment') {
-    return context === undefined ? value : judgmentLabel(value, context.options ?? judgmentOptionList(), context.trace);
+    // 限定了范围的判断要写出按哪个字段限定：锚点的名字在写这个字段的类型上。
+    return context === undefined
+      ? value
+      : judgmentLabel(value, context.options ?? judgmentOptionList(), context.trace, type);
   }
   if (field?.type === 'ref') return resolve?.(value) ?? value;
   if (field?.type === 'date') return formatDate(value, lang);

@@ -11,6 +11,7 @@ export interface Issue {
 
 // strings 是字符串列表（比如负责人）：和 refs 之于 ref 的关系一样，用标签输入框编辑。
 // judgment 是一条判断：值是“<判断> <对象>”，这一篇满足与否看那份清单空不空，由引擎求值，结果挂在追溯的组和行上。
+// 对象后面可以再跟一段“in <锚点>”，清单只看归属字段和这一篇的锚点字段同值的文档。
 export type FieldType = 'string' | 'strings' | 'number' | 'boolean' | 'date' | 'datetime' | 'enum' | 'ref' | 'refs' | 'judgment';
 
 // 判断的种类，封闭七个，与引擎一致。
@@ -202,10 +203,12 @@ export interface TraceRow {
 }
 
 // /api/judgments 的一项：引擎按当前库和界面语言算出的合法对象候选。
+// 按持有方类型取（带 holder）、并且这个对象配它能限定范围时，另有 scopes：合法的锚点字段，按字段的顺序。
 export interface JudgmentOption {
   kind: JudgmentKind;
   value: string;
   label: string;
+  scopes?: { value: string; label: string }[];
 }
 
 // 依赖成环：members 是环上的文档，沿依赖顺序、从入口那一篇起、各一次；path 是从入口出发回到入口的那条走法，

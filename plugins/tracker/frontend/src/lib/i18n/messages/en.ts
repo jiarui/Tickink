@@ -175,6 +175,11 @@ export const en: Messages = {
         },
         object: 'What it is judged on',
         hint: 'The condition is met when that list is empty; it is unjudged while there is no such document yet.',
+        scope: 'Scope',
+        scopeAll: 'Whole library',
+        scopeHint:
+          'Only documents whose field of the same name has the same value as this document are judged; it is unjudged while this document has no such value or the scope is empty.',
+        scoped: (object: string, anchor: string) => `${object} (limited by ${anchor})`,
       },
     },
     confirmDelete: 'Delete',
@@ -506,6 +511,10 @@ export const en: Messages = {
           return `${head}this dependency cannot lead back to its own type, so no cycle can be judged. ${tail}`;
         case 'independent':
           return `${head}overlap can only be judged on a relation with independent. ${tail}`;
+        case 'scopeAnchor':
+          return `${head}the anchor ${p.scope ?? ''} is not a reference or enum field of this document's type, so the scope cannot be limited. ${tail}`;
+        case 'scopeField':
+          return `${head}a judged type has no field named ${p.scope ?? ''} that matches the anchor, so the scope cannot be limited. ${tail}`;
         default:
           return `${head}its object does not fit. ${tail}`;
       }

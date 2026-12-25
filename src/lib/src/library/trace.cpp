@@ -676,7 +676,8 @@ struct JudgmentContext {
 struct JudgmentRule {
     JudgmentShape shape = JudgmentShape::Relation;
     std::optional<JudgmentProblem> (*check)(const LibrarySkeleton&, const JudgmentTarget&);
-    std::optional<std::vector<std::size_t>> (*candidates)(const LibraryState&, JudgmentContext&, const JudgmentTarget&);
+    // 候选的文档来自哪些类型，只看骨架：运行时候选名册从这里扫，作用域查归属字段也看它，两处不会各说各的。
+    std::vector<std::string> (*types)(const LibrarySkeleton&, const JudgmentTarget&);
     bool (*violates)(const LibraryState&, JudgmentContext&, const JudgmentTarget&, std::size_t);
 };
 
@@ -762,16 +763,15 @@ std::vector<std::size_t> activeDocsOf(const LibraryState& state, const std::vect
     return out;
 }
 
-std::optional<std::vector<std::size_t>> candidatesOfType(const LibraryState& state, JudgmentContext&,
-                                                         const JudgmentTarget& target) {
-    return activeDocsOf(state, {target.type});
+// 没做完、没通过、无来源、重合和依赖成环看一个类型的文档：判断的对象写的就是它。
+std::vector<std::string> typeOfTarget(const LibrarySkeleton&, const JudgmentTarget& target) {
+    return {target.type};
 }
 
-std::optional<std::vector<std::size_t>> candidatesOfTargets(const LibraryState& state, JudgmentContext&,
-                                                            const JudgmentTarget& target) {
-    const TypeDef& holder = *state.skeleton->type(target.type);
-    const FieldDef& field = *holder.field(target.field);
-    return activeDocsOf(state, targetsOf(field, holder));
+// 未覆盖和未被指向看被指向的各个类型：写了有效的 of 是它们，指向好几个时是并集。
+std::vector<std::string> typesOfPointed(const LibrarySkeleton& skeleton, const JudgmentTarget& target) {
+    const TypeDef& holder = *skeleton.type(target.type);
+    return targetsOf(*holder.field(target.field), holder);
 }
 
 const Pointings& contextPointings(const LibraryState& state, JudgmentContext& context, const JudgmentTarget& target) {
@@ -870,26 +870,84 @@ bool violatesCycle(const LibraryState& state, JudgmentContext& context, const Ju
 
 const JudgmentRule& ruleOf(Judgment kind) {
     static const std::map<Judgment, JudgmentRule> rules = {
-        {Judgment::Undone, {JudgmentShape::Type, checkUndone, candidatesOfType, violatesUndone}},
-        {Judgment::Unpassed, {JudgmentShape::Type, checkUnpassed, candidatesOfType, violatesUnpassed}},
-        {Judgment::Uncovered, {JudgmentShape::Relation, checkUncovered, candidatesOfTargets, violatesUncovered}},
-        {Judgment::Unreferenced, {JudgmentShape::Relation, checkUnreferenced, candidatesOfTargets, violatesUnreferenced}},
-        {Judgment::Unset, {JudgmentShape::Relation, checkUnset, candidatesOfType, violatesUnset}},
-        {Judgment::Overlap, {JudgmentShape::Relation, checkOverlap, candidatesOfType, violatesOverlap}},
-        {Judgment::Cycle, {JudgmentShape::Relation, checkCycle, candidatesOfType, violatesCycle}},
+        {Judgment::Undone, {JudgmentShape::Type, checkUndone, typeOfTarget, violatesUndone}},
+        {Judgment::Unpassed, {JudgmentShape::Type, checkUnpassed, typeOfTarget, violatesUnpassed}},
+        {Judgment::Uncovered,
+         {JudgmentShape::Relation, checkUncovered, typesOfPointed, violatesUncovered}},
+        {Judgment::Unreferenced,
+         {JudgmentShape::Relation, checkUnreferenced, typesOfPointed, violatesUnreferenced}},
+        {Judgment::Unset, {JudgmentShape::Relation, checkUnset, typeOfTarget, violatesUnset}},
+        {Judgment::Overlap, {JudgmentShape::Relation, checkOverlap, typeOfTarget, violatesOverlap}},
+        {Judgment::Cycle, {JudgmentShape::Relation, checkCycle, typeOfTarget, violatesCycle}},
     };
     return rules.at(kind);
 }
 
+// 作用域在类型这一层的前置。锚点字段在持有方的类型上，只能是单个引用或枚举；候选的每个类型上都要有一个同名的归属字段，
+// 引用对引用或引用列表、枚举对枚举，而且两头要连得上：引用的两头指向得上同一个类型，枚举的两头有相同的取值，
+// 不然范围永远是空的。哪一条不对都是对不上：求值判不了，不退回全库。
+std::optional<JudgmentProblem> scopeProblem(const LibrarySkeleton& skeleton, const TypeDef& holder,
+                                            const JudgmentTarget& target) {
+    const FieldDef* anchor = holder.field(target.scope);
+    if (anchor == nullptr || (anchor->type != FieldType::Ref && anchor->type != FieldType::Enum)) {
+        return JudgmentProblem::ScopeAnchor;
+    }
+    const bool reference = anchor->type == FieldType::Ref;
+    const std::vector<std::string> mine = reference ? targetsOf(*anchor, holder) : std::vector<std::string>();
+    for (const std::string& name : ruleOf(target.kind).types(skeleton, target)) {
+        const TypeDef* type = skeleton.type(name);
+        const FieldDef* field = type != nullptr ? type->field(target.scope) : nullptr;
+        // 归属可以是引用列表：一个任务同时属于好几个里程碑。枚举的锚点只配枚举。
+        if (field == nullptr || (reference ? !isRef(*field) : field->type != FieldType::Enum)) {
+            return JudgmentProblem::ScopeField;
+        }
+        if (!reference) {
+            const bool shared = std::find_first_of(field->values.begin(), field->values.end(), anchor->values.begin(),
+                                                    anchor->values.end()) != field->values.end();
+            if (!shared) return JudgmentProblem::ScopeField;
+            continue;
+        }
+        const std::vector<std::string> theirs = targetsOf(*field, *type);
+        if (std::find_first_of(theirs.begin(), theirs.end(), mine.begin(), mine.end()) == theirs.end()) {
+            return JudgmentProblem::ScopeField;
+        }
+    }
+    return std::nullopt;
+}
+
 }  // namespace
 
-// 见 library/trace.hpp 的声明。前置检查只有一份，文档警告、求值、下拉候选都从它走。
-std::optional<JudgmentProblem> conditionProblem(const LibrarySkeleton& skeleton, const JudgmentTarget& target) {
-    return ruleOf(target.kind).check(skeleton, target);
+// 见 library/trace.hpp 的声明。前置分两处：判断自己的那一份，和写了作用域时作用域的那一份。
+// 文档警告、求值、下拉候选都从它走。
+std::optional<JudgmentProblem> conditionProblem(const LibrarySkeleton& skeleton, const std::string& holder,
+                                                const JudgmentTarget& target) {
+    if (const std::optional<JudgmentProblem> problem = ruleOf(target.kind).check(skeleton, target)) return problem;
+    if (target.scope.empty()) return std::nullopt;
+    // 写着作用域却认不出持有方的类型，和锚点字段不存在是同一种对不上。
+    const TypeDef* type = skeleton.type(holder);
+    if (type == nullptr) return JudgmentProblem::ScopeAnchor;
+    return scopeProblem(skeleton, *type, target);
 }
 
 // 见 library/trace.hpp 的声明。按声明表逐个问“这个对象能不能判”，前端不再自己推一遍规则。
-std::vector<JudgmentOption> judgmentOptions(const LibrarySkeleton& skeleton, std::string_view lang) {
+std::vector<JudgmentOption> judgmentOptions(const LibrarySkeleton& skeleton, std::string_view lang,
+                                            const std::optional<std::string>& holder) {
+    // 作用域的锚点只能在持有方的引用和枚举字段里挑，所以要知道持有方的类型，才谈得上每个对象能配哪些锚点。
+    const TypeDef* owner = holder ? skeleton.type(*holder) : nullptr;
+    if (holder && owner == nullptr) {
+        throwError(errors::kTypeNotFound, "type does not exist: " + *holder, {{"type", *holder}});
+    }
+    const auto scopesOf = [&](Judgment kind, const TypeDef& type, const FieldDef* field) {
+        std::vector<JudgmentOption::Scope> out;
+        if (owner == nullptr) return out;
+        for (const FieldDef& anchor : owner->fields) {
+            if (anchor.type != FieldType::Ref && anchor.type != FieldType::Enum) continue;
+            const JudgmentTarget scoped{kind, type.name, field != nullptr ? field->name : std::string(), anchor.name};
+            if (scopeProblem(skeleton, *owner, scoped)) continue;
+            out.push_back({anchor.name, anchor.labelFor(lang)});
+        }
+        return out;
+    };
     static const Judgment kinds[] = {Judgment::Undone,    Judgment::Unpassed, Judgment::Uncovered, Judgment::Unset,
                                      Judgment::Unreferenced, Judgment::Overlap, Judgment::Cycle};
     std::vector<JudgmentOption> out;
@@ -897,17 +955,18 @@ std::vector<JudgmentOption> judgmentOptions(const LibrarySkeleton& skeleton, std
         const JudgmentRule& rule = ruleOf(kind);
         if (rule.shape == JudgmentShape::Type) {
             for (const auto& [name, type] : skeleton.types) {
-                if (rule.check(skeleton, JudgmentTarget{kind, name, {}})) continue;
-                out.push_back(JudgmentOption{kind, name, type.labelFor(lang)});
+                if (rule.check(skeleton, JudgmentTarget{kind, name, {}, {}})) continue;
+                out.push_back(JudgmentOption{kind, name, type.labelFor(lang), scopesOf(kind, type, nullptr)});
             }
             continue;
         }
         for (const auto& [name, type] : skeleton.types) {
             for (const FieldDef& field : type.fields) {
                 if (!isRef(field)) continue;
-                if (rule.check(skeleton, JudgmentTarget{kind, name, field.name})) continue;
+                if (rule.check(skeleton, JudgmentTarget{kind, name, field.name, {}})) continue;
                 out.push_back(JudgmentOption{kind, name + "." + field.name,
-                                             type.labelFor(lang) + " · " + field.labelFor(lang)});
+                                             type.labelFor(lang) + " · " + field.labelFor(lang),
+                                             scopesOf(kind, type, &field)});
             }
         }
     }
@@ -932,13 +991,54 @@ const FieldDef* judgmentFieldOf(const TypeDef* type) {
 
 constexpr std::size_t kSampleLimit = 5;
 
-// 一次调用里的判断求值：候选名册和违规清单同域，底层算法的每一项前提都由声明表的 check 和 candidates 守住，
+// 作用域的锚点在持有方这一篇上的取值：引用是它解析到的文档在快照里的下标，枚举是取值本身。两者只设其一。
+struct Anchor {
+    std::optional<std::size_t> doc;
+    std::string value;
+};
+
+// 锚点要解析得出来才算有作用域。没有值、引用写的不是一个编号、解析不到有效的文档，都是判不了：
+// 解析不到的原因这一篇自己另有引用的警告，这里不重复报，只是不说成满足。
+bool anchorOf(const LibraryState& state, const DocumentData& holder, const TypeDef& holderType,
+              const JudgmentTarget& target, Anchor& out) {
+    const FieldDef* field = holderType.field(target.scope);
+    if (field == nullptr) return false;
+    if (field->type == FieldType::Enum) {
+        const std::optional<std::string> value = scalarFieldOf(holder, target.scope);
+        if (!value) return false;
+        out.value = *value;
+        return true;
+    }
+    const std::vector<std::string> ids = idsOf(holder.find(target.scope));
+    if (ids.size() != 1) return false;
+    const RefResolution resolved = resolveRef(*state.skeleton, ids.front(), targetsOf(*field, holderType));
+    if (resolved.state != RefState::Valid || resolved.doc >= state.docs.size()) return false;
+    out.doc = resolved.doc;
+    return true;
+}
+
+// 候选在不在作用域里：它的归属字段和锚点同值。引用按解析到的文档比，归属是列表时任一项相等就算；枚举按取值比。
+// 归属引用断链的文档不属于任何范围：它是那一篇自己的问题，由一条全库的 unset 判断去兜，这里不替它猜归属。
+bool inScope(const LibraryState& state, const DocumentData& candidate, const TypeDef& candidateType,
+             const JudgmentTarget& target, const Anchor& anchor) {
+    const FieldDef* field = candidateType.field(target.scope);
+    if (field == nullptr) return false;
+    if (!anchor.doc) return scalarFieldOf(candidate, target.scope) == anchor.value;
+    const std::vector<std::string> expected = targetsOf(*field, candidateType);
+    for (const std::string& id : idsOf(candidate.find(target.scope))) {
+        const RefResolution resolved = resolveRef(*state.skeleton, id, expected);
+        if (resolved.state == RefState::Valid && resolved.doc == *anchor.doc) return true;
+    }
+    return false;
+}
+
+// 一次调用里的判断求值：候选名册和违规清单同域，底层算法的每一项前提都由声明表的 check 和 types 守住，
 // 不再有“算不出来当成空清单即满足”的退路。上下文按关系复用，整批节点只扫一遍。
 class Evaluator {
 public:
     explicit Evaluator(const LibraryState& state) : state_(state) {}
 
-    // 一篇文档的判断求值。没写值、形状不对、对象对不上或者候选名册为空时 met 为空：判不了不是不满足。
+    // 一篇文档的判断求值。没写值、形状不对、对象或作用域对不上、锚点解析不出来或者候选名册为空时 met 为空：判不了不是不满足。
     // 调用处负责先看类型有没有（且只有一个）judgment 字段。
     TraceRow::JudgmentResult verdict(const DocumentData& doc) {
         const FieldDef* field = judgmentFieldOf(state_.skeleton->type(doc.typeName));
@@ -946,26 +1046,49 @@ public:
         const frontmatter::KeyBlock* block = doc.find(field->name);
         // 写成了列表或映射的值是形状不对，当没有判断。
         if (block == nullptr || !block->value.isScalar()) return {};
-        const auto hit = cache_.find(block->value.text);
-        if (hit != cache_.end()) return hit->second;
-        TraceRow::JudgmentResult result = decide(block->value.text);
-        cache_.emplace(block->value.text, result);
+        const std::optional<JudgmentTarget> target = parseJudgmentTarget(block->value.text);
+        if (!target) return {};
+
+        // 作用域随锚点变：同一段文字挂在两个里程碑下的准则，结果不同。锚点先解析出来，缓存的键里带上它。
+        Anchor anchor;
+        if (!target->scope.empty() &&
+            !anchorOf(state_, doc, *state_.skeleton->type(doc.typeName), *target, anchor)) {
+            return {};
+        }
+        std::string key(block->value.text);
+        if (!target->scope.empty()) {
+            key += '\n';
+            key += anchor.doc ? state_.docs[*anchor.doc]->id : anchor.value;
+        }
+        if (const auto hit = cache_.find(key); hit != cache_.end()) return hit->second;
+        TraceRow::JudgmentResult result = decide(*target, doc.typeName, anchor);
+        cache_.emplace(std::move(key), result);
         return result;
     }
 
 private:
-    TraceRow::JudgmentResult decide(std::string_view text) {
+    TraceRow::JudgmentResult decide(const JudgmentTarget& target, const std::string& holder, const Anchor& anchor) {
         TraceRow::JudgmentResult out;
-        const std::optional<JudgmentTarget> target = parseJudgmentTarget(text);
-        if (!target) return out;
-        const JudgmentRule& rule = ruleOf(target->kind);
-        if (rule.check(*state_.skeleton, *target)) return out;
-        const std::optional<std::vector<std::size_t>> candidates = rule.candidates(state_, context_, *target);
-        if (!candidates || candidates->empty()) return out;
+        // 类型这一层的前置：对象对不对、作用域两头的字段对不对。
+        if (conditionProblem(*state_.skeleton, holder, target)) return out;
+        const JudgmentRule& rule = ruleOf(target.kind);
+        std::vector<std::size_t> candidates = activeDocsOf(state_, rule.types(*state_.skeleton, target));
+        // 作用域只筛候选名册：谁来作证照旧由 evidence 和全库的引用解析决定，依赖成环也照旧在全库的图上找、只数名册里的。
+        if (!target.scope.empty()) {
+            candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
+                                            [&](std::size_t at) {
+                                                const DocumentData& candidate = *state_.docs[at];
+                                                return !inScope(state_, candidate,
+                                                                *state_.skeleton->type(candidate.typeName), target,
+                                                                anchor);
+                                            }),
+                             candidates.end());
+        }
+        if (candidates.empty()) return out;
 
-        out.active = candidates->size();
-        for (const std::size_t at : *candidates) {
-            if (!rule.violates(state_, context_, *target, at)) continue;
+        out.active = candidates.size();
+        for (const std::size_t at : candidates) {
+            if (!rule.violates(state_, context_, target, at)) continue;
             ++out.violations;
             if (out.sample.size() < kSampleLimit) out.sample.push_back(state_.docs[at]->id);
         }

@@ -7,8 +7,9 @@
   import { errorText, i18n } from './lib/i18n/index.svelte';
 import { collectionHref, docOf, draftOpen, homeHref } from './lib/router/route';
 import { router } from './lib/router/router.svelte';
-import { lastCollection } from './lib/state/prefs';
-import { refresh } from './lib/state/refresh.svelte';
+  import { lastCollection } from './lib/state/prefs';
+  import { refresh } from './lib/state/refresh.svelte';
+  import { ensureJudgmentOptions } from './lib/trace/options.svelte';
 import CollectionPage from './routes/Collection.svelte';
 import DocRedirect from './routes/DocRedirect.svelte';
 import Home from './routes/Home.svelte';
@@ -43,6 +44,12 @@ import Home from './routes/Home.svelte';
         if (!controller.signal.aborted) loading = false;
       });
     return () => controller.abort();
+  });
+
+  // 判断的种类和对象在表格和卡片上的显示名。进应用就取，一进来就在表格里也画得出名字，
+  // 不等到打开一篇带判断字段的文档；语言和“重新读取”变了跟着重取。
+  $effect(() => {
+    void ensureJudgmentOptions();
   });
 
   // 入口：跳到上次访问的集合，它不在了就去首页。

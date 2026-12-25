@@ -557,7 +557,10 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
             for (const TypeDef& type : library.types(refresh)) out.push_back(toJson(type, lang));
             sendJson(res, 200, out);
         } else if (path == "/api/judgments") {
-            sendJson(res, 200, toJson(library.judgmentOptions(refresh, lang)));
+            // 带了 holder 时每个候选另带作用域的锚点：锚点只能在持有方类型的字段里挑。
+            std::optional<std::string> holder;
+            if (req.has_param("holder") && !req.get_param_value("holder").empty()) holder = req.get_param_value("holder");
+            sendJson(res, 200, toJson(library.judgmentOptions(refresh, lang, holder)));
         } else if (path == "/api/collection") {
             sendJson(res, 200, toJson(library.collection(requireParam(req, "name"), refresh), lang));
         } else if (path == "/api/collection/titles") {

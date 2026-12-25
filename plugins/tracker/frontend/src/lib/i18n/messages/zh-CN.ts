@@ -169,7 +169,7 @@ export const zhCN = {
       // 这一篇的状态和它下面那一组的求值对不上：只提醒，不拦。有判不了的不提。
       stateButUnmet: (state: string, n: number) => `状态已是“${state}”，但还有 ${formatCount(n, 'zh-CN')} 条不满足`,
       metButState: (doneLabel: string) => `条件都满足了，还没标成“${doneLabel}”`,
-      // condition 字段的文字：不写条件的那一项、五个判断的种类、对象那个下拉的名字、悬停的说明。
+      // judgment 字段的文字：不写判断的那一项、七个判断的种类、对象和范围两个下拉的名字、悬停的说明，和限定了范围时的那一句。
       condition: {
         none: '不设条件（由人判）',
         kind: {
@@ -183,6 +183,10 @@ export const zhCN = {
         },
         object: '对象',
         hint: '这一项的清单为空时，条件就满足；那一类文档一篇都还没有时是未判。',
+        scope: '范围',
+        scopeAll: '全库',
+        scopeHint: '只看归属字段和这一篇的同名字段同值的文档；这一篇没有锚点的值、或者范围里一篇都没有时是未判。',
+        scoped: (object: string, anchor: string) => `${object}（按${anchor}限定）`,
       },
     },
     confirmDelete: '删除',
@@ -512,6 +516,10 @@ export const zhCN = {
           return `${head}这条依赖不指向自己的类型，走不回来，判不了依赖成环。${tail}`;
         case 'independent':
           return `${head}重合只能写在声明了 independent 的关系上。${tail}`;
+        case 'scopeAnchor':
+          return `${head}锚点 ${p.scope ?? ''} 不是这一篇所在类型里的引用或枚举字段，限定不了范围。${tail}`;
+        case 'scopeField':
+          return `${head}被判的类型里没有和锚点 ${p.scope ?? ''} 同名、连得上锚点的归属字段，限定不了范围。${tail}`;
         default:
           return `${head}对象对不上。${tail}`;
       }

@@ -153,8 +153,9 @@ public:
 
     LibraryInfo info(bool refresh);
     std::vector<TypeDef> types(bool refresh);
-    // 每种判断在当前库里全部合法的对象候选，前端下拉直接读它。
-    std::vector<JudgmentOption> judgmentOptions(bool refresh, std::string_view lang);
+    // 每种判断在当前库里全部合法的对象候选，前端下拉直接读它。给了持有方的类型时另带作用域的锚点候选。
+    std::vector<JudgmentOption> judgmentOptions(bool refresh, std::string_view lang,
+                                               const std::optional<std::string>& holder = std::nullopt);
     std::optional<TypeDef> type(const std::string& name, bool refresh);
     // 集合不存在时抛 COLLECTION_NOT_FOUND。
     CollectionDef collection(const std::string& name, bool refresh);

@@ -13,6 +13,7 @@
     idPrefix = 'field',
     suggestions = [],
     types,
+    holder,
     options,
     createLabel,
     onCreate,
@@ -26,9 +27,11 @@
     // 控件 id 的前缀。同一个页面上有两份字段时要错开，label 的 for 才指得准。
     idPrefix?: string;
     suggestions?: { value: string; label: string }[];
-    // 库里的全部类型。condition 字段的对象候选从类型里推。不给时（引用字段下拉框底部那个“新建…”的小窗）
-    // condition 字段落回文本框：原样能存能读，只是要自己写对形状。
+    // 库里的全部类型。给了时 judgment 字段是几个下拉框；不给时（引用字段下拉框底部那个“新建…”的小窗）
+    // 它落回文本框：原样能存能读，只是要自己写对形状。
     types?: TypeDef[];
+    // 字段所在的类型。judgment 字段按它取候选：范围能按哪个字段限定，只能从这个类型的字段里挑。
+    holder?: TypeDef;
     // 单个 ref 字段的全部候选值。给了就渲染成下拉框；不给（目标类型的文档取不全）就是输入框加补全。
     options?: { value: string; label: string }[];
     // 下拉框底部“新建…”那一项的文字。选它时不改字段的值，只调 onCreate。
@@ -170,7 +173,7 @@
     </datalist>
   {/if}
 {:else if field.type === 'judgment' && types !== undefined}
-  <ConditionControl {value} {disabled} inputId={inputId} {onChange} />
+  <ConditionControl {value} {disabled} inputId={inputId} {holder} {onChange} />
 {:else}
   <input
     type="text"

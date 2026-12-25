@@ -100,6 +100,8 @@ std::string_view judgmentProblemName(JudgmentProblem problem) {
         case JudgmentProblem::Depends: return "depends";
         case JudgmentProblem::SelfType: return "selfType";
         case JudgmentProblem::Independent: return "independent";
+        case JudgmentProblem::ScopeAnchor: return "scopeAnchor";
+        case JudgmentProblem::ScopeField: return "scopeField";
     }
     return "type";
 }
@@ -114,10 +116,21 @@ std::optional<JudgmentTarget> parseJudgmentTarget(std::string_view text) {
     if (space == std::string_view::npos || space == 0 || space + 1 == text.size()) return std::nullopt;
     const std::optional<Judgment> kind = parseJudgment(text.substr(0, space));
     if (!kind) return std::nullopt;
-    const std::string_view object = text.substr(space + 1);
+    std::string_view object = text.substr(space + 1);
+
+    // 对象后面可以再跟一段“ in <锚点>”。只认前后各带一个空格的小写 in，所以多一个空格、换个大小写都切在对象里，
+    // 过不了标识符那一关。锚点必须恰好是一个字段名：出现两次、后面空着、带着点，都不合法。
+    std::string_view scope;
+    if (const std::size_t at = object.find(" in "); at != std::string_view::npos) {
+        scope = object.substr(at + 4);
+        object = object.substr(0, at);
+        if (scope.find(" in ") != std::string_view::npos || !isIdentifier(scope)) return std::nullopt;
+    }
 
     JudgmentTarget target;
     target.kind = *kind;
+    // 作用域先落进结果：下面按对象的形状分支，每种判断都要带着它，漏了就是悄悄退回全库。
+    target.scope = std::string(scope);
     if (*kind == Judgment::Undone || *kind == Judgment::Unpassed) {
         if (!isIdentifier(object)) return std::nullopt;
         target.type = std::string(object);

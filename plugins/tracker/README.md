@@ -369,7 +369,7 @@ Get-ChildItem -Recurse -Filter *.md | Where-Object { $_.FullName -notmatch '\\\.
     values: [pass, fail]
     passed: [pass]        # 哪些取值算通过：通过率和不通过清单只认它
   condition:
-    type: judgment        # 这一篇满足与否看哪一份清单：写成“<判断> <对象>”，比如 undone plan、unpassed test_result；违规清单为空且候选非空就满足（旧写法 condition 兼容读）
+    type: judgment        # 这一篇满足与否看哪一份清单：写成“<判断> <对象>”，比如 undone plan、unpassed test_result；违规清单为空且候选非空就满足。对象后面可以再写 in <锚点> 限定范围，比如 undone task in milestone（旧写法 condition 兼容读）
 ```
 
 - `trace` 只能写在 `ref`/`refs` 字段上，取值是 `derive`、`depends`、`related`、`affects` 四个；不写就是有向的关系，引用指向上游。
@@ -800,10 +800,25 @@ condition: cycle task.depends               # 依赖成环的（关系必须指�
 
 写法是“<判断> <对象>”，中间一个空格。对象是类型名（`undone`、`unpassed`）或“类型.字段”（其余五个），同 `tickink export --relation` 的写法；
 `uncovered` 只沿 `trace: derive` 判，合格持有方按字段上的 `evidence` 算，非 derive 或 `evidence` 写错时这一条判不了；`cycle` 的关系必须指向自己的类型，指向别的类型时判不了，不会当成满足。一个类型至多一个 `judgment` 字段，多了报类型警告且整类不下判断。
-属性面板里是两个下拉框，候选由引擎按当前库下发（`/api/judgments`）。不写 `condition` 的准则由人判，算未判。形状写错了是文档错误（`DOC_FIELD_INVALID`），存不进去；
+属性面板里是三个下拉框（种类、对象、范围），候选由引擎按当前库下发（`/api/judgments`，范围按准则这个类型能用的锚点给），不选范围就是全库。不写 `condition` 的准则由人判，算未判。形状写错了是文档错误（`DOC_FIELD_INVALID`），存不进去；
 对象指向不存在的类型或字段是警告（`DOC_CONDITION_INVALID`），这一条判不了。同一条关系两个方向各是一条准则：
 `unset code_unit.implements` 是“没有实现了却没写进需求的源码”，反过来 `uncovered code_unit.implements` 是
 “每条低层需求都有合格源码单元实现”，示例没带后一条，想要就自己加一篇准则。
+
+**限定范围。** 不写范围时一条判断看全库。对象后面再写 ` in <锚点>`，清单就只看归属字段和这一篇的锚点字段同值的文档：
+
+```yaml
+condition: undone task in milestone       # 和这一篇的 milestone 同值的任务里，没有没做完的
+condition: undone component in level      # 和这一篇的 level 同等级的部件里，没有没做完的
+```
+
+它表达的是归属，不是图上的路径。锚点只能是准则这个类型里的单个引用字段或枚举字段；被判的类型上要有一个**同名**的字段
+（引用对引用或引用列表，枚举对枚举），而且两头要连得上：引用的两头指向同一个类型，枚举的两头有相同的取值。所以上例要求
+`criterion` 和 `task` 都有 `milestone`。范围内的求值规则不变：谁来作证
+照旧看 `evidence`，依赖成环照旧在全库找。写错了是判不了，不会退回全库：锚点不是引用或枚举字段（`scopeAnchor`）、被判的类型上
+没有同名的归属字段（`scopeField`）是警告 `DOC_CONDITION_INVALID`；这一篇没填锚点、锚点指向的文档不存在、或者范围里一篇都没有，
+是未判。归属引用断链的任务（`milestone` 写了个不存在的编号）不属于任何里程碑，想兜住就另写一条全库的 `unset task.milestone`。
+已有库不用迁移：旧的两段写法照旧是全库，想限定就在对象后面加一段。
 
 打开一个里程碑，追溯面板里“准则”那一组的组头上写着“满足 N/M”和“未判 n”：M 是有结论的准则数，未判的不进分母。
 状态和结论对不上时组头提醒一句——状态已是“已到达”但还有不满足的，或者条件都满足了还没标成“已到达”——只提醒，不拦。

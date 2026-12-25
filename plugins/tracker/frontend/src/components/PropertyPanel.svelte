@@ -192,6 +192,7 @@
         {disabled}
         {options}
         {types}
+        holder={type}
         createLabel={target === null ? undefined : messages.create.refOption(target.type.label)}
         onCreate={target === null ? undefined : () => (quick = { field, target })}
         suggestions={field.type === 'strings' ? stringSuggestions(field) : suggesting.field === field.name ? suggesting.items : []}

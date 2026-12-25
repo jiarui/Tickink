@@ -1914,3 +1914,203 @@ TEST_CASE("judgment options come from the engine and multiple judgment fields fa
     CHECK_FALSE(has(Judgment::Cycle, "team.waits"));
     CHECK_FALSE(has(Judgment::Cycle, "item.owner"));
 }
+
+TEST_CASE("a judgment can be limited to the documents that share this one's anchor") {
+    test::TempDir dir;
+    // 准则有两个能当锚点的字段：指向里程碑的引用和等级枚举。任务的 milestone 是引用列表：一个任务可以同时属于几个里程碑。
+    // 任务的 project 指向任务自己，和准则的 project 指向的类型对不上；任务的 level 虽然同名，取值和准则的等级对不上。
+    dir.write("types/criterion.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  condition: { type: judgment }\n"
+              "  milestone: { type: ref, of: milestone }\n"
+              "  level: { type: enum, values: [a, b] }\n"
+              "  project: { type: ref, of: project }\n");
+    dir.write("types/milestone.yaml", "fields:\n  title: { type: string, required: true }\n");
+    dir.write("types/project.yaml", "fields:\n  title: { type: string, required: true }\n");
+    dir.write("types/task.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, role: lifecycle, values: [todo, done, voided], done: [done], dropped: [voided] }\n"
+              "  milestone: { type: refs, of: milestone }\n"
+              "  project: { type: ref, of: task }\n"
+              "  level: { type: enum, values: [u, v] }\n"
+              "  depends: { type: refs, of: task, trace: depends }\n");
+    dir.write("types/component.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, role: lifecycle, values: [new, old, voided], done: [old], dropped: [voided] }\n"
+              "  level: { type: enum, values: [a, b] }\n");
+    const auto collection = [](const char* type, const char* prefix) {
+        return std::string("type: ") + type + "\nidPrefix: " + prefix + "\n" + kViews;
+    };
+    dir.write("criteria/collection.yaml", collection("criterion", "CRT"));
+    dir.write("milestones/collection.yaml", collection("milestone", "MS"));
+    dir.write("projects/collection.yaml", collection("project", "PRJ"));
+    dir.write("tasks/collection.yaml", collection("task", "T"));
+    dir.write("components/collection.yaml", collection("component", "C"));
+    dir.write("milestones/MS-0001.md", document("milestone", "MS-0001"));
+    dir.write("milestones/MS-0002.md", document("milestone", "MS-0002"));
+    dir.write("milestones/MS-0003.md", document("milestone", "MS-0003"));
+    dir.write("projects/PRJ-0001.md", document("project", "PRJ-0001"));
+    const auto criterion = [&](const char* id, std::string_view condition, std::string_view fields = {}) {
+        dir.write("criteria/" + std::string(id) + ".md",
+                  document("criterion", id, "condition: " + std::string(condition) + "\n" + std::string(fields)));
+    };
+    // 同一段文字挂在两个里程碑下，结果各算各的。
+    criterion("CRT-0001", "undone task in milestone", "milestone: MS-0001\n");
+    criterion("CRT-0002", "undone task in milestone", "milestone: MS-0002\n");
+    // 不限范围的是全库。
+    criterion("CRT-0003", "undone task", "milestone: MS-0001\n");
+    // 范围里一篇任务都没有。
+    criterion("CRT-0004", "undone task in milestone", "milestone: MS-0003\n");
+    // 锚点没有值；锚点指向找不到的文档。
+    criterion("CRT-0005", "undone task in milestone");
+    criterion("CRT-0006", "undone task in milestone", "milestone: MS-9999\n");
+    // 枚举的锚点按取值比。
+    criterion("CRT-0007", "undone component in level", "level: a\n");
+    criterion("CRT-0008", "undone component in level", "level: b\n");
+    // 类型这一层对不上：锚点不是引用或枚举字段；被判的类型上没有同名的归属字段；归属字段指向的类型和锚点对不上。
+    criterion("CRT-0009", "undone task in title");
+    criterion("CRT-0010", "undone component in milestone", "milestone: MS-0001\n");
+    criterion("CRT-0011", "undone task in project", "project: PRJ-0001\n");
+    // 同名的枚举字段取值对不上：范围永远是空的。
+    criterion("CRT-0014", "undone task in level", "level: a\n");
+    // 依赖成环也能限定范围。
+    criterion("CRT-0012", "cycle task.depends in milestone", "milestone: MS-0001\n");
+    criterion("CRT-0013", "cycle task.depends in milestone", "milestone: MS-0002\n");
+    Library library(dir.path);
+    const auto result = [&](const char* id) { return library.traceRows(list(id), std::nullopt, true)[0].judgment; };
+    const auto verdict = [&](const char* id) {
+        const auto judgment = result(id);
+        return judgment ? judgment->met : std::nullopt;
+    };
+
+    // 东西还没有：判不了，不说满足。
+    for (const char* id : {"CRT-0001", "CRT-0002", "CRT-0003", "CRT-0004", "CRT-0007", "CRT-0008"}) {
+        INFO(id);
+        CHECK(verdict(id) == std::nullopt);
+    }
+
+    dir.write("tasks/T-0001.md", document("task", "T-0001", "state: todo\nmilestone: [MS-0001]\n"));
+    dir.write("tasks/T-0002.md", document("task", "T-0002", "state: done\nmilestone: [MS-0001]\n"));
+    dir.write("tasks/T-0003.md", document("task", "T-0003", "state: done\nmilestone: [MS-0002]\n"));
+    // 同一段文字：挂在 MS-0001 下的不满足，挂在 MS-0002 下的满足。求值按锚点分开缓存，不拿第一个的结果给第二个。
+    CHECK(verdict("CRT-0001") == std::optional<bool>(false));
+    CHECK(verdict("CRT-0002") == std::optional<bool>(true));
+    // 解释只数范围里的：MS-0001 下两篇任务，一篇没做完。
+    const auto first = result("CRT-0001");
+    REQUIRE(first.has_value());
+    CHECK(first->active == 2);
+    CHECK(first->violations == 1);
+    CHECK(first->sample == list("T-0001"));
+    // 不限范围的看全库：别的里程碑下的任务没做完，也算数。
+    CHECK(verdict("CRT-0003") == std::optional<bool>(false));
+
+    // 锚点没有值、解析不到有效的文档：判不了，不退回全库。后者是这一篇自己的引用问题，不是判断对不上。
+    for (const char* id : {"CRT-0005", "CRT-0006", "CRT-0009", "CRT-0010", "CRT-0011", "CRT-0014"}) {
+        INFO(id);
+        CHECK(verdict(id) == std::nullopt);
+    }
+    CHECK(library.document("CRT-0005", true)->issues.empty());
+    const auto unresolved = library.document("CRT-0006", true);
+    REQUIRE(unresolved->issues.size() == 1);
+    CHECK(unresolved->issues[0].code == issue_code::kDocRefNotFound);
+    // 类型这一层对不上是警告，带着原因和锚点的名字。
+    const auto scopeProblem = [&](const char* id, const char* reason, const char* scope) {
+        INFO(id);
+        const auto doc = library.document(id, true);
+        REQUIRE(doc->issues.size() == 1);
+        CHECK(doc->issues[0].code == issue_code::kDocConditionInvalid);
+        // 参数依次是 field、value、reason、object，带作用域的再加 scope。
+        REQUIRE(doc->issues[0].params.size() == 5);
+        CHECK(doc->issues[0].params[2] == Issue::Param("reason", reason));
+        CHECK(doc->issues[0].params[4] == Issue::Param("scope", scope));
+    };
+    scopeProblem("CRT-0009", "scopeAnchor", "title");
+    scopeProblem("CRT-0010", "scopeField", "milestone");
+    scopeProblem("CRT-0011", "scopeField", "project");
+    scopeProblem("CRT-0014", "scopeField", "level");
+
+    // 范围里有了东西才算。作废的不在范围里：只剩作废的是判不了。
+    dir.write("tasks/T-0004.md", document("task", "T-0004", "state: todo\nmilestone: [MS-0003]\n"));
+    CHECK(verdict("CRT-0004") == std::optional<bool>(false));
+    dir.write("tasks/T-0004.md", document("task", "T-0004", "state: done\nmilestone: [MS-0003]\n"));
+    CHECK(verdict("CRT-0004") == std::optional<bool>(true));
+    dir.write("tasks/T-0004.md", document("task", "T-0004", "state: voided\nmilestone: [MS-0003]\n"));
+    CHECK(verdict("CRT-0004") == std::nullopt);
+
+    // 归属是引用列表：任一项和锚点相等就在范围里。
+    dir.write("tasks/T-0005.md", document("task", "T-0005", "state: todo\nmilestone: [MS-0002, MS-0003]\n"));
+    CHECK(verdict("CRT-0002") == std::optional<bool>(false));
+    dir.write("tasks/T-0005.md", document("task", "T-0005", "state: done\nmilestone: [MS-0002, MS-0003]\n"));
+    CHECK(verdict("CRT-0002") == std::optional<bool>(true));
+    CHECK(result("CRT-0002")->active == 2);
+    // 归属引用断链的任务不属于任何范围：不影响别的准则，它是那一篇自己的问题。
+    dir.write("tasks/T-0006.md", document("task", "T-0006", "state: todo\nmilestone: [MS-9999]\n"));
+    CHECK(verdict("CRT-0002") == std::optional<bool>(true));
+    const auto stray = library.document("T-0006", true);
+    REQUIRE(stray->issues.size() == 1);
+    CHECK(stray->issues[0].code == issue_code::kDocRefNotFound);
+
+    // 枚举的锚点按取值比；没写等级的不在任何一个范围里。
+    dir.write("components/C-0001.md", document("component", "C-0001", "state: old\nlevel: a\n"));
+    dir.write("components/C-0002.md", document("component", "C-0002", "state: new\nlevel: b\n"));
+    dir.write("components/C-0003.md", document("component", "C-0003", "state: new\n"));
+    CHECK(verdict("CRT-0007") == std::optional<bool>(true));
+    CHECK(verdict("CRT-0008") == std::optional<bool>(false));
+    CHECK(result("CRT-0008")->active == 1);
+
+    // 依赖成环：图照旧在全库建，只数范围里的。T-0001 和没有里程碑的 T-0007 互相等，环穿过范围之外也照样算。
+    dir.write("tasks/T-0001.md", document("task", "T-0001", "state: todo\nmilestone: [MS-0001]\ndepends: [T-0007]\n"));
+    dir.write("tasks/T-0007.md", document("task", "T-0007", "state: todo\ndepends: [T-0001]\n"));
+    CHECK(verdict("CRT-0012") == std::optional<bool>(false));
+    CHECK(verdict("CRT-0013") == std::optional<bool>(true));
+
+    // 组头和整条关系读的是同一份求值。MS-0001 下不满足的是 CRT-0001、CRT-0003、CRT-0012，CRT-0010 判不了。
+    const auto judgedOf = [&](const std::string& id) {
+        for (const TraceGroup& group : library.trace(id, 5, true).groups) {
+            if (group.key == "down:criteria:milestone") return group.judged;
+        }
+        return std::optional<TraceGroup::Judged>();
+    };
+    const auto underFirst = judgedOf("MS-0001");
+    REQUIRE(underFirst.has_value());
+    CHECK(underFirst->met == 0);
+    CHECK(underFirst->unmet == 3);
+    CHECK(underFirst->unjudged == 1);
+    const auto underSecond = judgedOf("MS-0002");
+    REQUIRE(underSecond.has_value());
+    CHECK(underSecond->met == 2);
+    CHECK(underSecond->unmet == 0);
+    CHECK(underSecond->unjudged == 0);
+    const RelationTrace relation = library.relation("criterion", "milestone", std::nullopt, false, true);
+    CHECK(relation.unmet == list("CRT-0001", "CRT-0003", "CRT-0008", "CRT-0012"));
+
+    // 下拉的候选：按持有方的类型取时，每个对象带着它能配的锚点；不按类型取时没有这一项。
+    const auto scopesOf = [](const std::vector<JudgmentOption>& options, Judgment kind, const char* value) {
+        for (const JudgmentOption& option : options) {
+            if (option.kind != kind || option.value != value) continue;
+            std::vector<std::string> out;
+            for (const JudgmentOption::Scope& scope : option.scopes) out.push_back(scope.value);
+            return out;
+        }
+        return std::vector<std::string>();
+    };
+    const auto scoped = library.judgmentOptions(true, "zh-CN", "criterion");
+    // 任务的 project 指向任务自己，和准则的 project 对不上；任务的 level 取值和准则的等级对不上。都不在候选里。
+    CHECK(scopesOf(scoped, Judgment::Undone, "task") == list("milestone"));
+    // 同一条关系的两头：无来源看持有方（准则），准则的三个引用和枚举字段都能当锚点（拿准则自己的同名字段比）；
+    // 未覆盖看被指向的那一头（里程碑），它上面没有同名的字段。
+    CHECK(scopesOf(scoped, Judgment::Unset, "criterion.milestone") == list("milestone", "level", "project"));
+    CHECK(scopesOf(scoped, Judgment::Uncovered, "criterion.milestone").empty());
+    CHECK(scopesOf(scoped, Judgment::Unset, "task.milestone") == list("milestone"));
+    CHECK(scopesOf(scoped, Judgment::Undone, "component") == list("level"));
+    CHECK(scopesOf(library.judgmentOptions(true, "zh-CN"), Judgment::Undone, "task").empty());
+    try {
+        (void)library.judgmentOptions(true, "zh-CN", "nosuchtype");
+        CHECK(false);
+    } catch (const Error& error) {
+        CHECK(error.code == errors::kTypeNotFound);
+    }
+}

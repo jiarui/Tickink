@@ -802,7 +802,7 @@ TEST_CASE("values are checked against field types") {
     list.sequence.push_back(ConfigValue::makeScalar("T-0002\n", ScalarStyle::Plain, 0));
     CHECK_FALSE(conformsToType(list, FieldType::Refs, refs.fields[0]));
 
-    // condition：一段“<判断> <对象>”，按第一个空格切一刀，只认形状。
+    // judgment：一段“<判断> <对象>”，按第一个空格切一刀，后面可以再跟一段作用域，只认形状。
     CHECK(fieldName(FieldType::Judgment) == "judgment");
     CHECK(parseFieldType("judgment") == std::optional<FieldType>(FieldType::Judgment));
     CHECK(parseFieldType("condition") == std::optional<FieldType>(FieldType::Judgment));
@@ -854,6 +854,28 @@ TEST_CASE("values are checked against field types") {
     CHECK(plain->kind == Judgment::Undone);
     CHECK(plain->type == "plan");
     CHECK(plain->field.empty());
+    CHECK(plain->scope.empty());
+
+    // 对象后面可以再跟一段作用域“ in <锚点>”：锚点恰好是一个字段名，这一段至多一个。
+    CHECK(judgmentProblemName(JudgmentProblem::ScopeAnchor) == "scopeAnchor");
+    CHECK(judgmentProblemName(JudgmentProblem::ScopeField) == "scopeField");
+    for (const std::string_view good : {"undone task in milestone", "uncovered hlr.source in load",
+                                        "cycle task.depends in level", "unset test_result.load in baseline_1"}) {
+        INFO(good);
+        CHECK(fits(good));
+    }
+    for (const std::string_view bad :
+         {"undone task in", "undone task in ", "undone in milestone", "undone task in a.b", "undone task in milestone in level",
+          "undone task  in milestone", "undone task in  milestone", "undone task In milestone", "undone task in _x"}) {
+        INFO(bad);
+        CHECK_FALSE(fits(bad));
+    }
+    const std::optional<JudgmentTarget> scoped = parseJudgmentTarget("uncovered test_case.objectives in level");
+    REQUIRE(scoped.has_value());
+    CHECK(scoped->kind == Judgment::Uncovered);
+    CHECK(scoped->type == "test_case");
+    CHECK(scoped->field == "objectives");
+    CHECK(scoped->scope == "level");
 
     // 类型文件里的默认值也按这条规则查。
     const TypeDef withDefault = field("{ type: condition, default: undone task }");

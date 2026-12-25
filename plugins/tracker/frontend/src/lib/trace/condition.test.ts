@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { JudgmentOption } from '../api/types';
+import type { JudgmentOption, TypeDef } from '../api/types';
 import { en } from '../i18n/messages/en';
 import { zhCN } from '../i18n/messages/zh-CN';
 import { formatJudgment, judgmentKinds, judgmentLabel, optionsFor, parseJudgment, type JudgmentKind } from './condition';
@@ -79,6 +79,48 @@ describe('a judgment', () => {
     expect(optionsFor(options, 'unpassed')).toEqual([]);
   });
 
+  it('accepts an optional scope after the object, spelled " in <anchor>" with exactly one field name', () => {
+    expect(parseJudgment('undone task in milestone')).toEqual({ kind: 'undone', object: 'task', scope: 'milestone' });
+    expect(parseJudgment('uncovered test_case.objectives in level')).toEqual({
+      kind: 'uncovered',
+      object: 'test_case.objectives',
+      scope: 'level',
+    });
+    expect(parseJudgment('cycle work.depends in milestone')).toEqual({
+      kind: 'cycle',
+      object: 'work.depends',
+      scope: 'milestone',
+    });
+  });
+
+  it('rejects a scope that is missing, doubled, or not a field name', () => {
+    const bad = [
+      'undone task in',
+      'undone task in ',
+      'undone in milestone',
+      'undone task in a.b',
+      'undone task in milestone in level',
+      'undone task  in milestone',
+      'undone task in  milestone',
+      'undone task In milestone',
+      'undone task in _x',
+      'undone work.depends in milestone',
+      'uncovered plan in level',
+    ];
+    for (const text of bad) expect(parseJudgment(text), JSON.stringify(text)).toBeNull();
+  });
+
+  it('joins kind, object and scope with the separator, and adds nothing without a scope', () => {
+    expect(formatJudgment('undone', 'task', 'milestone')).toBe('undone task in milestone');
+    expect(formatJudgment('undone', 'task')).toBe('undone task');
+    expect(formatJudgment('undone', 'task', '')).toBe('undone task');
+    expect(parseJudgment(formatJudgment('undone', 'task', 'milestone'))).toEqual({
+      kind: 'undone',
+      object: 'task',
+      scope: 'milestone',
+    });
+  });
+
   it('names the kind and the object with the labels from the engine', () => {
     expect(judgmentLabel('undone plan', options, zhCN.doc.trace)).toBe('没做完 计划');
     expect(judgmentLabel('uncovered procedure.cases', options, zhCN.doc.trace)).toBe('未覆盖 测试规程 · 测试用例');
@@ -90,6 +132,23 @@ describe('a judgment', () => {
     const trace = zhCN.doc.trace;
     expect(judgmentLabel('undone nosuchtype', options, trace)).toBe('没做完 nosuchtype');
     expect(judgmentLabel('uncovered plan.nope', options, trace)).toBe('未覆盖 plan.nope');
+  });
+
+  it('says which field limits a scoped judgment, named by the holder type or by its raw name', () => {
+    const holder: TypeDef = {
+      name: 'criterion',
+      label: 'Criterion',
+      valid: true,
+      issues: [],
+      fields: [
+        { name: 'title', type: 'string', required: true, label: 'Title' },
+        { name: 'milestone', type: 'ref', required: false, label: '里程碑', of: ['milestone'] },
+      ],
+    };
+    expect(judgmentLabel('undone work in milestone', options, zhCN.doc.trace, holder)).toBe('没做完 工作项（按里程碑限定）');
+    expect(judgmentLabel('undone work in milestone', options, zhCN.doc.trace)).toBe('没做完 工作项（按milestone限定）');
+    expect(judgmentLabel('undone work in milestone', options, en.doc.trace, holder)).toBe('Not done 工作项 (limited by 里程碑)');
+    expect(judgmentLabel('undone work in nosuchfield', options, zhCN.doc.trace, holder)).toBe('没做完 工作项（按nosuchfield限定）');
   });
 
   it('shows the raw value when it does not parse', () => {

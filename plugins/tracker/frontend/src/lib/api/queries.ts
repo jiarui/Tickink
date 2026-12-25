@@ -34,10 +34,17 @@ export function fetchTypes(lang: string, refresh: boolean, signal?: AbortSignal)
   return getJson<TypeDef[]>('/api/types' + queryString({ lang, refresh: refresh ? '1' : undefined }), { signal });
 }
 
-export function fetchJudgmentOptions(lang: string, refresh: boolean, signal?: AbortSignal): Promise<JudgmentOption[]> {
-  return getJson<JudgmentOption[]>('/api/judgments' + queryString({ lang, refresh: refresh ? '1' : undefined }), {
-    signal,
-  });
+// holder 是写这个判断字段的类型：带了它，每个候选另带它能配的锚点字段。
+export function fetchJudgmentOptions(
+  lang: string,
+  refresh: boolean,
+  holder?: string,
+  signal?: AbortSignal,
+): Promise<JudgmentOption[]> {
+  return getJson<JudgmentOption[]>(
+    '/api/judgments' + queryString({ lang, refresh: refresh ? '1' : undefined, holder }),
+    { signal },
+  );
 }
 
 // 呈现清单在启动时扫描一次，运行期间不变，不需要 refresh 参数。

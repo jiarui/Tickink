@@ -1818,6 +1818,23 @@ TEST_CASE("the verdict of a condition reaches the front-end as met, judged and u
         if (option["kind"] == "cycle" && option["value"] == "task.depends") hasCycle = true;
     }
     CHECK(hasCycle);
+    // 不带 holder 时没有锚点这一项。
+    for (const nlohmann::json& option : json(options)) CHECK_FALSE(option.contains("scopes"));
+    // 带了持有方的类型时，每个候选另带它能配的锚点：准则有 milestone 这个引用字段，任务的 milestone 和它指向同一个类型。
+    const httplib::Result scoped = get("/api/judgments?lang=zh-CN&holder=criterion");
+    REQUIRE(scoped);
+    CHECK(scoped->status == 200);
+    nlohmann::json expectedScopes = nlohmann::json::array();
+    expectedScopes.push_back({{"value", "milestone"}, {"label", "milestone"}});
+    bool taskScoped = false;
+    for (const nlohmann::json& option : json(scoped)) {
+        if (option["kind"] != "undone" || option["value"] != "task") continue;
+        taskScoped = true;
+        CHECK(option["scopes"] == expectedScopes);
+    }
+    CHECK(taskScoped);
+    // holder 不是类型名时是 404。
+    CHECK(get("/api/judgments?holder=nosuchtype")->status == 404);
 
     // 条件在接口上是一段文字。
     const httplib::Result read = get("/api/doc?id=CRT-0001");

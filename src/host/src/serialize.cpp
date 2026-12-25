@@ -360,7 +360,16 @@ nlohmann::json toJson(const LibraryInfo& library, std::string_view lang) {
 nlohmann::json toJson(const std::vector<JudgmentOption>& options) {
     nlohmann::json out = nlohmann::json::array();
     for (const JudgmentOption& option : options) {
-        out.push_back({{"kind", judgmentName(option.kind)}, {"value", option.value}, {"label", option.label}});
+        nlohmann::json item = {{"kind", judgmentName(option.kind)}, {"value", option.value}, {"label", option.label}};
+        // 有合法的锚点时才带：前端据此出范围那个下拉，没有这一项就是只能选全库。
+        if (!option.scopes.empty()) {
+            nlohmann::json scopes = nlohmann::json::array();
+            for (const JudgmentOption::Scope& scope : option.scopes) {
+                scopes.push_back({{"value", scope.value}, {"label", scope.label}});
+            }
+            item["scopes"] = std::move(scopes);
+        }
+        out.push_back(std::move(item));
     }
     return out;
 }
