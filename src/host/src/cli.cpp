@@ -447,7 +447,7 @@ struct ExportRow {
     std::string title;
     std::string other;  // link 是持有方的编号，missing 是它指向的、找不到的编号
     std::string state;  // 持有方的生命周期字段取值；被指向的那一头没有
-    std::string met;    // 第六格：主角的类型里没有 condition 字段时是空的；有则是 true、false、unjudged
+    std::string met;    // 第六格：主角的类型里没有 judgment 字段时是空的；有则是 true、false、unjudged
 };
 
 // CSV 的一个单元格。带逗号、引号或换行的用双引号包起来，里面的双引号写成两个。
@@ -572,7 +572,7 @@ int runExport(const std::vector<std::string>& args) {
             return hit != looked.end() ? hit->second.lifecycle : std::string();
         };
         // 条件的求值从行上取：link、unset、missing 行是持有方的，uncovered 行是被指向的那一篇的。
-        // 类型里没有 condition 字段、或者编号找不到时是空的，所以导出别的关系只是多一列表头和一列空格。
+        // 类型里没有 judgment 字段、或者编号找不到时是空的，所以导出别的关系只是多一列表头和一列空格。
         const auto verdict = [&](const std::string& id) {
             const auto hit = looked.find(id);
             if (hit == looked.end() || !hit->second.judgment) return std::string();

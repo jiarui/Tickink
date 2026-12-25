@@ -29,8 +29,11 @@ namespace frontmatter {
 struct Parsed;
 }
 
+// 判断句各级的候选，定义在 library/judgment.hpp。
+struct JudgmentTypeOption;
+
 // 库接口的主版本。呈现插件的 requiresApi 要和它一致。
-inline constexpr int kApiVersion = 4;
+inline constexpr int kApiVersion = 5;
 
 // 一页最多多少篇：列表、聚合和追溯共用一个上限。
 inline constexpr int kMaxPageSize = 500;
@@ -153,9 +156,9 @@ public:
 
     LibraryInfo info(bool refresh);
     std::vector<TypeDef> types(bool refresh);
-    // 每种判断在当前库里全部合法的对象候选，前端下拉直接读它。给了持有方的类型时另带作用域的锚点候选。
-    std::vector<JudgmentOption> judgmentOptions(bool refresh, std::string_view lang,
-                                               const std::optional<std::string>& holder = std::nullopt);
+    // 判断句各级的候选（查谁、锚点、三种形状的字段和取值），前端下拉直接读它。给了持有方的类型时另带锚点候选。
+    std::vector<JudgmentTypeOption> judgmentOptions(bool refresh, std::string_view lang,
+                                                   const std::optional<std::string>& holder = std::nullopt);
     std::optional<TypeDef> type(const std::string& name, bool refresh);
     // 集合不存在时抛 COLLECTION_NOT_FOUND。
     CollectionDef collection(const std::string& name, bool refresh);
@@ -175,7 +178,7 @@ public:
     std::vector<std::shared_ptr<const DocSummary>> backlinks(const DocId& id);
     // 追溯由快照上的只读视图 TraceService 现算，下面四个方法只取快照并转发。
     // 一篇文档的追溯：上游、下游、相关各组，每组带篇数、第一页、生命周期和结论两套分布，在同一份快照里算出来；
-    // 类型里有 condition 字段的文档，行上另带它条件的求值，按条件取的入向组另带满足、不满足、判不了的篇数。
+    // 类型里有 judgment 字段的文档，行上另带它那句判断的求值，按条件取的入向组另带满足、不满足、判不了的篇数。
     // 读的时候现算，不建索引。文档不存在时抛 DOC_NOT_FOUND，pageSize 越界抛 BAD_REQUEST。
     DocumentTrace trace(const DocId& id, int pageSize, bool refresh, TraceGrouping grouping = TraceGrouping::PerCollection);
     // 一组节点的追溯，规则同一篇的追溯，都在同一份快照里算：顺序照请求，找不到的编号不在结果里。
@@ -183,7 +186,7 @@ public:
     std::vector<NodeTrace> traces(const TraceRequest& request, bool refresh);
     // 整条关系（一个类型的一个引用字段）：谁指向谁，按被指向的文档分组，带持有方的编号；另有字段没设置的文档、
     // 被指向的类型里没有任何文档指向的文档，和指向不存在编号的引用。by 是那个类型的一个枚举字段时，每组再带
-    // 持有方按它的分布。关系写在带 condition 字段的类型上时，另有持有方里条件不满足的文档（unmet）。
+    // 持有方按它的分布。关系写在带 judgment 字段的类型上时，另有持有方里判断不满足的文档（unmet）。
     // field 也可以是文件夹里的层级（kChildrenRelation）：在这个类型的每个集合里各自算，按上级分组，持有方是子项；
     // 上级不在同一个集合里的文档进 missing。没有上级的文档不算没设置，层级不下判断，也没有未被指向的。
     // withCycles 只对 trace: depends 的关系有用：一并找出依赖成环；别的关系上不给环，也不报错。

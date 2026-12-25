@@ -1,5 +1,5 @@
 # 准则的种子文件（DO-178C 那一套）。一条准则是里程碑要满足的一个条件，各是一篇文档。
-# condition 写明看哪一份清单，清单为空这条准则就满足；milestone 指向它属于哪个里程碑。
+# condition 是一句话，写明查哪些文档、它们各自要满足什么；milestone 指向它属于哪个里程碑。
 # 这个引用不写 trace：没有准则的里程碑不是“未覆盖”。
 label: { zh-CN: 准则, en: Criterion }
 sections: [说明]
@@ -10,8 +10,10 @@ fields:
     label: { zh-CN: 标题, en: Title }
     placeholder: { zh-CN: 无标题, en: Untitled }
     focus: true
-  # 看哪一份清单：写成“<判断> <对象>”，比如 undone hlr、uncovered test_procedure.cases。
-  # 不写就是由人判，组头上算作未判。形状写错了是文档错误；对象指向不存在的类型或字段是警告 DOC_CONDITION_INVALID。
+  # 一句话：“all <类型> [of <锚点>] [if] <P>”，比如 all hlr state in approved、
+  # all test_case has test_procedure.cases where state in approved。all 是每一篇都满足才满足，any 是至少一篇满足就满足；
+  # 作废的不算，一篇都没有是未判（any 是不满足），写了 if 算满足。
+  # 不写就是由人判，组头上算作未判。形状写错了是文档错误；和类型声明对不上是警告 DOC_CONDITION_INVALID。
   # 准则自己的生命周期：退役的准则留档，但不再计入里程碑的检查单。
   # 满足与否始终由引擎按 condition 算出来，不存进这个字段。
   state:

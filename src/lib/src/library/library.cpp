@@ -6,9 +6,9 @@
 #include <system_error>
 #include <utility>
 
+#include "tickink/library/judgment.hpp"
 #include "tickink/library/paths.hpp"
 #include "tickink/library/trace.hpp"
-#include "tickink/library/validate.hpp"
 #include "tickink/library/validate.hpp"
 #include "tickink/model/issue.hpp"
 #include "tickink/model/utf8.hpp"
@@ -162,7 +162,7 @@ std::vector<TypeDef> Library::types(bool refresh) {
     return out;
 }
 
-std::vector<JudgmentOption> Library::judgmentOptions(bool refresh, std::string_view lang,
+std::vector<JudgmentTypeOption> Library::judgmentOptions(bool refresh, std::string_view lang,
                                                      const std::optional<std::string>& holder) {
     const std::shared_ptr<const LibraryState> state = fresh(refresh);
     return tickink::judgmentOptions(*state->skeleton, lang, holder);

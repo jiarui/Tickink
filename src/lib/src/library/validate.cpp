@@ -8,7 +8,7 @@
 #include "tickink/library/convert.hpp"
 #include "tickink/library/loader.hpp"
 #include "tickink/library/paths.hpp"
-#include "tickink/library/trace.hpp"
+#include "tickink/library/judgment.hpp"
 #include "tickink/model/issue.hpp"
 #include "tickink/model/scalar.hpp"
 
@@ -99,53 +99,20 @@ std::string joinTypes(const std::vector<std::string>& types) {
     return out;
 }
 
-// 一条条件的对象的原文：没做完是类型名，其余是“类型.字段”。
-std::string objectOf(const JudgmentTarget& target) {
-    return target.field.empty() ? target.type : target.type + "." + target.field;
-}
-
-// 判断的对象或作用域对不上时，问题的英文技术信息。穷尽所有原因，不写 default：加原因时编译期逼着补这一句。
-std::string conditionDetail(JudgmentProblem problem, const JudgmentTarget& target) {
-    const std::string object = objectOf(target);
-    switch (problem) {
-        case JudgmentProblem::Type: return "judgment names a type that does not exist: " + object;
-        case JudgmentProblem::Field: {
-            return "judgment names a field that is not a reference field of type " + target.type + ": " + target.field;
-        }
-        case JudgmentProblem::Done: {
-            return "judgment judges undone on a type whose lifecycle field declares no done: " + target.type;
-        }
-        case JudgmentProblem::Verdict: {
-            return "judgment judges unpassed on a type without a verdict field declaring passed: " + target.type;
-        }
-        case JudgmentProblem::Dropped: {
-            return "judgment judges unpassed on a type whose lifecycle field declares no dropped: " + target.type;
-        }
-        case JudgmentProblem::Derive: {
-            return "judgment judges uncovered on a relation that is not trace: derive: " + object;
-        }
-        case JudgmentProblem::Evidence: {
-            return "judgment judges uncovered on a relation whose evidence declaration is invalid: " + object;
-        }
-        case JudgmentProblem::Depends: {
-            return "judgment judges a cycle on a relation that is not trace: depends: " + object;
-        }
-        case JudgmentProblem::SelfType: {
-            return "judgment judges a cycle on a relation that cannot lead back to its own type: " + object;
-        }
-        case JudgmentProblem::Independent: {
-            return "judgment judges overlap on a relation without independent: " + object;
-        }
-        case JudgmentProblem::ScopeAnchor: {
-            return "judgment limits its scope by a field that is not a reference or enum field of the holder type: " +
-                   target.scope;
-        }
-        case JudgmentProblem::ScopeField: {
-            return "judgment limits its scope by " + target.scope +
-                   ", but a candidate type has no field of that name and kind that connects to the anchor: " + object;
-        }
+// 判断句和类型声明对不上时的英文技术信息。穷尽所有原因，不写 default：加原因时编译期逼着补这一句。
+std::string conditionDetail(const JudgmentMismatch& mismatch, const JudgmentTarget& target) {
+    switch (mismatch.reason) {
+        case JudgmentProblem::Target:
+            return "judgment names a type or field that does not exist or has the wrong kind: " + mismatch.name;
+        case JudgmentProblem::Values:
+            return "judgment names a value that is not in the enum: " + mismatch.name;
+        case JudgmentProblem::Relation:
+            return "judgment names a reference that does not point at the type it judges: " + mismatch.name;
+        case JudgmentProblem::Scope:
+            return "judgment limits its scope by " + mismatch.name +
+                   ", but the anchor and the field of that name on type " + target.type + " do not connect";
     }
-    return "judgment target is invalid: " + object;
+    return "judgment does not fit the type declarations: " + mismatch.name;
 }
 
 // 按类型校验字段。调用处已经保证类型有效、文档的结构没有问题。
@@ -222,21 +189,18 @@ void validateFields(DocumentData& doc, const TypeDef& type, const LibrarySkeleto
             }
         }
 
-        // 条件：形状对不对 conformsToType 上面已经判过，这里看对象和作用域在全库里对不对。对不上是警告，不挡保存：
-        // 改对它多半要到别的类型文件里去（补 done、补 independent、改 trace、补归属字段），挡住的话这一篇别的字段也改不了。
+        // 判断：形状对不对 conformsToType 上面已经判过，这里看它和全库的类型声明对不对。对不上是警告，不挡保存：
+        // 改对它多半要到别的类型文件里去（补字段、补取值、补归属字段），挡住的话这一篇别的字段也改不了。
         if (field.type == FieldType::Judgment) {
             const std::optional<JudgmentTarget> target = parseJudgmentTarget(value.text);
             if (target) {
-                if (const std::optional<JudgmentProblem> problem = conditionProblem(skeleton, type.name, *target)) {
-                    Issue warning = Issue::warning(issue_code::kDocConditionInvalid, doc.path, line,
-                                                   conditionDetail(*problem, *target))
-                                        .with("field", field.name)
-                                        .with("value", value.text)
-                                        .with("reason", judgmentProblemName(*problem))
-                                        .with("object", objectOf(*target));
-                    // 限定了范围的另带锚点的名字：文案里要点明是哪个字段限定不了范围。
-                    if (!target->scope.empty()) warning.with("scope", target->scope);
-                    issues.push_back(std::move(warning));
+                if (const std::optional<JudgmentMismatch> mismatch = judgmentProblem(skeleton, type.name, *target)) {
+                    issues.push_back(Issue::warning(issue_code::kDocConditionInvalid, doc.path, line,
+                                                    conditionDetail(*mismatch, *target))
+                                         .with("field", field.name)
+                                         .with("value", value.text)
+                                         .with("reason", judgmentProblemName(mismatch->reason))
+                                         .with("name", mismatch->name));
                 }
             }
         }

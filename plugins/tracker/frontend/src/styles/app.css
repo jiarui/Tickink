@@ -1255,7 +1255,7 @@ a:focus-visible {
   min-width: 0;
 }
 
-/* judgment 字段：种类、对象、范围几个下拉并排，各占一份；面板窄到放不下时多出来的折到下一行。标签长时收缩，不把面板撑宽。 */
+/* judgment 字段：一句话的级联下拉并排，各占一份；面板窄到放不下时多出来的折到下一行。标签长时收缩，不把面板撑宽。 */
 .condition-inputs {
   display: flex;
   flex-wrap: wrap;

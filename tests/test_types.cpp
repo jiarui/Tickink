@@ -802,87 +802,105 @@ TEST_CASE("values are checked against field types") {
     list.sequence.push_back(ConfigValue::makeScalar("T-0002\n", ScalarStyle::Plain, 0));
     CHECK_FALSE(conformsToType(list, FieldType::Refs, refs.fields[0]));
 
-    // judgment：一段“<判断> <对象>”，按第一个空格切一刀，后面可以再跟一段作用域，只认形状。
+    // judgment：一句话“all <类型> [of <锚点>] [if] <P>”，按单个空格切词，只认形状。
     CHECK(fieldName(FieldType::Judgment) == "judgment");
     CHECK(parseFieldType("judgment") == std::optional<FieldType>(FieldType::Judgment));
     CHECK(parseFieldType("condition") == std::optional<FieldType>(FieldType::Judgment));
-    CHECK(judgmentProblemName(JudgmentProblem::SelfType) == "selfType");
-    CHECK(judgmentName(Judgment::Overlap) == "overlap");
-    CHECK(parseJudgment("cycle") == std::optional<Judgment>(Judgment::Cycle));
-    CHECK(parseJudgment("unreferenced") == std::optional<Judgment>(Judgment::Unreferenced));
-    CHECK(judgmentName(Judgment::Unreferenced) == "unreferenced");
-    CHECK(parseJudgment("Undone") == std::nullopt);
-    CHECK(parseJudgment("blocks") == std::nullopt);
+    CHECK(judgmentProblemName(JudgmentProblem::Relation) == "relation");
+    CHECK(quantifierName(Quantifier::Any) == "any");
     const FieldDef condition = field("{ type: condition }").fields[0];
     const auto fits = [&](std::string_view text) {
         return conformsToType(ConfigValue::makeScalar(std::string(text), ScalarStyle::Plain, 0), FieldType::Judgment,
                               condition);
     };
     for (const std::string_view good :
-         {"undone task", "uncovered hlr.source", "unset a.b_c", "unreferenced hlr.source", "overlap review.target",
-          "cycle task.depends"}) {
+         {"all plan state in approved", "any task of milestone state in done", "all sysreq has hlr.source",
+          "all code_unit has review.target where state in approved", "all milestone has criterion.milestone",
+          "all task state in todo,doing", "any task if has depends where state in done", "all t has f",
+          "all task of milestone if state in todo", "all task if has milestone", "all plan if state in approved",
+          "all task of milestone if has criterion.milestone where state in active",
+          // 字段恰好叫关键字：按位置读，不和关键字混淆。
+          "all has state in done", "all task of has state in done", "all task in in done"}) {
         INFO(good);
         CHECK(fits(good));
     }
-    for (const std::string_view bad :
-         {"undone", "foo task", "Undone task", "undone Task", "undone task.depend", "uncovered task", "uncovered a.b.c",
-          "uncovered .b", "uncovered a.", "undone  task", " undone task", "undone task ", "undone\ttask",
-          "uncovered a.b c"}) {
+    for (const std::string_view bad : {
+             // 旧写法一个都不留。
+             "undone task", "uncovered hlr.source", "unset code_unit.implements", "unreferenced a.b", "overlap review.target",
+             "cycle task.depends", "unpassed test_result",
+             // 量词和空白：大小写、连续的空格、两头的空格、制表符。
+             "Undone task state in done", "some task state in done", "ALL task state in done", "all Task state in done",
+             "all  task state in done", " all task state in done", "all task state in done ", "all\ttask state in done",
+             "all task state in done extra", "", "all", "all task",
+             // 形状一：<字段> in <取值>，取值是逗号隔开的标识符，不留空。
+             "all task state done", "all task state in", "all task state in ", "all task state in done,", "all task state in ,done",
+             "all task state in a,,b", "all task state in Done", "all task state in if-any", "all task state in done,doing extra",
+             // 范围：of 后面恰好一个字段名。
+             "all task of", "all task of milestone", "all task of milestone.milestone state in done", "all task of _x state in done",
+             "all task of milestone of sprint state in done",
+             // has：自己的引用字段，或者对面的“类型.字段”。
+             "all task has", "all task has milestone.", "all task has .milestone", "all task has criterion.milestone.extra",
+             "all task has 9field", "all task has milestone extra",
+             // where：<字段> in <取值>，只许一段。
+             "all task has milestone where", "all task has milestone where state", "all task has milestone where state in",
+             "all task has milestone where state done", "all task has milestone where state in done extra",
+             "all task has milestone where state in done where state in done", "all task has milestone where state in done if-any extra",
+             // if：紧跟在类型或者范围后面，后面还得有 P。旧写法的 if-any 不留。
+             "all task if", "all task if if state in done", "all task state in done if", "all task if of milestone state in done",
+             "all task if extra state in done", "all task if in done", "all task if-any state in done",
+             "all task of milestone if",
+         }) {
         INFO(bad);
         CHECK_FALSE(fits(bad));
     }
     // 列表和空值都不行。
     ConfigValue listed;
     listed.kind = ConfigValue::Kind::Sequence;
-    listed.sequence.push_back(ConfigValue::makeScalar("undone task", ScalarStyle::Plain, 0));
+    listed.sequence.push_back(ConfigValue::makeScalar("all plan state in approved", ScalarStyle::Plain, 0));
     CHECK_FALSE(conformsToType(listed, FieldType::Judgment, condition));
     CHECK_FALSE(conformsToType(ConfigValue{}, FieldType::Judgment, condition));
     CHECK_FALSE(conformsToType(ConfigValue::makeScalar("", ScalarStyle::Plain, 0), FieldType::Judgment, condition));
-    // 切出来的种类和对象。
-    const std::optional<JudgmentTarget> target = parseJudgmentTarget("uncovered test_result.load");
-    REQUIRE(target.has_value());
-    CHECK(target->kind == Judgment::Uncovered);
-    CHECK(target->type == "test_result");
-    CHECK(target->field == "load");
-    const std::optional<JudgmentTarget> raw = parseJudgmentTarget("unreferenced task.depends");
-    REQUIRE(raw.has_value());
-    CHECK(raw->kind == Judgment::Unreferenced);
-    CHECK(raw->type == "task");
-    CHECK(raw->field == "depends");
-    const std::optional<JudgmentTarget> plain = parseJudgmentTarget("undone plan");
-    REQUIRE(plain.has_value());
-    CHECK(plain->kind == Judgment::Undone);
-    CHECK(plain->type == "plan");
-    CHECK(plain->field.empty());
-    CHECK(plain->scope.empty());
 
-    // 对象后面可以再跟一段作用域“ in <锚点>”：锚点恰好是一个字段名，这一段至多一个。
-    CHECK(judgmentProblemName(JudgmentProblem::ScopeAnchor) == "scopeAnchor");
-    CHECK(judgmentProblemName(JudgmentProblem::ScopeField) == "scopeField");
-    for (const std::string_view good : {"undone task in milestone", "uncovered hlr.source in load",
-                                        "cycle task.depends in level", "unset test_result.load in baseline_1"}) {
-        INFO(good);
-        CHECK(fits(good));
-    }
-    for (const std::string_view bad :
-         {"undone task in", "undone task in ", "undone in milestone", "undone task in a.b", "undone task in milestone in level",
-          "undone task  in milestone", "undone task in  milestone", "undone task In milestone", "undone task in _x"}) {
-        INFO(bad);
-        CHECK_FALSE(fits(bad));
-    }
-    const std::optional<JudgmentTarget> scoped = parseJudgmentTarget("uncovered test_case.objectives in level");
-    REQUIRE(scoped.has_value());
-    CHECK(scoped->kind == Judgment::Uncovered);
-    CHECK(scoped->type == "test_case");
-    CHECK(scoped->field == "objectives");
-    CHECK(scoped->scope == "level");
+    // 切出来的各段：三种形状各一句。
+    const std::optional<JudgmentTarget> plain = parseJudgmentTarget("all plan state in approved");
+    REQUIRE(plain.has_value());
+    CHECK(plain->quantifier == Quantifier::All);
+    CHECK(plain->shape == JudgmentShape::Field);
+    CHECK(plain->type == "plan");
+    CHECK(plain->field == "state");
+    CHECK(plain->values == std::vector<std::string>{"approved"});
+    CHECK(plain->scope.empty());
+    CHECK(plain->whereField.empty());
+    CHECK_FALSE(plain->ifAny);
+    const std::optional<JudgmentTarget> link = parseJudgmentTarget("any task of milestone has depends where state in todo,doing");
+    REQUIRE(link.has_value());
+    CHECK(link->quantifier == Quantifier::Any);
+    CHECK(link->shape == JudgmentShape::Link);
+    CHECK(link->type == "task");
+    CHECK(link->scope == "milestone");
+    CHECK(link->field == "depends");
+    CHECK(link->whereField == "state");
+    CHECK(link->values == std::vector<std::string>{"todo", "doing"});
+    CHECK(link->fromType.empty());
+    CHECK(link->fromField.empty());
+    CHECK_FALSE(link->ifAny);
+    const std::optional<JudgmentTarget> incoming =
+        parseJudgmentTarget("all task of milestone if has review.target where state in approved");
+    REQUIRE(incoming.has_value());
+    CHECK(incoming->shape == JudgmentShape::Incoming);
+    CHECK(incoming->scope == "milestone");
+    CHECK(incoming->fromType == "review");
+    CHECK(incoming->fromField == "target");
+    CHECK(incoming->field.empty());
+    CHECK(incoming->whereField == "state");
+    CHECK(incoming->ifAny);
 
     // 类型文件里的默认值也按这条规则查。
-    const TypeDef withDefault = field("{ type: condition, default: undone task }");
+    const TypeDef withDefault = field("{ type: condition, default: all plan state in approved }");
     REQUIRE(withDefault.valid());
     REQUIRE(withDefault.fields[0].default_.has_value());
-    CHECK(withDefault.fields[0].default_->text == "undone task");
-    const TypeDef badDefault = field("{ type: condition, default: foo bar }");
+    CHECK(withDefault.fields[0].default_->text == "all plan state in approved");
+    const TypeDef badDefault = field("{ type: condition, default: undone task }");
     REQUIRE_FALSE(badDefault.valid());
     REQUIRE(badDefault.issues.size() == 1);
     CHECK(badDefault.issues[0].code == issue_code::kTypeFieldDefaultInvalid);

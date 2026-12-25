@@ -1,158 +1,319 @@
 import { describe, expect, it } from 'vitest';
-import type { JudgmentOption, TypeDef } from '../api/types';
+import type { JudgmentTypeOption, TypeDef } from '../api/types';
 import { en } from '../i18n/messages/en';
 import { zhCN } from '../i18n/messages/zh-CN';
-import { formatJudgment, judgmentKinds, judgmentLabel, optionsFor, parseJudgment, type JudgmentKind } from './condition';
+import {
+  defaultValues,
+  formatJudgment,
+  judgmentLabel,
+  parseJudgment,
+  settle,
+  shapesOf,
+  targetsOf,
+  type JudgmentSpec,
+} from './condition';
 
-const options: JudgmentOption[] = [
-  { kind: 'undone', value: 'plan', label: '计划' },
-  { kind: 'undone', value: 'work', label: '工作项' },
-  { kind: 'uncovered', value: 'procedure.cases', label: '测试规程 · 测试用例' },
-  { kind: 'unreferenced', value: 'work.depends', label: '工作项 · 依赖' },
-  { kind: 'overlap', value: 'work.target', label: '工作项 · 被评审对象' },
-  { kind: 'cycle', value: 'work.depends', label: '工作项 · 依赖' },
-];
+const option = (value: string, label = value) => ({ value, label });
 
-describe('a judgment', () => {
-  it('lists the seven kinds in a fixed order', () => {
-    expect(judgmentKinds).toEqual(['undone', 'unpassed', 'uncovered', 'unset', 'unreferenced', 'overlap', 'cycle']);
+// 照引擎送来的样子：一个能查的类型带三种形状各自的候选。
+const task: JudgmentTypeOption = {
+  value: 'task',
+  label: '任务',
+  scopes: [option('milestone', '里程碑')],
+  enums: [
+    {
+      value: 'state',
+      label: '状态',
+      done: ['done'],
+      values: [option('todo', '待办'), option('doing', '在做'), option('done', '已完成')],
+    },
+  ],
+  links: [
+    {
+      value: 'milestone',
+      label: '里程碑',
+      wheres: [{ value: 'state', label: '状态', values: [option('planned', '计划中'), option('reached', '已到达')] }],
+    },
+    { value: 'depends', label: '依赖', wheres: [] },
+  ],
+  incoming: [
+    {
+      value: 'review.target',
+      label: '评审 · 对象',
+      wheres: [{ value: 'result', label: '结论', done: ['pass'], values: [option('pass', '通过'), option('fail', '不通过')] }],
+    },
+  ],
+};
+// 同名字段在别的类型上取值不同；没有指过来的，也没有引用。
+const other: JudgmentTypeOption = {
+  value: 'other',
+  label: '其他',
+  enums: [{ value: 'state', label: '状态', values: [option('open'), option('closed')] }],
+  links: [],
+  incoming: [],
+};
+// 三种形状都配不出的类型。
+const bare: JudgmentTypeOption = { value: 'note', label: '备注', enums: [], links: [], incoming: [] };
+
+const base: JudgmentSpec = {
+  quantifier: 'all',
+  type: 'task',
+  scope: '',
+  ifAny: false,
+  shape: 'field',
+  target: 'state',
+  values: ['done'],
+  where: '',
+  whereValues: [],
+};
+
+describe('a judgment sentence', () => {
+  it('is cut on single spaces into quantifier, type, scope, if and one of three shapes', () => {
+    expect(parseJudgment('all task state in done')).toEqual(base);
+    expect(parseJudgment('any task state in done')).toEqual({ ...base, quantifier: 'any' });
+    expect(parseJudgment('all task of milestone if state in todo,doing')).toEqual({
+      ...base,
+      scope: 'milestone',
+      ifAny: true,
+      values: ['todo', 'doing'],
+    });
+    expect(parseJudgment('all task has milestone')).toEqual({ ...base, shape: 'link', target: 'milestone', values: [] });
+    expect(parseJudgment('any task if has milestone where state in planned,reached')).toEqual({
+      ...base,
+      quantifier: 'any',
+      ifAny: true,
+      shape: 'link',
+      target: 'milestone',
+      values: [],
+      where: 'state',
+      whereValues: ['planned', 'reached'],
+    });
+    expect(parseJudgment('all task of milestone has review.target where result in pass')).toEqual({
+      ...base,
+      scope: 'milestone',
+      shape: 'incoming',
+      target: 'review.target',
+      values: [],
+      where: 'result',
+      whereValues: ['pass'],
+    });
+    // 字段恰好叫关键字：按位置读，不和关键字混淆。
+    expect(parseJudgment('all has state in done')).toEqual({ ...base, type: 'has' });
+    expect(parseJudgment('all task of has state in done')).toEqual({ ...base, scope: 'has' });
+    expect(parseJudgment('all task in in done')).toEqual({ ...base, target: 'in' });
   });
 
-  it('accepts the seven kinds with an object of the matching shape', () => {
-    expect(parseJudgment('undone plan')).toEqual({ kind: 'undone', object: 'plan' });
-    expect(parseJudgment('unpassed record')).toEqual({ kind: 'unpassed', object: 'record' });
-    expect(parseJudgment('uncovered procedure.cases')).toEqual({ kind: 'uncovered', object: 'procedure.cases' });
-    expect(parseJudgment('unset work.note')).toEqual({ kind: 'unset', object: 'work.note' });
-    expect(parseJudgment('unreferenced procedure.cases')).toEqual({ kind: 'unreferenced', object: 'procedure.cases' });
-    expect(parseJudgment('overlap work.target')).toEqual({ kind: 'overlap', object: 'work.target' });
-    expect(parseJudgment('cycle work.depends')).toEqual({ kind: 'cycle', object: 'work.depends' });
-    expect(parseJudgment('undone test_result')).toEqual({ kind: 'undone', object: 'test_result' });
-    expect(parseJudgment('unset code_unit.component')).toEqual({ kind: 'unset', object: 'code_unit.component' });
-  });
-
-  it('rejects everything that is not exactly "<kind> <object>"', () => {
-    const bad = [
+  it('is null when the shape is off', () => {
+    for (const text of [
+      // 旧写法一个都不留。
+      'undone task',
+      'uncovered hlr.source',
+      'unset code_unit.implements',
+      'unpassed test_result',
+      // 量词和空白：大小写、连续的空格、两头的空格、制表符。
+      'Undone task state in done',
+      'some task state in done',
+      'ALL task state in done',
+      'all Task state in done',
+      'all  task state in done',
+      ' all task state in done',
+      'all task state in done ',
+      'all\ttask state in done',
+      'all task state in done extra',
       '',
-      'undone',
-      'undone ',
-      ' undone plan',
-      'undone plan ',
-      'undone  plan',
-      'undone\tplan',
-      'Undone plan',
-      'undone Plan',
-      'foo plan',
-      'undone undone plan',
-      'undone work.depends',
-      'unpassed work.depends',
-      'uncovered plan',
-      'uncovered a.b.c',
-      'uncovered .b',
-      'uncovered a.',
-      'undone _plan',
-    ];
-    for (const text of bad) expect(parseJudgment(text), JSON.stringify(text)).toBeNull();
-  });
-
-  it('joins kind and object with exactly one space, and parseJudgment reads it back', () => {
-    expect(formatJudgment('undone', 'plan')).toBe('undone plan');
-    const samples: [JudgmentKind, string][] = [
-      ['undone', 'plan'],
-      ['unpassed', 'record'],
-      ['uncovered', 'procedure.cases'],
-      ['unset', 'work.note'],
-      ['unreferenced', 'procedure.cases'],
-      ['overlap', 'work.target'],
-      ['cycle', 'work.depends'],
-    ];
-    for (const [kind, object] of samples) {
-      expect(parseJudgment(formatJudgment(kind, object))).toEqual({ kind, object });
+      'all',
+      'all task',
+      // 字段形状：取值是逗号隔开的标识符，不留空。
+      'all task state done',
+      'all task state in',
+      'all task state in done,',
+      'all task state in a,,b',
+      'all task state in Done',
+      // 范围和 if：of 后面恰好一个字段名；if 紧跟在类型或者范围后面，后面还得有 P。
+      'all task of',
+      'all task of milestone',
+      'all task of milestone.milestone state in done',
+      'all task of _x state in done',
+      'all task if',
+      'all task if if state in done',
+      'all task state in done if',
+      'all task if of milestone state in done',
+      'all task if extra state in done',
+      'all task if in done',
+      // has：自己的引用字段，或者对面的“类型.字段”。
+      'all task has',
+      'all task has milestone.',
+      'all task has .milestone',
+      'all task has criterion.milestone.extra',
+      'all task has 9field',
+      'all task has milestone extra',
+      // where：<字段> in <取值>，只许一段。
+      'all task has milestone where',
+      'all task has milestone where state',
+      'all task has milestone where state in',
+      'all task has milestone where state done',
+      'all task has milestone where state in done extra',
+      'all task has milestone where state in done where state in done',
+    ]) {
+      expect(parseJudgment(text), JSON.stringify(text)).toBeNull();
     }
   });
 
-  it('picks only the options of the chosen kind, in the order from the engine', () => {
-    expect(optionsFor(options, 'undone')).toEqual([
-      { kind: 'undone', value: 'plan', label: '计划' },
-      { kind: 'undone', value: 'work', label: '工作项' },
-    ]);
-    expect(optionsFor(options, 'cycle')).toEqual([{ kind: 'cycle', value: 'work.depends', label: '工作项 · 依赖' }]);
-    expect(optionsFor(options, 'unpassed')).toEqual([]);
-  });
-
-  it('accepts an optional scope after the object, spelled " in <anchor>" with exactly one field name', () => {
-    expect(parseJudgment('undone task in milestone')).toEqual({ kind: 'undone', object: 'task', scope: 'milestone' });
-    expect(parseJudgment('uncovered test_case.objectives in level')).toEqual({
-      kind: 'uncovered',
-      object: 'test_case.objectives',
-      scope: 'level',
-    });
-    expect(parseJudgment('cycle work.depends in milestone')).toEqual({
-      kind: 'cycle',
-      object: 'work.depends',
-      scope: 'milestone',
-    });
-  });
-
-  it('rejects a scope that is missing, doubled, or not a field name', () => {
-    const bad = [
-      'undone task in',
-      'undone task in ',
-      'undone in milestone',
-      'undone task in a.b',
-      'undone task in milestone in level',
-      'undone task  in milestone',
-      'undone task in  milestone',
-      'undone task In milestone',
-      'undone task in _x',
-      'undone work.depends in milestone',
-      'uncovered plan in level',
+  it('joins the parts with exactly one space, and parseJudgment reads it back', () => {
+    expect(formatJudgment(base)).toBe('all task state in done');
+    const samples: JudgmentSpec[] = [
+      base,
+      { ...base, quantifier: 'any', scope: 'milestone', ifAny: true },
+      { ...base, shape: 'link', target: 'milestone', values: [] },
+      { ...base, shape: 'link', target: 'milestone', values: [], where: 'state', whereValues: ['planned', 'reached'] },
+      { ...base, shape: 'incoming', target: 'review.target', values: [], where: 'result', whereValues: ['pass'] },
     ];
-    for (const text of bad) expect(parseJudgment(text), JSON.stringify(text)).toBeNull();
+    for (const spec of samples) expect(parseJudgment(formatJudgment(spec)), formatJudgment(spec)).toEqual(spec);
+    expect(formatJudgment(samples[1])).toBe('any task of milestone if state in done');
+    expect(formatJudgment(samples[4])).toBe('all task has review.target where result in pass');
+  });
+});
+
+describe('the candidates of a type', () => {
+  it('list the shapes it can form, the targets under a shape, and the values checked by default', () => {
+    expect(shapesOf(task)).toEqual(['field', 'link', 'incoming']);
+    expect(shapesOf(other)).toEqual(['field']);
+    expect(shapesOf(bare)).toEqual([]);
+    expect(targetsOf(task, 'link').map((item) => item.value)).toEqual(['milestone', 'depends']);
+    expect(targetsOf(task, 'incoming').map((item) => item.value)).toEqual(['review.target']);
+    // 默认勾选：声明了 done 就是它，否则是第一个取值。
+    expect(defaultValues(task.enums[0])).toEqual(['done']);
+    expect(defaultValues(task.incoming[0].wheres[0])).toEqual(['pass']);
+    expect(defaultValues(task.links[0].wheres[0])).toEqual(['planned']);
+    expect(defaultValues(undefined)).toEqual([]);
+  });
+});
+
+describe('the cascade', () => {
+  const pointed: JudgmentSpec = {
+    ...base,
+    scope: 'milestone',
+    shape: 'incoming',
+    target: 'review.target',
+    values: [],
+    where: 'result',
+    whereValues: ['pass'],
+  };
+
+  it('keeps everything else when one part changes', () => {
+    expect(settle(pointed, { quantifier: 'any' }, task)).toEqual({ ...pointed, quantifier: 'any' });
+    expect(settle(pointed, { ifAny: true }, task)).toEqual({ ...pointed, ifAny: true });
+    expect(settle(pointed, { whereValues: ['pass', 'fail'] }, task)).toEqual({ ...pointed, whereValues: ['pass', 'fail'] });
   });
 
-  it('joins kind, object and scope with the separator, and adds nothing without a scope', () => {
-    expect(formatJudgment('undone', 'task', 'milestone')).toBe('undone task in milestone');
-    expect(formatJudgment('undone', 'task')).toBe('undone task');
-    expect(formatJudgment('undone', 'task', '')).toBe('undone task');
-    expect(parseJudgment(formatJudgment('undone', 'task', 'milestone'))).toEqual({
-      kind: 'undone',
-      object: 'task',
-      scope: 'milestone',
+  it('drops what no longer fits and takes the first that does', () => {
+    // 换成没有锚点的类型：范围回全库；指来的没有了，形状退回第一种；字段同名就留着，取值不在表里就取默认的。
+    expect(settle(pointed, { type: 'other' }, other)).toEqual({
+      ...base,
+      type: 'other',
+      target: 'state',
+      values: ['open'],
+    });
+    // 候选配不出任何形状的类型：只把改动合进去，不替用户改。
+    expect(settle(pointed, { type: 'note' }, bare)).toEqual({ ...pointed, type: 'note' });
+    // 候选还没到，或者类型库里没有它：同上。
+    expect(settle(pointed, { type: 'nosuchtype' }, undefined)).toEqual({ ...pointed, type: 'nosuchtype' });
+  });
+
+  it('starts a sentence from a chosen type', () => {
+    const empty: JudgmentSpec = { ...base, type: 'note', target: '', values: [] };
+    expect(settle(empty, { type: 'task' }, task)).toEqual({ ...base, values: ['done'] });
+    expect(settle({ ...empty, shape: 'incoming' }, { type: 'other' }, other)).toEqual({
+      ...base,
+      type: 'other',
+      target: 'state',
+      values: ['open'],
     });
   });
 
-  it('names the kind and the object with the labels from the engine', () => {
-    expect(judgmentLabel('undone plan', options, zhCN.doc.trace)).toBe('没做完 计划');
-    expect(judgmentLabel('uncovered procedure.cases', options, zhCN.doc.trace)).toBe('未覆盖 测试规程 · 测试用例');
-    expect(judgmentLabel('unreferenced work.depends', options, zhCN.doc.trace)).toBe('未被指向 工作项 · 依赖');
-    expect(judgmentLabel('cycle work.depends', options, en.doc.trace)).toBe('Dependency cycle 工作项 · 依赖');
+  it('resets the where when the target or the shape changes', () => {
+    const link: JudgmentSpec = { ...base, shape: 'link', target: 'milestone', values: [], where: 'state', whereValues: ['planned'] };
+    // 换到一个配不上 where 的目标：附加条件清掉。
+    expect(settle(link, { target: 'depends' }, task)).toEqual({ ...link, target: 'depends', where: '', whereValues: [] });
+    // 同一种形状里目标配得上、where 也配得上：都留着。
+    expect(settle(link, { target: 'milestone' }, task)).toEqual(link);
+    // 选了 where 的字段还没选取值：取默认的。
+    expect(settle({ ...link, where: '', whereValues: [] }, { where: 'state' }, task)).toEqual(link);
+    // 换形状：目标退回这种形状的第一个，附加条件清掉。
+    expect(settle({ ...link, target: 'depends' }, { shape: 'incoming' }, task)).toEqual({
+      ...link,
+      shape: 'incoming',
+      target: 'review.target',
+      where: '',
+      whereValues: [],
+    });
+    // 字段形状没有附加条件；取值空了就取默认的。
+    expect(settle({ ...pointed, shape: 'field', target: 'state', values: [] }, {}, task)).toEqual({
+      ...base,
+      scope: 'milestone',
+      values: ['done'],
+    });
   });
+});
 
-  it('falls back to the raw names when the engine did not offer the object', () => {
-    const trace = zhCN.doc.trace;
-    expect(judgmentLabel('undone nosuchtype', options, trace)).toBe('没做完 nosuchtype');
-    expect(judgmentLabel('uncovered plan.nope', options, trace)).toBe('未覆盖 plan.nope');
-  });
-
-  it('says which field limits a scoped judgment, named by the holder type or by its raw name', () => {
-    const holder: TypeDef = {
-      name: 'criterion',
-      label: 'Criterion',
+describe('a judgment shown as words', () => {
+  const types: TypeDef[] = [
+    {
+      name: 'task',
+      label: '任务',
       valid: true,
       issues: [],
       fields: [
-        { name: 'title', type: 'string', required: true, label: 'Title' },
+        { name: 'state', type: 'enum', required: false, label: '状态', values: ['todo', 'done'], labels: { todo: '待办', done: '已完成' } },
         { name: 'milestone', type: 'ref', required: false, label: '里程碑', of: ['milestone'] },
       ],
-    };
-    expect(judgmentLabel('undone work in milestone', options, zhCN.doc.trace, holder)).toBe('没做完 工作项（按里程碑限定）');
-    expect(judgmentLabel('undone work in milestone', options, zhCN.doc.trace)).toBe('没做完 工作项（按milestone限定）');
-    expect(judgmentLabel('undone work in milestone', options, en.doc.trace, holder)).toBe('Not done 工作项 (limited by 里程碑)');
-    expect(judgmentLabel('undone work in nosuchfield', options, zhCN.doc.trace, holder)).toBe('没做完 工作项（按nosuchfield限定）');
+    },
+    {
+      name: 'milestone',
+      label: '里程碑',
+      valid: true,
+      issues: [],
+      fields: [{ name: 'state', type: 'enum', required: false, label: '状态', values: ['planned', 'done'], labels: { planned: '计划中' } }],
+    },
+    {
+      name: 'review',
+      label: '评审',
+      valid: true,
+      issues: [],
+      fields: [
+        { name: 'target', type: 'refs', required: false, label: '对象', of: ['task'] },
+        { name: 'result', type: 'enum', required: false, label: '结论', values: ['pass'], labels: { pass: '通过' } },
+      ],
+    },
+  ];
+
+  it('names the quantifier, the type, the scope, the condition and the values', () => {
+    expect(judgmentLabel('all task state in todo,done', types, zhCN.doc.trace)).toBe('全部任务 状态在待办、已完成');
+    expect(judgmentLabel('any task state in done', types, en.doc.trace)).toBe('Any 任务 状态 is 已完成');
+    expect(judgmentLabel('all task has milestone', types, zhCN.doc.trace)).toBe('全部任务 有里程碑');
+    // where 的字段在对面那一篇上：has <字段> 的对面是这个引用指向的类型。
+    expect(judgmentLabel('all task has milestone where state in planned', types, zhCN.doc.trace)).toBe('全部任务 有里程碑，且状态在计划中');
+    // has <类型>.<字段> 的对面写明了类型。
+    expect(judgmentLabel('all task has review.target where result in pass', types, zhCN.doc.trace)).toBe(
+      '全部任务 有评审的对象指向，且结论在通过',
+    );
   });
 
-  it('shows the raw value when it does not parse', () => {
-    expect(judgmentLabel('foo bar', options, zhCN.doc.trace)).toBe('foo bar');
-    expect(judgmentLabel('undone', options, zhCN.doc.trace)).toBe('undone');
+  it('says which field limits the scope, with the name from the type that holds the field', () => {
+    expect(judgmentLabel('all task of milestone if state in done', types, zhCN.doc.trace, types[0])).toBe(
+      '全部任务（按里程碑限定）（如果有的话） 状态在已完成',
+    );
+    expect(judgmentLabel('all task of milestone state in done', types, en.doc.trace, types[0])).toBe(
+      'Every 任务 (limited by 里程碑) 状态 is 已完成',
+    );
+    // 没给持有方的类型：锚点显示原名。
+    expect(judgmentLabel('all task of milestone state in done', types, zhCN.doc.trace)).toBe('全部任务（按milestone限定） 状态在已完成');
+  });
+
+  it('shows the raw value when it does not parse, and raw names when they are not there', () => {
+    expect(judgmentLabel('foo bar', types, zhCN.doc.trace)).toBe('foo bar');
+    expect(judgmentLabel('undone task', types, zhCN.doc.trace)).toBe('undone task');
+    expect(judgmentLabel('all nosuchtype state in done', types, zhCN.doc.trace)).toBe('全部nosuchtype state在done');
+    expect(judgmentLabel('all task nosuchfield in done', types, zhCN.doc.trace)).toBe('全部任务 nosuchfield在done');
   });
 });

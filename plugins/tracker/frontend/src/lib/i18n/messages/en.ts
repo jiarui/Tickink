@@ -157,29 +157,43 @@ export const en: Messages = {
       met: 'Met',
       unmet: 'Not met',
       noVerdict: 'Unjudged',
-      remaining: (n: number) => `${formatCount(n, 'en')} remaining`,
-      noCandidates: 'No objects to judge in scope',
+      // The tooltip of a badge: how many were checked and how many of them do not hold; nothing to check;
+      // the sentence does not fit the type declarations (the document's issue says where).
+      unsatisfied: (total: number, n: number) =>
+        `${counted(n, 'en', '# of', '# of')} ${formatCount(total, 'en')} ${n === 1 ? 'does' : 'do'} not hold`,
+      noCandidates: 'There is nothing to check',
+      unfit: 'The judgment does not fit the type declarations',
       stateButUnmet: (state: string, n: number) =>
         `The state is “${state}”, but ${counted(n, 'en', '# is', '# are')} not met`,
       metButState: (doneLabel: string) => `Every condition is met, but it is not marked “${doneLabel}”`,
       condition: {
         none: 'No condition (judged by people)',
-        kind: {
-          undone: 'Not done',
-          unpassed: 'Not passed',
-          uncovered: 'Uncovered',
-          unset: 'Not set',
-          unreferenced: 'Unreferenced',
-          overlap: 'Overlap',
-          cycle: 'Dependency cycle',
-        },
-        object: 'What it is judged on',
-        hint: 'The condition is met when that list is empty; it is unjudged while there is no such document yet.',
+        hint: 'Which documents are checked, and what each of them must satisfy. With no document it is unjudged.',
+        quantifier: 'Quantifier',
+        quantifiers: { all: 'All', any: 'Any' },
+        type: 'Documents of type',
         scope: 'Scope',
         scopeAll: 'Whole library',
         scopeHint:
-          'Only documents whose field of the same name has the same value as this document are judged; it is unjudged while this document has no such value or the scope is empty.',
-        scoped: (object: string, anchor: string) => `${object} (limited by ${anchor})`,
+          'Only documents whose field of the same name has the same value as this document are checked; it is unjudged while this document has no such value or the scope is empty.',
+        ifAny: 'Met when there is none',
+        ifAnyHint: 'With if: met, rather than unjudged, when there is no document to check.',
+        shape: 'Condition',
+        shapes: { field: 'Field value', link: 'Has a reference', incoming: 'Is pointed at' },
+        target: 'Field or relation',
+        values: 'Values',
+        where: 'Extra condition',
+        whereNone: 'None',
+        // One sentence shown as words.
+        all: (type: string) => `Every ${type}`,
+        any: (type: string) => `Any ${type}`,
+        scoped: (head: string, anchor: string) => `${head} (limited by ${anchor})`,
+        ifAnyText: (head: string) => `${head}, if any`,
+        fieldIn: (field: string, values: string) => `${field} is ${values}`,
+        hasLink: (field: string) => `has ${field}`,
+        hasIncoming: (type: string, field: string) => `is pointed at by ${type} · ${field}`,
+        whereText: (field: string, values: string) => `, where ${field} is ${values}`,
+        list: (items: string[]) => formatList(items, 'en'),
       },
     },
     confirmDelete: 'Delete',
@@ -489,34 +503,18 @@ export const en: Messages = {
     DOC_REF_TYPE_MISMATCH: (p) => `Field ${p.field ?? ''} must point at a ${p.of ?? ''}; ${p.ref ?? ''} is a ${p.actual ?? ''}`,
     DOC_CONDITION_INVALID: (p) => {
       const tail = 'It cannot be judged and counts as no condition.';
-      const head = `The condition (${p.value ?? ''}) is wrong: `;
+      const head = `The judgment (${p.value ?? ''}) is wrong: `;
       switch (p.reason) {
-        case 'type':
-          return `${head}type ${p.object ?? ''} does not exist. ${tail}`;
-        case 'field':
-          return `${head}${p.object ?? ''} is not a reference relation (the type has no such field, or it is not a reference field). ${tail}`;
-        case 'done':
-          return `${head}the lifecycle field of type ${p.object ?? ''} declares no done, so nothing can be judged as not done. ${tail}`;
-        case 'verdict':
-          return `${head}type ${p.object ?? ''} has no verdict field, or its passed is not declared, so nothing can be judged as not passed. ${tail}`;
-        case 'dropped':
-          return `${head}the lifecycle field of type ${p.object ?? ''} declares no dropped, so failed records have no way to leave the active set. ${tail}`;
-        case 'derive':
-          return `${head}uncovered can only be judged on a trace: derive relation. ${tail}`;
-        case 'evidence':
-          return `${head}the evidence declaration of this relation is invalid, so the coverage judgment is unjudged. ${tail}`;
-        case 'depends':
-          return `${head}a cycle can only be judged on a trace: depends relation. ${tail}`;
-        case 'selfType':
-          return `${head}this dependency cannot lead back to its own type, so no cycle can be judged. ${tail}`;
-        case 'independent':
-          return `${head}overlap can only be judged on a relation with independent. ${tail}`;
-        case 'scopeAnchor':
-          return `${head}the anchor ${p.scope ?? ''} is not a reference or enum field of this document's type, so the scope cannot be limited. ${tail}`;
-        case 'scopeField':
-          return `${head}a judged type has no field named ${p.scope ?? ''} that matches the anchor, so the scope cannot be limited. ${tail}`;
+        case 'target':
+          return `${head}${p.name ?? ''} is not a type or field of this library, or the field has the wrong kind. ${tail}`;
+        case 'values':
+          return `${head}the value ${p.name ?? ''} is not in the enum. ${tail}`;
+        case 'relation':
+          return `${head}${p.name ?? ''} does not point at the type being checked. ${tail}`;
+        case 'scope':
+          return `${head}the anchor ${p.name ?? ''} does not connect to a field of that name on the type being checked, so the scope cannot be limited. ${tail}`;
         default:
-          return `${head}its object does not fit. ${tail}`;
+          return `${head}it does not fit the type declarations. ${tail}`;
       }
     },
     DOC_REF_CYCLE: (p) => `Dependency cycle: ${p.cycle ?? ''} (field ${p.field ?? ''})`,

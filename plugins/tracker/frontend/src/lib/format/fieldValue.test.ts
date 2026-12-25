@@ -62,32 +62,40 @@ describe('field text', () => {
   });
 });
 
-describe('a condition', () => {
-  it('is spelled out with the names of the kind and the object when told the types, and shown raw otherwise', () => {
-    const withCondition = (condition: string): DocSummary => ({ ...doc, fields: { ...doc.fields, condition } });
-    const types = [type];
-    const options = [
-      { kind: 'undone' as const, value: 'task', label: 'Task' },
-      { kind: 'uncovered' as const, value: 'task.depends', label: 'Task · Depends' },
-    ];
-    const context = { types, trace: en.doc.trace, options };
+describe('a judgment', () => {
+  it('is spelled out with the names of the types, fields and values when told the types, and shown raw otherwise', () => {
+    const withJudgment = (condition: string): DocSummary => ({ ...doc, fields: { ...doc.fields, condition } });
+    const milestone: TypeDef = {
+      name: 'milestone',
+      label: 'Milestone',
+      valid: true,
+      issues: [],
+      fields: [{ name: 'state', type: 'enum', required: false, label: 'State', values: ['planned', 'reached'], labels: { planned: 'Planned' } }],
+    };
+    const context = { types: [type, milestone], trace: en.doc.trace };
     // 不给 context：原值。
-    expect(fieldText(withCondition('undone task'), 'condition', type, 'en')).toBe('undone task');
-    expect(fieldText(withCondition('undone task'), 'condition', type, 'en', undefined, context)).toBe('Not done Task');
+    expect(fieldText(withJudgment('all task state in todo'), 'condition', type, 'en')).toBe('all task state in todo');
+    expect(fieldText(withJudgment('all task state in todo'), 'condition', type, 'en', undefined, context)).toBe('Every Task State is To do');
+    expect(fieldText(withJudgment('any task state in todo,doing'), 'condition', type, 'en', undefined, context)).toBe('Any Task State is To do, doing');
+    // has <字段>：附加条件的字段在对面那一篇上，名字取自它指向的类型。
+    expect(fieldText(withJudgment('all task has milestone where state in planned'), 'condition', type, 'en', undefined, context)).toBe(
+      'Every Task has Milestone, where State is Planned',
+    );
+    // has <类型>.<字段>
     expect(
-      fieldText(withCondition('uncovered task.depends'), 'condition', type, 'zh-CN', undefined, {
+      fieldText(withJudgment('all task has task.depends'), 'condition', type, 'zh-CN', undefined, {
         ...context,
         trace: zhCN.doc.trace,
       }),
-    ).toBe('未覆盖 Task · Depends');
+    ).toBe('全部Task 有Task的Depends指向');
     // 限定了范围的接一句按哪个字段限定：锚点的名字取自写这个字段的类型（这里的类型自己就有 milestone 字段）。
-    expect(fieldText(withCondition('undone task in milestone'), 'condition', type, 'en', undefined, context)).toBe(
-      'Not done Task (limited by Milestone)',
+    expect(fieldText(withJudgment('all task of milestone if state in todo'), 'condition', type, 'en', undefined, context)).toBe(
+      'Every Task (limited by Milestone), if any State is To do',
     );
-    // 读不到候选退回原名；切不开的照原值显示。
-    expect(fieldText(withCondition('undone nosuchtype'), 'condition', type, 'en', undefined, context)).toBe(
-      'Not done nosuchtype',
+    // 找不到名字的退回原名；切不开的照原值显示。
+    expect(fieldText(withJudgment('all nosuchtype state in todo'), 'condition', type, 'en', undefined, context)).toBe(
+      'Every nosuchtype state is todo',
     );
-    expect(fieldText(withCondition('foo bar'), 'condition', type, 'en', undefined, context)).toBe('foo bar');
+    expect(fieldText(withJudgment('foo bar'), 'condition', type, 'en', undefined, context)).toBe('foo bar');
   });
 });

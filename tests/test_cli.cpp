@@ -206,7 +206,7 @@ void makeExportLibrary(const test::TempDir& dir) {
     dir.write("tasks/T-0003.md", "---\ntype: task\ntitle: '=SUM(1,2) | \"a\", b'\n---\n");
 }
 
-// 持有方带 condition 字段的小库：准则指向里程碑。两个里程碑都已到达；三篇准则分别是满足、不满足、未判。
+// 持有方带 judgment 字段的小库：准则指向里程碑。两个里程碑都已到达；三篇准则分别是满足、不满足、未判。
 void makeExportLibraryWithConditions(const test::TempDir& dir) {
     dir.write("types/milestone.yaml",
               "fields:\n"
@@ -226,9 +226,10 @@ void makeExportLibraryWithConditions(const test::TempDir& dir) {
     };
     dir.write("milestones/MS-0001.md", doc("milestone", "MS-0001", "state: reached\n"));
     dir.write("milestones/MS-0002.md", doc("milestone", "MS-0002", "state: reached\n"));
-    // 里程碑都已到达：满足。没人指向 MS-0002：不满足。没写条件：未判。CRT-0003 指向找不到的 MS-0009。
-    dir.write("criteria/CRT-0001.md", doc("criterion", "CRT-0001", "condition: undone milestone\nmilestone: MS-0001\n"));
-    dir.write("criteria/CRT-0002.md", doc("criterion", "CRT-0002", "condition: unreferenced criterion.milestone\n"));
+    // 里程碑都已到达：满足。没有还在 planned 的：any 不满足。没写判断：未判。CRT-0003 指向找不到的 MS-0009。
+    dir.write("criteria/CRT-0001.md",
+              doc("criterion", "CRT-0001", "condition: all milestone state in reached\nmilestone: MS-0001\n"));
+    dir.write("criteria/CRT-0002.md", doc("criterion", "CRT-0002", "condition: any milestone state in planned\n"));
     dir.write("criteria/CRT-0003.md", doc("criterion", "CRT-0003", "milestone: MS-0009\n"));
 }
 
@@ -296,12 +297,12 @@ TEST_CASE("export writes CSV for spreadsheets and refuses to overwrite an existi
     CHECK(dir.read("out/trace.md") == "changed by hand");
 }
 
-TEST_CASE("export writes the verdict of a condition in the sixth column") {
+TEST_CASE("export writes the verdict of a judgment in the sixth column") {
     test::TempDir dir;
     makeExportLibraryWithConditions(dir);
     const std::string path = platform::pathToUtf8(dir.path);
 
-    // link、unset、missing 行写的是持有方的求值；uncovered 行的主角是里程碑，它的类型里没有 condition 字段，是空的。
+    // link、unset、missing 行写的是持有方的求值；uncovered 行的主角是里程碑，它的类型里没有 judgment 字段，是空的。
     // 导出时 uncovered 行本来就不写状态（和这次改动之前一样）。
     const Run markdown = run({"export", path, "--relation", "criterion.milestone"});
     CHECK(markdown.code == 0);

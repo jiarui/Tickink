@@ -516,7 +516,7 @@ TEST_CASE("tickink init --seed do178c copies only that seed set") {
     CHECK_FALSE(std::filesystem::exists(lib / "projects"));
     // 示例文档也在种子里，init 一起拷进库。
     CHECK(std::filesystem::exists(lib / "milestones/MS-001.md"));
-    CHECK(std::filesystem::exists(lib / "criteria/CRT-020.md"));
+    CHECK(std::filesystem::exists(lib / "criteria/CRT-019.md"));
 
     Library library(lib);
     const LibraryInfo info = library.info(true);
@@ -545,7 +545,7 @@ TEST_CASE("the sample milestones and criteria are a starting point that loads cl
     for (std::size_t i = 0; i < milestones.size(); ++i) CHECK(milestones[i].id == "MS-" + padded(i + 1));
     for (std::size_t i = 0; i < criteria.size(); ++i) CHECK(criteria[i].id == "CRT-" + padded(i + 1));
 
-    // 每篇示例都没有问题：必填的都在，条件的形状对、对象在全库里对得上（没有 DOC_CONDITION_INVALID），
+    // 每篇示例都没有问题：必填的都在，判断切得开、和全库的类型声明对得上（没有 DOC_CONDITION_INVALID），
     // 每条准则的里程碑都指得到（没有 DOC_REF_NOT_FOUND）。正文的第一行是那句标记，说明它是起点。
     const std::string marker = "> 这是种子给的起点，按本项目的情况增删、改写。";
     const auto sample = [&](const DocRef& ref) {
@@ -563,8 +563,14 @@ TEST_CASE("the sample milestones and criteria are a starting point that loads cl
     for (const DocRef& ref : milestones) sample(ref);
     for (const DocRef& ref : criteria) sample(ref);
 
-    // 二十条准则五个种类都有：没做完 10、未覆盖 5、未设置 3、重合 1、依赖成环 1。
-    std::vector<std::string> kinds;
+    // 二十条准则两个量词、三种形状都有：all 19、any 1；<字段> in <取值> 12、has <字段> 3、has <类型>.<字段> 5，
+    // 其中带 where 的 4 条、带范围的 1 条。种子不用 if。
+    std::size_t any = 0;
+    std::size_t field = 0;
+    std::size_t link = 0;
+    std::size_t incoming = 0;
+    std::size_t where = 0;
+    std::size_t scoped = 0;
     for (const DocRef& ref : criteria) {
         INFO(ref.id);
         // document() 按值返回摘要，field() 给的指针指着摘要自己的字段。同上面：先接住摘要，再用那个指针。
@@ -572,19 +578,29 @@ TEST_CASE("the sample milestones and criteria are a starting point that loads cl
         const FieldValue* condition = doc->field("condition");
         REQUIRE(condition != nullptr);
         CHECK(condition->kind == FieldValue::Kind::String);
-        kinds.push_back(condition->text.substr(0, condition->text.find(' ')));
+        const std::optional<JudgmentTarget> target = parseJudgmentTarget(condition->text);
+        REQUIRE(target.has_value());
+        CHECK_FALSE(target->ifAny);
+        scoped += target->scope.empty() ? 0 : 1;
+        any += target->quantifier == Quantifier::Any ? 1 : 0;
+        switch (target->shape) {
+            case JudgmentShape::Field: ++field; break;
+            case JudgmentShape::Link: ++link; break;
+            case JudgmentShape::Incoming: ++incoming; break;
+        }
+        where += target->whereField.empty() ? 0 : 1;
     }
-    const auto ofKind = [&](const char* kind) { return std::count(kinds.begin(), kinds.end(), std::string(kind)); };
-    CHECK(ofKind("undone") == 9);
-    CHECK(ofKind("unpassed") == 1);
-    CHECK(ofKind("uncovered") == 5);
-    CHECK(ofKind("unset") == 3);
-    CHECK(ofKind("overlap") == 1);
-    CHECK(ofKind("cycle") == 1);
+    CHECK(any == 1);
+    CHECK(field == 12);
+    CHECK(link == 3);
+    CHECK(incoming == 5);
+    CHECK(where == 4);
+    CHECK(scoped == 1);
 
-    // 准则分给六个里程碑：1、2、2、3、7、5。库里只有示例、没有别的数据项时，每条条件要看的范围里一篇都没有，
-    // 所以全是未判：不会一上来就“满足”，也不会被说成“不满足”。
-    const std::size_t expected[] = {1, 2, 2, 3, 7, 5};
+    // 准则分给六个里程碑：2、2、2、4、7、3。库里只有示例、没有别的数据项时，每条判断要查的范围里一篇都没有：
+    // 量词是 all 的全是未判，不会一上来就“满足”，也不会被说成“不满足”；唯一的 any（至少有一个加载件已发布）
+    // 说了“至少有一篇”，一篇都没有就是不满足。
+    const std::size_t expected[] = {2, 2, 2, 4, 7, 3};
     for (std::size_t i = 0; i < milestones.size(); ++i) {
         INFO(milestones[i].id);
         const DocumentTrace trace = library.trace(milestones[i].id, 50, true);
@@ -594,15 +610,17 @@ TEST_CASE("the sample milestones and criteria are a starting point that loads cl
         CHECK(owned->total == expected[i]);
         CHECK(owned->nonDropped == expected[i]);
         REQUIRE(owned->items.size() == expected[i]);
+        const std::size_t unmet = i == 3 ? 1 : 0;
         for (const TraceRow& row : owned->items) {
             INFO(row.id);
             REQUIRE(row.judgment.has_value());
-            CHECK(row.judgment->met == std::nullopt);
+            CHECK(row.judgment->met == (row.id == "CRT-019" ? std::optional<bool>(false) : std::nullopt));
+            CHECK(row.judgment->total == 0);
         }
         REQUIRE(owned->judged.has_value());
         CHECK(owned->judged->met == 0);
-        CHECK(owned->judged->unmet == 0);
-        CHECK(owned->judged->unjudged == expected[i]);
+        CHECK(owned->judged->unmet == unmet);
+        CHECK(owned->judged->unjudged == expected[i] - unmet);
         // 准则有生命周期字段（全有效），没有结论字段：生命周期分布有，结论分布没有。
         REQUIRE(owned->lifecycleDistribution.has_value());
         CHECK(owned->lifecycleDistribution->field == "state");
@@ -625,9 +643,9 @@ TEST_CASE("the sample milestones and criteria are a starting point that loads cl
     CHECK(related.unset.empty());
     CHECK(related.uncovered.empty());
     CHECK(related.missing.empty());
-    // 持有方的类型里有条件字段，所以有求值这一项；全是未判，所以清单是空的。
+    // 持有方的类型里有判断字段，所以有求值这一项；不满足的只有那一条 any。
     REQUIRE(related.unmet.has_value());
-    CHECK(related.unmet->empty());
+    CHECK(*related.unmet == std::vector<std::string>{"CRT-019"});
 
     // 追溯视图只要组头（pageSize 为 0，走 traces）：求值在组头上。
     TraceRequest request;

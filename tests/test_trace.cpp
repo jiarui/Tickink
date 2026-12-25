@@ -10,6 +10,7 @@
 
 #include "support/temp_dir.hpp"
 #include "tickink/library/collection.hpp"
+#include "tickink/library/judgment.hpp"
 #include "tickink/library/library.hpp"
 #include "tickink/library/loader.hpp"
 #include "tickink/library/trace.hpp"
@@ -1326,15 +1327,16 @@ TEST_CASE("evidence separates the edge that exists from the qualified support, a
                        "state: superseded\nresult: pass\ntarget: [N-0001]\nsubmitted: [N-0001]\n"));
     dir.write("bads/B-0001.md", document("bad", "B-0001", "item: N-0003\nlink: N-0001\n"));
 
+    // 判断句只看有没有未作废的文档有效地指过来，不读 evidence：合格的覆盖是追溯和筛选里的事，两者分开。
     const auto criterion = [&](const char* id, const char* condition) {
         dir.write(std::string("criteria/") + id + ".md", document("criterion", id, condition));
     };
-    criterion("CRT-0001", "condition: uncovered writer.covers\n");
-    criterion("CRT-0002", "condition: unreferenced writer.covers\n");
-    criterion("CRT-0003", "condition: uncovered writer.mentions\n");
-    criterion("CRT-0004", "condition: uncovered review.target\n");
-    criterion("CRT-0005", "condition: uncovered review.submitted\n");
-    criterion("CRT-0006", "condition: uncovered bad.item\n");
+    criterion("CRT-0001", "condition: all need has writer.covers\n");
+    criterion("CRT-0002", "condition: all need has writer.covers where state in approved\n");
+    criterion("CRT-0003", "condition: all need has writer.mentions\n");
+    criterion("CRT-0004", "condition: all need has review.target where result in pass\n");
+    criterion("CRT-0005", "condition: all need has review.submitted\n");
+    criterion("CRT-0006", "condition: all need has bad.item\n");
 
     Library library(dir.path);
     const auto verdict = [&](const char* id) {
@@ -1342,16 +1344,13 @@ TEST_CASE("evidence separates the edge that exists from the qualified support, a
         return rows[0].judgment ? rows[0].judgment->met : std::nullopt;
     };
     const auto met = [&](bool value) { return std::optional<bool>(value); };
-    CHECK(verdict("CRT-0001") == met(false));  // N-0001、N-0003 只有草稿覆盖
-    CHECK(verdict("CRT-0002") == met(true));   // 但两条边都存在，没有任何目标未被指向
-    CHECK(verdict("CRT-0003") == met(true));   // evidence: any：草稿的 mentions 也算，三条都被指向
-    CHECK(verdict("CRT-0004") == met(false));  // fail 不算 settled 证据：N-0001、N-0003 未覆盖
-    CHECK(verdict("CRT-0005") == met(false));  // 但 fail 的 RV-0001 算“提交过”，只剩 N-0003 未覆盖
-    CHECK(verdict("CRT-0006") == std::nullopt);  // evidence 声明写错，判不了，绝不当满足
-    const std::shared_ptr<const DocSummary> badCriterion = library.document("CRT-0006", true);
-    REQUIRE(badCriterion != nullptr);
-    REQUIRE(badCriterion->issues.size() == 1);
-    CHECK(badCriterion->issues[0].code == issue_code::kDocConditionInvalid);
+    CHECK(verdict("CRT-0001") == met(true));   // 三条需求都有东西指过来，草稿也算
+    CHECK(verdict("CRT-0002") == met(false));  // N-0001、N-0003 只有草稿覆盖
+    CHECK(verdict("CRT-0003") == met(true));
+    CHECK(verdict("CRT-0004") == met(false));  // fail 不算通过的评审：N-0001、N-0003 没人通过
+    CHECK(verdict("CRT-0005") == met(false));  // 但 fail 的 RV-0001 算“提交过”，只剩 N-0003 没人提交
+    CHECK(verdict("CRT-0006") == met(false));  // evidence 写错不影响判断：只有 N-0003 被指向
+    CHECK(library.document("CRT-0006", true)->issues.empty());
 
     // 整条关系：settled 只算合格持有方；any 全算，且不列 qualified。
     const RelationTrace covers = library.relation("writer", "covers", std::nullopt, false, true);
@@ -1430,7 +1429,7 @@ TEST_CASE("evidence separates the edge that exists from the qualified support, a
     CHECK(run(Condition::Op::Unreferenced, "bad.link") == list("N-0002", "N-0003"));
 }
 
-TEST_CASE("a condition is met only when the list of its judgment is empty and there was something to judge") {
+TEST_CASE("a judgment is one sentence: all or any of a type, in one of three shapes") {
     test::TempDir dir;
     // condition2 是普通的字符串字段：只有 judgment 字段参与判断。
     dir.write("types/criterion.yaml",
@@ -1442,168 +1441,232 @@ TEST_CASE("a condition is met only when the list of its judgment is empty and th
               "fields:\n"
               "  title: { type: string, required: true }\n"
               "  state: { type: enum, role: lifecycle, values: [new, old, voided], done: [old], dropped: [voided] }\n"
-              "  author: { type: strings }\n");
-    dir.write("types/note.yaml", "fields:\n  title: { type: string, required: true }\n");
+              "  owner: { type: ref, of: person }\n");
+    dir.write("types/person.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  role: { type: enum, values: [admin, member] }\n"
+              "  state: { type: enum, role: lifecycle, values: [active, left], dropped: [left] }\n");
+    dir.write("types/review.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, role: lifecycle, values: [open, closed, voided], dropped: [voided] }\n"
+              "  reviewed: { type: ref, of: item }\n");
     dir.write("types/report.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
               "  state: { type: enum, role: lifecycle, values: [open, closed, voided], dropped: [voided] }\n"
               "  items: { type: refs, of: [item, note], trace: derive }\n");
-    // reviewed 带 independent，waits 是一条不指向自己类型的依赖：cycle 写在它上头走不回来，这个判断不适用。
-    dir.write("types/review.yaml",
-              "fields:\n"
-              "  title: { type: string, required: true }\n"
-              "  state: { type: enum, role: lifecycle, values: [open, closed, voided], dropped: [voided] }\n"
-              "  reviewer: { type: strings }\n"
-              "  reviewed: { type: ref, of: item, independent: { by: reviewer, from: author } }\n"
-              "  waits: { type: ref, of: note, trace: depends }\n");
-    dir.write("types/task.yaml",
-              "fields:\n"
-              "  title: { type: string, required: true }\n"
-              "  state: { type: enum, role: lifecycle, values: [todo, done, voided], done: [done], dropped: [voided] }\n"
-              "  depends: { type: refs, of: task, trace: depends }\n");
+    dir.write("types/note.yaml", "fields:\n  title: { type: string, required: true }\n");
     const auto collection = [](const char* type, const char* prefix) {
         return std::string("type: ") + type + "\nidPrefix: " + prefix + "\n" + kViews;
     };
     dir.write("criteria/collection.yaml", collection("criterion", "CRT"));
     dir.write("items/collection.yaml", collection("item", "I"));
-    dir.write("notes/collection.yaml", collection("note", "N"));
-    dir.write("reports/collection.yaml", collection("report", "R"));
+    dir.write("persons/collection.yaml", collection("person", "P"));
     dir.write("reviews/collection.yaml", collection("review", "RV"));
-    dir.write("tasks/collection.yaml", collection("task", "T"));
+    dir.write("reports/collection.yaml", collection("report", "R"));
+    dir.write("notes/collection.yaml", collection("note", "N"));
 
-    // 每篇带一个条件，怎样算看条件自己。
-    dir.write("criteria/CRT-0001.md", document("criterion", "没做完", "condition: undone item\n"));
-    dir.write("criteria/CRT-0002.md", document("criterion", "未覆盖", "condition: uncovered report.items\n"));
-    dir.write("criteria/CRT-0003.md", document("criterion", "无来源", "condition: unset report.items\n"));
-    dir.write("criteria/CRT-0004.md", document("criterion", "重合", "condition: overlap review.reviewed\n"));
-    dir.write("criteria/CRT-0005.md", document("criterion", "依赖成环", "condition: cycle task.depends\n"));
-    dir.write("criteria/CRT-0006.md", document("criterion", "走不回来的依赖", "condition: cycle review.waits\n"));
-    // 判不了的几种：没设条件、形状不对、对象对不上（两种）、只写了第二个 condition 字段。
-    dir.write("criteria/CRT-0010.md", document("criterion", "没写条件"));
-    dir.write("criteria/CRT-0011.md", document("criterion", "形状不对", "condition: foo bar\n"));
-    dir.write("criteria/CRT-0012.md", document("criterion", "类型不存在", "condition: undone nosuchtype\n"));
-    dir.write("criteria/CRT-0013.md", document("criterion", "不是引用字段", "condition: cycle task.title\n"));
-    dir.write("criteria/CRT-0014.md", document("criterion", "第二个字段", "condition2: undone item\n"));
+    // 每篇一句判断，怎样算看这句话自己。
+    const auto criterion = [&](const char* id, std::string_view sentence) {
+        dir.write("criteria/" + std::string(id) + ".md", document("criterion", id, "condition: " + std::string(sentence) + "\n"));
+    };
+    criterion("CRT-0001", "all item state in old");
+    criterion("CRT-0002", "any item state in old");
+    criterion("CRT-0003", "all item if state in old");
+    criterion("CRT-0004", "all item has owner");
+    criterion("CRT-0005", "all item has owner where role in admin");
+    criterion("CRT-0006", "all item has review.reviewed");
+    criterion("CRT-0007", "all item has review.reviewed where state in closed");
+    criterion("CRT-0008", "all item has report.items");
+    criterion("CRT-0009", "any item has owner");
+    criterion("CRT-0010", "any item if has owner");
+    // 对不上的四类原因：对面的引用不指向查的那个类型、取值不在取值表里、类型或字段不存在、字段的种类不对。
+    criterion("CRT-0011", "all note has review.reviewed");
+    criterion("CRT-0012", "all item state in nosuch");
+    criterion("CRT-0013", "all item title in old");
+    criterion("CRT-0014", "all nosuchtype state in old");
+    criterion("CRT-0015", "all item has owner where role in nosuch");
+    criterion("CRT-0016", "all item has owner where title in old");
+    criterion("CRT-0017", "all item has nosuch.field");
+    criterion("CRT-0018", "all item has report.items where state in nosuch");
+    // 判不了而不是对不上的几种：没写值、形状不对（旧写法也是形状不对）、只写了第二个字段。
+    dir.write("criteria/CRT-0021.md", document("criterion", "CRT-0021"));
+    dir.write("criteria/CRT-0022.md", document("criterion", "CRT-0022", "condition: foo bar\n"));
+    dir.write("criteria/CRT-0023.md", document("criterion", "CRT-0023", "condition: undone item\n"));
+    dir.write("criteria/CRT-0024.md", document("criterion", "CRT-0024", "condition2: all item state in old\n"));
     Library library(dir.path);
     // 每次都强制重扫：下面要一遍改文件一边看。
+    const auto result = [&](const char* id) { return library.traceRows(list(id), std::nullopt, true)[0].judgment; };
     const auto verdict = [&](const char* id) {
-        const auto rows = library.traceRows(list(id), std::nullopt, true);
-        return rows[0].judgment ? rows[0].judgment->met : std::nullopt;
+        const auto judged = result(id);
+        return judged ? judged->met : std::nullopt;
+    };
+    const auto problem = [&](const char* id) {
+        const auto judged = result(id);
+        return judged ? judged->problem : std::nullopt;
+    };
+    const auto reasonOf = [&](const char* id) {
+        // 先接住再找：指进临时对象的话，语句一完就悬空。
+        const auto doc = library.document(id, true);
+        for (const Issue& issue : doc->issues) {
+            if (issue.code == issue_code::kDocConditionInvalid) {
+                for (const auto& [key, value] : issue.params) {
+                    if (key == "reason") return value;
+                }
+            }
+        }
+        return std::string();
     };
 
-    // 一个都还没有：五份清单都空，可是范围里一篇都没有，是判不了，不是说满足。
-    for (const char* id : {"CRT-0001", "CRT-0002", "CRT-0003", "CRT-0004", "CRT-0005", "CRT-0006"}) {
+    // 一篇都没有：all 判不了，any 不满足（说了“至少一篇”却一篇都没有），写了 if 的算满足。
+    for (const char* id : {"CRT-0001", "CRT-0004", "CRT-0005", "CRT-0006", "CRT-0007", "CRT-0008"}) {
         INFO(id);
         CHECK(verdict(id) == std::nullopt);
     }
+    for (const char* id : {"CRT-0002", "CRT-0009"}) {
+        INFO(id);
+        CHECK(verdict(id) == std::optional<bool>(false));
+    }
+    for (const char* id : {"CRT-0003", "CRT-0010"}) {
+        INFO(id);
+        CHECK(verdict(id) == std::optional<bool>(true));
+    }
+    // 解释信息：查了多少篇、满足了几篇。
+    const auto empty = result("CRT-0001");
+    REQUIRE(empty.has_value());
+    CHECK(empty->total == 0);
+    CHECK(empty->hit == 0);
+    CHECK_FALSE(empty->problem.has_value());
 
-    // 各有一处没对上：都不满足。
-    dir.write("items/I-0001.md", document("item", "I-0001", "state: new\nauthor: [alice]\n"));
+    // 对不上类型声明：判不了，带着原因；文档上是一条警告，参数里是同一条原因和那个名字。
+    const auto explained = [&](const char* id, JudgmentProblem reason, const char* name) {
+        INFO(id);
+        CHECK(verdict(id) == std::nullopt);
+        CHECK(problem(id) == std::optional<JudgmentProblem>(reason));
+        CHECK(reasonOf(id) == judgmentProblemName(reason));
+        const auto doc = library.document(id, true);
+        REQUIRE(doc->issues.size() == 1);
+        // 参数依次是 field、value、reason、name。
+        REQUIRE(doc->issues[0].params.size() == 4);
+        CHECK(doc->issues[0].params[3] == Issue::Param("name", name));
+    };
+    explained("CRT-0011", JudgmentProblem::Relation, "review.reviewed");
+    explained("CRT-0012", JudgmentProblem::Values, "nosuch");
+    explained("CRT-0013", JudgmentProblem::Target, "title");
+    explained("CRT-0014", JudgmentProblem::Target, "nosuchtype");
+    explained("CRT-0015", JudgmentProblem::Values, "nosuch");
+    explained("CRT-0016", JudgmentProblem::Target, "title");
+    explained("CRT-0017", JudgmentProblem::Target, "nosuch.field");
+    explained("CRT-0018", JudgmentProblem::Values, "nosuch");
+    // 求值和警告说的是同一回事：这四篇除此之外没有别的问题。
+    CHECK(library.document("CRT-0001", true)->issues.empty());
+
+    // 判不了的几种。形状不对是错误，不是警告。
+    for (const char* id : {"CRT-0021", "CRT-0022", "CRT-0023", "CRT-0024"}) {
+        INFO(id);
+        CHECK(verdict(id) == std::nullopt);
+        CHECK_FALSE(problem(id).has_value());
+    }
+    for (const char* id : {"CRT-0022", "CRT-0023"}) {
+        const auto shaped = library.document(id, true);
+        REQUIRE(shaped->hasErrors());
+        REQUIRE(shaped->issues.size() == 1);
+        CHECK(shaped->issues[0].code == issue_code::kDocFieldInvalid);
+    }
+
+    // 形状一：<字段> in <取值>。
+    dir.write("items/I-0001.md", document("item", "I-0001", "state: new\n"));
     dir.write("items/I-0002.md", document("item", "I-0002", "state: old\n"));
-    dir.write("notes/N-0001.md", document("note", "N-0001"));
-    dir.write("reports/R-0001.md", document("report", "R-0001", "items: [I-0001]\n"));
-    dir.write("reports/R-0002.md", document("report", "R-0002"));
-    dir.write("reviews/RV-0001.md", document("review", "RV-0001", "reviewer: [alice]\nreviewed: I-0001\n"));
-    dir.write("reviews/RV-0002.md", document("review", "RV-0002", "reviewer: [carol]\nreviewed: I-0001\n"));
-    dir.write("tasks/T-0001.md", document("task", "T-0001", "depends: [T-0002]\n"));
-    dir.write("tasks/T-0002.md", document("task", "T-0002", "depends: [T-0001]\n"));
     CHECK(verdict("CRT-0001") == std::optional<bool>(false));  // I-0001 还是 new
-    CHECK(verdict("CRT-0002") == std::optional<bool>(false));  // I-0002 和 N-0001 没被指向
-    CHECK(verdict("CRT-0003") == std::optional<bool>(false));  // R-0002 没设置
-    CHECK(verdict("CRT-0004") == std::optional<bool>(false));  // RV-0001 的评审人也是 I-0001 的作者
-    CHECK(verdict("CRT-0005") == std::optional<bool>(false));  // T-0001 和 T-0002 互相等
-    // 不指向自己类型的依赖走不回来：对象对不上，判不了，绝不说成满足。
-    CHECK(verdict("CRT-0006") == std::nullopt);
-    const auto selfType = library.document("CRT-0006", true);
-    CHECK_FALSE(selfType->hasErrors());
-    REQUIRE(selfType->issues.size() == 1);
-    CHECK(selfType->issues[0].code == issue_code::kDocConditionInvalid);
-    REQUIRE(selfType->issues[0].params.size() == 4);
-    CHECK(selfType->issues[0].params[2] == Issue::Param("reason", "selfType"));
-
-    // 解释信息：候选范围、违规数和样本句柄与清单一致。
-    const auto explained = library.traceRows(list("CRT-0001"), std::nullopt, true)[0];
-    REQUIRE(explained.judgment.has_value());
-    CHECK(explained.judgment->active == 2);
-    CHECK(explained.judgment->violations == 1);
-    CHECK(explained.judgment->sample == std::vector<DocId>{"I-0001"});
-
-    // 判不了的几种。
-    for (const char* id : {"CRT-0010", "CRT-0011", "CRT-0012", "CRT-0013", "CRT-0014"}) {
-        INFO(id);
-        CHECK(verdict(id) == std::nullopt);
-    }
-    // 形状不对是错误，对象对不上是警告，都报在那一篇上。
-    const auto shaped = library.document("CRT-0011", true);
-    REQUIRE(shaped->hasErrors());
-    REQUIRE(shaped->issues.size() == 1);
-    CHECK(shaped->issues[0].code == issue_code::kDocFieldInvalid);
-    const auto pointed = library.document("CRT-0012", true);
-    CHECK_FALSE(pointed->hasErrors());
-    REQUIRE(pointed->issues.size() == 1);
-    CHECK(pointed->issues[0].code == issue_code::kDocConditionInvalid);
-
-    // 都对上了：都满足。
-    dir.write("items/I-0001.md", document("item", "I-0001", "state: old\nauthor: [alice]\n"));
-    dir.write("reports/R-0002.md", document("report", "R-0002", "items: [I-0002, N-0001]\n"));
-    dir.write("reviews/RV-0001.md", document("review", "RV-0001", "reviewer: [bob]\nreviewed: I-0001\n"));
-    dir.write("tasks/T-0002.md", document("task", "T-0002"));
+    const auto partly = result("CRT-0001");
+    REQUIRE(partly.has_value());
+    CHECK(partly->total == 2);
+    CHECK(partly->hit == 1);
+    CHECK(verdict("CRT-0002") == std::optional<bool>(true));  // 有一篇是 old 就够
+    CHECK(verdict("CRT-0003") == std::optional<bool>(false));  // 范围里有东西，if 不起作用
+    // 没值的也不满足，不能因为“没填”就放过。
+    dir.write("items/I-0003.md", document("item", "I-0003"));
+    CHECK(verdict("CRT-0001") == std::optional<bool>(false));
+    CHECK(result("CRT-0001")->total == 3);
+    dir.write("items/I-0001.md", document("item", "I-0001", "state: old\n"));
+    dir.write("items/I-0003.md", document("item", "I-0003", "state: old\n"));
     CHECK(verdict("CRT-0001") == std::optional<bool>(true));
-    // 范围是被指向的各个类型的并集：东西两篇加备注一篇。
-    CHECK(verdict("CRT-0002") == std::optional<bool>(true));
-    CHECK(verdict("CRT-0003") == std::optional<bool>(true));
-    CHECK(verdict("CRT-0004") == std::optional<bool>(true));
-    CHECK(verdict("CRT-0005") == std::optional<bool>(true));
-
-    // 作废的不在任何清单里，哪怕它的取值不在 done 里；范围里只剩作废的是判不了。
+    // 作废的不用满足，也不进分母；范围里只剩作废的，all 判不了、any 不满足、if 满足。
     dir.write("items/I-0001.md", document("item", "I-0001", "state: voided\n"));
-    CHECK(verdict("CRT-0001") == std::optional<bool>(true));  // 只剩 I-0002，它是 old
+    CHECK(verdict("CRT-0001") == std::optional<bool>(true));
+    CHECK(result("CRT-0001")->total == 2);
     dir.write("items/I-0002.md", document("item", "I-0002", "state: voided\n"));
+    dir.write("items/I-0003.md", document("item", "I-0003", "state: voided\n"));
     CHECK(verdict("CRT-0001") == std::nullopt);
-
-    // 未覆盖：作废的持有方不替别人补上覆盖；范围是并集，东西全作废了还有备注在，就不是判不了。
-    dir.write("items/I-0001.md", document("item", "I-0001", "state: old\nauthor: [alice]\n"));
-    dir.write("reports/R-0001.md", document("report", "R-0001", "state: voided\nitems: [I-0001]\n"));
-    dir.write("reports/R-0002.md", document("report", "R-0002", "items: []\n"));
-    CHECK(verdict("CRT-0002") == std::optional<bool>(false));  // 指着 I-0001 的只有作废的 R-0001；N-0001 也没人指
-    dir.write("items/I-0001.md", document("item", "I-0001", "state: voided\n"));
-    CHECK(verdict("CRT-0002") == std::optional<bool>(false));  // 东西全作废了，范围里还有 N-0001，它没被指向
-    dir.remove("notes/N-0001.md");
-    CHECK(verdict("CRT-0002") == std::nullopt);  // 并集里一篇不作废的都没有
-
-    // 无来源：作废的持有方不算没设置；范围里只剩作废的是判不了。
-    dir.write("reports/R-0001.md", document("report", "R-0001", "state: voided\n"));
-    dir.write("reports/R-0002.md", document("report", "R-0002", "items: [I-0002]\n"));
+    CHECK(verdict("CRT-0002") == std::optional<bool>(false));
     CHECK(verdict("CRT-0003") == std::optional<bool>(true));
-    dir.write("reports/R-0002.md", document("report", "R-0002", "state: voided\nitems: [I-0002]\n"));
-    CHECK(verdict("CRT-0003") == std::nullopt);
+    dir.remove("items/I-0003.md");
+    dir.write("items/I-0001.md", document("item", "I-0001", "state: old\n"));
+    dir.write("items/I-0002.md", document("item", "I-0002", "state: old\n"));
 
-    // 重合：两头有一头作废就不比。
-    dir.write("items/I-0001.md", document("item", "I-0001", "state: old\nauthor: [alice]\n"));
-    dir.write("reviews/RV-0001.md", document("review", "RV-0001", "reviewer: [alice]\nreviewed: I-0001\n"));
+    // 形状二：has <字段>，至少一条有效链接。断链不算：有编号不等于连得上。
     CHECK(verdict("CRT-0004") == std::optional<bool>(false));
-    dir.write("reviews/RV-0001.md",
-              document("review", "RV-0001", "state: voided\nreviewer: [alice]\nreviewed: I-0001\n"));
-    CHECK(verdict("CRT-0004") == std::optional<bool>(true));  // 只剩 RV-0002，它不重合
-    dir.write("reviews/RV-0001.md", document("review", "RV-0001", "reviewer: [alice]\nreviewed: I-0001\n"));
-    dir.write("items/I-0001.md", document("item", "I-0001", "state: voided\nauthor: [alice]\n"));
-    CHECK(verdict("CRT-0004") == std::optional<bool>(true));  // 被指向的那一头作废，不比
-    dir.write("reviews/RV-0001.md",
-              document("review", "RV-0001", "state: voided\nreviewer: [alice]\nreviewed: I-0001\n"));
-    dir.write("reviews/RV-0002.md", document("review", "RV-0002", "state: voided\nreviewer: [carol]\nreviewed: I-0001\n"));
-    CHECK(verdict("CRT-0004") == std::nullopt);  // 范围里只剩作废的
-
-    // 依赖成环：作废的一走环就散了；全作废是判不了。
-    dir.write("tasks/T-0002.md", document("task", "T-0002", "depends: [T-0001]\n"));
-    CHECK(verdict("CRT-0005") == std::optional<bool>(false));
-    dir.write("tasks/T-0001.md", document("task", "T-0001", "state: voided\ndepends: [T-0002]\n"));
+    dir.write("persons/P-0001.md", document("person", "P-0001", "role: admin\n"));
+    dir.write("items/I-0001.md", document("item", "I-0001", "state: old\nowner: P-0001\n"));
+    dir.write("items/I-0002.md", document("item", "I-0002", "state: old\nowner: P-9999\n"));
+    CHECK(verdict("CRT-0004") == std::optional<bool>(false));  // I-0002 的引用找不到
+    CHECK(result("CRT-0004")->hit == 1);
+    CHECK(verdict("CRT-0009") == std::optional<bool>(true));   // 有一篇连上就够
+    dir.write("items/I-0002.md", document("item", "I-0002", "state: old\nowner: P-0001\n"));
+    CHECK(verdict("CRT-0004") == std::optional<bool>(true));
+    // where 看对面那一篇。
     CHECK(verdict("CRT-0005") == std::optional<bool>(true));
-    dir.write("tasks/T-0002.md", document("task", "T-0002", "state: voided\ndepends: [T-0001]\n"));
-    CHECK(verdict("CRT-0005") == std::nullopt);
+    dir.write("persons/P-0002.md", document("person", "P-0002", "role: member\n"));
+    dir.write("items/I-0002.md", document("item", "I-0002", "state: old\nowner: P-0002\n"));
+    CHECK(verdict("CRT-0004") == std::optional<bool>(true));
+    CHECK(verdict("CRT-0005") == std::optional<bool>(false));  // I-0002 的负责人不是 admin
+    dir.write("persons/P-0001.md", document("person", "P-0001", "role: member\n"));
+    dir.write("persons/P-0002.md", document("person", "P-0002", "role: admin\n"));
+    CHECK(verdict("CRT-0005") == std::optional<bool>(false));  // 各有一半，any 才满足
+    criterion("CRT-0019", "any item has owner where role in admin");
+    CHECK(verdict("CRT-0019") == std::optional<bool>(true));
+    // 有效链接还要求对面不作废。
+    dir.write("persons/P-0002.md", document("person", "P-0002", "state: left\nrole: admin\n"));
+    CHECK(verdict("CRT-0004") == std::optional<bool>(false));  // I-0002 的负责人作废了
+    CHECK(result("CRT-0004")->hit == 1);
+
+    // 形状三：has <类型>.<字段>，至少有一篇对面的文档有效地指过来。作废的、断链的、类型不符的都不算。
+    CHECK(verdict("CRT-0006") == std::optional<bool>(false));
+    dir.write("reviews/RV-0001.md", document("review", "RV-0001", "reviewed: I-0001\n"));
+    CHECK(verdict("CRT-0006") == std::optional<bool>(false));  // I-0002 还没人评审
+    dir.write("reviews/RV-0002.md", document("review", "RV-0002", "reviewed: I-0002\n"));
+    CHECK(verdict("CRT-0006") == std::optional<bool>(true));
+    CHECK(verdict("CRT-0007") == std::optional<bool>(false));  // 两篇评审都还没关闭
+    dir.write("reviews/RV-0001.md", document("review", "RV-0001", "state: closed\nreviewed: I-0001\n"));
+    CHECK(verdict("CRT-0007") == std::optional<bool>(false));
+    dir.write("reviews/RV-0002.md", document("review", "RV-0002", "state: closed\nreviewed: I-0002\n"));
+    CHECK(verdict("CRT-0007") == std::optional<bool>(true));
+    // where 只要有一篇满足就够：I-0002 另有一篇没关闭的评审，不影响。
+    dir.write("reviews/RV-0003.md", document("review", "RV-0003", "reviewed: I-0002\n"));
+    CHECK(verdict("CRT-0007") == std::optional<bool>(true));
+    // 作废的持有方不算指过来。
+    dir.write("reviews/RV-0002.md", document("review", "RV-0002", "state: voided\nreviewed: I-0002\n"));
+    dir.write("reviews/RV-0003.md", document("review", "RV-0003", "state: voided\nreviewed: I-0002\n"));
+    CHECK(verdict("CRT-0006") == std::optional<bool>(false));  // I-0002 只剩作废的评审
+    CHECK(verdict("CRT-0007") == std::optional<bool>(false));
+    dir.write("reviews/RV-0003.md", document("review", "RV-0003", "state: voided\nreviewed: I-0002\n"));
+    dir.write("reviews/RV-0004.md", document("review", "RV-0004", "reviewed: I-9999\n"));
+    CHECK(verdict("CRT-0006") == std::optional<bool>(false));  // 断链的评审不替谁补上
+    dir.write("reviews/RV-0003.md", document("review", "RV-0003", "reviewed: I-0002\n"));
+    CHECK(verdict("CRT-0006") == std::optional<bool>(true));
+    // 指向好几个类型的引用：指向别的类型的不算在这一个上头。
+    dir.write("notes/N-0001.md", document("note", "N-0001"));
+    dir.write("reports/R-0001.md", document("report", "R-0001", "items: [I-0001, N-0001]\n"));
+    CHECK(verdict("CRT-0008") == std::optional<bool>(false));  // I-0002 没被报告落实
+    dir.write("reports/R-0002.md", document("report", "R-0002", "items: [I-0002]\n"));
+    CHECK(verdict("CRT-0008") == std::optional<bool>(true));
+    dir.write("reports/R-0002.md", document("report", "R-0002", "state: voided\nitems: [I-0002]\n"));
+    CHECK(verdict("CRT-0008") == std::optional<bool>(false));
 }
 
-TEST_CASE("the verdict of a condition rides on the group, the rows and the relation") {
+TEST_CASE("the verdict of a judgment rides on the group, the rows and the relation") {
     test::TempDir dir;
     // 种子那三个类型的样子。准则这里多一个带 dropped 的枚举字段：种子的准则没有状态，加上它只为试作废的持有方。
     dir.write("types/milestone.yaml",
@@ -1632,21 +1695,21 @@ TEST_CASE("the verdict of a condition rides on the group, the rows and the relat
     dir.write("milestones/MS-0002.md", document("milestone", "MS-0002", "state: planned\n"));
     dir.write("tasks/TSK-0001.md", document("task", "TSK-0001", "state: todo\nmilestone: MS-0001\n"));
     dir.write("tasks/TSK-0002.md", document("task", "TSK-0002", "state: done\nmilestone: MS-0001\n"));
-    // 不满足、满足、未判各一篇；CRT-0006 和 CRT-0001 是同一段条件文字。
+    // 不满足、满足、未判各一篇；CRT-0006 和 CRT-0001 是同一句话。
     dir.write("criteria/CRT-0001.md",
-              document("criterion", "CRT-0001", "condition: undone task\nmilestone: MS-0001\n"));
+              document("criterion", "CRT-0001", "condition: all task state in done\nmilestone: MS-0001\n"));
     dir.write("criteria/CRT-0002.md",
-              document("criterion", "CRT-0002", "condition: cycle task.depends\nmilestone: MS-0001\n"));
+              document("criterion", "CRT-0002", "condition: any task state in done\nmilestone: MS-0001\n"));
     dir.write("criteria/CRT-0003.md", document("criterion", "CRT-0003", "milestone: MS-0001\n"));
     // 没设里程碑的、作废的各一篇。
-    dir.write("criteria/CRT-0004.md", document("criterion", "CRT-0004", "condition: undone task\n"));
+    dir.write("criteria/CRT-0004.md", document("criterion", "CRT-0004", "condition: all task state in done\n"));
     dir.write("criteria/CRT-0005.md",
-              document("criterion", "CRT-0005", "condition: undone task\nmilestone: MS-0002\nstate: voided\n"));
+              document("criterion", "CRT-0005", "condition: all task state in done\nmilestone: MS-0002\nstate: voided\n"));
     dir.write("criteria/CRT-0006.md",
-              document("criterion", "CRT-0006", "condition: undone task\nmilestone: MS-0001\n"));
+              document("criterion", "CRT-0006", "condition: all task state in done\nmilestone: MS-0001\n"));
     Library library(dir.path);
 
-    // 里程碑那一篇的追溯：只有准则那一组带求值，三个数只数不作废的，加起来是 active。
+    // 里程碑那一篇的追溯：只有准则那一组带求值，三个数只数不作废的。
     const DocumentTrace trace = library.trace("MS-0001", 50, false);
     CHECK(keysOf(trace) == list("down:criteria:milestone", "down:tasks:milestone", "down:@children"));
     for (const TraceGroup& group : trace.groups) {
@@ -1663,8 +1726,11 @@ TEST_CASE("the verdict of a condition rides on the group, the rows and the relat
     CHECK(verdictText(criteria->items[0]) == "false");
     CHECK(verdictText(criteria->items[1]) == "true");
     CHECK(verdictText(criteria->items[2]) == "unjudged");
-    CHECK(verdictText(criteria->items[3]) == "false");  // 同一段条件文字，同一个结果
-    // 任务的类型里没有 condition 字段：组上没有，行上也没有。
+    CHECK(verdictText(criteria->items[3]) == "false");  // 同一句话，同一个结果
+    CHECK(criteria->items[0].judgment->total == 2);
+    CHECK(criteria->items[0].judgment->hit == 1);
+    CHECK(criteria->items[1].judgment->hit == 1);
+    // 任务的类型里没有 judgment 字段：组上没有，行上也没有。
     const TraceGroup* tasks = groupOf(trace, "down:tasks:milestone");
     REQUIRE(tasks != nullptr);
     CHECK_FALSE(tasks->judged.has_value());
@@ -1703,11 +1769,11 @@ TEST_CASE("the verdict of a condition rides on the group, the rows and the relat
     CHECK(judgedText(*dropped) == "0,0,0");
     CHECK(verdictText(dropped->items[0]) == "false");
 
-    // 整条关系：持有方里条件不满足的那些。没设字段的也在，作废的不在，按编号排。
+    // 整条关系：持有方里判断不满足的那些。没设字段的也在，作废的不在，按编号排。
     const RelationTrace relation = library.relation("criterion", "milestone", std::nullopt, false, false);
     REQUIRE(relation.unmet.has_value());
     CHECK(*relation.unmet == list("CRT-0001", "CRT-0004", "CRT-0006"));
-    // 没带条件的类型上、文件夹里的层级上没有这一项。
+    // 没带判断的类型上、文件夹里的层级上没有这一项。
     CHECK_FALSE(library.relation("task", "milestone", std::nullopt, false, false).unmet.has_value());
     CHECK_FALSE(library.relation("criterion", kChildrenRelation, std::nullopt, false, false).unmet.has_value());
 
@@ -1720,7 +1786,7 @@ TEST_CASE("the verdict of a condition rides on the group, the rows and the relat
     CHECK(verdictText(rows[2]) == "unjudged");
 }
 
-TEST_CASE("a record has its own lifecycle and a verdict, and unpassed needs both") {
+TEST_CASE("a record keeps both distributions, and its judgment reads the values it names") {
     test::TempDir dir;
     dir.write("types/procedure.yaml", "fields:\n  title: { type: string, required: true }\n");
     dir.write("types/test_result.yaml",
@@ -1739,16 +1805,6 @@ TEST_CASE("a record has its own lifecycle and a verdict, and unpassed needs both
               "  state: { type: enum, role: lifecycle, values: [active, retired], dropped: [retired] }\n"
               "  condition: { type: condition }\n"
               "  milestone: { type: ref, of: milestone }\n");
-    dir.write("types/bad_verdict.yaml",
-              "fields:\n"
-              "  title: { type: string, required: true }\n"
-              "  state: { type: enum, role: lifecycle, values: [active, voided], dropped: [voided] }\n"
-              "  result: { type: enum, role: verdict, values: [pass, fail] }\n");
-    dir.write("types/bad_drop.yaml",
-              "fields:\n"
-              "  title: { type: string, required: true }\n"
-              "  state: { type: enum, role: lifecycle, values: [active, voided] }\n"
-              "  result: { type: enum, role: verdict, values: [pass, fail], passed: [pass] }\n");
     const auto collection = [](const char* type, const char* prefix) {
         return std::string("type: ") + type + "\nidPrefix: " + prefix + "\n" + kViews;
     };
@@ -1756,8 +1812,6 @@ TEST_CASE("a record has its own lifecycle and a verdict, and unpassed needs both
     dir.write("test_results/collection.yaml", collection("test_result", "TR"));
     dir.write("milestones/collection.yaml", collection("milestone", "MS"));
     dir.write("criteria/collection.yaml", collection("criterion", "CRT"));
-    dir.write("bad_verdicts/collection.yaml", collection("bad_verdict", "BV"));
-    dir.write("bad_drops/collection.yaml", collection("bad_drop", "BD"));
     dir.write("procedures/P-0001.md", document("procedure", "P-0001"));
     dir.write("test_results/TR-0001.md",
               document("test_result", "TR-0001", "state: active\nverdict: fail\nprocedure: P-0001\n"));
@@ -1765,19 +1819,23 @@ TEST_CASE("a record has its own lifecycle and a verdict, and unpassed needs both
               document("test_result", "TR-0002", "state: active\nverdict: pass\nprocedure: P-0001\n"));
     dir.write("milestones/MS-0001.md", document("milestone", "MS-0001", "state: planned\n"));
     dir.write("criteria/CRT-0001.md",
-              document("criterion", "CRT-0001", "condition: unpassed test_result\nmilestone: MS-0001\n"));
+              document("criterion", "CRT-0001", "condition: all test_result verdict in pass\nmilestone: MS-0001\n"));
     dir.write("criteria/CRT-0002.md",
-              document("criterion", "CRT-0002", "state: retired\ncondition: unpassed test_result\nmilestone: MS-0001\n"));
-    dir.write("criteria/CRT-0003.md", document("criterion", "CRT-0003", "condition: unpassed bad_verdict\n"));
-    dir.write("criteria/CRT-0004.md", document("criterion", "CRT-0004", "condition: unpassed bad_drop\n"));
-    dir.write("criteria/CRT-0005.md", document("criterion", "CRT-0005", "condition: undone test_result\n"));
+              document("criterion", "CRT-0002", "state: retired\ncondition: all test_result verdict in pass\nmilestone: MS-0001\n"));
+    // 对不上的原因：字段不存在、取值不在取值表里。
+    dir.write("criteria/CRT-0003.md",
+              document("criterion", "CRT-0003", "condition: all test_result result in pass\n"));
+    dir.write("criteria/CRT-0004.md",
+              document("criterion", "CRT-0004", "condition: all test_result verdict in nosuch\n"));
+    dir.write("criteria/CRT-0005.md",
+              document("criterion", "CRT-0005", "condition: all test_result state in active,nosuch\n"));
     Library library(dir.path);
 
     const auto met = [&](const char* id) {
-        const auto rows = library.traceRows(list(id), std::nullopt, true);
-        return rows[0].judgment ? rows[0].judgment->met : std::nullopt;
+        const auto judged = library.traceRows(list(id), std::nullopt, true)[0].judgment;
+        return judged ? judged->met : std::nullopt;
     };
-    // 一条失败还挂着：有失败结论的有效记录还在清单里，不满足。重测加了通过记录也不掩盖旧失败。
+    // 一条失败还挂着：有失败结论的有效记录还在，不满足。多一条通过记录也不掩盖旧失败。
     CHECK(met("CRT-0001") == std::optional<bool>(false));
     dir.write("test_results/TR-0001.md",
               document("test_result", "TR-0001", "state: superseded\nverdict: fail\nprocedure: P-0001\n"));
@@ -1786,7 +1844,7 @@ TEST_CASE("a record has its own lifecycle and a verdict, and unpassed needs both
     CHECK(library.traceRows(list("TR-0001"), std::nullopt, true)[0].verdict == "fail");
     CHECK(library.traceRows(list("TR-0001"), std::nullopt, true)[0].dropped == true);
 
-    // 有效记录写了状态但没有结论：算进未通过清单，不能因为“没填结论”就放过。
+    // 有效记录写了状态但没有结论：算进不满足，不能因为“没填结论”就放过。
     dir.write("test_results/TR-0003.md", document("test_result", "TR-0003", "state: active\nprocedure: P-0001\n"));
     CHECK(met("CRT-0001") == std::optional<bool>(false));
     // 组里两套分布分开：生命周期分布含作废的，结论分布只数不作废的。
@@ -1826,7 +1884,7 @@ TEST_CASE("a record has its own lifecycle and a verdict, and unpassed needs both
               document("test_result", "TR-0002", "state: active\nverdict: pass\nprocedure: P-0001\n"));
     CHECK(met("CRT-0001") == std::optional<bool>(true));
     dir.write("criteria/CRT-0001.md",
-              document("criterion", "CRT-0001", "state: retired\ncondition: unpassed test_result\nmilestone: MS-0001\n"));
+              document("criterion", "CRT-0001", "state: retired\ncondition: all test_result verdict in pass\nmilestone: MS-0001\n"));
     const DocumentTrace retired = library.trace("MS-0001", 50, true);
     const TraceGroup* allRetired = groupOf(retired, "down:criteria:milestone");
     REQUIRE(allRetired != nullptr);
@@ -1835,8 +1893,9 @@ TEST_CASE("a record has its own lifecycle and a verdict, and unpassed needs both
     CHECK(judgedText(*allRetired) == "0,0,0");
     CHECK(library.relation("criterion", "milestone", std::nullopt, false, false).unmet == std::vector<std::string>{});
 
-    // 条件对象对不上时的原因：缺 passed、缺 dropped、缺 done，各自分开。
+    // 句子对不上类型声明时的原因，求值和警告各报一遍。
     const auto reasonOf = [&](const char* id) {
+        // 先接住再找：指进临时对象的话，语句一完就悬空。
         const auto doc = library.document(id, true);
         for (const Issue& issue : doc->issues) {
             if (issue.code == issue_code::kDocConditionInvalid) {
@@ -1847,9 +1906,16 @@ TEST_CASE("a record has its own lifecycle and a verdict, and unpassed needs both
         }
         return std::string();
     };
-    CHECK(reasonOf("CRT-0003") == "verdict");
-    CHECK(reasonOf("CRT-0004") == "dropped");
-    CHECK(reasonOf("CRT-0005") == "done");
+    CHECK(reasonOf("CRT-0003") == "target");
+    CHECK(reasonOf("CRT-0004") == "values");
+    // 几个取值里有一个不在表里就是对不上。
+    CHECK(reasonOf("CRT-0005") == "values");
+    for (const char* id : {"CRT-0003", "CRT-0004", "CRT-0005"}) {
+        const auto judged = library.traceRows(list(id), std::nullopt, true)[0].judgment;
+        REQUIRE(judged.has_value());
+        CHECK_FALSE(judged->met.has_value());
+        CHECK(judged->problem.has_value());
+    }
 }
 
 TEST_CASE("judgment options come from the engine and multiple judgment fields fail closed") {
@@ -1868,9 +1934,8 @@ TEST_CASE("judgment options come from the engine and multiple judgment fields fa
     dir.write("types/team.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, role: lifecycle, values: [todo, done, voided], done: [done], dropped: [voided] }\n"
-              "  needs: { type: ref, of: team, trace: depends }\n"
-              "  waits: { type: ref, of: person, trace: depends }\n");
+              "  needs: { type: ref, of: team }\n"
+              "  waits: { type: ref, of: person }\n");
     const auto collection = [](const char* type, const char* prefix) {
         return std::string("type: ") + type + "\nidPrefix: " + prefix + "\n" + kViews;
     };
@@ -1878,10 +1943,9 @@ TEST_CASE("judgment options come from the engine and multiple judgment fields fa
     dir.write("items/collection.yaml", collection("item", "I"));
     dir.write("persons/collection.yaml", collection("person", "P"));
     dir.write("teams/collection.yaml", collection("team", "TM"));
-    dir.write("criteria/CRT-0001.md", document("criterion", "条件", "condition: undone item\n"));
-    dir.write("criteria/CRT-0002.md", document("criterion", "第二个", "condition2: undone item\n"));
+    dir.write("criteria/CRT-0001.md", document("criterion", "CRT-0001", "condition: all item state in old\n"));
+    dir.write("criteria/CRT-0002.md", document("criterion", "CRT-0002", "condition2: all item state in old\n"));
     dir.write("teams/TM-0001.md", document("team", "TM-0001", "needs: TM-0002\n"));
-    dir.write("teams/TM-0002.md", document("team", "TM-0002", "needs: TM-0001\n"));
     Library library(dir.path);
 
     // 类型文件告警：多个判断字段时整类不下判断，不取第一个。
@@ -1899,20 +1963,54 @@ TEST_CASE("judgment options come from the engine and multiple judgment fields fa
     CHECK(library.traceRows(list("CRT-0001"), std::nullopt, true)[0].judgment == std::nullopt);
     CHECK(library.traceRows(list("CRT-0002"), std::nullopt, true)[0].judgment == std::nullopt);
 
-    // 候选表只给能判的对象：非自指的 depends 不进 cycle，缺 done 的类型不进 undone。
+    // 候选按能查的类型给，每个类型带三种形状各自的候选；名字按界面语言。
     const auto options = library.judgmentOptions(true, "zh-CN");
-    const auto has = [&](Judgment kind, const std::string& value) {
-        return std::any_of(options.begin(), options.end(), [&](const JudgmentOption& option) {
-            return option.kind == kind && option.value == value;
-        });
+    const auto typeOf = [&](const char* name) -> const JudgmentTypeOption* {
+        for (const JudgmentTypeOption& option : options) {
+            if (option.value == name) return &option;
+        }
+        return nullptr;
     };
-    CHECK(has(Judgment::Undone, "item"));
-    CHECK(has(Judgment::Undone, "team"));
-    CHECK_FALSE(has(Judgment::Undone, "person"));
-    CHECK_FALSE(has(Judgment::Undone, "criterion"));
-    CHECK(has(Judgment::Cycle, "team.needs"));
-    CHECK_FALSE(has(Judgment::Cycle, "team.waits"));
-    CHECK_FALSE(has(Judgment::Cycle, "item.owner"));
+    const auto names = [](const auto& list) {
+        std::vector<std::string> out;
+        for (const auto& item : list) out.push_back(item.value);
+        return out;
+    };
+    const JudgmentTypeOption* item = typeOf("item");
+    REQUIRE(item != nullptr);
+    CHECK(item->label == "item");
+    CHECK(names(item->enums) == list("state"));
+    CHECK(names(item->enums[0].values) == list("new", "old", "voided"));
+    CHECK(item->enums[0].values[1].label == "old");
+    CHECK(item->enums[0].done == list("old"));
+    CHECK(names(item->links) == list("owner"));
+    // where 的候选是对面的枚举字段：person 一个都没有。
+    CHECK(item->links[0].wheres.empty());
+    // 指向 item 的引用：item 自己的 owner 不指向 item，不算。
+    CHECK(item->incoming.empty());
+    const JudgmentTypeOption* person = typeOf("person");
+    REQUIRE(person != nullptr);
+    CHECK(person->enums.empty());
+    CHECK(person->links.empty());
+    REQUIRE(person->incoming.size() == 2);
+    CHECK(person->incoming[0].value == "item.owner");
+    CHECK(person->incoming[0].label == "item · owner");
+    CHECK(person->incoming[1].value == "team.waits");
+    // where 的候选是指过来的那一篇的类型（item）上的枚举字段。
+    CHECK(names(person->incoming[0].wheres) == list("state"));
+    CHECK(person->incoming[0].wheres[0].done == list("old"));
+    const JudgmentTypeOption* team = typeOf("team");
+    REQUIRE(team != nullptr);
+    CHECK(names(team->links) == list("needs", "waits"));
+    CHECK(names(team->incoming) == list("team.needs"));
+    // 没有取值的类型三种形状都没有候选，只有它自己。
+    const JudgmentTypeOption* bare = typeOf("criterion");
+    REQUIRE(bare != nullptr);
+    CHECK(bare->enums.empty());
+    CHECK(bare->links.empty());
+    CHECK(bare->incoming.empty());
+    // 不按持有方类型取时没有锚点。
+    CHECK(item->scopes.empty());
 }
 
 TEST_CASE("a judgment can be limited to the documents that share this one's anchor") {
@@ -1926,7 +2024,10 @@ TEST_CASE("a judgment can be limited to the documents that share this one's anch
               "  milestone: { type: ref, of: milestone }\n"
               "  level: { type: enum, values: [a, b] }\n"
               "  project: { type: ref, of: project }\n");
-    dir.write("types/milestone.yaml", "fields:\n  title: { type: string, required: true }\n");
+    dir.write("types/milestone.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [planned, reached, cancelled] }\n");
     dir.write("types/project.yaml", "fields:\n  title: { type: string, required: true }\n");
     dir.write("types/task.yaml",
               "fields:\n"
@@ -1935,7 +2036,7 @@ TEST_CASE("a judgment can be limited to the documents that share this one's anch
               "  milestone: { type: refs, of: milestone }\n"
               "  project: { type: ref, of: task }\n"
               "  level: { type: enum, values: [u, v] }\n"
-              "  depends: { type: refs, of: task, trace: depends }\n");
+              "  depends: { type: refs, of: task }\n");
     dir.write("types/component.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
@@ -1949,36 +2050,41 @@ TEST_CASE("a judgment can be limited to the documents that share this one's anch
     dir.write("projects/collection.yaml", collection("project", "PRJ"));
     dir.write("tasks/collection.yaml", collection("task", "T"));
     dir.write("components/collection.yaml", collection("component", "C"));
-    dir.write("milestones/MS-0001.md", document("milestone", "MS-0001"));
-    dir.write("milestones/MS-0002.md", document("milestone", "MS-0002"));
-    dir.write("milestones/MS-0003.md", document("milestone", "MS-0003"));
+    dir.write("milestones/MS-0001.md", document("milestone", "MS-0001", "state: planned\n"));
+    dir.write("milestones/MS-0002.md", document("milestone", "MS-0002", "state: reached\n"));
+    dir.write("milestones/MS-0003.md", document("milestone", "MS-0003", "state: planned\n"));
     dir.write("projects/PRJ-0001.md", document("project", "PRJ-0001"));
     const auto criterion = [&](const char* id, std::string_view condition, std::string_view fields = {}) {
         dir.write("criteria/" + std::string(id) + ".md",
                   document("criterion", id, "condition: " + std::string(condition) + "\n" + std::string(fields)));
     };
-    // 同一段文字挂在两个里程碑下，结果各算各的。
-    criterion("CRT-0001", "undone task in milestone", "milestone: MS-0001\n");
-    criterion("CRT-0002", "undone task in milestone", "milestone: MS-0002\n");
+    // 同一句话挂在两个里程碑下，结果各算各的。
+    criterion("CRT-0001", "all task of milestone state in done", "milestone: MS-0001\n");
+    criterion("CRT-0002", "all task of milestone state in done", "milestone: MS-0002\n");
     // 不限范围的是全库。
-    criterion("CRT-0003", "undone task", "milestone: MS-0001\n");
-    // 范围里一篇任务都没有。
-    criterion("CRT-0004", "undone task in milestone", "milestone: MS-0003\n");
+    criterion("CRT-0003", "all task state in done", "milestone: MS-0001\n");
+    // 范围里一篇任务都没有；写了 if 的算满足。
+    criterion("CRT-0004", "all task of milestone state in done", "milestone: MS-0003\n");
+    criterion("CRT-0017", "all task of milestone if state in done", "milestone: MS-0003\n");
     // 锚点没有值；锚点指向找不到的文档。
-    criterion("CRT-0005", "undone task in milestone");
-    criterion("CRT-0006", "undone task in milestone", "milestone: MS-9999\n");
+    criterion("CRT-0005", "all task of milestone state in done");
+    criterion("CRT-0006", "all task of milestone state in done", "milestone: MS-9999\n");
     // 枚举的锚点按取值比。
-    criterion("CRT-0007", "undone component in level", "level: a\n");
-    criterion("CRT-0008", "undone component in level", "level: b\n");
-    // 类型这一层对不上：锚点不是引用或枚举字段；被判的类型上没有同名的归属字段；归属字段指向的类型和锚点对不上。
-    criterion("CRT-0009", "undone task in title");
-    criterion("CRT-0010", "undone component in milestone", "milestone: MS-0001\n");
-    criterion("CRT-0011", "undone task in project", "project: PRJ-0001\n");
-    // 同名的枚举字段取值对不上：范围永远是空的。
-    criterion("CRT-0014", "undone task in level", "level: a\n");
-    // 依赖成环也能限定范围。
-    criterion("CRT-0012", "cycle task.depends in milestone", "milestone: MS-0001\n");
-    criterion("CRT-0013", "cycle task.depends in milestone", "milestone: MS-0002\n");
+    criterion("CRT-0007", "all component of level state in old", "level: a\n");
+    criterion("CRT-0008", "all component of level state in old", "level: b\n");
+    // 类型这一层对不上：锚点不是引用或枚举字段；被判的类型上没有同名的归属字段；归属字段指向的类型和锚点对不上；
+    // 同名的枚举字段取值对不上，范围永远是空的。
+    criterion("CRT-0009", "all task of title state in done");
+    criterion("CRT-0010", "all component of milestone state in old", "milestone: MS-0001\n");
+    criterion("CRT-0011", "all task of project state in done", "project: PRJ-0001\n");
+    criterion("CRT-0012", "all task of level state in done", "level: a\n");
+    // any 也能限定范围：一篇都没有是不满足，写 if 是满足。
+    criterion("CRT-0013", "any task of milestone state in done", "milestone: MS-0001\n");
+    criterion("CRT-0014", "any task of milestone state in done", "milestone: MS-0003\n");
+    criterion("CRT-0018", "any task of milestone if state in done", "milestone: MS-0003\n");
+    // has 的两种形状也认范围。
+    criterion("CRT-0015", "all task of milestone has milestone where state in planned", "milestone: MS-0001\n");
+    criterion("CRT-0016", "all task of milestone has task.depends where state in todo", "milestone: MS-0001\n");
     Library library(dir.path);
     const auto result = [&](const char* id) { return library.traceRows(list(id), std::nullopt, true)[0].judgment; };
     const auto verdict = [&](const char* id) {
@@ -1986,72 +2092,95 @@ TEST_CASE("a judgment can be limited to the documents that share this one's anch
         return judgment ? judgment->met : std::nullopt;
     };
 
-    // 东西还没有：判不了，不说满足。
+    // 东西还没有：判不了，不说满足；any 不满足。
     for (const char* id : {"CRT-0001", "CRT-0002", "CRT-0003", "CRT-0004", "CRT-0007", "CRT-0008"}) {
         INFO(id);
         CHECK(verdict(id) == std::nullopt);
     }
+    CHECK(verdict("CRT-0013") == std::optional<bool>(false));
+    CHECK(verdict("CRT-0014") == std::optional<bool>(false));
+    CHECK(verdict("CRT-0017") == std::optional<bool>(true));
+    CHECK(verdict("CRT-0018") == std::optional<bool>(true));
 
     dir.write("tasks/T-0001.md", document("task", "T-0001", "state: todo\nmilestone: [MS-0001]\n"));
     dir.write("tasks/T-0002.md", document("task", "T-0002", "state: done\nmilestone: [MS-0001]\n"));
     dir.write("tasks/T-0003.md", document("task", "T-0003", "state: done\nmilestone: [MS-0002]\n"));
-    // 同一段文字：挂在 MS-0001 下的不满足，挂在 MS-0002 下的满足。求值按锚点分开缓存，不拿第一个的结果给第二个。
+    // 同一句话：挂在 MS-0001 下的不满足，挂在 MS-0002 下的满足。求值按锚点分桶，不拿第一个的结果给第二个。
     CHECK(verdict("CRT-0001") == std::optional<bool>(false));
     CHECK(verdict("CRT-0002") == std::optional<bool>(true));
+    CHECK(verdict("CRT-0013") == std::optional<bool>(true));
     // 解释只数范围里的：MS-0001 下两篇任务，一篇没做完。
     const auto first = result("CRT-0001");
     REQUIRE(first.has_value());
-    CHECK(first->active == 2);
-    CHECK(first->violations == 1);
-    CHECK(first->sample == list("T-0001"));
+    CHECK(first->total == 2);
+    CHECK(first->hit == 1);
+    CHECK(result("CRT-0002")->total == 1);
     // 不限范围的看全库：别的里程碑下的任务没做完，也算数。
     CHECK(verdict("CRT-0003") == std::optional<bool>(false));
+    // has <字段> where：范围里的任务都指着 planned 的里程碑。
+    CHECK(verdict("CRT-0015") == std::optional<bool>(true));
+    // has <类型>.<字段> where：范围里的任务都被一篇 todo 的任务依赖着才算。
+    CHECK(verdict("CRT-0016") == std::optional<bool>(false));
+    dir.write("tasks/T-0007.md", document("task", "T-0007", "state: todo\ndepends: [T-0001]\n"));
+    dir.write("tasks/T-0008.md", document("task", "T-0008", "state: done\ndepends: [T-0002]\n"));
+    CHECK(verdict("CRT-0016") == std::optional<bool>(false));  // T-0008 是 done，不算
+    dir.write("tasks/T-0008.md", document("task", "T-0008", "state: todo\ndepends: [T-0002]\n"));
+    CHECK(verdict("CRT-0016") == std::optional<bool>(true));   // 依赖者可以不在范围里
+    dir.write("tasks/T-0008.md", document("task", "T-0008", "state: voided\ndepends: [T-0002]\n"));
+    CHECK(verdict("CRT-0016") == std::optional<bool>(false));  // 作废的依赖者不算指过来
 
     // 锚点没有值、解析不到有效的文档：判不了，不退回全库。后者是这一篇自己的引用问题，不是判断对不上。
-    for (const char* id : {"CRT-0005", "CRT-0006", "CRT-0009", "CRT-0010", "CRT-0011", "CRT-0014"}) {
+    for (const char* id : {"CRT-0005", "CRT-0006"}) {
         INFO(id);
         CHECK(verdict(id) == std::nullopt);
+        CHECK_FALSE(result(id)->problem.has_value());
     }
     CHECK(library.document("CRT-0005", true)->issues.empty());
     const auto unresolved = library.document("CRT-0006", true);
     REQUIRE(unresolved->issues.size() == 1);
     CHECK(unresolved->issues[0].code == issue_code::kDocRefNotFound);
-    // 类型这一层对不上是警告，带着原因和锚点的名字。
-    const auto scopeProblem = [&](const char* id, const char* reason, const char* scope) {
+    // 类型这一层对不上是警告，带着原因和锚点的名字；求值那边也是判不了。
+    const auto scopeProblem = [&](const char* id, const char* scope) {
         INFO(id);
         const auto doc = library.document(id, true);
         REQUIRE(doc->issues.size() == 1);
         CHECK(doc->issues[0].code == issue_code::kDocConditionInvalid);
-        // 参数依次是 field、value、reason、object，带作用域的再加 scope。
-        REQUIRE(doc->issues[0].params.size() == 5);
-        CHECK(doc->issues[0].params[2] == Issue::Param("reason", reason));
-        CHECK(doc->issues[0].params[4] == Issue::Param("scope", scope));
+        // 参数依次是 field、value、reason、name。
+        REQUIRE(doc->issues[0].params.size() == 4);
+        CHECK(doc->issues[0].params[2] == Issue::Param("reason", "scope"));
+        CHECK(doc->issues[0].params[3] == Issue::Param("name", scope));
+        CHECK(verdict(id) == std::nullopt);
+        CHECK(result(id)->problem == std::optional<JudgmentProblem>(JudgmentProblem::Scope));
     };
-    scopeProblem("CRT-0009", "scopeAnchor", "title");
-    scopeProblem("CRT-0010", "scopeField", "milestone");
-    scopeProblem("CRT-0011", "scopeField", "project");
-    scopeProblem("CRT-0014", "scopeField", "level");
+    scopeProblem("CRT-0009", "title");
+    scopeProblem("CRT-0010", "milestone");
+    scopeProblem("CRT-0011", "project");
+    scopeProblem("CRT-0012", "level");
 
     // 范围里有了东西才算。作废的不在范围里：只剩作废的是判不了。
     dir.write("tasks/T-0004.md", document("task", "T-0004", "state: todo\nmilestone: [MS-0003]\n"));
     CHECK(verdict("CRT-0004") == std::optional<bool>(false));
+    CHECK(verdict("CRT-0014") == std::optional<bool>(false));
     dir.write("tasks/T-0004.md", document("task", "T-0004", "state: done\nmilestone: [MS-0003]\n"));
     CHECK(verdict("CRT-0004") == std::optional<bool>(true));
+    CHECK(verdict("CRT-0014") == std::optional<bool>(true));
     dir.write("tasks/T-0004.md", document("task", "T-0004", "state: voided\nmilestone: [MS-0003]\n"));
     CHECK(verdict("CRT-0004") == std::nullopt);
+    CHECK(verdict("CRT-0014") == std::optional<bool>(false));
 
     // 归属是引用列表：任一项和锚点相等就在范围里。
     dir.write("tasks/T-0005.md", document("task", "T-0005", "state: todo\nmilestone: [MS-0002, MS-0003]\n"));
     CHECK(verdict("CRT-0002") == std::optional<bool>(false));
     dir.write("tasks/T-0005.md", document("task", "T-0005", "state: done\nmilestone: [MS-0002, MS-0003]\n"));
     CHECK(verdict("CRT-0002") == std::optional<bool>(true));
-    CHECK(result("CRT-0002")->active == 2);
+    CHECK(result("CRT-0002")->total == 2);
     // 归属引用断链的任务不属于任何范围：不影响别的准则，它是那一篇自己的问题。
     dir.write("tasks/T-0006.md", document("task", "T-0006", "state: todo\nmilestone: [MS-9999]\n"));
     CHECK(verdict("CRT-0002") == std::optional<bool>(true));
     const auto stray = library.document("T-0006", true);
     REQUIRE(stray->issues.size() == 1);
     CHECK(stray->issues[0].code == issue_code::kDocRefNotFound);
+    dir.remove("tasks/T-0006.md");
 
     // 枚举的锚点按取值比；没写等级的不在任何一个范围里。
     dir.write("components/C-0001.md", document("component", "C-0001", "state: old\nlevel: a\n"));
@@ -2059,15 +2188,17 @@ TEST_CASE("a judgment can be limited to the documents that share this one's anch
     dir.write("components/C-0003.md", document("component", "C-0003", "state: new\n"));
     CHECK(verdict("CRT-0007") == std::optional<bool>(true));
     CHECK(verdict("CRT-0008") == std::optional<bool>(false));
-    CHECK(result("CRT-0008")->active == 1);
+    CHECK(result("CRT-0008")->total == 1);
 
-    // 依赖成环：图照旧在全库建，只数范围里的。T-0001 和没有里程碑的 T-0007 互相等，环穿过范围之外也照样算。
-    dir.write("tasks/T-0001.md", document("task", "T-0001", "state: todo\nmilestone: [MS-0001]\ndepends: [T-0007]\n"));
-    dir.write("tasks/T-0007.md", document("task", "T-0007", "state: todo\ndepends: [T-0001]\n"));
-    CHECK(verdict("CRT-0012") == std::optional<bool>(false));
-    CHECK(verdict("CRT-0013") == std::optional<bool>(true));
+    // 里程碑改成 reached：has milestone where state in planned 就不满足了。
+    dir.write("milestones/MS-0002.md", document("milestone", "MS-0002", "state: planned\n"));
+    criterion("CRT-0019", "all task of milestone has milestone where state in planned", "milestone: MS-0002\n");
+    CHECK(verdict("CRT-0019") == std::optional<bool>(true));
+    dir.write("milestones/MS-0002.md", document("milestone", "MS-0002", "state: reached\n"));
+    CHECK(verdict("CRT-0019") == std::optional<bool>(false));
 
-    // 组头和整条关系读的是同一份求值。MS-0001 下不满足的是 CRT-0001、CRT-0003、CRT-0012，CRT-0010 判不了。
+    // 组头和整条关系读的是同一份求值。MS-0001 下不满足的是 CRT-0001、CRT-0003、CRT-0016，满足的是 CRT-0013、CRT-0015，
+    // CRT-0010 的锚点对不上，判不了。
     const auto judgedOf = [&](const std::string& id) {
         for (const TraceGroup& group : library.trace(id, 5, true).groups) {
             if (group.key == "down:criteria:milestone") return group.judged;
@@ -2076,37 +2207,54 @@ TEST_CASE("a judgment can be limited to the documents that share this one's anch
     };
     const auto underFirst = judgedOf("MS-0001");
     REQUIRE(underFirst.has_value());
-    CHECK(underFirst->met == 0);
+    CHECK(underFirst->met == 2);
     CHECK(underFirst->unmet == 3);
     CHECK(underFirst->unjudged == 1);
     const auto underSecond = judgedOf("MS-0002");
     REQUIRE(underSecond.has_value());
-    CHECK(underSecond->met == 2);
-    CHECK(underSecond->unmet == 0);
+    CHECK(underSecond->met == 1);
+    CHECK(underSecond->unmet == 1);
     CHECK(underSecond->unjudged == 0);
     const RelationTrace relation = library.relation("criterion", "milestone", std::nullopt, false, true);
-    CHECK(relation.unmet == list("CRT-0001", "CRT-0003", "CRT-0008", "CRT-0012"));
+    // T-0005 同时属于 MS-0003，所以 MS-0003 名下并不是一篇都没有。
+    CHECK(relation.unmet == list("CRT-0001", "CRT-0003", "CRT-0008", "CRT-0016", "CRT-0019"));
 
-    // 下拉的候选：按持有方的类型取时，每个对象带着它能配的锚点；不按类型取时没有这一项。
-    const auto scopesOf = [](const std::vector<JudgmentOption>& options, Judgment kind, const char* value) {
-        for (const JudgmentOption& option : options) {
-            if (option.kind != kind || option.value != value) continue;
+    // 候选：按持有方的类型取时，每个类型带着它能配的锚点；不按类型取时没有这一项。
+    const auto scopesOf = [](const std::vector<JudgmentTypeOption>& options, const char* type) {
+        for (const JudgmentTypeOption& option : options) {
+            if (option.value != type) continue;
             std::vector<std::string> out;
-            for (const JudgmentOption::Scope& scope : option.scopes) out.push_back(scope.value);
+            for (const JudgmentOption& scope : option.scopes) out.push_back(scope.value);
             return out;
         }
         return std::vector<std::string>();
     };
     const auto scoped = library.judgmentOptions(true, "zh-CN", "criterion");
     // 任务的 project 指向任务自己，和准则的 project 对不上；任务的 level 取值和准则的等级对不上。都不在候选里。
-    CHECK(scopesOf(scoped, Judgment::Undone, "task") == list("milestone"));
-    // 同一条关系的两头：无来源看持有方（准则），准则的三个引用和枚举字段都能当锚点（拿准则自己的同名字段比）；
-    // 未覆盖看被指向的那一头（里程碑），它上面没有同名的字段。
-    CHECK(scopesOf(scoped, Judgment::Unset, "criterion.milestone") == list("milestone", "level", "project"));
-    CHECK(scopesOf(scoped, Judgment::Uncovered, "criterion.milestone").empty());
-    CHECK(scopesOf(scoped, Judgment::Unset, "task.milestone") == list("milestone"));
-    CHECK(scopesOf(scoped, Judgment::Undone, "component") == list("level"));
-    CHECK(scopesOf(library.judgmentOptions(true, "zh-CN"), Judgment::Undone, "task").empty());
+    CHECK(scopesOf(scoped, "task") == list("milestone"));
+    CHECK(scopesOf(scoped, "component") == list("level"));
+    CHECK(scopesOf(scoped, "milestone").empty());
+    CHECK(scopesOf(library.judgmentOptions(true, "zh-CN"), "task").empty());
+    // 候选里的 where 取值：任务的 depends 指向任务自己，指过来的那一篇是任务，它的枚举字段是 state。
+    const JudgmentTypeOption* task = nullptr;
+    for (const JudgmentTypeOption& option : scoped) {
+        if (option.value == "task") task = &option;
+    }
+    REQUIRE(task != nullptr);
+    CHECK(task->scopes.size() == 1);
+    CHECK(task->scopes[0].label == "milestone");
+    REQUIRE(task->links.size() == 3);
+    CHECK(task->links[0].value == "milestone");
+    REQUIRE(task->links[0].wheres.size() == 1);
+    CHECK(task->links[0].wheres[0].value == "state");
+    CHECK(task->links[0].wheres[0].values.size() == 3);
+    // 指向任务的有它自己的 project 和 depends，按类型、字段的顺序。
+    REQUIRE(task->incoming.size() == 2);
+    CHECK(task->incoming[0].value == "task.project");
+    CHECK(task->incoming[1].value == "task.depends");
+    REQUIRE(task->incoming[1].wheres.size() == 2);
+    CHECK(task->incoming[1].wheres[0].value == "state");
+    CHECK(task->incoming[1].wheres[1].value == "level");
     try {
         (void)library.judgmentOptions(true, "zh-CN", "nosuchtype");
         CHECK(false);

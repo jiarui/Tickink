@@ -936,44 +936,45 @@ TEST_CASE("a link inside an attachment directory cannot lead somewhere else in t
     removeDirectoryLink(dir.file("files/inside"));
 }
 
-TEST_CASE("a condition whose object is not there is a warning, not an error") {
+TEST_CASE("a judgment that does not fit the type declarations is a warning, not an error") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);
-    // 任务的类型（support/temp_dir.cpp 的 kTaskType）：state 没写 done，depends 没写 trace，parent 没写 independent，
-    // title 不是引用字段。五种原因都对得上，不用再搭别的类型。
+    // 任务的类型（support/temp_dir.cpp 的 kTaskType）：title 不是引用字段，state 是枚举，depends 和 parent 指向任务自己。
+    // 四类原因都对得上，不用再搭别的类型。
     dir.write("types/criterion.yaml",
               "fields:\n  title: { type: string, required: true }\n  condition: { type: condition }\n");
     dir.write("criteria/collection.yaml",
               "type: criterion\nidPrefix: CRT\nviews:\n  - view: table\n    id: list\n    name: { zh-CN: 列表, en: List }\n"
               "    columns: [id, title]\n");
-    // 条件写在第 4 行：---、type、title 之后。
+    // 判断写在第 4 行：---、type、title 之后。
     const auto criterion = [](const char* id, const char* condition) {
         return std::string("---\ntype: criterion\ntitle: ") + id + "\ncondition: " + condition + "\n---\n正文\n";
     };
-    dir.write("criteria/CRT-0001.md", criterion("CRT-0001", "undone nosuchtype"));
-    dir.write("criteria/CRT-0002.md", criterion("CRT-0002", "unset task.title"));
-    dir.write("criteria/CRT-0003.md", criterion("CRT-0003", "undone task"));
-    dir.write("criteria/CRT-0004.md", criterion("CRT-0004", "cycle task.depends"));
-    dir.write("criteria/CRT-0005.md", criterion("CRT-0005", "overlap task.parent"));
+    dir.write("criteria/CRT-0001.md", criterion("CRT-0001", "all nosuchtype state in done"));
+    dir.write("criteria/CRT-0002.md", criterion("CRT-0002", "all task has title"));
+    dir.write("criteria/CRT-0003.md", criterion("CRT-0003", "all task state in nosuch"));
+    dir.write("criteria/CRT-0004.md", criterion("CRT-0004", "all criterion has task.depends"));
+    dir.write("criteria/CRT-0005.md", criterion("CRT-0005", "all task of nosuchfield state in todo"));
     // 按顺序查，查出第一个就停：类型不存在排在最前面。
-    dir.write("criteria/CRT-0006.md", criterion("CRT-0006", "cycle nosuchtype.depends"));
-    // 形状不对是错误。
+    dir.write("criteria/CRT-0006.md", criterion("CRT-0006", "all nosuchtype has task.depends"));
+    // 形状不对是错误；旧写法也是形状不对。
     dir.write("criteria/CRT-0007.md", criterion("CRT-0007", "foo bar"));
+    dir.write("criteria/CRT-0008.md", criterion("CRT-0008", "undone task"));
     Library library(dir.path);
 
     struct Case {
         const char* id;
         const char* value;
         const char* reason;
-        const char* object;
+        const char* name;
     };
     const Case cases[] = {
-        {"CRT-0001", "undone nosuchtype", "type", "nosuchtype"},
-        {"CRT-0002", "unset task.title", "field", "task.title"},
-        {"CRT-0003", "undone task", "done", "task"},
-        {"CRT-0004", "cycle task.depends", "depends", "task.depends"},
-        {"CRT-0005", "overlap task.parent", "independent", "task.parent"},
-        {"CRT-0006", "cycle nosuchtype.depends", "type", "nosuchtype.depends"},
+        {"CRT-0001", "all nosuchtype state in done", "target", "nosuchtype"},
+        {"CRT-0002", "all task has title", "target", "title"},
+        {"CRT-0003", "all task state in nosuch", "values", "nosuch"},
+        {"CRT-0004", "all criterion has task.depends", "relation", "task.depends"},
+        {"CRT-0005", "all task of nosuchfield state in todo", "scope", "nosuchfield"},
+        {"CRT-0006", "all nosuchtype has task.depends", "target", "nosuchtype"},
     };
     for (const Case& item : cases) {
         INFO(item.id);
@@ -989,38 +990,42 @@ TEST_CASE("a condition whose object is not there is a warning, not an error") {
         CHECK(param(*issue, "field") == "condition");
         CHECK(param(*issue, "value") == item.value);
         CHECK(param(*issue, "reason") == item.reason);
-        CHECK(param(*issue, "object") == item.object);
+        CHECK(param(*issue, "name") == item.name);
     }
     // 英文的技术信息按原因各有各的话。
     CHECK(find(library.document("CRT-0001", true)->issues, issue_code::kDocConditionInvalid)->detail ==
-          "judgment names a type that does not exist: nosuchtype");
+          "judgment names a type or field that does not exist or has the wrong kind: nosuchtype");
     CHECK(find(library.document("CRT-0004", true)->issues, issue_code::kDocConditionInvalid)->detail ==
-          "judgment judges a cycle on a relation that is not trace: depends: task.depends");
+          "judgment names a reference that does not point at the type it judges: task.depends");
 
-    // 警告不挡保存：改别的字段存得进去，警告跟着回来，文件里条件的值原样不动。
+    // 警告不挡保存：改别的字段存得进去，警告跟着回来，文件里判断的值原样不动。
     Library::DocEdit edit;
     edit.fields = {{"title", FieldValue::makeString("改过的标题")}};
     edit.hasFields = true;
     const auto saved = library.patch("CRT-0001", edit, library.document("CRT-0001", true)->rev);
     CHECK(find(saved.data->issues, issue_code::kDocConditionInvalid) != nullptr);
-    CHECK(dir.read("criteria/CRT-0001.md").find("condition: undone nosuchtype\n") != std::string::npos);
+    CHECK(dir.read("criteria/CRT-0001.md").find("condition: all nosuchtype state in done\n") != std::string::npos);
     // 把条件改对，警告消失。
     Library::DocEdit fixed;
-    fixed.fields = {{"condition", FieldValue::makeString("unset task.parent")}};
+    fixed.fields = {{"condition", FieldValue::makeString("all task state in done")}};
     fixed.hasFields = true;
     const auto repaired = library.patch("CRT-0001", fixed, saved.data->rev);
     CHECK(find(repaired.data->issues, issue_code::kDocConditionInvalid) == nullptr);
 
-    // 形状不对的那篇是错误 DOC_FIELD_INVALID，type 参数写明是 condition。
+    // 形状不对的那两篇是错误 DOC_FIELD_INVALID，type 参数写明是 judgment。
     const auto shaped = library.document("CRT-0007", true);
     REQUIRE(shaped->hasErrors());
     REQUIRE(shaped->issues.size() == 1);
     CHECK(shaped->issues[0].code == issue_code::kDocFieldInvalid);
     CHECK(param(shaped->issues[0], "field") == "condition");
     CHECK(param(shaped->issues[0], "type") == "judgment");
+    const auto legacy = library.document("CRT-0008", true);
+    REQUIRE(legacy->hasErrors());
+    REQUIRE(legacy->issues.size() == 1);
+    CHECK(legacy->issues[0].code == issue_code::kDocFieldInvalid);
 
     // 原地改一篇走重扫的快路，报出来的问题和全量重建的一样。
-    dir.write("criteria/CRT-0003.md", criterion("CRT-0003", "overlap task.depends"));
+    dir.write("criteria/CRT-0003.md", criterion("CRT-0003", "all criterion has task.parent"));
     library.document("CRT-0003", true);
     const auto swapped = test::describeAll(library, "criteria");
     Library rebuilt(dir.path);

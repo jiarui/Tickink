@@ -634,7 +634,7 @@ TEST_CASE("patch rejects unknown fields and values the type does not accept") {
           errors::kDocInvalid);
     CHECK(dir.read("tasks/T-0001.md") == before);
 
-    // condition 字段：形状不对是 DOC_INVALID，文件不动；形状对、对象不存在存得进去（只是警告）。
+    // judgment 字段：形状不对是 DOC_INVALID，文件不动；形状对、对象不存在存得进去（只是警告）。
     dir.write("types/check.yaml",
               "fields:\n  title: { type: string, required: true }\n  condition: { type: condition }\n");
     dir.write("checks/collection.yaml",
@@ -649,10 +649,10 @@ TEST_CASE("patch rejects unknown fields and values the type does not accept") {
     REQUIRE_FALSE(shaped->details.empty());
     CHECK(shaped->details[0].code == issue_code::kDocFieldInvalid);
     CHECK(dir.read("checks/C-0001.md") == checkBefore);
-    const auto kept = library.patch("C-0001", fields({{"condition", text("undone nosuchtype")}}),
+    const auto kept = library.patch("C-0001", fields({{"condition", text("all nosuchtype state in done")}}),
                                     library.document("C-0001", true)->rev);
-    CHECK(kept.data->field("condition")->text == "undone nosuchtype");
-    CHECK(dir.read("checks/C-0001.md").find("condition: undone nosuchtype\n") != std::string::npos);
+    CHECK(kept.data->field("condition")->text == "all nosuchtype state in done");
+    CHECK(dir.read("checks/C-0001.md").find("condition: all nosuchtype state in done\n") != std::string::npos);
 }
 
 TEST_CASE("a document that already has errors can be repaired one field at a time") {

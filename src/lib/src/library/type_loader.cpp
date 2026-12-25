@@ -4,6 +4,7 @@
 #include "tickink/library/convert.hpp"
 #include "tickink/library/paths.hpp"
 #include "tickink/model/issue.hpp"
+#include "tickink/model/judgment.hpp"
 #include "tickink/model/scalar.hpp"
 #include "tickink/model/utf8.hpp"
 

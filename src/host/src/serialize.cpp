@@ -118,10 +118,11 @@ nlohmann::json toJson(const TraceRow& row) {
     if (row.judgment) {
         out["judgment"] = {
             {"met", row.judgment->met ? nlohmann::json(*row.judgment->met) : nlohmann::json(nullptr)},
-            {"active", row.judgment->active},
-            {"violations", row.judgment->violations},
-            {"sample", row.judgment->sample},
+            {"total", row.judgment->total},
+            {"hit", row.judgment->hit},
         };
+        // 句子和类型声明对不上时另带原因；其余判不了（没写值、切不出、锚点解析不出来）不带。
+        if (row.judgment->problem) out["judgment"]["problem"] = judgmentProblemName(*row.judgment->problem);
     }
     return out;
 }
@@ -357,18 +358,49 @@ nlohmann::json toJson(const LibraryInfo& library, std::string_view lang) {
     };
 }
 
-nlohmann::json toJson(const std::vector<JudgmentOption>& options) {
+namespace {
+
+// 候选的一项：写进句子里的那段文字和它的显示名。
+nlohmann::json optionList(const std::vector<JudgmentOption>& list) {
     nlohmann::json out = nlohmann::json::array();
-    for (const JudgmentOption& option : options) {
-        nlohmann::json item = {{"kind", judgmentName(option.kind)}, {"value", option.value}, {"label", option.label}};
+    for (const JudgmentOption& item : list) out.push_back({{"value", item.value}, {"label", item.label}});
+    return out;
+}
+
+// 一个枚举字段和它的取值。
+nlohmann::json fieldList(const std::vector<JudgmentFieldOption>& list) {
+    nlohmann::json out = nlohmann::json::array();
+    for (const JudgmentFieldOption& item : list) {
+        out.push_back({{"value", item.value}, {"label", item.label}, {"values", optionList(item.values)}});
+        // 声明了 done 才带：控件拿它当默认勾选的取值。
+        if (!item.done.empty()) out.back()["done"] = item.done;
+    }
+    return out;
+}
+
+// 一个引用和它能配的 where 字段。
+nlohmann::json linkList(const std::vector<JudgmentLinkOption>& list) {
+    nlohmann::json out = nlohmann::json::array();
+    for (const JudgmentLinkOption& item : list) {
+        out.push_back({{"value", item.value}, {"label", item.label}, {"wheres", fieldList(item.wheres)}});
+    }
+    return out;
+}
+
+}  // namespace
+
+nlohmann::json toJson(const std::vector<JudgmentTypeOption>& options) {
+    nlohmann::json out = nlohmann::json::array();
+    for (const JudgmentTypeOption& option : options) {
+        nlohmann::json item = {
+            {"value", option.value},
+            {"label", option.label},
+            {"enums", fieldList(option.enums)},
+            {"links", linkList(option.links)},
+            {"incoming", linkList(option.incoming)},
+        };
         // 有合法的锚点时才带：前端据此出范围那个下拉，没有这一项就是只能选全库。
-        if (!option.scopes.empty()) {
-            nlohmann::json scopes = nlohmann::json::array();
-            for (const JudgmentOption::Scope& scope : option.scopes) {
-                scopes.push_back({{"value", scope.value}, {"label", scope.label}});
-            }
-            item["scopes"] = std::move(scopes);
-        }
+        if (!option.scopes.empty()) item["scopes"] = optionList(option.scopes);
         out.push_back(std::move(item));
     }
     return out;

@@ -164,29 +164,42 @@ export const zhCN = {
       met: '满足',
       unmet: '不满足',
       noVerdict: '未判',
-      remaining: (n: number) => `还差 ${formatCount(n, 'zh-CN')} 项`,
-      noCandidates: '范围内无可判对象',
+      // 徽章悬停时的解释：查了几篇、其中几篇不满足；要查的一篇都没有；句子和类型声明对不上（文档的问题里报了是哪里）。
+      unsatisfied: (total: number, n: number) =>
+        `${formatCount(total, 'zh-CN')} 篇里有 ${formatCount(n, 'zh-CN')} 篇不满足`,
+      noCandidates: '要查的一篇都没有',
+      unfit: '判断和类型声明对不上',
       // 这一篇的状态和它下面那一组的求值对不上：只提醒，不拦。有判不了的不提。
       stateButUnmet: (state: string, n: number) => `状态已是“${state}”，但还有 ${formatCount(n, 'zh-CN')} 条不满足`,
       metButState: (doneLabel: string) => `条件都满足了，还没标成“${doneLabel}”`,
-      // judgment 字段的文字：不写判断的那一项、七个判断的种类、对象和范围两个下拉的名字、悬停的说明，和限定了范围时的那一句。
+      // judgment 字段的文字：不写判断的那一项、级联下拉各级的名字和悬停的说明，和把一句话显示成文字的几句。
       condition: {
         none: '不设条件（由人判）',
-        kind: {
-          undone: '没做完',
-          unpassed: '没通过',
-          uncovered: '未覆盖',
-          unset: '未设置',
-          unreferenced: '未被指向',
-          overlap: '重合',
-          cycle: '依赖成环',
-        },
-        object: '对象',
-        hint: '这一项的清单为空时，条件就满足；那一类文档一篇都还没有时是未判。',
+        hint: '查某个类型的文档，要求它们各自的取值、引用满足什么。一篇都没有时是未判。',
+        quantifier: '量词',
+        quantifiers: { all: '全部', any: '任一' },
+        type: '查谁',
         scope: '范围',
         scopeAll: '全库',
         scopeHint: '只看归属字段和这一篇的同名字段同值的文档；这一篇没有锚点的值、或者范围里一篇都没有时是未判。',
-        scoped: (object: string, anchor: string) => `${object}（按${anchor}限定）`,
+        ifAny: '一篇都没有时算满足',
+        ifAnyHint: '写了 if：要查的一篇都没有时算满足，而不是未判。',
+        shape: '条件',
+        shapes: { field: '字段取值', link: '有引用', incoming: '有指来的' },
+        target: '字段或关系',
+        values: '取值',
+        where: '附加条件',
+        whereNone: '不加',
+        // 把一句话显示成文字。
+        all: (type: string) => `全部${type}`,
+        any: (type: string) => `任一${type}`,
+        scoped: (head: string, anchor: string) => `${head}（按${anchor}限定）`,
+        ifAnyText: (head: string) => `${head}（如果有的话）`,
+        fieldIn: (field: string, values: string) => `${field}在${values}`,
+        hasLink: (field: string) => `有${field}`,
+        hasIncoming: (type: string, field: string) => `有${type}的${field}指向`,
+        whereText: (field: string, values: string) => `，且${field}在${values}`,
+        list: (items: string[]) => formatList(items, 'zh-CN'),
       },
     },
     confirmDelete: '删除',
@@ -494,34 +507,18 @@ export const zhCN = {
     DOC_REF_TYPE_MISMATCH: (p) => `字段 ${p.field ?? ''} 应当指向 ${p.of ?? ''} 类型的文档，${p.ref ?? ''} 是 ${p.actual ?? ''}`,
     DOC_CONDITION_INVALID: (p) => {
       const tail = '判不了，当作没有条件。';
-      const head = `条件写错了（${p.value ?? ''}）：`;
+      const head = `判断写错了（${p.value ?? ''}）：`;
       switch (p.reason) {
-        case 'type':
-          return `${head}类型 ${p.object ?? ''} 不存在。${tail}`;
-        case 'field':
-          return `${head}${p.object ?? ''} 不是一条引用关系（类型里没有这个字段，或者它不是引用字段）。${tail}`;
-        case 'done':
-          return `${head}类型 ${p.object ?? ''} 的生命周期字段没有写 done，判不了没做完。${tail}`;
-        case 'verdict':
-          return `${head}类型 ${p.object ?? ''} 没有声明结论字段，或者它的 passed 没写，判不了没通过。${tail}`;
-        case 'dropped':
-          return `${head}类型 ${p.object ?? ''} 的生命周期字段没有写 dropped，没通过的记录没有作废出口。${tail}`;
-        case 'derive':
-          return `${head}未覆盖只能沿 trace: derive 的关系判。${tail}`;
-        case 'evidence':
-          return `${head}这条关系的 evidence 声明写错了，覆盖判断无效。${tail}`;
-        case 'depends':
-          return `${head}依赖成环只能写在 trace: depends 的关系上。${tail}`;
-        case 'selfType':
-          return `${head}这条依赖不指向自己的类型，走不回来，判不了依赖成环。${tail}`;
-        case 'independent':
-          return `${head}重合只能写在声明了 independent 的关系上。${tail}`;
-        case 'scopeAnchor':
-          return `${head}锚点 ${p.scope ?? ''} 不是这一篇所在类型里的引用或枚举字段，限定不了范围。${tail}`;
-        case 'scopeField':
-          return `${head}被判的类型里没有和锚点 ${p.scope ?? ''} 同名、连得上锚点的归属字段，限定不了范围。${tail}`;
+        case 'target':
+          return `${head}${p.name ?? ''} 不是这个库里的类型或字段，或者字段的种类不对。${tail}`;
+        case 'values':
+          return `${head}取值 ${p.name ?? ''} 不在取值表里。${tail}`;
+        case 'relation':
+          return `${head}${p.name ?? ''} 这条引用不指向查的那个类型。${tail}`;
+        case 'scope':
+          return `${head}锚点 ${p.name ?? ''} 和查的那个类型的同名字段连不上，限定不了范围。${tail}`;
         default:
-          return `${head}对象对不上。${tail}`;
+          return `${head}和类型声明对不上。${tail}`;
       }
     },
     DOC_REF_CYCLE: (p) => `依赖成环：${p.cycle ?? ''}（字段 ${p.field ?? ''}）`,

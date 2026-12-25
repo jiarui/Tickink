@@ -127,9 +127,9 @@ inline constexpr std::string_view kDocRefInvalid = "DOC_REF_INVALID";
 inline constexpr std::string_view kDocRefTypeMismatch = "DOC_REF_TYPE_MISMATCH";
 // 文件名上的编号有墓碑，但文件内容和删除时不一样：像是同名新建的，不接管旧身份，要到应用外改名或显式恢复身份。
 inline constexpr std::string_view kDocIdRetired = "DOC_ID_RETIRED";
-// condition 字段写的是一段合法的条件，可它的对象在全库里对不上：类型或字段不存在、字段不是引用字段、
-// 没做完的那个类型没写 done、依赖成环和重合写在了没有那种声明的关系上。只是警告：改对它多半要到别的类型文件里去，
-// 挡住保存会让这一篇别的字段也改不了。对不上的条件判不了，不说成不满足。
+// judgment 字段写的是一句切得开的判断，可它和全库的类型声明对不上：类型或字段不存在、字段的种类不对、取值不在
+// 取值表里、对面的引用不指向查的那个类型、锚点和归属字段连不上。只是警告：改对它多半要到别的类型文件里去，
+// 挡住保存会让这一篇别的字段也改不了。对不上的判断判不了，不说成不满足。
 inline constexpr std::string_view kDocConditionInvalid = "DOC_CONDITION_INVALID";
 // trace: depends 的关系成环：沿依赖走能回到出发的那一篇。环不挂在某一篇上，命令行和整条关系的接口各自现算，
 // 报的时候挂在环的入口那一篇上。只是警告：文档本身没有写错。

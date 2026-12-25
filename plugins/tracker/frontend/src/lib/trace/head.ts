@@ -229,11 +229,13 @@ export function verdictText(verdict: Verdict, trace: Trace): string {
   return verdict === 'met' ? trace.met : verdict === 'unmet' ? trace.unmet : trace.noVerdict;
 }
 
-// 徽章悬停时的解释：不满足时说差几项，未判且候选为空时说范围里没有对象。
+// 徽章悬停时的解释：不满足时说查了几篇、几篇不满足；判不了时，句子和类型声明对不上的说对不上，
+// 其余（没写、切不出、锚点解析不出来、要查的一篇都没有）都是没有可查的。
 export function verdictDetailText(row: TraceRow, trace: Trace): string {
   const result = row.judgment;
   if (result === undefined) return '';
-  if (result.met === false) return trace.remaining(result.violations);
-  if (result.met === null && result.active === 0) return trace.noCandidates;
+  if (result.met === false) return trace.unsatisfied(result.total, result.total - result.hit);
+  if (result.met === null && result.problem !== undefined) return trace.unfit;
+  if (result.met === null) return trace.noCandidates;
   return '';
 }

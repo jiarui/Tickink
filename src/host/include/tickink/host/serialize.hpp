@@ -5,6 +5,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "tickink/library/judgment.hpp"
 #include "tickink/library/library.hpp"
 #include "tickink/model/trace.hpp"
 
@@ -32,7 +33,7 @@ nlohmann::json toJson(const DocumentTrace& trace);
 // 一批节点的追溯，{"items": [{"id", "groups"}]}：顺序照请求，找不到的编号不在里面。
 nlohmann::json toJson(const std::vector<NodeTrace>& traces);
 nlohmann::json toJson(const RelationTrace& trace);
-// 每种判断的合法对象候选，供前端下拉框直接渲染。
-nlohmann::json toJson(const std::vector<JudgmentOption>& options);
+// 判断句各级的候选，供前端的级联下拉直接渲染。
+nlohmann::json toJson(const std::vector<JudgmentTypeOption>& options);
 
 }  // namespace tickink::host

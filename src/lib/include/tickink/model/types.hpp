@@ -13,9 +13,8 @@
 namespace tickink {
 
 // Strings 是字符串列表（比如负责人），和 Refs 之于 Ref 的关系一样。
-// 第十种是 judgment：值是一段文字“<判断> <对象>”，比如 undone task、uncovered hlr.source。
-// 追溯里按这个判断的清单空不空算这篇文档的条件满不满足。对象指向什么只看形状，对不对要到全库的类型读齐才知道。
-// 对象后面可以再跟一段作用域“in <锚点>”：清单只看和这一篇的锚点字段同值的文档，不写就是全库。
+// 第十种是 judgment：值是一句判断，比如 all task state in done。这一篇满不满足看追溯里按这句话算出来的结果。
+// 句子的形状在 model/judgment.hpp；它指的类型和字段在不在，要到全库的类型读齐才知道。
 // condition 是旧类型文件里的兼容别名，读进来也是 judgment，对外一律规范成 judgment。
 enum class FieldType : std::uint8_t { String, Strings, Number, Boolean, Date, Datetime, Enum, Ref, Refs, Judgment };
 
@@ -33,64 +32,6 @@ enum class Trace : std::uint8_t { Derive, Depends, Related, Affects };
 
 std::string_view traceName(Trace trace);
 std::optional<Trace> parseTrace(std::string_view name);
-
-// judgment 字段的值说的是哪一种判断。对象是一个类型名（没做完、没通过）或一条关系“类型.字段”（其余五种）。
-// 种类是封闭的七个：每种的清单由追溯里的一份算法给，界面上按种类出下拉框，所以不做解析器、不放开写法。
-// unreferenced 只看有没有未作废的引用指过来；uncovered 只沿 trace: derive 看合格的持有方，两者不共用准入。
-enum class Judgment : std::uint8_t { Undone, Unpassed, Uncovered, Unset, Unreferenced, Overlap, Cycle };
-
-std::string_view judgmentName(Judgment kind);
-std::optional<Judgment> parseJudgment(std::string_view name);
-
-// 判断的对象对不上时的原因。求值和文档警告共用这一个枚举，reason 文案各有一项，新增原因时编译期逼着补齐。
-enum class JudgmentProblem : std::uint8_t {
-    Type,
-    Field,
-    Done,
-    Verdict,
-    Dropped,
-    Derive,
-    Evidence,
-    Depends,
-    SelfType,
-    Independent,
-    ScopeAnchor,
-    ScopeField,
-};
-
-std::string_view judgmentProblemName(JudgmentProblem problem);
-
-// 判断的对象在字段值里的形状：类型名，或者“类型.字段”的关系。
-enum class JudgmentShape : std::uint8_t { Type, Relation };
-
-JudgmentShape judgmentShape(Judgment kind);
-
-// 判断的一个合法对象候选。value 是写进字段的值，label 是按界面语言排好的名字。
-// scopes 是这个对象配某个持有方类型时合法的锚点字段，按字段的顺序；只在按持有方类型取候选、并且确有合法的锚点时才有。
-struct JudgmentOption {
-    Judgment kind = Judgment::Undone;
-    std::string value;
-    std::string label;
-    struct Scope {
-        std::string value;
-        std::string label;
-    };
-    std::vector<Scope> scopes;
-};
-
-// 一条判断的对象：判断的种类，和它落在哪个类型（没做完、没通过）或哪条关系（其余五种）上。没做完时 field 是空的。
-// scope 是作用域的锚点：持有方类型上的一个字段名，候选只留归属字段和这一篇的锚点同值的；空的是全库。
-struct JudgmentTarget {
-    Judgment kind = Judgment::Undone;
-    std::string type;
-    std::string field;
-    std::string scope;
-};
-
-// 按第一个空格把一段文字切成种类和对象。形状不对时是空：没有空格、空格在两头、种类不是那七个（大小写敏感）、
-// 对象不是类型名，或者不是“类型.字段”（恰好一个点，两边都是标识符）。只切一刀，不规范化、不替人改写。
-// 对象后面可以再跟“ in <锚点>”一段：锚点是一个字段名，这一段至多一个。
-std::optional<JudgmentTarget> parseJudgmentTarget(std::string_view text);
 
 // 枚举字段在追溯里的角色。生命周期的取值里可以声明哪些算做完、哪些算作废；结论的取值里可以声明哪些算通过。
 // 一个类型至多各有一个，位置不说明任何事。

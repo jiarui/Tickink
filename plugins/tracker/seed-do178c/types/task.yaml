@@ -52,7 +52,7 @@ fields:
     type: refs
     of: [hlr, llr, component, code_unit, test_case, test_procedure, test_result, review, problem_report, plan, standard]
     label: { zh-CN: 数据项, en: Data items }
-  # 这个任务等哪些任务做完。trace: depends 让这一头判断阻塞和依赖成环，条件 cycle task.depends 看的也是它。
+  # 这个任务等哪些任务做完。trace: depends 让这一头提醒阻塞和依赖成环。
   depends:
     type: refs
     of: task

@@ -342,7 +342,7 @@ describe('the verdict of a condition', () => {
   });
 
   it('reads the three results of a row, and nothing from a row that carries none', () => {
-    const judgment = (met: boolean | null) => ({ met, active: 2, violations: met === false ? 1 : 0, sample: [] });
+    const judgment = (met: boolean | null) => ({ met, total: 2, hit: met === true ? 2 : met === false ? 1 : 0 });
     expect(verdictOf(row({ judgment: judgment(true) }))).toBe('met');
     expect(verdictOf(row({ judgment: judgment(false) }))).toBe('unmet');
     expect(verdictOf(row({ judgment: judgment(null) }))).toBe('unjudged');

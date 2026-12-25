@@ -1,10 +1,19 @@
 <script lang="ts">
-  import type { FieldValue, JudgmentKind, TypeDef } from '../lib/api/types';
+  import type { FieldValue, JudgmentShape, Quantifier, TypeDef } from '../lib/api/types';
   import { i18n } from '../lib/i18n/index.svelte';
-  import { formatJudgment, optionsFor, parseJudgment, judgmentKinds } from '../lib/trace/condition';
+  import {
+    formatJudgment,
+    parseJudgment,
+    quantifiers,
+    settle,
+    shapesOf,
+    targetsOf,
+    type JudgmentSpec,
+  } from '../lib/trace/condition';
   import { ensureJudgmentOptions, judgmentOptionList } from '../lib/trace/options.svelte';
 
-  // judgment 字段的控件：种类、对象、范围三个下拉并排。候选只认引擎下发的一份，选完就定，交给 onChange 立即保存。
+  // judgment 字段的控件：一句话的级联下拉。查谁、量词、范围和空集一行，形状、字段或关系、取值一行。
+  // 候选只认引擎按持有方类型下发的一份，改一项就拼回一句话，交给 onChange 立即保存。
   // holder 是写这个字段的类型：范围能按哪个字段限定，只能从它的字段里挑。
   let {
     value,
@@ -15,7 +24,7 @@
   }: {
     value: FieldValue;
     disabled: boolean;
-    // 种类那个下拉的 id，属性的标签靠它对上；对象和范围那两个的是它加后缀。
+    // 查谁那个下拉的 id，属性的标签靠它对上。
     inputId: string;
     holder?: TypeDef;
     onChange: (value: FieldValue) => void;
@@ -25,100 +34,212 @@
     void ensureJudgmentOptions(holder?.name);
   });
 
-  const messages = $derived(i18n.messages);
-  // 按这一篇所在的类型取的候选：对象和它能配的锚点都在里面。
-  const allOptions = $derived(judgmentOptionList(holder?.name));
-  // 存着的值。切不开（形状不对，那一篇的文档问题里已经报了）或者没设时三个下拉都停在第一项，不替用户改。
+  const text = $derived(i18n.messages.doc.trace.condition);
+  const all = $derived(judgmentOptionList(holder?.name));
+  // 能查的类型：至少配得出一种形状的。
+  const types = $derived(all.filter((option) => shapesOf(option).length > 0));
+  const blank: JudgmentSpec = {
+    quantifier: 'all',
+    type: '',
+    scope: '',
+    ifAny: false,
+    shape: 'field',
+    target: '',
+    values: [],
+    where: '',
+    whereValues: [],
+  };
+  // 存着的值。切不开（形状不对，那一篇的文档问题里已经报了）或者没设时停在“不设”上，不替用户改。
   const spec = $derived(typeof value === 'string' ? parseJudgment(value) : null);
-  const kind = $derived(spec?.kind ?? '');
-  const kindOptions = $derived(judgmentKinds.map((item) => ({ value: item, label: messages.doc.trace.condition.kind[item] })));
-  const objectOptions = $derived(kind === '' ? [] : optionsFor(allOptions, kind));
-  // 当前的对象不在候选里（手写错了，或者类型后来删了）：照引用字段下拉框的做法当成额外的一项列出来，不悄悄换掉。
-  const knownObject = $derived(spec !== null && objectOptions.some((option) => option.value === spec.object));
-  // 范围的候选是引擎给这个对象配的锚点。存着的锚点不在里面（类型后来改了）时同样原样列出来，不悄悄放宽成全库。
-  const scopeOptions = $derived(objectOptions.find((option) => option.value === spec?.object)?.scopes ?? []);
-  const knownScope = $derived(spec?.scope === undefined || scopeOptions.some((option) => option.value === spec.scope));
+  const current = $derived(spec ?? blank);
+  // 存着的类型在候选里找得到时才有下游的候选；找不到（类型后来删了，或者候选还没到）时下游只原样列出存着的名字。
+  const chosen = $derived(spec === null ? undefined : all.find((option) => option.value === spec.type));
+  const scopeOptions = $derived(chosen?.scopes ?? []);
+  const shapeOptions = $derived(chosen === undefined ? [] : shapesOf(chosen));
+  const targetOptions = $derived(chosen === undefined ? [] : targetsOf(chosen, current.shape));
+  const field = $derived(
+    current.shape === 'field' ? chosen?.enums.find((item) => item.value === current.target) : undefined,
+  );
+  const link = $derived(
+    chosen === undefined || current.shape === 'field'
+      ? undefined
+      : (current.shape === 'link' ? chosen.links : chosen.incoming).find((item) => item.value === current.target),
+  );
+  const whereOptions = $derived(link?.wheres ?? []);
+  const whereField = $derived(whereOptions.find((item) => item.value === current.where));
+  // 取值的复选框：字段形状勾的是自己的取值，其余形状勾的是附加条件的取值。
+  const valueList = $derived(current.shape === 'field' ? current.values : current.whereValues);
+
+  function change(patch: Partial<JudgmentSpec>): void {
+    // 换了类型时下游按新类型的候选重配；新类型在候选里找不到（还没到，或者库里没有）时只把改动合进去。
+    const option = patch.type === undefined ? chosen : all.find((item) => item.value === patch.type);
+    onChange(formatJudgment(settle(current, patch, option)));
+  }
+
+  // 选“不设”就清掉；选了类型，这句话的其余部分跟着定下来。
+  function pickType(next: string): void {
+    if (next === '') onChange(null);
+    else change({ type: next });
+  }
+
+  // 取值是多选：至少留一个，取消最后一个不算。
+  function toggleValue(item: string, on: boolean): void {
+    const rest = valueList.filter((kept) => kept !== item);
+    const next = on ? [...rest, item] : rest;
+    if (next.length === 0) return;
+    if (current.shape === 'field') change({ values: next });
+    else change({ whereValues: next });
+  }
 
   const anchorLabel = (name: string): string => holder?.fields.find((item) => item.name === name)?.label ?? name;
-
-  // 对象换了以后原来的范围还配不配得上：配不上就回到全库。下拉上看得见，不是悄悄放宽。
-  function keptScope(picked: JudgmentKind, object: string): string {
-    const scope = spec?.scope ?? '';
-    const fits = allOptions.some(
-      (option) => option.kind === picked && option.value === object && option.scopes?.some((item) => item.value === scope),
-    );
-    return fits ? scope : '';
-  }
-
-  function pickKind(select: HTMLSelectElement): void {
-    const next = select.value;
-    if (next === '') {
-      onChange(null);
-      return;
-    }
-    const picked = next as JudgmentKind;
-    const options = optionsFor(allOptions, picked);
-    // 换种类时对象能留就留（它也是新种类的候选时），否则取新种类的第一个。
-    const object =
-      spec !== null && options.some((option) => option.value === spec.object) ? spec.object : options[0]?.value;
-    if (object === undefined) {
-      // 新种类一个候选都没有：这一步不写入，值保持原样，下拉拨回去。
-      select.value = kind;
-      return;
-    }
-    onChange(formatJudgment(picked, object, keptScope(picked, object)));
-  }
-
-  function pickObject(object: string): void {
-    const picked = spec?.kind ?? 'undone';
-    onChange(formatJudgment(picked, object, keptScope(picked, object)));
-  }
 </script>
 
 <span class="condition-inputs">
   <select
     id={inputId}
     {disabled}
-    value={kind}
-    title={messages.doc.trace.condition.hint}
-    onchange={(event) => pickKind(event.currentTarget)}
+    value={spec === null ? '' : current.type}
+    title={text.hint}
+    onchange={(event) => pickType(event.currentTarget.value)}
   >
-    <option value="">{messages.doc.trace.condition.none}</option>
-    {#each kindOptions as option (option.value)}
+    <!-- “不设”一直在：有判断的时候选它就清掉，不用到文件里删键。 -->
+    <option value="">{text.none}</option>
+    {#if spec !== null && chosen === undefined}<option value={current.type}>{current.type}</option>{/if}
+    {#each types as option (option.value)}
       <option value={option.value}>{option.label}</option>
     {/each}
   </select>
   {#if spec !== null}
-    <!-- 选了种类才有对象。 -->
     <select
-      id={`${inputId}-object`}
       {disabled}
-      value={spec.object}
-      title={messages.doc.trace.condition.hint}
-      aria-label={messages.doc.trace.condition.object}
-      onchange={(event) => pickObject(event.currentTarget.value)}
+      value={current.quantifier}
+      aria-label={text.quantifier}
+      title={text.hint}
+      onchange={(event) => change({ quantifier: event.currentTarget.value as Quantifier })}
     >
-      {#if !knownObject}<option value={spec.object}>{spec.object}</option>{/if}
-      {#each objectOptions as option (option.value)}
-        <option value={option.value}>{option.label}</option>
-      {/each}
+      {#each quantifiers as item (item)}<option value={item}>{text.quantifiers[item]}</option>{/each}
     </select>
-    <!-- 范围：全库，或者按这一篇的某个字段限定。这个对象一个锚点都配不上、存的又是全库时不出这一栏。 -->
-    {#if scopeOptions.length > 0 || (spec.scope !== undefined && !knownScope)}
+    <!-- 范围：全库，或者按这一篇的某个字段限定。这个类型一个锚点都配不上、存的又是全库时不出这一栏。 -->
+    {#if scopeOptions.length > 0 || current.scope !== ''}
       <select
-        id={`${inputId}-scope`}
         {disabled}
-        value={spec.scope ?? ''}
-        title={messages.doc.trace.condition.scopeHint}
-        aria-label={messages.doc.trace.condition.scope}
-        onchange={(event) => onChange(formatJudgment(spec?.kind ?? 'undone', spec?.object ?? '', event.currentTarget.value))}
+        value={current.scope}
+        aria-label={text.scope}
+        title={text.scopeHint}
+        onchange={(event) => change({ scope: event.currentTarget.value })}
       >
-        <option value="">{messages.doc.trace.condition.scopeAll}</option>
-        {#if spec.scope !== undefined && !knownScope}<option value={spec.scope}>{anchorLabel(spec.scope)}</option>{/if}
-        {#each scopeOptions as option (option.value)}
-          <option value={option.value}>{option.label}</option>
-        {/each}
+        <option value="">{text.scopeAll}</option>
+        {#if current.scope !== '' && !scopeOptions.some((option) => option.value === current.scope)}
+          <option value={current.scope}>{anchorLabel(current.scope)}</option>
+        {/if}
+        {#each scopeOptions as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
       </select>
+    {/if}
+    <label class="when-empty" title={text.ifAnyHint}>
+      <input
+        type="checkbox"
+        {disabled}
+        checked={current.ifAny}
+        onchange={(event) => change({ ifAny: event.currentTarget.checked })}
+      />
+      {text.ifAny}
+    </label>
+
+    <select
+      {disabled}
+      value={current.shape}
+      aria-label={text.shape}
+      onchange={(event) => change({ shape: event.currentTarget.value as JudgmentShape })}
+    >
+      {#if !shapeOptions.includes(current.shape)}<option value={current.shape}>{text.shapes[current.shape]}</option>{/if}
+      {#each shapeOptions as item (item)}<option value={item}>{text.shapes[item]}</option>{/each}
+    </select>
+    <select
+      {disabled}
+      value={current.target}
+      aria-label={text.target}
+      onchange={(event) => change({ target: event.currentTarget.value })}
+    >
+      {#if !targetOptions.some((option) => option.value === current.target)}
+        <option value={current.target}>{current.target}</option>
+      {/if}
+      {#each targetOptions as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
+    </select>
+    {#if current.shape === 'field'}
+      <span class="values" role="group" aria-label={text.values}>
+        {#each field?.values ?? [] as option (option.value)}
+          <label>
+            <input
+              type="checkbox"
+              {disabled}
+              checked={current.values.includes(option.value)}
+              onchange={(event) => toggleValue(option.value, event.currentTarget.checked)}
+            />
+            {option.label}
+          </label>
+        {/each}
+      </span>
+    {:else if whereOptions.length > 0}
+      <select
+        {disabled}
+        value={current.where}
+        aria-label={text.where}
+        onchange={(event) => change({ where: event.currentTarget.value })}
+      >
+        <option value="">{text.whereNone}</option>
+        {#if current.where !== '' && !whereOptions.some((option) => option.value === current.where)}
+          <option value={current.where}>{current.where}</option>
+        {/if}
+        {#each whereOptions as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
+      </select>
+      {#if current.where !== ''}
+        <span class="values" role="group" aria-label={text.where}>
+          {#each whereField?.values ?? [] as option (option.value)}
+            <label>
+              <input
+                type="checkbox"
+                {disabled}
+                checked={current.whereValues.includes(option.value)}
+                onchange={(event) => toggleValue(option.value, event.currentTarget.checked)}
+              />
+              {option.label}
+            </label>
+          {/each}
+        </span>
+      {/if}
     {/if}
   {/if}
 </span>
+
+<style>
+  /* 取值和空集这两样不是下拉：排在一行里，放不下时折到下一行，不把面板撑宽。 */
+  .values,
+  .when-empty {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 10px;
+    flex: 2 1 10rem;
+    min-width: 0;
+  }
+
+  .values label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+
+  /* 属性面板把 input 一律拉成整行宽，复选框要挡住这一条。 */
+  .values input,
+  .when-empty input {
+    flex: none;
+    width: auto;
+    margin: 0;
+  }
+
+  .when-empty {
+    flex: 1 1 7rem;
+    white-space: nowrap;
+  }
+</style>

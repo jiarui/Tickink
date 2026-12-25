@@ -1,11 +1,13 @@
 #pragma once
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "tickink/frontmatter/document.hpp"
 #include "tickink/model/trace.hpp"
 
 namespace tickink {
@@ -18,16 +20,24 @@ struct LibrarySkeleton;
 // 没值的当作没作废。作废的文档不参与任何判断；单篇的追溯、整条关系和按判断筛选共用这一份。
 bool isDropped(const TypeDef* type, const DocumentData& doc);
 
-// 一条判断的对象和它的作用域在全库里对不对。holder 是写这个判断字段的类型：作用域的锚点字段在它上面，
-// 没有作用域时不用。对是空；不对时返回原因，文档的问题和求值共用这一份声明：
-// 对不上的判断判不了，绝不说成不满足，也绝不退回全库。
-std::optional<JudgmentProblem> conditionProblem(const LibrarySkeleton& skeleton, const std::string& holder,
-                                                const JudgmentTarget& target);
+// 一个字段取值里的编号：单个值算一个，列表逐个算；空白的和重复的去掉，顺序照文件里的。
+// 引用字段里它是编号；判断按归属分桶、比锚点，读的也是它。
+std::vector<std::string> idsOf(const frontmatter::KeyBlock* block);
 
-// 每种判断在当前库里全部合法的对象候选，按界面语言排好名字。前端的下拉直接读这一份，不再自己推规则。
-// 给了 holder 时每项另带作用域的锚点候选：这个对象配这个持有方类型时合法的锚点字段。holder 不是类型名时抛 TYPE_NOT_FOUND。
-std::vector<JudgmentOption> judgmentOptions(const LibrarySkeleton& skeleton, std::string_view lang,
-                                            const std::optional<std::string>& holder = std::nullopt);
+// 一个类型的全部集合，按名字排。
+std::vector<std::string> collectionsOfType(const LibrarySkeleton& skeleton, const std::string& typeName);
+
+// 一条关系在持有方的每个集合里各扫一遍，合起来的指向。单篇的追溯、整条关系和“没有被指向”的筛选共用这一份扫描；
+// 判断里“有谁指向这一篇”的形状也从它读。
+struct RelationScan {
+    // 被指向的文档在快照里的下标 → 指向它的文档的下标，按集合、编号排。文件夹里的层级里被指的是上级。
+    std::map<std::size_t, std::vector<std::size_t>> holders;
+    std::vector<std::size_t> unset;  // 字段没设置的、不作废的文档
+    std::vector<RelationTrace::Missing> missing;
+};
+
+// field 是关系所在的字段，为空是文件夹里的层级。
+RelationScan allPointings(const LibraryState& state, const TypeDef& type, const FieldDef* field);
 
 // 一份快照上的追溯只读视图：关系图、环和各组的结果都从快照现算，不改也不缓存快照。
 // Library 只负责取快照并转发；测试可以拿一份现成的快照直接用它，不必建整库。
@@ -43,7 +53,7 @@ public:
     // 整条关系。类型不存在抛 TYPE_NOT_FOUND；字段不存在或者不是引用字段、by 不是枚举字段抛 BAD_REQUEST。
     RelationTrace relation(const std::string& type, const std::string& field, const std::optional<std::string>& by,
                            bool withCycles) const;
-    // 这条关系里没有任何文档指向的：没有任务落实的需求。同一次扫描是整条关系的一部分，给列表上的“未覆盖”筛选用。
+    // 这条关系里没有任何合格持有方指向的：没有任务落实的需求。同一次扫描是整条关系的一部分，给列表上的“未覆盖”筛选用。
     // 类型不存在抛 TYPE_NOT_FOUND；字段不存在或者不是引用字段抛 BAD_REQUEST。
     std::vector<DocId> uncovered(const std::string& type, const std::string& field) const;
     // 同一份扫描，不看 evidence：没有任何未作废的持有方指向它。给 unreferenced 条件用。

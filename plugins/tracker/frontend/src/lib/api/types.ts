@@ -10,19 +10,18 @@ export interface Issue {
 }
 
 // strings 是字符串列表（比如负责人）：和 refs 之于 ref 的关系一样，用标签输入框编辑。
-// judgment 是一条判断：值是“<判断> <对象>”，这一篇满足与否看那份清单空不空，由引擎求值，结果挂在追溯的组和行上。
-// 对象后面可以再跟一段“in <锚点>”，清单只看归属字段和这一篇的锚点字段同值的文档。
+// judgment 是一句判断“all <类型> [of <锚点>] [if] <P>”：查某个类型的文档，要求它们各自的取值、引用满足什么。
+// 这一篇满足与否由引擎求值，结果挂在追溯的组和行上。
 export type FieldType = 'string' | 'strings' | 'number' | 'boolean' | 'date' | 'datetime' | 'enum' | 'ref' | 'refs' | 'judgment';
 
-// 判断的种类，封闭七个，与引擎一致。
-export type JudgmentKind =
-  | 'undone'
-  | 'unpassed'
-  | 'uncovered'
-  | 'unset'
-  | 'unreferenced'
-  | 'overlap'
-  | 'cycle';
+// 判断句的量词：all 是每一篇都满足才满足，any 是至少一篇满足就满足。
+export type Quantifier = 'all' | 'any';
+
+// 判断句里 P 的三种形状：<字段> in <取值>；has <字段>；has <类型>.<字段>。后两种可以再带 where。
+export type JudgmentShape = 'field' | 'link' | 'incoming';
+
+// 判断句和类型声明对不上的四类原因。
+export type JudgmentProblem = 'target' | 'values' | 'relation' | 'scope';
 
 // 追溯里一条关系算哪一种：derive 是持有方落实被指向方（任务实现需求），depends 是持有方等被指向方
 // （任务依赖任务），related 是双向的、不分上下游（需求互相冲突），affects 是持有方作用于被指向方
@@ -191,24 +190,43 @@ export interface TraceRow {
   hasErrors: boolean;
   // 这一篇自己还有没有组可展开。
   expandable: boolean;
-  // 这一篇的判断求值，类型里有且只有一个 judgment 字段时才有：met 是 true 满足、false 不满足、null 判不了
-  // （没写、对象对不上、或者候选名册为空）；active 是候选范围里不作废的篇数，violations 是其中违规的篇数，
-  // sample 是前几篇违规文档的句柄。类型里没有（或有多个）judgment 字段时没有这个键。
-  judgment?: {
-    met: boolean | null;
-    active: number;
-    violations: number;
-    sample: string[];
-  };
+  // 这一篇的判断求值，类型里有且只有一个 judgment 字段时才有。类型里没有（或有多个）judgment 字段时没有这个键。
+  judgment?: JudgmentResult;
 }
 
-// /api/judgments 的一项：引擎按当前库和界面语言算出的合法对象候选。
-// 按持有方类型取（带 holder）、并且这个对象配它能限定范围时，另有 scopes：合法的锚点字段，按字段的顺序。
+// 一篇的判断求值：met 是 true 满足、false 不满足、null 判不了（没写、切不出一句话、锚点解析不出来、
+// 或者要查的一篇都没有）；total 是查了多少篇，hit 是其中满足的篇数。句子和类型声明对不上时另带 problem。
+export interface JudgmentResult {
+  met: boolean | null;
+  total: number;
+  hit: number;
+  problem?: JudgmentProblem;
+}
+
+// /api/judgments 的候选：value 是写进句子里的那段文字，label 是按界面语言排好的显示名。
 export interface JudgmentOption {
-  kind: JudgmentKind;
   value: string;
   label: string;
-  scopes?: { value: string; label: string }[];
+}
+
+// 一个能写进 in 或者 where 的枚举字段，和它的全部取值。done 是字段上声明了的“做完”的取值，控件拿它当默认勾选；
+// 没声明没有这一项。
+export interface JudgmentFieldOption extends JudgmentOption {
+  values: JudgmentOption[];
+  done?: string[];
+}
+
+// 一个引用和它能配的 where 字段。value 是自己的引用字段名，或者对面的“类型.字段”。
+export interface JudgmentLinkOption extends JudgmentOption {
+  wheres: JudgmentFieldOption[];
+}
+
+// 一个能查的类型，带三种形状各自的候选。按持有方类型取（带 holder）时另有 scopes：它能配的锚点字段，按字段的顺序。
+export interface JudgmentTypeOption extends JudgmentOption {
+  scopes?: JudgmentOption[];
+  enums: JudgmentFieldOption[];
+  links: JudgmentLinkOption[];
+  incoming: JudgmentLinkOption[];
 }
 
 // 依赖成环：members 是环上的文档，沿依赖顺序、从入口那一篇起、各一次；path 是从入口出发回到入口的那条走法，

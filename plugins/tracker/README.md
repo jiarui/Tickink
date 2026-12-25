@@ -369,7 +369,7 @@ Get-ChildItem -Recurse -Filter *.md | Where-Object { $_.FullName -notmatch '\\\.
     values: [pass, fail]
     passed: [pass]        # 哪些取值算通过：通过率和不通过清单只认它
   condition:
-    type: judgment        # 这一篇满足与否看哪一份清单：写成“<判断> <对象>”，比如 undone plan、unpassed test_result；违规清单为空且候选非空就满足。对象后面可以再写 in <锚点> 限定范围，比如 undone task in milestone（旧写法 condition 兼容读）
+    type: judgment        # 这一篇满足与否看一句话：all <类型> [of <锚点>] [if] <P>，比如 all task state in done；由引擎求值（旧写法 condition 兼容读）
 ```
 
 - `trace` 只能写在 `ref`/`refs` 字段上，取值是 `derive`、`depends`、`related`、`affects` 四个；不写就是有向的关系，引用指向上游。
@@ -401,7 +401,7 @@ Get-ChildItem -Recurse -Filter *.md | Where-Object { $_.FullName -notmatch '\\\.
 `unset.<字段>` 的条件落到集合的表格视图里，地址栏里带着它，刷新、分享都能回到同一页；筛选条的常驻行里它们是能点掉的片。
 `uncovered` 只沿有效的 `trace: derive` 关系判、数合格持有方（关系不是 derive 或 `evidence` 写错时条件判不了，筛选请求返回 400）；
 只想问“有没有任何未作废的引用指向它”，不看 trace 和 evidence，用 `unreferenced.<类型>.<字段>`，任何引用字段都行。
-命令行 `tickink export <库> --relation <类型>.<字段> [--format csv] [--out <文件>]` 把这条关系写成一张表，给评审引用。表有六列，第六列 `Met` 是持有方条件的求值（`true`、`false`、`unjudged`；关系不写在带 `judgment` 字段的类型上时是空的）。
+命令行 `tickink export <库> --relation <类型>.<字段> [--format csv] [--out <文件>]` 把这条关系写成一张表，给评审引用。表有六列，第六列 `Met` 是持有方那句判断的求值（`true`、`false`、`unjudged`；关系不写在带 `judgment` 字段的类型上时是空的）。
 
 依赖成环时 `tickink check` 也报：文档的问题打印完之后，对每个 `trace: depends` 的关系找一遍环，一个环一行警告
 `[DOC_REF_CYCLE]`，挂在环的入口那一篇上。只有环不算失败，退出码还是 0。整条关系也有接口：
@@ -634,6 +634,9 @@ M19 之前建的 DO-178C 库没有里程碑、准则和任务。再跑一次 `ti
 
 ## 已有知识库：把生命周期和结论拆成显式角色
 
+> 这一节写的是 M20 当时的迁移办法，里面的 `unpassed test_result` 是判断的旧写法，现在存不进去了。判断的写法后来换成了一句话，
+> 下面的第 4 步照“已有知识库：判断改写成一句话”里的对照表改。
+
 M20 之前建的库，类型文件里没有 `role`，测试结果和评审把 `done: [pass]` 写在了判定字段上，准则没有生命周期。
 旧类型没有 `role` 时，加载器仍会把唯一带 `done`/`dropped` 的枚举字段当作生命周期（并给一条 `TYPE_FIELD_ROLE_IMPLICIT` 警告），
 普通任务/需求库的判断结果不变。但旧 DO-178C 库里的 `test_result.verdict`、`review.result` 会被当成生命周期，
@@ -665,7 +668,51 @@ M20 之前建的库，类型文件里没有 `role`，测试结果和评审把 `d
 
 `evidence: settled` 只认持有方生命周期 `done` 和结论 `passed`：草稿、评审中、`fail`、已撤销/被取代都不算支撑。
 既有 DO-178C 库如果照抄过旧示例准则，建议把 `CRT-017` 的标题与说明改成“通过的评审记录”，`CRT-018` 改成“已批准的测试用例”，
-或直接改用新的种子文件；旧准则的条件文字不变。旧类型少了 `evidence` 不会报错，只是未覆盖的旧口径继续生效。
+或直接改用新的种子文件。旧类型少了 `evidence` 不会报错，只是未覆盖的旧口径继续生效。这一节只说追溯面板和筛选里的“未覆盖”；
+准则里的判断后来换成了另一句话，它不读 `evidence`，见下一节。
+
+## 已有知识库：判断改写成一句话
+
+判断字段（`type: judgment`，旧名 `condition` 也还认）的值原先是一个判断的种类加一个对象，一共七种写法，各自的准入、方向和
+空集规矩都不一样，“什么算合格的持有方”还藏在关系字段的 `evidence` 声明里。现在换成**一句话**，含义全在这句话自己的文字里：
+
+```
+all <类型> [of <锚点>] [if] <P>
+any <类型> [of <锚点>] [if] <P>
+```
+
+- `all` 是查到的每一篇都满足才满足，`any` 是至少一篇满足就算。作废的文档不查。
+- `of <锚点>` 按归属限定，只看同名归属字段和这一篇的锚点同值的文档。
+- `<P>` 有三种形状：`<字段> in <取值,…>` 是枚举字段取在这些值里；`has <字段> [where <字段> in <取值,…>]` 是这一篇的引用字段
+  至少有一条有效链接，可再要求对面那一篇的某个字段取在某些值里；`has <类型>.<字段> [where …]` 是至少有一篇那个类型的文档
+  通过它的引用字段有效地指向这一篇。有效链接是解析得到、对面不作废。
+- 一篇都没有时 `all` 是未判、`any` 是不满足；写了 `if` 的都算满足。
+
+**旧写法现在存不进去。** 已有的文件里留着旧值的，`tickink check` 把它们报成文档错误 `DOC_FIELD_INVALID`，那一篇在应用里
+改不了别的字段，要先把它改对。`tickink init` 不覆盖已有文件，要自己改。种子里的写法对照：
+
+| 旧写法 | 新写法 |
+|---|---|
+| `undone plan`、`undone hlr`（及其余“没做完”的） | `all plan state in approved`、`all hlr state in approved` |
+| `unpassed test_result` | `all test_result verdict in pass` |
+| `unset code_unit.implements` | `all code_unit has implements` |
+| `unset code_unit.component` | `all code_unit has component` |
+| `unset test_result.load` | `all test_result has load` |
+| `uncovered hlr.source` | `all sysreq has hlr.source where state in approved` |
+| `uncovered test_procedure.cases` | `all test_case has test_procedure.cases where state in approved` |
+| `uncovered test_result.procedure` | `all test_procedure has test_result.procedure` |
+| `uncovered review.objectives` | `all objective has review.objectives where result in pass` |
+| `uncovered test_case.objectives` | `all objective has test_case.objectives where state in approved` |
+| `undone task in milestone` | `all task of milestone state in done` |
+
+其余“没做完”的同理：取值写那个类型的状态字段里 `done` 列出的那些（`llr`、`component`、`test_case`、`test_procedure` 是 `approved`，
+`code_unit` 是 `done`，`problem_report`、`sqa_record` 是 `closed`）。
+
+原来写 `evidence: settled` 的关系，准则里要用 `where` 把“什么算合格”说出来：生命周期那一半用 `where state in <done 的取值>`，
+结论那一半用 `where verdict in pass`。`overlap`（重合）和 `cycle`（依赖成环）不再是准则，只当提醒：留在追溯面板的组头上和
+`tickink check` 的警告里。照旧种子建出来的 `CRT-019`（重合）、`CRT-020`（依赖成环）删掉；新种子里这两个编号换成了别的准则，要就照新种子补上。
+`evidence` 声明本身还管着追溯面板和筛选里的“未覆盖”，
+这一步没有动它。完整的写法见下面“里程碑和准则”。
 
 ## DO-178C 种子
 
@@ -707,7 +754,7 @@ tickink init <目录> --seed do178c
 | `sqa_record`（`sqa`） | `SQA-001` | 11.19 | 质量保证记录：审计、评审、纪要、偏离、符合性审查 |
 | `objective`（`objectives`） | `OBJ-001` | Annex A | 目标。种子不带目标的原文，见下面 |
 | `milestone`（`milestones`） | `MS-001` | — | 里程碑：状态由人改（计划中、已到达、已取消）。见“里程碑和准则” |
-| `criterion`（`criteria`） | `CRT-001` | — | 准则：属于哪个里程碑、看哪一份清单（`condition`）。满足与否是算出来的 |
+| `criterion`（`criteria`） | `CRT-001` | — | 准则：属于哪个里程碑、一句话判断（`condition`）。满足与否是算出来的 |
 | `task`（`tasks`） | `TSK-001` | — | 任务：属于哪个里程碑、落在哪些数据项上、依赖哪些任务 |
 
 没进库的五样：软件配置索引（11.16）、环境配置索引（11.15）、完成总结（11.20）、构管记录（11.18）和参数数据项文件
@@ -721,7 +768,7 @@ tickink init <目录> --seed do178c
 
 测试结果和评审的判定是另一根轴：`verdict`、`result` 声明为 `role: verdict`，`passed: [pass]` 写着哪些取值算通过。
 `fail` 是做完之后的否定结论，不是没做完；重测或复评就是再记一篇，把旧记录的生命周期标成 `superseded` 或 `withdrawn` 退出有效集合。
-准则的 `state` 只有 `active`/`retired` 和 `dropped: [retired]`，满足与否始终由条件算出来，不存进状态；退役的准则留档但不计入里程碑的检查单。
+准则的 `state` 只有 `active`/`retired` 和 `dropped: [retired]`，满足与否始终由那句判断算出来，不存进状态；退役的准则留档但不计入里程碑的检查单。
 
 ### 追溯
 
@@ -784,49 +831,67 @@ tickink export <库> --relation hlr.source --format csv --out 需求追溯.csv
 一个库就是一个软件产品、一次审定，所以这一套没有项目类型：里程碑不挂在项目下。里程碑是一篇文档（`milestones`），
 状态由人改：计划中、已到达、已取消。“已到达”算做完，“已取消”算作废。
 
-一条准则回答“这个里程碑到了没有”，各是一篇文档（`criteria`）：`milestone` 指向它属于的里程碑，`condition` 写明看哪一份清单。
-清单为空、并且那一类文档已经有了，这条准则就满足；那一类文档一篇都还没有时是未判。所以刚建库时二十条示例准则全是未判，
-不会一上来就“满足”。七种写法：
+一条准则回答“这个里程碑到了没有”，各是一篇文档（`criteria`）：`milestone` 指向它属于的里程碑，`condition` 是一句话：
 
-```yaml
-condition: undone hlr                       # 这个类型里还没做完的
-condition: unpassed test_result             # 有效记录的结论都不是失败（需要 verdict.passed 和 lifecycle.dropped）
-condition: uncovered test_procedure.cases   # 沿有效的 derive 关系，没有合格持有方的
-condition: unset test_result.load           # 持有方里这个字段没设置的
-condition: unreferenced test_result.load    # 没有任何未作废引用指向的，不看 trace 和 evidence
-condition: overlap review.target            # 评审人也是作者的
-condition: cycle task.depends               # 依赖成环的（关系必须指向自己的类型）
+```
+all <类型> [of <锚点>] [if] <P>
+any <类型> [of <锚点>] [if] <P>
 ```
 
-写法是“<判断> <对象>”，中间一个空格。对象是类型名（`undone`、`unpassed`）或“类型.字段”（其余五个），同 `tickink export --relation` 的写法；
-`uncovered` 只沿 `trace: derive` 判，合格持有方按字段上的 `evidence` 算，非 derive 或 `evidence` 写错时这一条判不了；`cycle` 的关系必须指向自己的类型，指向别的类型时判不了，不会当成满足。一个类型至多一个 `judgment` 字段，多了报类型警告且整类不下判断。
-属性面板里是三个下拉框（种类、对象、范围），候选由引擎按当前库下发（`/api/judgments`，范围按准则这个类型能用的锚点给），不选范围就是全库。不写 `condition` 的准则由人判，算未判。形状写错了是文档错误（`DOC_FIELD_INVALID`），存不进去；
-对象指向不存在的类型或字段是警告（`DOC_CONDITION_INVALID`），这一条判不了。同一条关系两个方向各是一条准则：
-`unset code_unit.implements` 是“没有实现了却没写进需求的源码”，反过来 `uncovered code_unit.implements` 是
-“每条低层需求都有合格源码单元实现”，示例没带后一条，想要就自己加一篇准则。
+这句话说的是：查某个类型的文档，要求它们各自的取值、引用满足什么。满足与否由引擎算，不存进文件。
 
-**限定范围。** 不写范围时一条判断看全库。对象后面再写 ` in <锚点>`，清单就只看归属字段和这一篇的锚点字段同值的文档：
+- **查谁**：`all` 是这个类型的每一篇都满足才满足，`any` 是至少一篇满足就满足。作废的文档不查，不用满足，也不进分母。
+- **`of <锚点>`**：按归属限定，只看同名归属字段和这一篇的锚点同值的文档；不写是全库。
+- **`if`**：一篇都没有时算满足。不写时一篇都没有是未判（`any` 是不满足），所以刚建库时示例准则全是未判，不会一上来就“满足”；
+  唯一的 `any`（至少有一个加载件已发布）是不满足。
+- **`<P>` 的三种形状**：
 
 ```yaml
-condition: undone task in milestone       # 和这一篇的 milestone 同值的任务里，没有没做完的
-condition: undone component in level      # 和这一篇的 level 同等级的部件里，没有没做完的
+condition: all hlr state in approved                                      # 每篇高层需求的状态都在“已批准”里
+condition: all code_unit has implements                                   # 每个源码单元都指向至少一条低层需求
+condition: all sysreq has hlr.source where state in approved              # 每条系统需求都有高层需求在“来源”里指向它，那条需求还得是已批准
+condition: all test_case has test_procedure.cases where state in approved # 每个用例都有规程在“测试用例”里指向它，那条规程还得是已批准
+condition: any load state in released                                     # 至少有一个加载件已发布
 ```
 
-它表达的是归属，不是图上的路径。锚点只能是准则这个类型里的单个引用字段或枚举字段；被判的类型上要有一个**同名**的字段
+  第一种看这一篇自己的枚举字段：没值、出了取值表都读不出一个取值，不满足。后两种看的是**有没有有效地连上**：`has <字段>` 是这一篇的
+  引用字段至少连着一条，`has <类型>.<字段>` 是至少有一篇那个类型的文档通过它的引用字段指过来。`where` 再要求对面那一篇的某个
+  字段取在某些值里。有效链接是解析得到、对面不作废：断链、撞号、类型不符都不算。`where` 只能写一个字段；没有“每条链接都”
+  和“一条都没有”的写法。
+
+同一条关系两个方向各是一句：`all code_unit has implements` 是“没有实现了却没写进需求的源码”，反过来
+`all llr has code_unit.implements where state in done` 是“每条低层需求都有已完成的源码单元实现”，示例没带后一句，想要就自己加一篇准则。
+
+**限定范围。** 不写范围时一句话看全库。类型后面写 `of <锚点>`，就只看归属字段和这一篇的锚点字段同值的文档：
+
+```yaml
+condition: all task of milestone state in done     # 和这一篇的 milestone 同值的任务里，没有没做完的
+condition: all task of milestone if state in done  # 同上；这个里程碑下还没有任务时算满足
+```
+
+它表达的是归属，不是图上的路径。锚点只能是准则这个类型里的单个引用字段或枚举字段；被查的类型上要有一个**同名**的字段
 （引用对引用或引用列表，枚举对枚举），而且两头要连得上：引用的两头指向同一个类型，枚举的两头有相同的取值。所以上例要求
-`criterion` 和 `task` 都有 `milestone`。范围内的求值规则不变：谁来作证
-照旧看 `evidence`，依赖成环照旧在全库找。写错了是判不了，不会退回全库：锚点不是引用或枚举字段（`scopeAnchor`）、被判的类型上
-没有同名的归属字段（`scopeField`）是警告 `DOC_CONDITION_INVALID`；这一篇没填锚点、锚点指向的文档不存在、或者范围里一篇都没有，
-是未判。归属引用断链的任务（`milestone` 写了个不存在的编号）不属于任何里程碑，想兜住就另写一条全库的 `unset task.milestone`。
-已有库不用迁移：旧的两段写法照旧是全库，想限定就在对象后面加一段。
+`criterion` 和 `task` 都有 `milestone`。写错了是判不了，不会退回全库：锚点和被查的类型的同名字段连不上是警告
+`DOC_CONDITION_INVALID`（原因 `scope`）；这一篇没填锚点、锚点指向的文档不存在，是未判。归属引用断链的任务（`milestone` 写了个
+不存在的编号）不属于任何里程碑，想兜住就另写一句全库的 `all task has milestone`。
+
+**对不上类型声明。** 句子切得开，可是它说的类型、字段、取值在库里对不上，是警告 `DOC_CONDITION_INVALID`，这一条判不了，
+不说成不满足：类型或字段不存在、字段的种类不对（`target`）、取值不在取值表里（`values`）、`has <类型>.<字段>` 的那条引用
+不指向被查的类型（`relation`）、锚点连不上（`scope`）。改对它多半要到别的类型文件里去，所以不挡保存。
+
+**怎么写。** 属性面板里是级联下拉：查谁、量词、范围和空集一行，形状、字段或关系、取值一行。候选由引擎按当前库下发
+（`/api/judgments`，范围按准则这个类型能用的锚点给），改了上游一项，下游跟着换成还配得上的第一项；取值默认勾上字段上 `done`
+声明的那些。不写 `condition` 的准则由人判，算未判。形状写错了是文档错误（`DOC_FIELD_INVALID`），存不进去。一个类型至多一个
+`judgment` 字段，多了报类型警告且整类不下判断。
 
 打开一个里程碑，追溯面板里“准则”那一组的组头上写着“满足 N/M”和“未判 n”：M 是有结论的准则数，未判的不进分母。
 状态和结论对不上时组头提醒一句——状态已是“已到达”但还有不满足的，或者条件都满足了还没标成“已到达”——只提醒，不拦。
-每一行准则带“满足 / 不满足 / 未判”的徽章。`milestones` 集合的矩阵视图一行是一个里程碑、一列是一条准则，格子按这三种结论着色，
-顶上的“不满足”点开是清单。
+每一行准则带“满足 / 不满足 / 未判”的徽章，悬停时说查了几篇、几篇不满足。`milestones` 集合的矩阵视图一行是一个里程碑、一列是一条准则，
+格子按这三种结论着色，顶上的“不满足”点开是清单。
 
 准则自己也有生命周期：把 `state` 改成 `retired` 就退役了，文件留着、计算出的判断仍可查看，但不再计入组头的满足数和“不满足”清单；
-全部准则都退役时组头显示“未判”，不是“全部满足”。`CRT-013` 用的是 `unpassed test_result`：重测时把旧的失败结果标成已被取代，新结果通过后准则才满足。
+全部准则都退役时组头显示“未判”，不是“全部满足”。`CRT-013` 用的是 `all test_result verdict in pass`：重测时把旧的失败结果
+标成已被取代，它们退出有效集合，新结果通过后准则才满足。
 
 种子带了六个示例里程碑（`MS-001` 到 `MS-006`）和二十条示例准则（`CRT-001` 到 `CRT-020`），每篇正文第一行都写着
 “这是种子给的起点”：按本项目的情况增删、改写，不要就删掉。`criterion.milestone` 故意不写 `trace: derive`：

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "tickink/model/document.hpp"
+#include "tickink/model/judgment.hpp"
 #include "tickink/model/query.hpp"
 #include "tickink/model/types.hpp"
 
@@ -34,15 +35,7 @@ struct TraceRow {
     // 这一篇自己还有没有组可展开：有引用字段、有谁指向它的类型，或者带编号（有子项那一组）。
     // 组只取决于类型和编号，引擎顺手算出来，界面不必为了知道能不能展开先取一次。
     bool expandable = false;
-    // 这一篇的类型有且只有一个 judgment 字段时才有求值。met 是 true 满足、false 不满足、空是判不了；
-    // active 是候选范围里不作废的篇数，violations 是其中违规的篇数，sample 是前几篇违规文档的句柄。
-    // 类型里没有这个字段（或声明了多个）时接口上不出 judgment 这一项。
-    struct JudgmentResult {
-        std::optional<bool> met;
-        std::size_t active = 0;
-        std::size_t violations = 0;
-        std::vector<DocId> sample;
-    };
+    // 这一篇的类型有且只有一个 judgment 字段时才有求值。类型里没有这个字段（或声明了多个）时接口上不出 judgment 这一项。
     std::optional<JudgmentResult> judgment;
 };
 
