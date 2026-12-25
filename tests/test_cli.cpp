@@ -198,7 +198,7 @@ void makeExportLibrary(const test::TempDir& dir) {
     dir.write("types/task.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, role: lifecycle, values: [todo, done], done: [done] }\n"
+              "  state: { type: enum, values: [todo, done], done: [done] }\n"
               "  depends: { type: refs, of: task, trace: depends }\n");
     dir.write("tasks/collection.yaml", kCollection);
     dir.write("tasks/T-0001.md", task("T-0001", "T-0002, T-0009"));
@@ -211,7 +211,7 @@ void makeExportLibraryWithConditions(const test::TempDir& dir) {
     dir.write("types/milestone.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, role: lifecycle, values: [planned, reached], done: [reached] }\n");
+              "  state: { type: enum, values: [planned, reached], done: [reached] }\n");
     dir.write("types/criterion.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
@@ -252,12 +252,12 @@ TEST_CASE("export writes one relation as a Markdown table to standard output") {
     CHECK(has(exported.out, "- Engine: tickink " + std::string(host::kTickinkVersion) + "\n"));
     CHECK(has(exported.out, "- Relation: task.depends (depends)\n"));
     // 四种行：指向、没被指向、没设置、指向了找不到的编号。状态是持有方的，竖线转义。
-    // 这个类型没有 condition 字段，第六列全是空的。
+    // 这个类型没有 judgment 字段，第六列全是空的。
     CHECK(has(exported.out,
               "| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n"
               "| link | T-0002 | T-0002 | T-0001 |  |  |\n"
-              "| uncovered | T-0001 | T-0001 |  |  |  |\n"
-              "| uncovered | T-0003 | =SUM(1,2) \\| \"a\", b |  |  |  |\n"
+              "| unreferenced | T-0001 | T-0001 |  |  |  |\n"
+              "| unreferenced | T-0003 | =SUM(1,2) \\| \"a\", b |  |  |  |\n"
               "| unset | T-0002 | T-0002 |  | done |  |\n"
               "| unset | T-0003 | =SUM(1,2) \\| \"a\", b |  |  |  |\n"
               "| missing | T-0001 | T-0001 | T-0009 |  |  |\n"));
@@ -274,7 +274,7 @@ TEST_CASE("export writes CSV for spreadsheets and refuses to overwrite an existi
     // 以等号开头的在前面加一个单引号，表格软件不会把它当公式。
     CHECK(has(exported.out, "\xEF\xBB\xBFkind,id,title,other,state,met\r\n"));
     CHECK(has(exported.out, "link,T-0002,T-0002,T-0001,,\r\n"));
-    CHECK(has(exported.out, "uncovered,T-0003,\"'=SUM(1,2) | \"\"a\"\", b\",,,\r\n"));
+    CHECK(has(exported.out, "unreferenced,T-0003,\"'=SUM(1,2) | \"\"a\"\", b\",,,\r\n"));
     CHECK(has(exported.out, "unset,T-0002,T-0002,,done,\r\n"));
     CHECK(has(exported.out, "missing,T-0001,T-0001,T-0009,,\r\n"));
 
@@ -302,15 +302,15 @@ TEST_CASE("export writes the verdict of a judgment in the sixth column") {
     makeExportLibraryWithConditions(dir);
     const std::string path = platform::pathToUtf8(dir.path);
 
-    // link、unset、missing 行写的是持有方的求值；uncovered、unreached 行的主角是里程碑，它的类型里没有 judgment 字段，是空的。
-    // 导出时这两种行本来就不写状态（和这次改动之前一样）。
-    // MS-0001 被一条满足的准则指着：到了，不在 unreached 里。MS-0002 一条准则都没有：没到。
+    // link、unset、missing 行写的是持有方的求值；unreferenced、unreached 行的主角是里程碑，它的类型里没有 judgment 字段，是空的。
+    // 导出时这两种行本来就不写状态。
+    // MS-0001 被一条满足的准则指着：到了，不在 unreached 里。MS-0002 没有准则指着：没被指向，也没到。
     const Run markdown = run({"export", path, "--relation", "criterion.milestone"});
     CHECK(markdown.code == 0);
     CHECK(has(markdown.out,
               "| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n"
               "| link | MS-0001 | MS-0001 | CRT-0001 |  | true |\n"
-              "| uncovered | MS-0002 | MS-0002 |  |  |  |\n"
+              "| unreferenced | MS-0002 | MS-0002 |  |  |  |\n"
               "| unreached | MS-0002 | MS-0002 |  |  |  |\n"
               "| unset | CRT-0002 | CRT-0002 |  |  | false |\n"
               "| missing | CRT-0003 | CRT-0003 | MS-0009 |  | unjudged |\n"));
@@ -318,7 +318,7 @@ TEST_CASE("export writes the verdict of a judgment in the sixth column") {
     CHECK(csv.code == 0);
     CHECK(has(csv.out, "\xEF\xBB\xBFkind,id,title,other,state,met\r\n"));
     CHECK(has(csv.out, "link,MS-0001,MS-0001,CRT-0001,,true\r\n"));
-    CHECK(has(csv.out, "uncovered,MS-0002,MS-0002,,,\r\n"));
+    CHECK(has(csv.out, "unreferenced,MS-0002,MS-0002,,,\r\n"));
     CHECK(has(csv.out, "unreached,MS-0002,MS-0002,,,\r\n"));
     CHECK(has(csv.out, "unset,CRT-0002,CRT-0002,,,false\r\n"));
     CHECK(has(csv.out, "missing,CRT-0003,CRT-0003,MS-0009,,unjudged\r\n"));

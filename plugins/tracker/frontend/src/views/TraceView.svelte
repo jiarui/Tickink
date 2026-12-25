@@ -12,7 +12,7 @@
   import type { ListState } from '../lib/state/listState';
   import { docHref } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
-  import { lifecycleFieldOf, verdictFieldOf } from '../lib/trace/judgments';
+  import { lifecycleFieldOf } from '../lib/trace/judgments';
   import { markOf, tableHref } from '../lib/trace/head';
   import type { TraceNode } from '../lib/trace/relations';
   import { createTraceView } from '../lib/trace/view.svelte';
@@ -154,11 +154,6 @@
     if (field === undefined || node.lifecycle === '') return '';
     return field.labels?.[node.lifecycle] ?? node.lifecycle;
   }
-  function verdictValueText(node: TraceRow): string {
-    const field = verdictFieldOf(typeOf(node));
-    if (field === undefined || node.verdict === '') return '';
-    return field.labels?.[node.verdict] ?? node.verdict;
-  }
 
   function sideText(side: TraceGroup['side']): string {
     const trace = messages.doc.trace;
@@ -254,7 +249,6 @@
         <TraceGroupHead group={row.group} node={row.node} {types} {collections} />
       {:else if row.kind === 'doc'}
         {@const state = lifecycleText(row.node)}
-        {@const outcome = verdictValueText(row.node)}
         <span class="tree-toggle">
           {#if row.expandable}
             <button
@@ -275,7 +269,6 @@
           {rowTitle}
         </a>
         {#if state !== ''}<span class="badge enum">{state}</span>{/if}
-        {#if outcome !== ''}<span class="badge enum">{outcome}</span>{/if}
         <!-- 这一篇自己的判断求值（满足、不满足、未判）和它的到了没到（到了、没到）。都是这一行的性质，不管展开它的那一篇作废没作废。 -->
         <JudgmentBadges judgment={row.node.judgment} reached={row.node.reached} />
         {#if row.cycle}

@@ -14,7 +14,6 @@ const row = (id: string, extra: Partial<TraceRow> = {}): TraceRow => ({
   collection: 'tasks',
   folder: '',
   lifecycle: '',
-  verdict: '',
   dropped: false,
   hasErrors: false,
   expandable: true,
@@ -35,7 +34,9 @@ const group = (key: string, extra: Partial<TraceGroup> = {}): TraceGroup => ({
   items: [],
   nonDropped: 0,
   lifecycleDistribution: null,
-  verdictDistribution: null,
+  progress: [],
+  uncovered: false,
+  unsourced: false,
   missing: [],
   ...extra,
 });

@@ -298,79 +298,10 @@ void parseField(TypeDef& type, const std::string& name, const ConfigValue& def,
         }
     }
 
-    // 证据资格：只有 ref / refs 且 trace: derive 上的关系才谈得上“合格持有方”。
-    // 形状对不对在这里判；显式列出的取值等角色定下来之后在 resolveEvidence 里核对。
-    if (const ConfigValue* value = def.find("evidence"); value && !value->isNullish() && typeKnown) {
-        out.evidenceLine = Issue::toLine(value->line);
-        const bool reference = out.type == FieldType::Ref || out.type == FieldType::Refs;
-        const bool derive = out.trace == Trace::Derive;
-        Evidence parsed;
-        bool ok = reference && derive;
-        std::string detail;
-        if (!reference) {
-            detail = "'evidence' is only meaningful on ref and refs fields";
-        } else if (!derive) {
-            detail = "'evidence' is only meaningful on ref and refs fields with 'trace: derive'";
-        } else if (value->isScalar()) {
-            if (value->text == "any") {
-                parsed.mode = EvidenceMode::Any;
-            } else if (value->text == "settled") {
-                parsed.mode = EvidenceMode::Settled;
-            } else {
-                ok = false;
-                detail = "'evidence' must be any, settled, or a mapping with 'lifecycle' and/or 'verdict'";
-            }
-        } else if (value->isMapping()) {
-            parsed.mode = EvidenceMode::Explicit;
-            bool anyKey = false;
-            for (const auto& entry : value->mapping) {
-                anyKey = true;
-                std::optional<std::vector<std::string>>* slot = nullptr;
-                if (entry.first == "lifecycle") slot = &parsed.lifecycle;
-                else if (entry.first == "verdict") slot = &parsed.verdict;
-                if (slot == nullptr) {
-                    ok = false;
-                    detail = "'evidence' only accepts 'lifecycle' and 'verdict'";
-                    break;
-                }
-                if (!entry.second.isSequence() || entry.second.sequence.empty()) {
-                    ok = false;
-                    detail = "'evidence." + entry.first + "' must be a non-empty list of values";
-                    break;
-                }
-                std::vector<std::string> listed;
-                for (const ConfigValue& item : entry.second.sequence) {
-                    if (!item.isScalar() || item.text.empty() || !isIdentifier(item.text)) {
-                        ok = false;
-                        detail = "'evidence." + entry.first + "' must list identifier values";
-                        break;
-                    }
-                    if (std::find(listed.begin(), listed.end(), item.text) == listed.end()) listed.push_back(item.text);
-                }
-                if (!ok) break;
-                *slot = std::move(listed);
-            }
-            if (ok && !anyKey) {
-                ok = false;
-                detail = "'evidence' mapping needs 'lifecycle' and/or 'verdict'";
-            }
-        } else {
-            ok = false;
-            detail = "'evidence' must be any, settled, or a mapping with 'lifecycle' and/or 'verdict'";
-        }
-        if (!ok) parsed = Evidence{};
-        if (!ok) parsed.valid = false;
-        out.evidence = parsed;
-        if (!ok) {
-            issues.push_back(Issue::warning(issue_code::kTypeFieldEvidenceInvalid, file, out.evidenceLine,
-                                            std::move(detail))
-                                 .with("field", name));
-        }
-    }
-
     // done 和 dropped 是同一种声明：写在 enum 上，列出哪些取值算“到头了”（done 是做完，dropped 是作废）。
-    // 形状检查共用一份，写错了只是警告、整份当作没写。取值表自己有问题时不查：那个错误已经报过，
-    // 这里也判不了取值在不在表里。有一项不在表里，整份当作没写：留下半份的话，界面会按剩下的取值
+    // done 任何枚举字段都能写，各管各的进展；dropped 一个类型只能有一个字段写，写它的那个就是生命周期字段
+    // （见 deriveLifecycle）。形状检查共用一份，写错了只是警告、整份当作没写。取值表自己有问题时不查：那个错误
+    // 已经报过，这里也判不了取值在不在表里。有一项不在表里，整份当作没写：留下半份的话，界面会按剩下的取值
     // 算出一个像是真的比例。返回值是声明的行号，没写时为 0，给两个声明之间的交叉检查用。
     const auto readTerminal = [&](const char* key, std::optional<std::vector<std::string>> FieldDef::*slot,
                                   std::string_view code) -> int {
@@ -409,7 +340,6 @@ void parseField(TypeDef& type, const std::string& name, const ConfigValue& def,
     };
     readTerminal("done", &FieldDef::done, issue_code::kTypeEnumDoneInvalid);
     const int droppedLine = readTerminal("dropped", &FieldDef::dropped, issue_code::kTypeEnumDroppedInvalid);
-    readTerminal("passed", &FieldDef::passed, issue_code::kTypeEnumPassedInvalid);
 
     // 一个取值既是做完又是作废的话，判断就说不清了：整份 dropped 当作没写。
     if (out.done && out.dropped) {
@@ -475,164 +405,43 @@ bool conformsToType(const ConfigValue& value, FieldType type, const FieldDef& fi
     return false;
 }
 
-// 解析角色并清掉不该生效的声明。role 只写在 enum 上；同一个角色重复声明时整份判空（不取第一个），
-// done/dropped 只属于生命周期，passed 只属于结论。旧类型没有任何 role 时，唯一带 done/dropped 的枚举字段
-// 补成隐式生命周期并给一条警告；有两个字段分别带时判歧义，不猜。
-void resolveRoles(TypeDef& type, const ConfigValue& root, std::vector<Issue>& issues) {
+// 生命周期字段不用声明，加载时推出来，不看字段的位置：
+// 1. 写了 dropped 的那个枚举字段就是——作废是整篇的事，谁的取值能作废它，谁就是它的状态；
+// 2. 没人写 dropped 时，唯一写了 done 的那个是；
+// 3. done 也没人写时，类型里仅有的那个枚举字段是——状态不一定有“做完”的取值，比如加载件；
+// 4. 好几个枚举字段又都没写，推不出来：这个类型没有生命周期字段，行上不带状态、首页没有分布，
+//    进展照每个字段各算各的，所以不报。
+// dropped 只能有一个字段写：两个字段各列各的作废取值，一篇文档算不算作废就说不清了。多于一个时都不算，
+// 不保留第一个，各给一条警告。
+void deriveLifecycle(TypeDef& type, const ConfigValue& root, std::vector<Issue>& issues) {
     const ConfigValue* fieldsValue = root.find("fields");
     if (fieldsValue == nullptr || !fieldsValue->isMapping()) return;
     const auto& mapping = fieldsValue->mapping;
     if (mapping.size() != type.fields.size()) return;
 
-    std::vector<int> roleLines(type.fields.size(), 0);
-    std::vector<bool> roleKey(type.fields.size(), false);
-    std::vector<bool> roleRejected(type.fields.size(), false);
-    bool anyRoleKey = false;
-
-    for (std::size_t i = 0; i < mapping.size(); ++i) {
-        FieldDef& field = type.fields[i];
-        const ConfigValue& def = mapping[i].second;
-        const ConfigValue* value = def.isMapping() ? def.find("role") : nullptr;
-        if (value == nullptr || value->isNullish()) continue;
-        roleKey[i] = true;
-        anyRoleKey = true;
-        roleLines[i] = Issue::toLine(value->line);
-        const std::optional<Role> parsed = value->isScalar() ? parseRole(value->text) : std::nullopt;
-        if (field.type == FieldType::Enum && parsed) {
-            field.role = *parsed;
-        } else {
-            roleRejected[i] = true;
-            issues.push_back(Issue::warning(issue_code::kTypeFieldRoleInvalid, type.file, roleLines[i],
-                                            field.type == FieldType::Enum
-                                                ? "'role' must be lifecycle or verdict"
-                                                : "'role' is only meaningful on enum fields")
-                                 .with("field", field.name));
-        }
-    }
-
-    // 同一个角色声明了两次：都清掉，不保留第一个。
-    for (const Role role : {Role::Lifecycle, Role::Verdict}) {
-        std::vector<std::size_t> holders;
-        for (std::size_t i = 0; i < type.fields.size(); ++i) {
-            if (type.fields[i].role == role) holders.push_back(i);
-        }
-        if (holders.size() <= 1) continue;
-        const std::string name(roleName(role));
-        for (const std::size_t i : holders) {
-            roleRejected[i] = true;
-            issues.push_back(Issue::warning(issue_code::kTypeFieldRoleInvalid, type.file, roleLines[i],
-                                            "only one field can have 'role: " + name + "'; no field takes the role")
-                                 .with("field", type.fields[i].name));
-            type.fields[i].role = Role::None;
-        }
-    }
-
-    // 旧类型兼容：没有任何 role 键时，找唯一带 done/dropped 的枚举字段当作生命周期。
-    if (!anyRoleKey) {
-        std::vector<std::size_t> candidates;
-        for (std::size_t i = 0; i < type.fields.size(); ++i) {
-            const FieldDef& field = type.fields[i];
-            if (field.type == FieldType::Enum && (field.done || field.dropped)) candidates.push_back(i);
-        }
-        if (candidates.size() == 1) {
-            FieldDef& field = type.fields[candidates[0]];
-            field.role = Role::Lifecycle;
-            if (field.passed) {
-                issues.push_back(Issue::warning(issue_code::kTypeEnumPassedInvalid, type.file, Issue::toLine(mapping[candidates[0]].second.line),
-                                                "'passed' only belongs on a verdict field")
-                                     .with("field", field.name));
-                field.passed.reset();
-            }
-            issues.push_back(Issue::warning(issue_code::kTypeFieldRoleImplicit, type.file, 0,
-                                            "type has no 'role'; inferred lifecycle from the only enum field with done/dropped")
-                                 .with("field", field.name));
-        } else if (candidates.size() > 1) {
-            for (const std::size_t i : candidates) {
-                roleRejected[i] = true;
-                issues.push_back(Issue::warning(issue_code::kTypeFieldRoleInvalid, type.file, Issue::toLine(mapping[i].second.line),
-                                                "more than one enum field declares done or dropped; add 'role: lifecycle' to one of them")
-                                     .with("field", type.fields[i].name));
-            }
-        }
-    }
-
-    // 按最终角色清理声明：不在生命周期上的 done/dropped、不在结论上的 passed 都不生效。
+    std::vector<std::size_t> enums;
+    std::vector<std::size_t> withDropped;
+    std::vector<std::size_t> withDone;
     for (std::size_t i = 0; i < type.fields.size(); ++i) {
-        FieldDef& field = type.fields[i];
-        const bool lifecycle = field.role == Role::Lifecycle;
-        const bool verdict = field.role == Role::Verdict;
-        if (roleRejected[i]) {
-            field.done.reset();
-            field.dropped.reset();
-            field.passed.reset();
-            continue;
-        }
-        if (!lifecycle && (field.done || field.dropped)) {
-            const int line = Issue::toLine(mapping[i].second.line);
-            if (field.done) {
-                issues.push_back(Issue::warning(issue_code::kTypeEnumDoneInvalid, type.file, line,
-                                                "'done' only belongs on a lifecycle field")
-                                     .with("field", field.name));
-                field.done.reset();
-            }
-            if (field.dropped) {
-                issues.push_back(Issue::warning(issue_code::kTypeEnumDroppedInvalid, type.file, line,
-                                                "'dropped' only belongs on a lifecycle field")
-                                     .with("field", field.name));
-                field.dropped.reset();
-            }
-        }
-        if (!verdict && field.passed) {
-            issues.push_back(Issue::warning(issue_code::kTypeEnumPassedInvalid, type.file, Issue::toLine(mapping[i].second.line),
-                                            "'passed' only belongs on a verdict field")
-                                 .with("field", field.name));
-            field.passed.reset();
-        }
+        if (type.fields[i].type != FieldType::Enum) continue;
+        enums.push_back(i);
+        if (type.fields[i].dropped) withDropped.push_back(i);
+        else if (type.fields[i].done) withDone.push_back(i);
     }
-}
-
-// 显式 evidence 的取值要在对应角色的字段取值表里，生命周期上还不能列 dropped 的取值（作废全局优先）。
-// 不对整份声明判无效：判断变成未判，而不是悄悄放宽成 any。
-void resolveEvidence(TypeDef& type, std::vector<Issue>& issues) {
-    for (FieldDef& field : type.fields) {
-        if (!field.evidence || !field.evidence->valid || field.evidence->mode != EvidenceMode::Explicit) continue;
-        Evidence& rule = *field.evidence;
-        std::string detail;
-        std::string badValue;
-        const auto checkList = [&](const std::optional<std::vector<std::string>>& listed,
-                                   const FieldDef* role, const char* roleName) -> bool {
-            if (!listed) return true;
-            if (role == nullptr) {
-                detail = std::string("'evidence.") + roleName + "' needs this type to declare a role: " + roleName +
-                         " field";
-                return false;
-            }
-            for (const std::string& value : *listed) {
-                if (role->valueIndex(value) < 0) {
-                    detail = std::string("'evidence.") + roleName + "' lists a value that is not one of the " +
-                             roleName + " field's values";
-                    badValue = value;
-                    return false;
-                }
-                if (role->dropped &&
-                    std::find(role->dropped->begin(), role->dropped->end(), value) != role->dropped->end()) {
-                    detail = std::string("'evidence.") + roleName +
-                             "' cannot list a dropped value; dropped documents never count as support";
-                    badValue = value;
-                    return false;
-                }
-            }
-            return true;
-        };
-        if (!checkList(rule.lifecycle, type.lifecycleField(), "lifecycle") ||
-            !checkList(rule.verdict, type.verdictField(), "verdict")) {
-            rule.valid = false;
-            Issue issue = Issue::warning(issue_code::kTypeFieldEvidenceInvalid, type.file, field.evidenceLine,
-                                         std::move(detail));
-            issue.with("field", field.name);
-            if (!badValue.empty()) issue.with("value", badValue);
-            issues.push_back(std::move(issue));
+    if (withDropped.size() == 1) {
+        type.fields[withDropped.front()].role = Role::Lifecycle;
+    } else if (!withDropped.empty()) {
+        for (const std::size_t i : withDropped) {
+            type.fields[i].dropped.reset();
+            issues.push_back(Issue::warning(issue_code::kTypeEnumDroppedInvalid, type.file,
+                                            Issue::toLine(mapping[i].second.line),
+                                            "more than one enum field declares 'dropped'; no field takes it")
+                                 .with("field", type.fields[i].name));
         }
+    } else if (withDone.size() == 1) {
+        type.fields[withDone.front()].role = Role::Lifecycle;
+    } else if (enums.size() == 1) {
+        type.fields[enums.front()].role = Role::Lifecycle;
     }
 }
 
@@ -721,8 +530,7 @@ TypeDef loadType(std::string_view name, std::string_view text, std::string_view 
         }
     }
 
-    resolveRoles(type, root, issues);
-    resolveEvidence(type, issues);
+    deriveLifecycle(type, root, issues);
     // 一个类型至多一个 judgment 字段：接口每一行、每一组只放得下一份结论，多声明时整类不下判断，不按位置取第一个。
     int judgmentFields = 0;
     for (const FieldDef& field : type.fields) {

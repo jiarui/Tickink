@@ -11,7 +11,6 @@ fields:
     placeholder: { zh-CN: 无标题, en: Untitled }
     focus: true
   state:
-    role: lifecycle
     type: enum
     values: [todo, doing, done]
     default: todo
@@ -29,12 +28,10 @@ fields:
   # 这段代码实现哪些低层需求。
   # trace: derive 让低层需求那一头判断有没有被实现。反过来，没指向任何需求的源码在矩阵顶上列成“没挂来处”：
   # 那正是实现了没写进文档的功能的代码，每一篇都得说清楚。
-  # evidence: settled 让还没编写完成的源码单元不算实现；状态到 done（已完成）才充当证据。
   implements:
     type: refs
     of: llr
     trace: derive
-    evidence: settled
     label: { zh-CN: 实现的需求, en: Implements }
   # 这段代码属于哪个架构组件。只是归属，不下判断。
   component:

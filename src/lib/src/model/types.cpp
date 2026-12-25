@@ -53,15 +53,8 @@ std::string_view roleName(Role role) {
     switch (role) {
         case Role::None: return "";
         case Role::Lifecycle: return "lifecycle";
-        case Role::Verdict: return "verdict";
     }
     return "";
-}
-
-std::optional<Role> parseRole(std::string_view name) {
-    if (name == "lifecycle") return Role::Lifecycle;
-    if (name == "verdict") return Role::Verdict;
-    return std::nullopt;
 }
 
 std::string FieldDef::labelFor(std::string_view lang) const {
@@ -109,11 +102,12 @@ const FieldDef* TypeDef::lifecycleField() const {
     return nullptr;
 }
 
-const FieldDef* TypeDef::verdictField() const {
+std::vector<const FieldDef*> TypeDef::progressFields() const {
+    std::vector<const FieldDef*> out;
     for (const FieldDef& def : fields) {
-        if (def.role == Role::Verdict) return &def;
+        if (def.type == FieldType::Enum && def.done) out.push_back(&def);
     }
-    return nullptr;
+    return out;
 }
 
 std::string TypeDef::labelFor(std::string_view lang) const {

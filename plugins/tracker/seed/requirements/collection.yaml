@@ -38,7 +38,7 @@ views:
     sort: { by: id, dir: asc }
   # 矩阵视图：行是需求，列是落实它们的任务，一格一篇任务，按任务的状态着色。审计用：顶上的三个数点开是
   # 未覆盖的需求、没挂需求的任务和断链的引用。columns 是列的类型，link 是关系，写在任务的 requirement 字段上；
-  # status 是格子按哪个枚举字段着色，不写取任务类型显式声明的生命周期字段。
+  # status 是格子按哪个枚举字段着色，不写取任务类型的生命周期字段。
   - view: matrix
     id: matrix
     name: { zh-CN: 矩阵, en: Matrix }

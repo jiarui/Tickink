@@ -305,8 +305,8 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
         return *field;
     };
 
-    // 生命周期是显式声明的 role: lifecycle 字段，done/dropped 只挂在它上面。
-    // 工作型类型各有 done；记录型没有 done，但带 dropped 的作废出口。准则的满足与否仍只由条件算。
+    // 生命周期字段不用声明：写了 dropped 的那个枚举字段就是。工作型类型各有 done；记录型没有 done，但带 dropped 的作废出口。
+    // 准则的满足与否只由判断算，里程碑也不再有人工的“已到达”取值。
     struct Status {
         const char* type;
         const char* field;
@@ -326,7 +326,7 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
         {"review", "state", {}, {"superseded", "withdrawn"}},
         {"problem_report", "state", {"closed"}, {"rejected"}},
         {"sqa_record", "state", {"closed"}, {}},
-        {"milestone", "state", {"reached"}, {"cancelled"}},
+        {"milestone", "state", {}, {"cancelled"}},
         {"task", "state", {"done"}, {}},
         {"criterion", "state", {}, {"retired"}},
         {"load", "state", {}, {}},
@@ -341,16 +341,20 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
         CHECK(lifecycle->done == (status.done.empty() ? std::nullopt : std::optional(status.done)));
         CHECK(lifecycle->dropped == (status.dropped.empty() ? std::nullopt : std::optional(status.dropped)));
     }
-    // 结论是另一根轴：记录的判定字段声明为 verdict，哪些取值算通过写在 passed 里。
-    for (const char* name : {"test_result", "review"}) {
+    // 结论并进了进展：记录的判定字段在自己的 done 里写上 pass 算做完，不再是另一种角色，也不是生命周期字段。
+    // 生命周期字段不用声明：这两个类型里写 dropped 的就是状态字段。
+    for (const auto& [name, fieldName] : {std::pair{"test_result", "verdict"}, std::pair{"review", "result"}}) {
         INFO(name);
         const std::optional<TypeDef> type = library.type(name, false);
         REQUIRE(type.has_value());
-        const FieldDef* verdict = type->verdictField();
+        const FieldDef* verdict = type->field(fieldName);
         REQUIRE(verdict != nullptr);
-        CHECK(verdict->passed == std::vector<std::string>{"pass"});
-        CHECK_FALSE(verdict->done.has_value());
+        CHECK(verdict->done == std::vector<std::string>{"pass"});
         CHECK_FALSE(verdict->dropped.has_value());
+        const std::vector<const FieldDef*> progress = type->progressFields();
+        REQUIRE(progress.size() == 1);
+        CHECK(progress.front()->name == verdict->name);
+        CHECK(type->lifecycleField()->name == "state");
     }
     // 没有生命周期的类型只有系统需求和目标：它们的状态不归这个库管，也没有可退役的记录。
     for (const char* name : {"sysreq", "objective"}) {
@@ -454,21 +458,21 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
                   document("problem_report", "不成立", "state: rejected\naffects: [HLR-001]\nfound_in: [RVW-002]\n"));
         CHECK(library.info(true).issues.empty());
 
-        // 整条关系：被指向的是 001 和 002。002 只被撤销的高层需求指着——作废的不算覆盖，002 仍未覆盖。
+        // 整条关系：被指向的是 001 和 002。002 只被撤销的高层需求指着——作废的不算，002 仍没有被指向。
         const RelationTrace allocated = library.relation("hlr", "source", std::nullopt, false, true);
         REQUIRE(allocated.groups.size() == 2);
-        REQUIRE(allocated.uncovered.size() == 1);
-        CHECK(allocated.uncovered.front() == "SYSREQ-002");
+        REQUIRE(allocated.unreferenced.size() == 1);
+        CHECK(allocated.unreferenced.front() == "SYSREQ-002");
 
-        // 撤销的高层需求不算未覆盖：没有评审记录指向它，它也不在未覆盖的清单里。
+        // 覆盖只有这一个意思，不看 trace 和 evidence：评审记录指着谁，谁就是被指向的；撤销的高层需求自己是作废的，不进清单。
         const RelationTrace reviewed = library.relation("review", "target", std::nullopt, false, true);
-        CHECK(reviewed.uncovered.empty());
+        CHECK(reviewed.unreferenced.empty());
 
-        // 筛选和整条关系对得上：带上 uncovered 条件的列表里只有它。
+        // 筛选和整条关系对得上：带上 unreferenced 条件的列表里只有它。
         Query query;
         query.collection = "sysreqs";
         Condition condition;
-        condition.op = Condition::Op::Uncovered;
+        condition.op = Condition::Op::Unreferenced;
         condition.field = "hlr.source";
         condition.values.push_back("1");
         query.conditions.push_back(std::move(condition));
@@ -485,12 +489,14 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
         CHECK(*reviews->overlap == 1);
         REQUIRE(reviews->lifecycleDistribution.has_value());
         CHECK(reviews->lifecycleDistribution->field == "state");
-        REQUIRE(reviews->verdictDistribution.has_value());
-        CHECK(reviews->verdictDistribution->field == "result");
-        CHECK(countOf(*reviews->verdictDistribution, "pass") == 1);
-        CHECK(countOf(*reviews->verdictDistribution, "fail") == 1);
-        // 问题报告一组两篇：一篇打开一篇判定不成立。“还有几篇没做完”是界面上按分布和 nonDropped 算的，
-        // 引擎给的是分布和不作废的篇数：作废的那篇不算还没做完。
+        // 进展由引擎按写了 done 的枚举字段各给一份：评审记录只有结论写了自己的一份，两篇里通过一篇。
+        REQUIRE(reviews->progress.size() == 1);
+        CHECK(reviews->progress[0].field == "result");
+        CHECK(reviews->progress[0].done == 1);
+        CHECK(reviews->progress[0].total == 2);
+        // 有有效的评审记录指着它：不是未覆盖。
+        CHECK_FALSE(reviews->uncovered);
+        // 问题报告一组两篇：一篇打开一篇判定不成立。“还有几篇没做完”是引擎数好挂在组上的：作废的那篇不算还没做完。
         const TraceGroup* reports = groupOf(trace, TraceGroup::Side::Downstream, "affects");
         REQUIRE(reports != nullptr);
         CHECK(reports->total == 2);
@@ -498,6 +504,8 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
         REQUIRE(reports->lifecycleDistribution.has_value());
         CHECK(countOf(*reports->lifecycleDistribution, "open") == 1);
         CHECK(countOf(*reports->lifecycleDistribution, "rejected") == 1);
+        REQUIRE(reports->pending.has_value());
+        CHECK(*reports->pending == 1);
     }
 }
 
@@ -621,18 +629,17 @@ TEST_CASE("the sample milestones and criteria are a starting point that loads cl
         CHECK(owned->judged->met == 0);
         CHECK(owned->judged->unmet == unmet);
         CHECK(owned->judged->unjudged == expected[i] - unmet);
-        // 准则有生命周期字段（全有效），没有结论字段：生命周期分布有，结论分布没有。
+        // 准则有生命周期字段（全有效），没有哪个枚举字段写 done：生命周期分布有，进展是空的。
         REQUIRE(owned->lifecycleDistribution.has_value());
         CHECK(owned->lifecycleDistribution->field == "state");
-        CHECK_FALSE(owned->verdictDistribution.has_value());
+        CHECK(owned->progress.empty());
         const TraceGroup* tasks = groupFrom(trace, TraceGroup::Side::Downstream, "task", "milestone");
         REQUIRE(tasks != nullptr);
         CHECK(tasks->total == 0);
         CHECK_FALSE(tasks->judged.has_value());
     }
 
-    // 整条关系：二十条准则都指得到，没有没写里程碑的，没有断链。六个里程碑都有准则指着，未覆盖是空的
-    // （引擎对每条关系都算这一份清单；界面上只在 trace: derive 的关系上提“未覆盖”）。
+    // 整条关系：二十条准则都指得到，没有没写里程碑的，没有断链。六个里程碑都有准则指着，没有被指向的清单是空的。
     const RelationTrace related = library.relation("criterion", "milestone", std::nullopt, false, true);
     REQUIRE(related.groups.size() == 6);
     for (std::size_t i = 0; i < related.groups.size(); ++i) {
@@ -641,7 +648,7 @@ TEST_CASE("the sample milestones and criteria are a starting point that loads cl
         CHECK(related.groups[i].holders.size() == expected[i]);
     }
     CHECK(related.unset.empty());
-    CHECK(related.uncovered.empty());
+    CHECK(related.unreferenced.empty());
     CHECK(related.missing.empty());
     // 持有方的类型里有判断字段，所以有求值这一项；不满足的只有那一条 any。
     REQUIRE(related.unmet.has_value());

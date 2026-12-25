@@ -3,7 +3,7 @@
 // 不递归。纯逻辑，不认识 Svelte 和消息表。
 import type { DocSummary, TraceGroup, TraceRow, TypeDef } from '../api/types';
 import { blockedOf, cycleOf, isUncovered, isUnsourced, lifecycleOfFields } from './judgments';
-import { definitionsOf, type TraceNode } from './relations';
+import type { TraceNode } from './relations';
 
 // 一个节点的组。只有组头时 full 是 false：篇数、分布和找不到的编号都在，行没有，够判断能不能展开。
 // 展开着的行要全的组。error 不是 null 时这一节点的组没取到。
@@ -61,16 +61,13 @@ export function viewRows(model: ViewModel): ViewRows {
 
   // 这一组值不值得画：有文档、有找不到的编号，或者带着判断（未覆盖、无来源、阻塞、依赖成环）。
   // 空的组不画：视图里每一行都列全了空的组，一路展开下去全是噪音。
-  const shows = (group: TraceGroup): boolean => {
-    if (group.total > 0 || group.missing.length > 0) return true;
-    const defs = definitionsOf(group, model.types);
-    return (
-      isUncovered(group, defs.field) ||
-      isUnsourced(group, defs.field) ||
-      (blockedOf(group, defs.field, defs.target) ?? 0) > 0 ||
-      cycleOf(group, defs.field) !== undefined
-    );
-  };
+  const shows = (group: TraceGroup): boolean =>
+    group.total > 0 ||
+    group.missing.length > 0 ||
+    isUncovered(group) ||
+    isUnsourced(group) ||
+    (blockedOf(group) ?? 0) > 0 ||
+    cycleOf(group) !== undefined;
   // 一个节点底下有没有可画的。组头还没取到时先当有：展开的箭头先画着，取到了再说。组没取到的也当有：
   // 错误要画在它底下，箭头收了就画不出来。
   const expandable = (id: string): boolean => {

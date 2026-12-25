@@ -58,7 +58,7 @@ describe('the index of one relation', () => {
         { id: 'T-0002', total: 1, holders: ['T-0003'] },
       ],
       unset: ['T-0004'],
-      uncovered: ['T-0003', 'T-0004'],
+      unreferenced: ['T-0003', 'T-0004'],
       missing: [{ id: 'T-0002', ref: 'T-0099' }],
       cycles: [{ members: ['T-0001', 'T-0002'], path: ['T-0001', 'T-0002', 'T-0001'] }],
     };
@@ -73,7 +73,7 @@ describe('the index of one relation', () => {
     expect(index.cycles).toEqual(relation.cycles);
     // 字段没设置的，和没有任何文档指向的，照响应里的给。
     expect(index.unset).toEqual(['T-0004']);
-    expect(index.uncovered).toEqual(['T-0003', 'T-0004']);
+    expect(index.unreferenced).toEqual(['T-0003', 'T-0004']);
   });
 
   it('finds the relation written as <type>.<field> among the types', () => {
@@ -99,7 +99,7 @@ describe('the index of one relation', () => {
       relation: { type: 'work', field: 'waits', list: true, targetTypes: ['work'] },
       groups: [],
       unset: [],
-      uncovered: [],
+      unreferenced: [],
       missing: [],
       cycles: [],
     };

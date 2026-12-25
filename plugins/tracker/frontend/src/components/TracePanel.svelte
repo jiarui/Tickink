@@ -11,7 +11,7 @@
   import type { QuickTarget } from '../lib/refs/quickCreate';
   import type { CreateTarget } from '../lib/state/draft';
   import { createTracePanel } from '../lib/trace/panel.svelte';
-  import { isUnsourced, lifecycleFieldOf, lifecycleOfFields, verdictFieldOf } from '../lib/trace/judgments';
+  import { isUnsourced, lifecycleFieldOf, lifecycleOfFields } from '../lib/trace/judgments';
   import { tableHref } from '../lib/trace/head';
   import {
     definitionsOf,
@@ -176,11 +176,6 @@
     if (field === undefined || node.lifecycle === '') return '';
     return field.labels?.[node.lifecycle] ?? node.lifecycle;
   }
-  function verdictValueText(node: TraceRow): string {
-    const field = verdictFieldOf(typeOf(node));
-    if (field === undefined || node.verdict === '') return '';
-    return field.labels?.[node.verdict] ?? node.verdict;
-  }
 </script>
 
 {#if rows.length > 0}
@@ -214,7 +209,6 @@
             </TraceGroupHead>
           {:else if row.kind === 'doc'}
             {@const state = lifecycleText(row.node)}
-            {@const outcome = verdictValueText(row.node)}
             {@const title = row.node.title || messages.doc.noTitle}
             <div
               class="trace-doc"
@@ -240,7 +234,6 @@
               </a>
               <span class="trace-doc-id">{row.node.id}</span>
               {#if state !== ''}<span class="badge enum">{state}</span>{/if}
-              {#if outcome !== ''}<span class="badge enum">{outcome}</span>{/if}
               <!-- 这一篇自己的判断求值（满足、不满足、未判）和它的到了没到（到了、没到）。都是这一行的性质，不管展开它的那一篇作废没作废。 -->
               <JudgmentBadges judgment={row.node.judgment} reached={row.node.reached} />
               {#if row.cycle}
@@ -269,7 +262,7 @@
             {@const group = row.group}
             {@const defs = group === null ? null : definitionsOf(group, types)}
             {@const target = defs !== null && group !== null ? typeLabelOf(defs, group, ' / ') : ''}
-            {#if row.note === 'unset' && defs !== null && group !== null && isUnsourced(group, defs.field)}
+            {#if row.note === 'unset' && group !== null && isUnsourced(group)}
               <!-- 无来源已经在组头上提醒了，不再画一遍“未设置”。 -->
             {:else}
               <p class="trace-note">

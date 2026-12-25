@@ -11,19 +11,16 @@ fields:
     focus: true
     # 里程碑多半是在准则或任务里就地新建的，建好之后不打开它：标题和目标日期要在新建的表单里问。
     ask: true
-  # 状态由人改。准则满足了几条是引擎按条件算出来的，写在准则那一组的组头上；两边对不上时组头提醒，不拦。
+  # 状态只说这一篇还做不做：计划中，或者取消。到了没到不用人标：引擎按指着它的准则判，写在准则那一组的组头上，
+  # 筛选和导出里也有没到的清单。
   state:
-    role: lifecycle
     type: enum
-    values: [planned, reached, cancelled]
+    values: [planned, cancelled]
     default: planned
-    # 到达了才算做完：指着它的准则和任务那一头据此算里程碑的进展。
-    done: [reached]
     # 取消的里程碑作废：不再给它下判断，也不需要谁来做完它。
     dropped: [cancelled]
     labels:
       planned: { zh-CN: 计划中, en: Planned }
-      reached: { zh-CN: 已到达, en: Reached }
       cancelled: { zh-CN: 已取消, en: Cancelled }
     label: { zh-CN: 状态, en: State }
   due:

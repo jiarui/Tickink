@@ -12,7 +12,6 @@ fields:
     focus: true
   # 发现的问题都处理完才关闭。
   state:
-    role: lifecycle
     type: enum
     values: [open, closed]
     default: open

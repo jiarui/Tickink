@@ -34,9 +34,8 @@ struct TraceRow {
     std::string type;
     std::string collection;
     std::string folder;  // 相对集合根；在集合根目录时为空
-    // 生命周期字段和结论字段的取值；类型没有该角色、或者这一篇没有值时为空。
+    // 生命周期字段（推导出来的那一个）在这一篇上的取值；类型没有、或者这一篇没有值时为空。
     std::string lifecycle;
-    std::string verdict;
     // 这一篇自己的生命周期取值是否在 dropped 里。引擎算好，界面不必再拿字符串比一遍。
     bool dropped = false;
     // 调用方在按编号取行时显式指定了 by 才有：那个枚举字段在这一篇上的取值，没值、不是枚举字段时为空。
@@ -100,14 +99,9 @@ struct TraceGroup {
     std::size_t total = 0;  // 不含找不到的编号
     // 其中不作废的篇数。作废的文档照实列在组里，但不参与任何判断：进展、没做完这些的分母是它。
     std::size_t nonDropped = 0;
-    // 只在有效的 trace: derive 下游字段组上有：这一组里合格的持有方篇数（按字段上的 evidence 规则筛，
-    // 未作废且满足资格才算）。不合格的持有方照实列在组里，但不替谁补上覆盖。没有这一项就不下覆盖判断。
-    std::optional<std::size_t> qualified;
     std::vector<TraceRow> items;  // 第一页
     // 生命周期字段的分布，统计全部列出的文档（含作废）：取值按声明顺序，没出现的也在。
     std::optional<FieldFacet> lifecycleDistribution;
-    // 结论字段的分布，只统计不作废的文档：通过率的分子分母都从它和 nonDropped 来。
-    std::optional<FieldFacet> verdictDistribution;
     // 引用指向的编号找不到：断链、指向别的类型的文档、缺上级。
     std::vector<std::string> missing;
     // 和 missing 一一对应的原因：deleted、typeMismatch、ambiguous、notFound、malformed；目标是文档时可带句柄。
@@ -128,6 +122,25 @@ struct TraceGroup {
     // 和 judged 同时出现：列的就是指着这一篇的准则，它们都满足了这一篇才算到了（见 ReachedResult）。
     // 这一篇自己作废时不带：作废的文档不参与任何判断。
     std::optional<ReachedResult> reached;
+
+    // 下面几样判断都由引擎读的时候现算，界面只读、不再按声明自己推。都只看列出来的文档，作废的不算；
+    // 这一篇自己作废时一律不给（进展是空的，其余是零值）。
+    // 进展：列的文档的类型里每个写了 done 的枚举字段各一份，按声明的顺序。done 是取值在 done 里的篇数，
+    // total 是不作废的篇数。列的文档来自好几个类型时没有单一的类型可读，是空的。
+    struct Progress {
+        std::string field;
+        std::size_t done = 0;
+        std::size_t total = 0;
+    };
+    std::vector<Progress> progress;
+    // trace: derive 的下游一个不作废的持有方都没有：没有任务落实的需求。只在 derive 的下游字段组上判。
+    bool uncovered = false;
+    // trace: derive 的上游是空的：这一篇没有写它的来处。字段里写了编号但都找不到的是断链，是文档问题，不算。
+    bool unsourced = false;
+    // trace: depends 的上游里没到 done 的篇数，比如依赖里有一篇还在做。列的类型的生命周期字段写了 done 才判。
+    std::optional<std::size_t> blocked;
+    // trace: affects 的下游里没到 done 的篇数，比如指向这一篇的问题报告还有没关闭的。同上。
+    std::optional<std::size_t> pending;
 };
 
 struct DocumentTrace {
@@ -151,15 +164,12 @@ struct TraceRequest {
     int pageSize = 0;
 };
 
-// 整条关系：谁指向谁。给追溯视图、矩阵视图和未覆盖、没挂来处的摘要一次取全。
+// 整条关系：谁指向谁。给追溯视图、矩阵视图和没被指向、没挂来处的摘要一次取全。
 struct RelationTrace {
     struct Group {
         DocId id;  // 被指向的文档
         std::size_t total = 0;
         std::vector<DocId> holders;  // 持有方的编号，按编号排：原始关联，不作废的和作废的都在
-        // 关系有有效的 trace: derive 且 evidence 不是 any 时才有：这一组里合格的持有方编号，按编号排。
-        // 没打这个键就是没有资格过滤（或者关系不判覆盖）；矩阵用它对不合格的格子换中性样式。
-        std::optional<std::vector<DocId>> qualified;
         // by 指定的枚举字段在持有方里的分布。
         std::optional<FieldFacet> distribution;
     };
@@ -179,11 +189,9 @@ struct RelationTrace {
 
     std::vector<Group> groups;  // 按被指向的文档排
     std::vector<DocId> unset;   // 字段没设置的文档，按编号排
-    // 被指向的类型里没有任何合格持有方指向它的，按编号排：没有任务落实的需求。文件夹里的层级不下判断，是空的。
-    // 不是有效的 derive 关系或者 evidence 声明写错时，这个清单没有判断意义，看 uncoveredValid。
-    std::vector<DocId> uncovered;
-    // 覆盖判断是否有效：只有 trace: derive 且 evidence 声明有效时才下；写错时假，界面和导出不把它当“已覆盖”。
-    bool uncoveredValid = true;
+    // 被指向的类型里没有任何未作废的文档沿这条关系指向它的，按编号排：没有任务落实的需求。
+    // 覆盖只有这一个意思，不看 trace：矩阵顶上的数、筛选和导出都读它。文件夹里的层级不下判断，是空的。
+    std::vector<DocId> unreferenced;
     std::vector<Missing> missing;
     // 只在 depends 关系、调用方要环的时候有。
     std::vector<TraceCycle> cycles;

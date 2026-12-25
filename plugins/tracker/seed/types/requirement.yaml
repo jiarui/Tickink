@@ -14,7 +14,6 @@ fields:
   # 状态只管需求自己的生命周期。做到哪一步从任务上看：任务用 requirement 字段指向需求，
   # 打开一条需求，正文下面的“追溯”里列出它的任务和做到哪了。
   state:
-    role: lifecycle
     type: enum
     values: [draft, reviewing, accepted, released, rejected]
     default: draft

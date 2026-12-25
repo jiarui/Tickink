@@ -92,7 +92,6 @@ nlohmann::json toJson(const TraceGroup& group) {
         {"nonDropped", group.nonDropped},
         {"items", std::move(items)},
         {"lifecycleDistribution", toJson(group.lifecycleDistribution)},
-        {"verdictDistribution", toJson(group.verdictDistribution)},
         {"missing", group.missing},
     };
     nlohmann::json missingInfo = nlohmann::json::array();
@@ -100,8 +99,6 @@ nlohmann::json toJson(const TraceGroup& group) {
         missingInfo.push_back({{"ref", entry.ref}, {"reason", entry.reason}, {"target", entry.target}});
     }
     out["missingInfo"] = std::move(missingInfo);
-    // 只在有效的 trace: derive 下游字段组上有：合格持有方篇数；没有这一项就不下覆盖判断。
-    if (group.qualified) out["qualified"] = *group.qualified;
     // 只在环上时才带：没有这一项就是不在环上。
     if (group.cycle) out["cycle"] = toJson(*group.cycle);
     // 只在字段声明了 independent 时才带：没有这一项就是不判。
@@ -112,6 +109,17 @@ nlohmann::json toJson(const TraceGroup& group) {
     }
     // 和 judged 一起给，这一篇作废时不带。
     if (group.reached) out["reached"] = reachedJson(*group.reached);
+    // 下面几样是引擎算好的判断，界面只读。进展按列的类型里每个写了 done 的枚举字段各一份；
+    // 阻塞和还没做完只在判了的时候带。这一篇作废时都是零值。
+    nlohmann::json progress = nlohmann::json::array();
+    for (const TraceGroup::Progress& entry : group.progress) {
+        progress.push_back({{"field", entry.field}, {"done", entry.done}, {"total", entry.total}});
+    }
+    out["progress"] = std::move(progress);
+    out["uncovered"] = group.uncovered;
+    out["unsourced"] = group.unsourced;
+    if (group.blocked) out["blocked"] = *group.blocked;
+    if (group.pending) out["pending"] = *group.pending;
     return out;
 }
 
@@ -126,7 +134,6 @@ nlohmann::json toJson(const TraceRow& row) {
         {"collection", row.collection},
         {"folder", row.folder},
         {"lifecycle", row.lifecycle},
-        {"verdict", row.verdict},
         {"dropped", row.dropped},
         {"hasErrors", row.hasErrors},
         {"expandable", row.expandable},
@@ -175,7 +182,6 @@ nlohmann::json toJson(const RelationTrace& trace) {
         nlohmann::json out = {{"id", group.id}, {"total", group.total}, {"holders", group.holders}};
         // 只在要了分布时才有。
         if (group.distribution) out["distribution"] = toJson(group.distribution);
-        if (group.qualified) out["qualified"] = *group.qualified;
         groups.push_back(std::move(out));
     }
     nlohmann::json missing = nlohmann::json::array();
@@ -189,8 +195,7 @@ nlohmann::json toJson(const RelationTrace& trace) {
         {"relation", std::move(relation)},
         {"groups", std::move(groups)},
         {"unset", trace.unset},
-        {"uncovered", trace.uncovered},
-        {"uncoveredValid", trace.uncoveredValid},
+        {"unreferenced", trace.unreferenced},
         {"missing", std::move(missing)},
         {"cycles", std::move(cycles)},
     };
@@ -264,29 +269,14 @@ nlohmann::json toJson(const TypeDef& type, std::string_view lang) {
         if (field.placeholder) {
             if (const std::optional<std::string> text = field.placeholder->resolve(lang)) entry["placeholder"] = *text;
         }
-        // 追溯的三个声明同样只送写了的：判断是界面按它们算的，没读到就是不下判断。
+        // 追溯的声明只送写了的；role 不是声明，是引擎从 done 和 dropped 推出来的生命周期字段，界面靠它认状态。
+        // 判断是读的时候现算、挂在组和行上的，这里的几样只用来配色和认字段。
         if (field.trace) entry["trace"] = traceName(*field.trace);
         if (field.role != Role::None) entry["role"] = roleName(field.role);
         if (field.done) entry["done"] = *field.done;
         if (field.dropped) entry["dropped"] = *field.dropped;
-        if (field.passed) entry["passed"] = *field.passed;
         if (field.independent) {
             entry["independent"] = nlohmann::json{{"by", field.independent->by}, {"from", field.independent->from}};
-        }
-        if (field.evidence) {
-            const Evidence& rule = *field.evidence;
-            if (!rule.valid) {
-                entry["evidenceInvalid"] = true;
-            } else if (rule.mode == EvidenceMode::Any) {
-                entry["evidence"] = "any";
-            } else if (rule.mode == EvidenceMode::Settled) {
-                entry["evidence"] = "settled";
-            } else {
-                nlohmann::json explicitRule = nlohmann::json::object();
-                if (rule.lifecycle) explicitRule["lifecycle"] = *rule.lifecycle;
-                if (rule.verdict) explicitRule["verdict"] = *rule.verdict;
-                entry["evidence"] = std::move(explicitRule);
-            }
         }
         fields.push_back(std::move(entry));
     }

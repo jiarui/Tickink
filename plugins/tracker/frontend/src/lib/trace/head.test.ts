@@ -39,6 +39,7 @@ const facetOf = (name: string, values: [string, number][], unset = 0) => ({
 const types = [review, hlr];
 
 // 照引擎送来的样子搭评审记录指向高层需求的那条关系上的一组，默认是对面指向这一篇的（入向），重合一篇。
+// 判断那几样引擎没算的都是零值。
 const group = (partial: Partial<TraceGroup> = {}): TraceGroup => ({
   key: 'g',
   side: 'downstream',
@@ -53,8 +54,10 @@ const group = (partial: Partial<TraceGroup> = {}): TraceGroup => ({
   nonDropped: 1,
   items: [],
   lifecycleDistribution: null,
-  verdictDistribution: null,
   missing: [],
+  progress: [],
+  uncovered: false,
+  unsourced: false,
   overlap: 1,
   ...partial,
 });
@@ -83,7 +86,7 @@ describe('the overlap text on a group head', () => {
   });
 });
 
-// 照着种子里需求的样子：发布算做完，作废的需求不参与判断。
+// 照着种子里需求的样子：发布算做完，作废的需求不参与判断。role 是引擎推出来经接口下发的。
 const requirement = type('requirement', '需求', [
   field('state', '状态', {
     type: 'enum',
@@ -94,7 +97,7 @@ const requirement = type('requirement', '需求', [
   }),
 ]);
 
-// 一组列出两篇需求：一篇草稿一篇作废。引擎给的 active 是不作废的那一篇。
+// 一组列出两篇需求：一篇草稿一篇作废。引擎给的进展分母是不作废的那一篇。
 const listed = group({
   side: 'upstream',
   holderType: 'requirement',
@@ -104,20 +107,44 @@ const listed = group({
   total: 2,
   nonDropped: 1,
   lifecycleDistribution: { field: 'state', values: [{ value: 'draft', count: 1 }, { value: 'withdrawn', count: 1 }], unset: 0 },
+  progress: [{ field: 'state', done: 0, total: 1 }],
 });
 
-describe('the dropped documents of a group', () => {
-  it('are reminded about, but left out of the progress denominator', () => {
+describe('the progress on a group head', () => {
+  it('names the field the engine counted, and leaves the dropped documents out of the denominator', () => {
     const view = headOf(listed, definitionsOf(listed, [requirement]), zhCN.doc.trace, review);
     expect(view.dropped).toBe(1);
-    // 两篇里作废的不算：分母是 1，做完的是 0。
-    expect(view.progress).toBe('0/1 完成');
+    // 两篇里作废的不算：分母是 1，做完的是 0。前面是字段的显示名。
+    expect(view.progress).toEqual(['状态 0/1 完成']);
   });
 
-  it('give a withdrawn document no judgments of its own, but the reminders stay', () => {
+  it('has one line for every enum field that declares done, in the order of the fields', () => {
+    // 照种子里测试结果的样子：状态没有 done（只有作废出口），判定里 pass 算做完。
+    const record = type('record', '记录', [
+      field('title', '标题'),
+      field('state', '状态', { type: 'enum', role: 'lifecycle', values: ['active', 'superseded'], dropped: ['superseded'] }),
+      field('verdict', '判定', { type: 'enum', values: ['pass', 'fail'], done: ['pass'] }),
+    ]);
+    const results = group({
+      holderType: 'record',
+      field: 'x',
+      targetTypes: ['record'],
+      total: 3,
+      nonDropped: 2,
+      lifecycleDistribution: facetOf('state', [['active', 2], ['superseded', 1]]),
+      progress: [{ field: 'verdict', done: 1, total: 2 }],
+    });
+    const view = headOf(results, definitionsOf(results, [record]), zhCN.doc.trace, record);
+    expect(view.progress).toEqual(['判定 1/2 完成']);
+    // 字段读不到显示名时用字段名。
+    const renamed = group({ progress: [{ field: 'gone', done: 1, total: 1 }] });
+    expect(headOf(renamed, definitionsOf(renamed, [record]), zhCN.doc.trace, record).progress).toEqual(['gone 1/1 完成']);
+  });
+
+  it('gives a withdrawn document no judgments of its own, but the reminders stay', () => {
     // 这一篇是需求（组的 holderType 那一头），它的状态是作废的那个取值。
     const view = headOf(listed, definitionsOf(listed, [requirement]), zhCN.doc.trace, requirement, 'withdrawn');
-    expect(view.progress).toBe('');
+    expect(view.progress).toEqual([]);
     expect(view.uncovered).toBe(false);
     expect(view.unsourced).toBe(false);
     expect(view.blocked).toBe(0);
@@ -129,29 +156,41 @@ describe('the dropped documents of a group', () => {
   });
 });
 
-describe('the unsourced badge', () => {
+describe('the badges the engine decided', () => {
   const deriveUp = type('hlr', '高层需求', [field('up', '来处', { type: 'ref', of: ['hlr'], trace: 'derive' })]);
 
-  it('marks an upstream derive group whose field is empty', () => {
-    const g = group({ side: 'upstream', holderType: 'hlr', field: 'up', targetTypes: ['hlr'], ids: [], total: 0 });
-    expect(headOf(g, definitionsOf(g, [deriveUp]), zhCN.doc.trace, deriveUp).unsourced).toBe(true);
+  it('unsourced: an upstream derive group the engine says is empty', () => {
+    const empty = group({ side: 'upstream', holderType: 'hlr', field: 'up', targetTypes: ['hlr'], ids: [], total: 0, unsourced: true });
+    expect(headOf(empty, definitionsOf(empty, [deriveUp]), zhCN.doc.trace, deriveUp).unsourced).toBe(true);
+    // 写了编号但找不到是断链，引擎不说它无来源。
+    const broken = group({ side: 'upstream', holderType: 'hlr', field: 'up', targetTypes: ['hlr'], ids: ['X-0001'], missing: ['X-0001'] });
+    expect(headOf(broken, definitionsOf(broken, [deriveUp]), zhCN.doc.trace, deriveUp).unsourced).toBe(false);
   });
 
-  it('does not mark a group that has ids, even when they are broken', () => {
-    const g = group({ side: 'upstream', holderType: 'hlr', field: 'up', targetTypes: ['hlr'], ids: ['X-0001'], missing: ['X-0001'] });
-    expect(headOf(g, definitionsOf(g, [deriveUp]), zhCN.doc.trace, deriveUp).unsourced).toBe(false);
+  it('uncovered, blocked and pending: the numbers the engine hung on the group', () => {
+    const none = group({ side: 'downstream', total: 2, nonDropped: 0, uncovered: true });
+    const view = headOf(none, definitionsOf(none, types), zhCN.doc.trace, hlr);
+    expect(view.uncovered).toBe(true);
+    const waits = group({ side: 'upstream', blocked: 2, pending: 1 });
+    expect(headOf(waits, definitionsOf(waits, types), zhCN.doc.trace, hlr)).toMatchObject({ blocked: 2, pending: 1 });
+    // 引擎没挂这几样就是 0，不从篇数和分布里推。
+    expect(headOf(group({ total: 0 }), definitionsOf(group(), types), zhCN.doc.trace, hlr)).toMatchObject({
+      uncovered: false,
+      unsourced: false,
+      blocked: 0,
+      pending: 0,
+    });
   });
 });
 
-// 照种子里里程碑的样子：到达算做完，取消作废；指向它的是按条件取的准则，引擎数好三个数挂在组上。
+// 照种子里里程碑的样子：取消作废；到了没到不用人标。指向它的是按条件取的准则，引擎数好三个数挂在组上。
 const gate = type('milestone', '里程碑', [
   field('state', '状态', {
     type: 'enum',
     role: 'lifecycle',
-    values: ['planned', 'reached', 'cancelled'],
-    done: ['reached'],
+    values: ['planned', 'cancelled'],
     dropped: ['cancelled'],
-    labels: { planned: '计划中', reached: '已到达', cancelled: '已取消' },
+    labels: { planned: '计划中', cancelled: '已取消' },
   }),
 ]);
 const criteria = (judged: { met: number; unmet: number; unjudged: number }): TraceGroup =>
@@ -176,36 +215,8 @@ describe('the satisfied count on a group head', () => {
   });
 
   it('shows no fraction when every row is unjudged, or when the group is empty', () => {
-    expect(head(criteria({ met: 0, unmet: 0, unjudged: 3 }), gate, 'planned')).toMatchObject({
-      satisfied: '',
-      unjudged: 3,
-      mismatch: '',
-    });
-    expect(head(criteria({ met: 0, unmet: 0, unjudged: 0 }), gate, 'planned')).toMatchObject({
-      satisfied: '',
-      unjudged: 0,
-      mismatch: '',
-    });
-  });
-
-  it('says so when the state is the done one but some rows are not met', () => {
-    const view = head(criteria({ met: 2, unmet: 1, unjudged: 0 }), gate, 'reached');
-    expect(view.satisfied).toBe('满足 2/3');
-    expect(view.mismatch).toBe('状态已是“已到达”，但还有 1 条不满足');
-  });
-
-  it('says so when every condition is met but the state is not the done one', () => {
-    expect(head(criteria({ met: 3, unmet: 0, unjudged: 0 }), gate, 'planned').mismatch).toBe('条件都满足了，还没标成“已到达”');
-    // 状态和求值对得上，或者还有没满足的：都不提。
-    expect(head(criteria({ met: 3, unmet: 0, unjudged: 0 }), gate, 'reached').mismatch).toBe('');
-    expect(head(criteria({ met: 0, unmet: 2, unjudged: 0 }), gate, 'planned').mismatch).toBe('');
-  });
-
-  it('stays silent while anything is unjudged', () => {
-    // 状态还没到、没有不满足的、但有判不了的：不说“都满足了”。
-    expect(head(criteria({ met: 2, unmet: 0, unjudged: 1 }), gate, 'planned').mismatch).toBe('');
-    // 状态到了、有判不了的但没有不满足的：不说“还有不满足的”。
-    expect(head(criteria({ met: 2, unmet: 0, unjudged: 1 }), gate, 'reached').mismatch).toBe('');
+    expect(head(criteria({ met: 0, unmet: 0, unjudged: 3 }), gate, 'planned')).toMatchObject({ satisfied: '', unjudged: 3 });
+    expect(head(criteria({ met: 0, unmet: 0, unjudged: 0 }), gate, 'planned')).toMatchObject({ satisfied: '', unjudged: 0 });
   });
 
   it('says unjudged when every criterion was retired and nothing is left to judge', () => {
@@ -226,49 +237,12 @@ describe('the satisfied count on a group head', () => {
     expect(head(criteria({ met: 0, unmet: 0, unjudged: 0 }), gate, 'planned').unconcluded).toBe(false);
   });
 
-  it('shows the verdict distribution and pass rate separately from progress', () => {
-    const record = type('record', '记录', [
-      field('state', '状态', { type: 'enum', role: 'lifecycle', values: ['active', 'superseded'], dropped: ['superseded'] }),
-      field('verdict', '判定', { type: 'enum', role: 'verdict', values: ['pass', 'fail'], passed: ['pass'], labels: { pass: '通过', fail: '不通过' } }),
-    ]);
-    const listed = group({
-      side: 'upstream',
-      holderType: 'record',
-      field: 'x',
-      targetTypes: ['record'],
-      total: 3,
-      nonDropped: 2,
-      lifecycleDistribution: facetOf('state', [['active', 2], ['superseded', 1]]),
-      verdictDistribution: facetOf('verdict', [['pass', 1], ['fail', 1]]),
-    });
-    const view = headOf(listed, definitionsOf(listed, [record]), zhCN.doc.trace, record);
-    expect(view.progress).toBe('');
-    expect(view.outcome).toBe('通过 1/2');
-    expect(view.outcomeValues).toEqual([
-      { value: 'pass', label: '通过', hits: 1 },
-      { value: 'fail', label: '不通过', hits: 1 },
-    ]);
-  });
-
-  it('compares nothing without a done value, on a dropped document, or when the engine sent no counts', () => {
-    // 第一个枚举字段没写 done；写了但是空的（没有一个取值算到达，第二句提醒点不出名字来）。
-    const plain = type('plain', 'x', [field('state', '状态', { type: 'enum', role: 'lifecycle', values: ['a'] })]);
-    const never = type('never', 'x', [field('state', '状态', { type: 'enum', role: 'lifecycle', values: ['a'], done: [] })]);
-    expect(head(criteria({ met: 1, unmet: 0, unjudged: 0 }), plain, 'a').mismatch).toBe('');
-    expect(head(criteria({ met: 1, unmet: 0, unjudged: 0 }), never, 'a').mismatch).toBe('');
-    // 这一篇自己作废：满足、未判和提醒都不出。
-    expect(head(criteria({ met: 2, unmet: 1, unjudged: 1 }), gate, 'cancelled')).toMatchObject({
-      satisfied: '',
-      unjudged: 0,
-      mismatch: '',
-    });
-    // 旧引擎没有 judged。
+  it('gives a withdrawn document none of it', () => {
+    // 这一篇自己作废：满足、未判和进展都不出。
+    expect(head(criteria({ met: 2, unmet: 1, unjudged: 1 }), gate, 'cancelled')).toMatchObject({ satisfied: '', unjudged: 0 });
+    // 类型里没有 judgment 字段的组没有求值。
     const old = group({ holderType: 'criterion', targetTypes: ['criterion'], inbound: [], ids: null });
-    expect(head(old, gate, 'planned')).toMatchObject({ satisfied: '', unjudged: 0, mismatch: '' });
-    // 枚举没有显示名时用取值本身。
-    const bare = type('bare', 'x', [field('state', '状态', { type: 'enum', role: 'lifecycle', values: ['a', 'b'], done: ['a'] })]);
-    expect(head(criteria({ met: 1, unmet: 1, unjudged: 0 }), bare, 'a').mismatch).toBe('状态已是“a”，但还有 1 条不满足');
-    expect(head(criteria({ met: 1, unmet: 0, unjudged: 0 }), bare, 'b').mismatch).toBe('条件都满足了，还没标成“a”');
+    expect(head(old, gate, 'planned')).toMatchObject({ satisfied: '', unjudged: 0 });
   });
 });
 
@@ -306,23 +280,12 @@ describe('the arrival on a group head', () => {
   });
 
   it('is silent when the engine sent no verdict, when the group lists something else, or on a dropped document', () => {
-    // 这一篇作废时引擎不给 reached；旧引擎也不给。
+    // 这一篇作废时引擎不给 reached。
     expect(arrivalHead(arrived({ met: 1, unmet: 0, unjudged: 0 }, undefined)).arrival).toBe('');
     expect(arrivalHead(arrived({ met: 1, unmet: 0, unjudged: 0 }, { reached: true, total: 1, met: 1, unjudged: 0 }), 'cancelled').arrival).toBe('');
     // 列的不是准则：类型里没有 judgment 字段，引擎不给 judged 和 reached。
     const tasks = group({ holderType: 'task', targetTypes: ['task'], inbound: [], ids: null });
     expect(arrivalHead(tasks).arrival).toBe('');
     expect(arrivalHead(tasks).arrivalReached).toBe(false);
-  });
-
-  it('leaves the state-versus-verdict reminder to the badge once the engine judges the arrival', () => {
-    // 状态写的是“已到达”，引擎说没到：原因已经在徽章上，不再重复一句“状态已是……”。
-    expect(arrivalHead(arrived({ met: 1, unmet: 2, unjudged: 0 }, { reached: false, total: 3, met: 1, unjudged: 0 }), 'reached').mismatch).toBe('');
-    // 都满足了还没标的那句照旧：引擎说到了，人那边还没改。
-    expect(arrivalHead(arrived({ met: 3, unmet: 0, unjudged: 0 }, { reached: true, total: 3, met: 3, unjudged: 0 }), 'planned').mismatch).toBe(
-      '条件都满足了，还没标成“已到达”',
-    );
-    // 引擎没判到了没到时（旧引擎），那一句提醒照旧。
-    expect(arrivalHead(arrived({ met: 1, unmet: 2, unjudged: 0 }, undefined), 'reached').mismatch).toBe('状态已是“已到达”，但还有 2 条不满足');
   });
 });

@@ -33,25 +33,12 @@ enum class Trace : std::uint8_t { Derive, Depends, Related, Affects };
 std::string_view traceName(Trace trace);
 std::optional<Trace> parseTrace(std::string_view name);
 
-// 枚举字段在追溯里的角色。生命周期的取值里可以声明哪些算做完、哪些算作废；结论的取值里可以声明哪些算通过。
-// 一个类型至多各有一个，位置不说明任何事。
-enum class Role : std::uint8_t { None, Lifecycle, Verdict };
+// 生命周期字段不用声明，加载时推出来，不看字段的位置：写了 dropped 的那个枚举字段就是；没人写 dropped 时是
+// 唯一写了 done 的那个；done 也没人写时是类型里仅有的那个枚举字段；好几个枚举字段又都没写时没有。
+// 它只用来认“这一篇的状态”：行上带它、首页按它分布、矩阵默认按它着色。一个类型至多一个。
+enum class Role : std::uint8_t { None, Lifecycle };
 
 std::string_view roleName(Role role);
-std::optional<Role> parseRole(std::string_view name);
-
-// 一条入边能不能充当支撑（evidence 写在 ref / refs 且 trace: derive 的字段上）。
-// 省略就是 any：不作废的持有方都算。settled 看持有方类型的生命周期 done 和结论 passed 角色；
-// 显式写法自己列出 lifecycle / verdict 的取值。写错时 valid 是假：判断整体无效，不回落到 any。
-enum class EvidenceMode : std::uint8_t { Any, Settled, Explicit };
-
-struct Evidence {
-    EvidenceMode mode = EvidenceMode::Any;
-    bool valid = true;
-    // 只在显式写法里：写了哪个键就约束哪个角色的字段取值；没写那个键就是不约束。
-    std::optional<std::vector<std::string>> lifecycle;
-    std::optional<std::vector<std::string>> verdict;
-};
 
 // 引用字段上的独立性声明：持有方的 by 字段不该和被指向方的 from 字段有一样的值，比如评审人不该是作者。
 // 引擎分不出两个人是不是同一个人，只在追溯里数重合的篇数，提醒人来看。
@@ -80,27 +67,22 @@ struct FieldDef {
     bool focus = false;                        // 直接新建之后焦点落在这一栏；一个类型里最多一个字段写它
 
     // 追溯的两个声明。和上面三个提示一样，引擎自己不读它们，只校验、按原样送到接口上；进展、未覆盖、
-    // 阻塞这些判断是显示时由界面算的，所以写错了只是警告，不让类型失效。
+    // 阻塞这些判断是读的时候现算的，所以写错了只是警告，不让类型失效。
     // 写在 ref / refs 上：这条关系是哪一种。不写就是有向的关系。
     std::optional<Trace> trace;
-    // 显式声明的角色。没写就是 None；旧类型的隐式生命周期在加载时补上，同样写在这里。
+    // 推导出来的生命周期字段，不是声明。没推出来就是 None。
     Role role = Role::None;
     // 写在 enum 上：哪些取值算做完。空列表也是声明（没有取值算做完），所以用 optional 区分没写。
-    // 只在生命周期字段上有效。
+    // 任何枚举字段都能写：各管各的进展，比如测试结果的“判定”里 pass 算做完。
     std::optional<std::vector<std::string>> done;
     // 写在 enum 上：哪些取值算作废。作废的文档不参与任何判断：不在进展的分母里，不算没做完，
-    // 也不替谁补上覆盖。和 done 是同一种形状的声明，检查共用一份；两边列了同一个取值时整份当作没写。
+    // 也不替谁补上覆盖。一个类型只能有一个枚举字段写它，写它的那个就是生命周期字段。
+    // 和 done 是同一种形状的声明，检查共用一份；两边列了同一个取值时整份当作没写。
     std::optional<std::vector<std::string>> dropped;
-    // 写在结论字段上：哪些取值算通过。空列表也是声明（没有取值算通过）。
-    std::optional<std::vector<std::string>> passed;
     // 写在 ref / refs 上：持有方的哪个字段和被指向方的哪个字段不该有一样的值。同 trace 和 done，引擎只校验
     // 它的形状、按原样送到接口上；重合的篇数是追溯读的时候现算的。
     std::optional<Independence> independent;
     int independentLine = 0;  // 'independent' 所在的行，从 1 数；报问题用
-    // 写在 ref / refs 且 trace: derive 上：持有方要满足什么才算这条边能充当支撑。
-    // 没写就是 any；写错时 valid 是假，判断无效，不退回 any，也不从字段上去掉（否则会悄悄放宽）。
-    std::optional<Evidence> evidence;
-    int evidenceLine = 0;  // 'evidence' 所在的行，从 1 数；报问题用
 
     // 显示名。回退顺序：当前语言、英文、字段名。
     std::string labelFor(std::string_view lang) const;
@@ -123,9 +105,10 @@ struct TypeDef {
     // 有错误级问题的类型不能用来校验文档，引用它的集合标成“配置错误”。
     bool valid() const;
     const FieldDef* field(std::string_view name) const;
-    // 显式声明的生命周期字段和结论字段。角色重复或写错时加载阶段已经把它们清掉，这里最多一个。
+    // 推导出来的生命周期字段。加载阶段已经定下，这里最多一个。
     const FieldDef* lifecycleField() const;
-    const FieldDef* verdictField() const;
+    // 写了 done 的枚举字段，按声明的顺序。每个各给一份进展。
+    std::vector<const FieldDef*> progressFields() const;
     std::string labelFor(std::string_view lang) const;
 };
 

@@ -503,11 +503,11 @@ TEST_CASE("the trace declarations of a type reach the front-end, and only when d
     dir.write("types/x.yaml",
               "label: 东西\n"
               "fields:\n"  // 1
-              "  state: { type: enum, role: lifecycle, values: [open, closed, voided], done: [closed], dropped: [voided], default: open }\n"  // 2
+              "  state: { type: enum, values: [open, closed, voided], done: [closed], dropped: [voided], default: open }\n"  // 2
               "  kind: { type: enum, values: [a, b], default: a }\n"                             // 3
               "  other: { type: ref, of: x, trace: related }\n"                                  // 4
               "  target: { type: ref, of: x }\n"                                                 // 5
-              "  verdict: { type: enum, role: verdict, values: [a], passed: [] }\n"              // 6
+              "  verdict: { type: enum, values: [a], done: [] }\n"                            // 6
               "  typo: { type: enum, values: [a, b], done: [nope] }\n"                           // 7
               "  owner: { type: strings }\n"                                                     // 8
               "  checked: { type: ref, of: x, independent: { by: owner, from: owner } }\n"       // 9
@@ -535,22 +535,23 @@ TEST_CASE("the trace declarations of a type reach the front-end, and only when d
     REQUIRE(json.size() == 1);
     const nlohmann::json& fields = json[0]["fields"];
     REQUIRE(fields.size() == 9);
-    // 写了的才带出去：没读到就是不下判断。
+    // 写了的才带出去：没读到就是不下判断。role 不是声明，是引擎推出来的生命周期字段：写了 dropped 的状态字段。
     CHECK(fields[0]["name"] == "state");
     CHECK(fields[0]["done"] == std::vector<std::string>{"closed"});
     CHECK(fields[0]["dropped"] == std::vector<std::string>{"voided"});
     CHECK(fields[0].count("trace") == 0);
+    CHECK(fields[0]["role"] == "lifecycle");
     CHECK(fields[1].count("done") == 0);
     CHECK(fields[1].count("dropped") == 0);
+    CHECK(fields[1].count("role") == 0);
     CHECK(fields[2]["trace"] == "related");
     CHECK(fields[2]["of"] == std::vector<std::string>{"x"});
     CHECK(fields[3].count("trace") == 0);
-    // 空列表是声明：没有取值算通过。结论字段和生命周期字段分两轴。
-    CHECK(fields[4]["role"] == "verdict");
-    CHECK(fields[4]["passed"] == std::vector<std::string>{});
-    CHECK(fields[4]["passed"].is_array());
-    CHECK(fields[0]["role"] == "lifecycle");
-    CHECK(fields[4].count("done") == 0);
+    // 空列表是声明：没有取值算做完。done 任何枚举字段都能写，各管各的进展；它不是生命周期字段。
+    CHECK(fields[4]["done"] == std::vector<std::string>{});
+    CHECK(fields[4]["done"].is_array());
+    CHECK(fields[4].count("role") == 0);
+    CHECK(fields[4].count("passed") == 0);
     // 写错的当作没写：接口上没有它，类型上的警告照常带出去。
     CHECK(fields[5].count("done") == 0);
     CHECK(fields[6].count("independent") == 0);
@@ -612,7 +613,7 @@ TEST_CASE("the list endpoints filter by an unreferenced relation and reject malf
     dir.write("types/task.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, role: lifecycle, values: [todo, done] }\n"
+              "  state: { type: enum, values: [todo, done] }\n"
               "  depends: { type: refs, of: task }\n");
     dir.write("tasks/collection.yaml",
               "type: task\nidPrefix: T\nviews:\n  - view: table\n    id: list\n    name: List\n    columns: [id, title]\n");
@@ -657,13 +658,17 @@ TEST_CASE("the list endpoints filter by an unreferenced relation and reject malf
     // 写法、类型和字段不对都是 400：条件来自地址栏，是请求写错了。
     for (const char* path : {"/api/collection/docs?name=tasks&unreferenced.depends=1",
                              "/api/collection/docs?name=tasks&unreferenced.nope.depends=1",
-                             "/api/collection/docs?name=tasks&unreferenced.task.title=1",
-                             "/api/collection/docs?name=tasks&uncovered.task.depends=1"}) {
+                             "/api/collection/docs?name=tasks&unreferenced.task.title=1"}) {
         const httplib::Result bad = get(path);
         REQUIRE(bad);
         CHECK(bad->status == 400);
         CHECK(code(bad) == errors::kBadRequest);
     }
+    // 旧的 uncovered 条件没有了：覆盖只剩 unreferenced 一个意思，带着旧参数的地址不再筛掉任何文档。
+    const httplib::Result old = get("/api/collection/docs?name=tasks&uncovered.task.depends=1");
+    REQUIRE(old);
+    CHECK(old->status == 200);
+    CHECK(json(old)["total"] == 3);
     server.raw().stop();
     serving.join();
 }
@@ -673,7 +678,7 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
     dir.write("types/task.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, role: lifecycle, values: [todo, done], done: [done] }\n"
+              "  state: { type: enum, values: [todo, done], done: [done] }\n"
               "  depends: { type: refs, of: task, trace: depends }\n");
     dir.write("types/note.yaml",
               "fields:\n"
@@ -729,19 +734,27 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
         CHECK(groups[0]["items"][0]["id"] == "T-0002");
         CHECK(groups[0]["items"][0]["title"] == "T-0002");
         CHECK(groups[0]["items"][0]["lifecycle"] == "done");
-        CHECK(groups[0]["items"][0]["verdict"] == "");
         CHECK(groups[0]["items"][0]["dropped"] == false);
         // 指向不存在的编号只是警告。
         CHECK(groups[0]["items"][0]["hasErrors"] == false);
         CHECK(groups[0]["items"][0]["expandable"] == true);
-        CHECK(groups[0]["items"][0].size() == 13);
+        CHECK(groups[0]["items"][0].size() == 12);
         const nlohmann::json distribution = {
             {"field", "state"},
             {"values", {{{"value", "todo"}, {"count", 0}}, {{"value", "done"}, {"count", 1}}}},
             {"unset", 0},
         };
         CHECK(groups[0]["lifecycleDistribution"] == distribution);
-        CHECK(groups[0]["verdictDistribution"].is_null());
+        // 组上的几样判断由引擎算好，界面只读：依赖里那一篇做完了，不阻塞；进展一份；不在未覆盖之列，也不是无来源。
+        CHECK(groups[0]["progress"] == nlohmann::json({{{"field", "state"}, {"done", 1}, {"total", 1}}}));
+        CHECK(groups[0]["blocked"] == 0);
+        CHECK(groups[0]["uncovered"] == false);
+        CHECK(groups[0]["unsourced"] == false);
+        CHECK(groups[0].count("pending") == 0);
+        // 结论字段、合格持有方数和结论分布都没有了。
+        CHECK(groups[0]["items"][0].count("verdict") == 0);
+        CHECK(groups[0].count("verdictDistribution") == 0);
+        CHECK(groups[0].count("qualified") == 0);
         CHECK(groups[0]["missing"] == nlohmann::json::array());
         // 这一篇在环上：环从它起。
         const nlohmann::json cycle = {{"members", {"T-0001", "T-0002"}}, {"path", {"T-0001", "T-0002", "T-0001"}}};
@@ -754,7 +767,8 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
         CHECK(groups[1]["inbound"] == nlohmann::json::array({{{"collection", "notes"}, {"type", "note"}, {"field", "task"}}}));
         CHECK(groups[1]["items"][0]["id"] == "N-0001");
         CHECK(groups[1]["lifecycleDistribution"].is_null());
-        CHECK(groups[1]["verdictDistribution"].is_null());
+        // notes.task 是 derive，有一篇备注指着它：不是未覆盖。
+        CHECK(groups[1]["uncovered"] == false);
         // 不在环上的组没有这一项。
         CHECK(groups[1].count("cycle") == 0);
         CHECK(groups[2]["key"] == "down:tasks:depends");
@@ -829,7 +843,7 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
         const nlohmann::json split = json(get("/api/doc/trace?id=T-0001"))["groups"];
         CHECK(groups[2]["items"] == split[2]["items"]);
         CHECK(groups[2]["lifecycleDistribution"] == split[2]["lifecycleDistribution"]);
-        CHECK(groups[2]["verdictDistribution"] == split[2]["verdictDistribution"]);
+        CHECK(groups[2]["progress"] == split[2]["progress"]);
         CHECK(json(get("/api/doc/trace?id=T-0001&groupBy=collection"))["groups"] == split);
 
         const httplib::Result batch = get("/api/doc/traces?id=T-0001&groupBy=relation");
@@ -878,8 +892,11 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
         CHECK(whole["groups"][1]["id"] == "T-0002");
         CHECK(whole["groups"][1]["holders"] == std::vector<std::string>{"T-0001"});
         CHECK(whole["unset"] == std::vector<std::string>{"T-0004"});
-        // 没有任何文档指向的：T-0003 和 T-0004 没有人依赖。
-        CHECK(whole["uncovered"] == std::vector<std::string>{"T-0003", "T-0004"});
+        // 没有任何文档指向的：T-0003 和 T-0004 没有人依赖。只有 unreferenced 一个键，没有旧的 uncovered。
+        // 缺的键要用 count 问：这份 nlohmann 对常量对象取不存在的键是断言加越界读，发布构建里断言被裁掉，
+        // 会碰巧读出“是 null”。
+        CHECK(whole.count("uncovered") == 0);
+        CHECK(whole["unreferenced"] == std::vector<std::string>{"T-0003", "T-0004"});
         CHECK(whole["missing"] ==
               nlohmann::json::array({{{"id", "T-0002"}, {"ref", "T-0099"}, {"reason", "notFound"}, {"target", ""}}}));
         CHECK(whole["cycles"] == nlohmann::json::array());
@@ -926,7 +943,7 @@ TEST_CASE("trace rows come by id, and the folder hierarchy is one relation") {
     dir.write("types/task.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, role: lifecycle, values: [todo, done], done: [done] }\n"
+              "  state: { type: enum, values: [todo, done], done: [done] }\n"
               "  priority: { type: enum, values: [low, high] }\n");
     dir.write("tasks/collection.yaml",
               std::string("type: task\nidPrefix: T\n") +
@@ -969,7 +986,7 @@ TEST_CASE("trace rows come by id, and the folder hierarchy is one relation") {
         CHECK(body["items"][1]["folder"] == "");
         CHECK(body["items"][1]["lifecycle"] == "done");
         // 行是紧凑的，和单篇追溯里的行一样是这十项。
-        CHECK(body["items"][1].size() == 13);
+        CHECK(body["items"][1].size() == 12);
 
         // by 显式指定另一个枚举字段时，它的取值放在 value 里；类型里没有这个字段、或者它不是枚举字段时不带 value，不报错。
         const nlohmann::json byPriority = json(get("/api/trace/rows?id=T-0001&id=T-0002&by=priority"));
@@ -1010,7 +1027,7 @@ TEST_CASE("trace rows come by id, and the folder hierarchy is one relation") {
                               {"unset", 0}}));
         CHECK(whole["unset"] == nlohmann::json::array());
         // 层级不下判断：没有被指向的。
-        CHECK(whole["uncovered"] == nlohmann::json::array());
+        CHECK(whole["unreferenced"] == nlohmann::json::array());
         CHECK(whole["missing"] ==
             nlohmann::json::array({{{"id", "T-0003"}, {"ref", "T-0042"}, {"reason", "notFound"}, {"target", ""}}}));
         CHECK(whole["cycles"] == nlohmann::json::array());
@@ -1740,7 +1757,7 @@ TEST_CASE("the verdict of a judgment reaches the front-end as met, unmet and unj
     dir.write("types/milestone.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, role: lifecycle, values: [planned, reached], done: [reached] }\n");
+              "  state: { type: enum, values: [planned, reached], done: [reached] }\n");
     dir.write("types/criterion.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
@@ -1749,7 +1766,7 @@ TEST_CASE("the verdict of a judgment reaches the front-end as met, unmet and unj
     dir.write("types/task.yaml",
               "fields:\n"
               "  title: { type: string, required: true }\n"
-              "  state: { type: enum, role: lifecycle, values: [todo, done], done: [done] }\n"
+              "  state: { type: enum, values: [todo, done], done: [done] }\n"
               "  milestone: { type: ref, of: milestone }\n"
               "  depends: { type: refs, of: task, trace: depends }\n");
     const char* const views =
@@ -1875,19 +1892,19 @@ TEST_CASE("the verdict of a judgment reaches the front-end as met, unmet and unj
     CHECK(criteria["items"][0]["id"] == "CRT-0001");
     // 查了两篇任务，满足了一篇。对不上类型声明时才另带 reason，这里没有。
     CHECK(criteria["items"][0]["judgment"] == nlohmann::json({{"met", false}, {"total", 2}, {"hit", 1}}));
-    CHECK(criteria["items"][0].size() == 14);
+    CHECK(criteria["items"][0].size() == 13);
     CHECK(criteria["items"][1]["judgment"] == nlohmann::json({{"met", true}, {"total", 2}, {"hit", 1}}));
     CHECK(criteria["items"][2]["judgment"] == nlohmann::json({{"met", nullptr}, {"total", 0}, {"hit", 0}}));
     // 到了没到挂在准则那一组上：三篇里满足一篇、不满足一篇、判不了一篇，没到。四个数：到了没有、准则数、满足、判不了。
     CHECK(criteria["reached"] == nlohmann::json({{"reached", false}, {"total", 3}, {"met", 1}, {"unjudged", 1}}));
-    // 任务的组没有 judged、reached 这两个键，行上没有 judgment 这个键，还是十三项。
+    // 任务的组没有 judged、reached 这两个键，行上没有 judgment 这个键，是十二项。
     const nlohmann::json tasks = groupOf(traceJson["groups"], "down:tasks:milestone");
     REQUIRE_FALSE(tasks.is_null());
     CHECK(tasks.count("judged") == 0);
     CHECK(tasks.count("reached") == 0);
     REQUIRE(tasks["items"].size() == 2);
     CHECK(tasks["items"][0].count("judgment") == 0);
-    CHECK(tasks["items"][0].size() == 13);
+    CHECK(tasks["items"][0].size() == 12);
 
     // 一批的组头也带。
     const httplib::Result heads = get("/api/doc/traces?id=MS-0001");

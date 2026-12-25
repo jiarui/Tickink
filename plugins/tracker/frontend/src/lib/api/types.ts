@@ -50,23 +50,19 @@ export interface FieldDef {
   // 追溯的声明。没读到就是不下判断：看得见关系不需要声明。
   // ref / refs 上：这条关系在追溯里算哪一种。不写就是有向的关系，引用指向上游。
   trace?: TraceKind;
-  // enum 上：在追溯里的角色。lifecycle 是记录自己的生命周期，verdict 是这次执行或评审的结论。
-  // 一个类型至多各有一个，位置不说明任何事；重复或写错时引擎不给角色并报警告。
-  role?: 'lifecycle' | 'verdict';
-  // 生命周期字段上：哪些取值算做完。进展、阻塞和还没做完只认它；空列表也是声明，没有取值算做完。
+  // enum 上：哪些取值算做完。任何枚举字段都能写，各管各的进展；进展、阻塞和还没做完只认它。
+  // 空列表也是声明，没有取值算做完。
   done?: string[];
-  // 生命周期字段上：哪些取值算作废。作废的文档不参与任何判断：不在进展的分母里，不算没做完，也不替谁补上覆盖。
+  // enum 上：哪些取值算作废。一个类型只有一个字段写它。作废的文档不参与任何判断：不在进展的分母里，
+  // 不算没做完，也不替谁补上被指向。
   dropped?: string[];
-  // 结论字段上：哪些取值算通过。空列表也是声明，没有取值算通过。
-  passed?: string[];
+  // 不是声明，是引擎推出来的生命周期字段，接口照旧下发：写了 dropped 的那个枚举字段就是，没人写 dropped 时是
+  // 唯一写了 done 的那个，都没写时是仅有的那个枚举字段。界面靠它认“这一篇的状态”：行上带它、首页按它分布、
+  // 矩阵默认按它着色。一个类型至多一个，推不出来时没有这一项。
+  role?: 'lifecycle';
   // ref / refs 上：持有方的 by 字段和被指向方的 from 字段不该有一样的值（评审人不该是作者）。
   // 引擎分不出两个人是不是同一个人，只在追溯里数重合的篇数，提醒人来看。
   independent?: { by: string; from: string };
-  // ref / refs 且 trace: derive 上：一条入边能充当支撑的条件。没写就是 any；settled 看持有方角色的
-  // done/passed；显式写法列出 lifecycle / verdict 的取值。只影响覆盖判断。
-  evidence?: 'any' | 'settled' | { lifecycle?: string[]; verdict?: string[] };
-  // evidence 声明写错了：关系判断整体无效（不回落 any），界面和条件都不下覆盖判断。
-  evidenceInvalid?: boolean;
 }
 
 export interface TypeDef {
@@ -176,8 +172,8 @@ export interface Facets {
 export type TraceSide = 'upstream' | 'downstream' | 'related';
 
 // 追溯接口（GET /api/doc/trace）里的一行。紧凑的：只有编号、标题、类型、集合、子文件夹、状态和有没有错误，
-// 不是整篇摘要。lifecycle 和 verdict 分别是这一篇的类型里显式声明的生命周期和结论字段的取值本身，显示名按行自己
-// 的类型排；没有角色或者没有值时是空串。dropped 由引擎算好。按编号取行时显式指定了 by 才有 value。
+// 不是整篇摘要。lifecycle 是这一篇的类型里生命周期字段的取值本身，显示名按行自己的类型排；类型没有这个字段或者
+// 没有值时是空串。dropped 由引擎算好。按编号取行时显式指定了 by 才有 value。
 export interface TraceRow {
   id: string;
   number: string;
@@ -188,7 +184,6 @@ export interface TraceRow {
   collection: string;
   folder: string;
   lifecycle: string;
-  verdict: string;
   dropped: boolean;
   value?: string;
   hasErrors: boolean;
@@ -282,15 +277,10 @@ export interface TraceGroup {
   total: number;
   // 其中不作废的篇数：作废的文档照实列在组里，但不参与任何判断。
   nonDropped: number;
-  // 只在有效的 trace: derive 下游字段组上有：这一组里合格的持有方篇数（按字段上的 evidence 规则筛）。
-  // 没有这一项就不下覆盖判断；不合格的持有方照实列在组里，但不算覆盖。
-  qualified?: number;
   // 第一页。
   items: TraceRow[];
   // 生命周期字段的分布，按整组算、含作废的文档：取值按声明顺序，没出现的也在。类型没有生命周期字段时是 null。
   lifecycleDistribution: FieldFacet | null;
-  // 结论字段的分布，只统计不作废的文档；类型没有结论字段时是 null。通过率的分母是 nonDropped。
-  verdictDistribution: FieldFacet | null;
   // 引用指向的编号找不到：断链、指向别的类型的文档、缺上级。
   missing: string[];
   // 和 missing 一一对应的原因：deleted、typeMismatch、ambiguous、notFound、malformed；类型不符时带目标句柄。
@@ -304,6 +294,19 @@ export interface TraceGroup {
   judged?: { met: number; unmet: number; unjudged: number };
   // 和 judged 同时给、这一篇不作废时才有：列的就是指着这一篇的准则，它们都满足了这一篇才算到了。
   reached?: ReachedResult;
+  // 下面几样判断由引擎读的时候算好，界面只读、不按声明自己推。都只看列出来的文档，作废的不算；
+  // 这一篇自己作废时都是零值：进展是空的，其余不成立。
+  // 进展：列的文档的类型里每个写了 done 的枚举字段各一份，按声明的顺序。done 是取值算做完的篇数，total 是 nonDropped。
+  // 列的文档来自好几个类型时没有单一的类型可读，是空的；空的组没有进展可说。
+  progress: { field: string; done: number; total: number }[];
+  // trace: derive 的下游一个不作废的持有方都没有：没有任务落实的需求。只在 derive 的下游字段组上判。
+  uncovered: boolean;
+  // trace: derive 的上游是空的：这一篇没有写它的来处。写了编号但都找不到的是断链，是文档问题，不算。
+  unsourced: boolean;
+  // trace: depends 的上游里没到 done 的篇数；列的类型的生命周期字段写了 done 才判，否则没有这一项。
+  blocked?: number;
+  // trace: affects 的下游里没到 done 的篇数；同上。
+  pending?: number;
 }
 
 export interface DocumentTrace {
@@ -339,18 +342,14 @@ export interface RelationTrace {
     total: number;
     // 持有方的编号，按编号排：原始关联，不作废的和作废的都在。
     holders: string[];
-    // 关系有有效的 trace: derive 且 evidence 不是 any 时才有：这一组里合格的持有方编号，按编号排。
-    qualified?: string[];
     // 只在带了 by 时有：持有方按那个枚举字段的分布。
     distribution?: FieldFacet;
   }[];
   // 字段没设置的文档，按编号排。
   unset: string[];
-  // 被指向的类型里没有任何合格持有方指向的，按编号排。文件夹里的层级不下判断，是空的。
-  uncovered: string[];
-  // 覆盖判断是否有效：trace: derive 且 evidence 声明有效才下；写错时 false，不把清单当“已覆盖”。
-  // 旧引擎不带这一项，当作有效。
-  uncoveredValid?: boolean;
+  // 被指向的类型里没有任何未作废文档沿这条关系指向的，按编号排。覆盖只有这一个意思，不看 trace：
+  // 矩阵顶上的数、筛选和导出都读它，界面只在 trace: derive 的关系上把它叫“未覆盖”。文件夹里的层级是空的。
+  unreferenced: string[];
   // 指向不存在编号的引用。
   missing: { id: string; ref: string; reason?: string; target?: string }[];
   // 只在 depends 关系、带了 cycles=1 时有。

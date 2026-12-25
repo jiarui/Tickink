@@ -18,7 +18,6 @@ fields:
   # 满足与否始终由引擎按 condition 算出来，不存进这个字段。
   state:
     type: enum
-    role: lifecycle
     values: [active, retired]
     default: active
     dropped: [retired]

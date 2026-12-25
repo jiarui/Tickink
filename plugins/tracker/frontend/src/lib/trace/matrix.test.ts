@@ -17,7 +17,7 @@ import {
   verdictTone,
   type MatrixLink,
 } from './matrix';
-import { uncoveredListState, unmetListState } from './relations';
+import { unreferencedListState, unmetListState } from './relations';
 
 const field = (name: string, extra: Partial<FieldDef>): FieldDef => ({
   name,
@@ -96,13 +96,13 @@ const relation = (
   name: string,
   target: string,
   groups: Record<string, string[]>,
-  rest: Partial<Pick<RelationTrace, 'unset' | 'uncovered' | 'missing' | 'unmet'>> = {},
+  rest: Partial<Pick<RelationTrace, 'unset' | 'unreferenced' | 'missing' | 'unmet'>> = {},
 ): ReturnType<typeof indexRelation> => {
   const trace: RelationTrace = {
     relation: { type: holder, field: name, list: false, targetTypes: [target] },
     groups: Object.entries(groups).map(([id, holders]) => ({ id, total: holders.length, holders })),
     unset: rest.unset ?? [],
-    uncovered: rest.uncovered ?? [],
+    unreferenced: rest.unreferenced ?? [],
     missing: rest.missing ?? [],
     cycles: [],
   };
@@ -181,7 +181,7 @@ describe('a matrix with the rows on the pointed-at side', () => {
   const link = linkOf(view('task', 'requirement', 'task'), requirement, types) as MatrixLink;
   const index = relation('task', 'requirement', 'requirement', { 'REQ-0001': ['T-0001', 'T-0002'], 'REQ-0002': ['T-0001'] }, {
     unset: ['T-0003'],
-    uncovered: ['REQ-0003'],
+    unreferenced: ['REQ-0003'],
     missing: [{ id: 'T-0004', ref: 'REQ-0099' }],
   });
   const model = buildMatrix(
@@ -241,7 +241,7 @@ describe('a matrix with the rows on the holder side', () => {
   const link = linkOf(view('task', 'requirement', 'requirement'), task, types) as MatrixLink;
   const index = relation('task', 'requirement', 'requirement', { 'REQ-0001': ['T-0001'] }, {
     unset: ['T-0003'],
-    uncovered: ['REQ-0003'],
+    unreferenced: ['REQ-0003'],
     missing: [{ id: 'T-0004', ref: 'REQ-0099' }],
   });
   const model = buildMatrix(
@@ -463,8 +463,8 @@ describe('the links into the table view', () => {
     const link = linkOf(view('task', 'requirement', 'task'), requirement, types) as MatrixLink;
     const href = search(uncoveredHref(link, requirement, types, collections, 'en')) ?? '';
     expect(href).toContain('/c?col=requirements');
-    expect(href).toContain('uncovered.task.requirement=1');
-    expect(buildSearch(uncoveredListState(link, 'requirements'))).toBe('?col=requirements&uncovered.task.requirement=1');
+    expect(href).toContain('unreferenced.task.requirement=1');
+    expect(buildSearch(unreferencedListState(link, 'requirements'))).toBe('?col=requirements&unreferenced.task.requirement=1');
     // 被指向的类型的集合没有表格视图就没有链接。
     expect(uncoveredHref(link, requirement, types, [{ name: 'requirements', type: 'requirement', views: [] }], 'en')).toBeUndefined();
   });
@@ -550,63 +550,36 @@ describe('a matrix over a relation on a type with a condition field', () => {
   });
 });
 
-describe('a relation whose edges need qualified holders', () => {
-  const trace = (qualified: string[] | undefined, uncoveredValid = true): RelationTrace => {
-    const group: RelationTrace['groups'][number] = { id: 'REQ-0001', total: 1, holders: ['T-0001'] };
-    if (qualified !== undefined) group.qualified = qualified;
-    return {
-      relation: { type: 'task', field: 'requirement', list: false, targetTypes: ['requirement'], trace: 'derive' },
-      groups: [group],
-      unset: [],
-      uncovered: uncoveredValid ? ['REQ-0001'] : [],
-      uncoveredValid,
-      missing: [],
-      cycles: [],
-    };
-  };
+describe('coverage on a matrix', () => {
+  const trace = (unreferenced: string[], traceKind: 'derive' | 'depends' = 'derive'): RelationTrace => ({
+    relation: { type: 'task', field: 'requirement', list: false, targetTypes: ['requirement'], trace: traceKind },
+    groups: [{ id: 'REQ-0001', total: 1, holders: ['T-0001'] }],
+    unset: [],
+    unreferenced,
+    missing: [],
+    cycles: [],
+  });
   const link = linkOf(view('task', 'requirement', 'task'), requirement, types) as MatrixLink;
 
-  it('marks unqualified holders in cells and remembers the qualified set', () => {
+  it('has one meaning: the top number and the row mark read the engine’s list of what nothing points at', () => {
+    // 草稿的任务也算指着它：覆盖不再看持有方做完没有，只看有没有未作废的文档指过来，引擎算好了放在 unreferenced 里。
     const model = buildMatrix(
-      [doc('REQ-0001', 'requirement')],
+      [doc('REQ-0001', 'requirement'), doc('REQ-0003', 'requirement')],
       link,
-      [indexRelation(trace([]))],
-      collections,
-    );
-    expect(model.covered).toBe(true);
-    expect(model.unqualified).toBe(true);
-    expect(model.qualified?.size).toBe(0);
-    expect(model.uncovered).toEqual(['REQ-0001']);
-    expect(model.rows[0]?.uncovered).toBe(true);
-
-    const qualified = buildMatrix(
-      [doc('REQ-0001', 'requirement')],
-      link,
-      [indexRelation(trace(['T-0001']))],
-      collections,
-    );
-    expect(qualified.unqualified).toBe(false);
-    expect(qualified.qualified?.has('T-0001')).toBe(true);
-    const any = buildMatrix(
-      [doc('REQ-0001', 'requirement')],
-      link,
-      [indexRelation(trace(undefined))],
-      collections,
-    );
-    expect(any.qualified).toBeNull();
-    expect(any.unqualified).toBe(false);
-  });
-
-  it('hides the coverage judgment when the evidence declaration is invalid', () => {
-    const model = buildMatrix(
-      [doc('REQ-0001', 'requirement')],
-      link,
-      [indexRelation(trace(undefined, false))],
+      [indexRelation(trace(['REQ-0003']))],
       collections,
     );
     expect(model.derive).toBe(true);
-    expect(model.covered).toBe(false);
+    expect(model.uncovered).toEqual(['REQ-0003']);
+    expect(model.rows.map((row) => row.uncovered)).toEqual([false, true]);
+  });
+
+  it('names nothing uncovered on a relation that is not derive', () => {
+    // 清单引擎对每条关系都给；界面上只在 trace: derive 的关系上把它叫“未覆盖”。
+    const depends = view('task', 'depends', 'task');
+    const depLink = linkOf(depends, task, types) as MatrixLink;
+    const model = buildMatrix([doc('T-0001', 'task')], depLink, [indexRelation(trace(['T-0009'], 'depends'))], collections);
+    expect(model.derive).toBe(false);
     expect(model.uncovered).toEqual([]);
-    expect(model.rows[0]?.uncovered).toBe(false);
   });
 });

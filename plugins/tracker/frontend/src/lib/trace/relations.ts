@@ -57,10 +57,10 @@ export function typeLabelOf(defs: GroupDefs, group: TraceGroup, separator: strin
 function judgedListState(
   relation: { holder: { name: string }; field: { name: string } },
   collection: string,
-  judged: 'uncovered' | 'unreached',
+  judged: 'unreferenced' | 'unreached',
 ): ListState {
   const condition: ConditionState = { field: `${relation.holder.name}.${relation.field.name}`, values: [], unset: false, other: false, from: '', to: '' };
-  if (judged === 'uncovered') condition.uncovered = true;
+  if (judged === 'unreferenced') condition.unreferenced = true;
   else condition.unreached = true;
   return {
     collection,
@@ -73,12 +73,12 @@ function judgedListState(
   };
 }
 
-// “未覆盖”的清单条件：没有任何文档沿这条关系指向它（比如一条已批准任务都没有的需求）。
-export function uncoveredListState(
+// “没被指向”的清单条件：没有任何未作废的文档沿这条关系指向它。界面上在 trace: derive 的关系上叫它“未覆盖”。
+export function unreferencedListState(
   relation: { holder: { name: string }; field: { name: string } },
   collection: string,
 ): ListState {
-  return judgedListState(relation, collection, 'uncovered');
+  return judgedListState(relation, collection, 'unreferenced');
 }
 
 // “没到”的清单条件：指着它的准则没有全部满足，或者一条都没有。

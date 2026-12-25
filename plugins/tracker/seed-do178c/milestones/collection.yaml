@@ -14,9 +14,9 @@ views:
     id: board
     name: { zh-CN: 看板, en: Board }
     groupBy: state
-    order: [planned, reached, cancelled]
+    order: [planned, cancelled]
     # colors 给取值配色，用在列头的计数上。色调只能是 neutral、accent、ok、warn、danger。
-    colors: { planned: accent, reached: ok, cancelled: neutral }
+    colors: { planned: accent, cancelled: neutral }
     show: [due]
     sort: { by: id, dir: asc }
   # 追溯视图：行是里程碑，展开一行是它的准则（组头上写着满足了几条）、任务、检查它的质量保证记录（都是下游），

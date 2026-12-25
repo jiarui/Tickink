@@ -71,12 +71,6 @@
       <span class="badge enum">{entry.label} {formatCount(entry.hits, i18n.lang)}</span>
     {/if}
   {/each}
-  <!-- 结论分布是另一根轴：只数不作废的文档。 -->
-  {#each view.outcomeValues as entry (entry.value)}
-    {#if entry.hits > 0}
-      <span class="badge enum">{entry.label} {formatCount(entry.hits, i18n.lang)}</span>
-    {/if}
-  {/each}
   <!-- 作废的照实列在组里：提醒一声，进展的分母里没有它们。 -->
   {#if view.dropped > 0}
     <span class="badge enum trace-dropped">{messages.doc.trace.dropped(view.dropped)}</span>
@@ -91,10 +85,6 @@
   {#if view.unconcluded}
     <span class="badge trace-unjudged">{messages.doc.trace.noVerdict}</span>
   {/if}
-  <!-- 这一篇的状态和这一组的求值对不上：状态到了还有不满足的，或者都满足了还没标。 -->
-  {#if view.mismatch !== ''}
-    <span class="badge warn trace-mismatch">{view.mismatch}</span>
-  {/if}
   <!-- 列的是指着这一篇的准则时：到了，或者没到和原因。引擎按此刻的库判，不写进文件；没到的徽章旁边给一条到清单的链接。 -->
   {#if view.arrival !== ''}
     <span class="badge {view.arrivalReached ? 'enum ' : 'warn '}trace-arrival">{view.arrival}</span>
@@ -108,11 +98,11 @@
     {#if uncoveredHref !== undefined}
       <a href={uncoveredHref} onclick={(event) => openTable(event, uncoveredHref)}>{messages.doc.trace.showAll}</a>
     {/if}
-  {:else if view.progress !== ''}
-    <span class="badge trace-progress">{view.progress}</span>
-  {/if}
-  {#if view.outcome !== ''}
-    <span class="badge trace-progress">{view.outcome}</span>
+  {:else}
+    <!-- 进展：列的文档的类型里每个写了 done 的枚举字段各一句。 -->
+    {#each view.progress as line (line)}
+      <span class="badge trace-progress">{line}</span>
+    {/each}
   {/if}
   <!-- 无来源的组也是空的：这一篇没有写它的来处，徽章旁边同样给一条到“字段未设置”的清单的链接。 -->
   {#if view.unsourced}

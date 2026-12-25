@@ -13,7 +13,6 @@ fields:
     placeholder: { zh-CN: 无标题, en: Untitled }
     focus: true
   state:
-    role: lifecycle
     type: enum
     values: [todo, doing, done]
     default: todo

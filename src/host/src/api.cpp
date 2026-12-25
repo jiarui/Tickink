@@ -148,8 +148,6 @@ Query parseQuery(const httplib::Request& req) {
             rangeFor(query.conditions, fromField).from = value;
         } else if (auto toField = fieldAfter(key, "to."); !toField.empty()) {
             rangeFor(query.conditions, toField).to = value;
-        } else if (auto relation = fieldAfter(key, "uncovered."); !relation.empty()) {
-            addJudgedCondition(Condition::Op::Uncovered, relation);
         } else if (auto unrefRelation = fieldAfter(key, "unreferenced."); !unrefRelation.empty()) {
             addJudgedCondition(Condition::Op::Unreferenced, unrefRelation);
         } else if (auto unreachRelation = fieldAfter(key, "unreached."); !unreachRelation.empty()) {

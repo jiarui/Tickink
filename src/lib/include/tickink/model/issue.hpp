@@ -56,15 +56,11 @@ inline constexpr std::string_view kTypeFieldOfInvalid = "TYPE_FIELD_OF_INVALID";
 inline constexpr std::string_view kTypeFieldAskInvalid = "TYPE_FIELD_ASK_INVALID";
 inline constexpr std::string_view kTypeFieldPlaceholderInvalid = "TYPE_FIELD_PLACEHOLDER_INVALID";
 inline constexpr std::string_view kTypeFieldFocusInvalid = "TYPE_FIELD_FOCUS_INVALID";
-// 追溯的三个声明写错了：写错的那个当作没写，只是警告。
+// 追溯的声明写错了：写错的那个当作没写，只是警告。
 inline constexpr std::string_view kTypeFieldTraceInvalid = "TYPE_FIELD_TRACE_INVALID";
 inline constexpr std::string_view kTypeEnumDoneInvalid = "TYPE_ENUM_DONE_INVALID";
 inline constexpr std::string_view kTypeEnumDroppedInvalid = "TYPE_ENUM_DROPPED_INVALID";
-inline constexpr std::string_view kTypeFieldRoleInvalid = "TYPE_FIELD_ROLE_INVALID";
-inline constexpr std::string_view kTypeFieldRoleImplicit = "TYPE_FIELD_ROLE_IMPLICIT";
-inline constexpr std::string_view kTypeEnumPassedInvalid = "TYPE_ENUM_PASSED_INVALID";
 inline constexpr std::string_view kTypeFieldIndependentInvalid = "TYPE_FIELD_INDEPENDENT_INVALID";
-inline constexpr std::string_view kTypeFieldEvidenceInvalid = "TYPE_FIELD_EVIDENCE_INVALID";
 // 一个类型声明了多个 judgment 字段时，整类的判断都不出：接口的组头和行只放得下一份结论。
 inline constexpr std::string_view kTypeFieldJudgmentMultiple = "TYPE_FIELD_JUDGMENT_MULTIPLE";
 inline constexpr std::string_view kTypeEnumNoValues = "TYPE_ENUM_NO_VALUES";

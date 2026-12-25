@@ -90,8 +90,7 @@ export const zhCN = {
     rangeFrom: (field: string, from: string) => `${field}：不早于 ${from}`,
     rangeTo: (field: string, to: string) => `${field}：不晚于 ${to}`,
     // 按判断的条件：没有任何文档沿这条关系指向它（需求没有被任务落实）。
-    uncoveredBy: (holder: string, field: string) => `没有被${holder}的“${field}”指向`,
-    unreferencedBy: (holder: string, field: string) => `没有被任何${holder}的“${field}”指向`,
+    unreferencedBy: (holder: string, field: string) => `没有被${holder}的“${field}”指向`,
     unreachedBy: (holder: string, field: string) => `被${holder}的“${field}”指着，但没有全部满足`,
     unmetBy: (type: string) => `${type}的判断不满足`,
   },
@@ -130,8 +129,9 @@ export const zhCN = {
       children: '子项',
       none: (type: string) => `还没有${type}指向这一篇。`,
       noneChildren: '还没有子项。',
-      progress: (done: number, total: number) =>
-        `${formatCount(done, 'zh-CN')}/${formatCount(total, 'zh-CN')} 完成`,
+      // 进展：列的文档的类型里每个写了 done 的枚举字段各一句，前面是字段的名字；分母是不作废的篇数。
+      progress: (field: string, done: number, total: number) =>
+        `${field} ${formatCount(done, 'zh-CN')}/${formatCount(total, 'zh-CN')} 完成`,
       // trace: derive 的下游是空的：没有任务落实的需求。
       uncovered: (type: string) => `未覆盖：还没有${type}落实它`,
       // trace: derive 的上游是空的：这一篇没有写它的来处。
@@ -144,8 +144,6 @@ export const zhCN = {
       pending: (n: number) => `指向它的还有 ${formatCount(n, 'zh-CN')} 篇没做完`,
       // 这一组里有作废的：它们照实列在组里，只是不参与判断。
       dropped: (n: number) => `作废 ${formatCount(n, 'zh-CN')}`,
-      // 结论字段声明了 passed 时组头上的通过率：只数不作废的文档。
-      outcome: (passed: number, total: number) => `通过 ${formatCount(passed, 'zh-CN')}/${formatCount(total, 'zh-CN')}`,
       // 字段声明了 independent：这一组里有 n 篇的 theirs 和这一篇的 mine 有一样的值（评审人也是作者）。
       overlap: (n: number, theirs: string, mine: string) =>
         `重合：${formatCount(n, 'zh-CN')} 篇的${theirs}和${mine}有一样的值`,
@@ -171,9 +169,6 @@ export const zhCN = {
         `${formatCount(total, 'zh-CN')} 篇里有 ${formatCount(n, 'zh-CN')} 篇不满足`,
       noCandidates: '要查的一篇都没有',
       unfit: '判断和类型声明对不上',
-      // 这一篇的状态和它下面那一组的求值对不上：只提醒，不拦。有判不了的不提。
-      stateButUnmet: (state: string, n: number) => `状态已是“${state}”，但还有 ${formatCount(n, 'zh-CN')} 条不满足`,
-      metButState: (doneLabel: string) => `条件都满足了，还没标成“${doneLabel}”`,
       // 到了没到，引擎按此刻的库判、不写进文件：指着这一篇的准则里不作废的全部满足、而且至少一条才是到了。
       // subject 是指着它的那一类文档的名字（组头上是列出来的类型的显示名，行上是 arrivalSubject）。没到时说原因：
       // 一条都没有、几条不满足、几条判不了。
@@ -320,8 +315,6 @@ export const zhCN = {
     legend: '图例',
     noValue: '没有值',
     outOfTable: '取值表之外',
-    // 格子里的边存在，但持有方没达到关系字段声明的 evidence 条件。
-    unqualified: '未达证据条件',
     // 格子和列头悬停时的说明。
     cell: (id: string, title: string, state: string) => (state === '' ? `${id} ${title}` : `${id} ${title} · ${state}`),
   },
@@ -449,20 +442,12 @@ export const zhCN = {
       `字段 ${p.field ?? ''} 的 trace 不可用：它只能写在 ref 和 refs 字段上，取值只能是 derive、depends、related 或 affects。只影响追溯里的判断。`,
     TYPE_FIELD_INDEPENDENT_INVALID: (p) =>
       `字段 ${p.field ?? ''} 的 independent 不可用（${p.independent ?? ''}）：它只能写在 ref 和 refs 字段上，形如 {by: <字段>, from: <字段>}，两个都得是本类型和被指向类型里的字符串或字符串列表字段。只影响追溯里的提醒。`,
-    TYPE_FIELD_EVIDENCE_INVALID: (p) =>
-      `字段 ${p.field ?? ''} 的 evidence 不可用${p.value !== undefined ? `（${p.value}）` : ''}：它只能写在 trace: derive 的 ref 和 refs 字段上，取值是 any、settled，或者列出 lifecycle / verdict 字段的取值（不能列作废取值）。写错的声明不下覆盖判断，不会退成 any。`,
     TYPE_FIELD_JUDGMENT_MULTIPLE: (p) =>
       `类型 ${p.type ?? ''} 声明了多个 judgment 字段：一个类型至多一个，这一类的判断整体不下，不按字段顺序取第一个。`,
     TYPE_ENUM_DONE_INVALID: (p) =>
-      `字段 ${p.field ?? ''} 的 done 不可用${p.value !== undefined ? `（${p.value}）` : ''}：它只能是这个枚举字段的取值组成的列表，并且只写在角色为 lifecycle 的字段上。只影响追溯里的判断。`,
+      `字段 ${p.field ?? ''} 的 done 不可用${p.value !== undefined ? `（${p.value}）` : ''}：它只能是这个枚举字段的取值组成的列表。只影响追溯里的判断。`,
     TYPE_ENUM_DROPPED_INVALID: (p) =>
-      `字段 ${p.field ?? ''} 的 dropped 不可用${p.value !== undefined ? `（${p.value}）` : ''}：它只能是这个枚举字段的取值组成的列表，并且只写在角色为 lifecycle 的字段上；两边都列了同一个取值时整份当作没写。只影响追溯里的判断。`,
-    TYPE_ENUM_PASSED_INVALID: (p) =>
-      `字段 ${p.field ?? ''} 的 passed 不可用${p.value !== undefined ? `（${p.value}）` : ''}：它只能是这个枚举字段的取值组成的列表，并且只写在角色为 verdict 的字段上。只影响追溯里的判断。`,
-    TYPE_FIELD_ROLE_INVALID: (p) =>
-      `字段 ${p.field ?? ''} 的 role 不可用：它只能是 lifecycle 或 verdict，写在枚举字段上，一个类型里每种角色至多一个；重复的角色整份判空，不取第一个。只影响追溯里的判断。`,
-    TYPE_FIELD_ROLE_IMPLICIT: (p) =>
-      `类型没有写 role，按字段 ${p.field ?? ''} 上的 done/dropped 认作了生命周期；请在这个字段上补 role: lifecycle。`,
+      `字段 ${p.field ?? ''} 的 dropped 不可用${p.value !== undefined ? `（${p.value}）` : ''}：它只能是这个枚举字段的取值组成的列表；两边都列了同一个取值、或者一个类型里有两个枚举字段写了它时，整份当作没写。只影响追溯里的判断。`,
     TYPE_ENUM_NO_VALUES: (p) => `枚举字段 ${p.field ?? ''} 没有取值`,
     TYPE_ENUM_VALUE_INVALID: (p) => `枚举取值不合法：${p.value ?? ''}`,
     TYPE_ENUM_VALUE_AMBIGUOUS: (p) => `枚举取值 ${p.value ?? ''} 会和布尔或空值混淆`,

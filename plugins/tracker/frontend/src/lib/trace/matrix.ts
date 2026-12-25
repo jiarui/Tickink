@@ -8,7 +8,7 @@ import type { BoardTone, MatrixView } from '../views/config';
 import { relationNamed, type RelationDef, type RelationIndex } from './graph';
 import { tableViewHref, tableHref } from './head';
 import { judgmentFieldOf, type Verdict } from './judgments';
-import { uncoveredListState, unmetListState, unsetListState, type TraceNode } from './relations';
+import { unmetListState, unreferencedListState, unsetListState, type TraceNode } from './relations';
 
 // 最多画这么多列，多出来的并成一列。
 export const columnLimit = 100;
@@ -117,8 +117,6 @@ export interface MatrixModel {
   merged: number;
   // 只在 trace: derive 的关系上判未覆盖和无来源。
   derive: boolean;
-  // 覆盖判断有效时才给未覆盖清单：evidence 声明写错时不下覆盖判断。
-  covered: boolean;
   uncovered: readonly string[];
   unlinked: readonly string[];
   broken: readonly BrokenLink[];
@@ -128,10 +126,6 @@ export interface MatrixModel {
   judged: boolean;
   // 并成一列的格子上“在表格中查看”用的组：和接口给的组同一个形状，条件带不带得出来由追溯现成的规则定。
   mergedGroup: TraceGroup;
-  // 关系带 evidence 约束时，合格的持有方编号；没有约束或者覆盖判断无效时是 null。
-  qualified: ReadonlySet<string> | null;
-  // 本页有没有不合格的边：格子里画中性样式并在图例里说明。
-  unqualified: boolean;
 }
 
 function push(into: Map<string, string[]>, key: string, value: string): void {
@@ -190,17 +184,15 @@ export function buildMatrix(
 
   const derive = link.field.trace === 'derive';
   const own = indexes[0];
-  // 覆盖判断只在有效的 derive 关系上成立：evidence 写错时清单不再当“已覆盖”。
-  const covered = derive && own.uncoveredValid;
-  const qualified = covered ? own.qualified : null;
   // 顶上的“不满足”读引擎算好的清单。只在关系写在带 condition 字段的类型上、响应里有 unmet 时才下判断；
   // 旧引擎不带 unmet：格子照旧按状态着色，顶上没有这个数。
   const condition = link.condition !== undefined ? own.unmet : undefined;
   // 顶上的三个数是整条关系的。行旗标各看各的那一头，读引擎算好的清单，不按格子重算：
   // 格子只看得见本页的列，作废的文档也不在其中。
-  const uncoveredList = covered ? own.uncovered : [];
+  // 未覆盖读引擎的那一份“没有被指向”的清单，只在 derive 的关系上这么叫它。
+  const uncoveredList = derive ? own.unreferenced : [];
   const unlinkedList = derive ? own.unset : [];
-  const rowUncovered = covered && !link.rowsHold ? own.uncovered : [];
+  const rowUncovered = derive && !link.rowsHold ? own.unreferenced : [];
   const rowUnlinked = derive && link.rowsHold ? own.unset : [];
   const rows: MatrixRow[] = docs.map((doc, at) => {
     const rowCells = cells[at];
@@ -247,7 +239,9 @@ export function buildMatrix(
           nonDropped: 0,
           items: [],
           lifecycleDistribution: null,
-          verdictDistribution: null,
+          progress: [],
+          uncovered: false,
+          unsourced: false,
           missing: [],
         }
       : {
@@ -268,33 +262,23 @@ export function buildMatrix(
           nonDropped: 0,
           items: [],
           lifecycleDistribution: null,
-          verdictDistribution: null,
+          progress: [],
+          uncovered: false,
+          unsourced: false,
           missing: [],
         };
-
-  let unqualified = false;
-  if (qualified !== null) {
-    for (const row of rows) {
-      for (const holders of row.cells.values()) {
-        if (holders.some((holder) => !qualified.has(holder))) unqualified = true;
-      }
-    }
-  }
 
   return {
     rows,
     columns,
     merged: sorted.length - columns.length,
     derive,
-    covered,
     uncovered: uncoveredList,
     unlinked: unlinkedList,
     broken,
     unmet: condition ?? [],
     judged: condition !== undefined,
     mergedGroup,
-    qualified,
-    unqualified,
   };
 }
 
@@ -335,7 +319,7 @@ export function uncoveredHref(
   collections: Pick<Collection, 'name' | 'type' | 'views'>[],
   lang: string,
 ): string | undefined {
-  const state = (collection: string) => uncoveredListState(link, collection);
+  const state = (collection: string) => unreferencedListState(link, collection);
   return tableViewHref(collections, collectionsOfType(collections, rowType.name), rowType, types, lang, state);
 }
 
@@ -351,7 +335,7 @@ export function unmetHref(
 }
 
 // 格子的色调。none 是没有值：空心的小方块，不是一个色调。dropped 是作废的取值：它不参与判断，比中性再淡一层。
-export type CellTone = BoardTone | 'none' | 'dropped' | 'unqualified';
+export type CellTone = BoardTone | 'none' | 'dropped';
 
 // 格子的色调：视图配置的 colors 里写了的用它。没写时 status 里声明成 done 的取值是 ok，声明成 dropped 的取值
 // 是 dropped，其余是 neutral：做完的和没做完的要一眼分得开，强调色和 ok 两个绿太近。取值表之外的是 danger
@@ -365,8 +349,8 @@ export function toneOf(status: FieldDef | undefined, colors: Record<string, Boar
 }
 
 export interface LegendEntry {
-  // 取值表里的一个取值；没有值；取值表之外的取值；条件的三种求值（按求值着色时）；不合格的边。
-  kind: 'value' | 'none' | 'outside' | 'verdict' | 'unqualified';
+  // 取值表里的一个取值；没有值；取值表之外的取值；判断的三种求值（按求值着色时）。
+  kind: 'value' | 'none' | 'outside' | 'verdict';
   value: string;
   tone: CellTone;
 }

@@ -12,7 +12,6 @@ fields:
     placeholder: { zh-CN: 无标题, en: Untitled }
     focus: true
   state:
-    role: lifecycle
     type: enum
     values: [candidate, released, retired]
     default: candidate

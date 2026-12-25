@@ -13,7 +13,6 @@ fields:
     # 不写占位值：表单问了的必填字段空着建不出来，建出来的项目都有自己的名字，不是一篇“无标题”。
     ask: true
   state:
-    role: lifecycle
     type: enum
     values: [planned, active, paused, completed]
     default: planned

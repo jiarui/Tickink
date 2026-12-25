@@ -9,7 +9,7 @@ const relationOf = (key: string): RelationTrace => {
     relation: { type: type ?? '', field: field ?? '', list: true, targetTypes: ['task'] },
     groups: [{ id: 'T-0001', total: 1, holders: ['T-0002'] }],
     unset: [],
-    uncovered: [],
+    unreferenced: [],
     missing: [],
     cycles: [],
   };
@@ -24,7 +24,6 @@ const rowOf = (id: string): TraceRow => ({
   collection: 'tasks',
   folder: '',
   lifecycle: '',
-  verdict: '',
   dropped: false,
   hasErrors: false,
   expandable: true,

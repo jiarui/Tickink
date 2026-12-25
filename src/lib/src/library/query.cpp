@@ -22,11 +22,10 @@ namespace {
 constexpr std::size_t kMaxStringFacetValues = 100;
 constexpr std::size_t kMaxRefFacetValues = 200;
 
-// 按判断的条件写的不是本集合的列：未覆盖、没被指向、没到写的是“类型.字段”的关系，不满足写的是“类型”。
+// 按判断的条件写的不是本集合的列：没被指向、没到写的是“类型.字段”的关系，不满足写的是“类型”。
 // 它们由 judge 按全库的类型算成编号集合，conditionHolds 里到不了。
 bool isJudged(Condition::Op op) {
     switch (op) {
-        case Condition::Op::Uncovered:
         case Condition::Op::Unreferenced:
         case Condition::Op::Unreached:
         case Condition::Op::Unmet: return true;
@@ -80,8 +79,7 @@ void validateQuery(const Query& query, const TypeDef& type) {
         const Column column = columnOf(condition.field, type);
         bool ok = true;
         switch (condition.op) {
-            case Condition::Op::Uncovered:  // 上面已经放过，这里到不了
-            case Condition::Op::Unreferenced:
+            case Condition::Op::Unreferenced:  // 上面已经放过，这里到不了
             case Condition::Op::Unreached:
             case Condition::Op::Unmet: break;
             case Condition::Op::Unset: ok = true; break;
@@ -145,7 +143,6 @@ bool conditionHolds(const DocumentData& doc, const TypeDef& type, const Column& 
                 }
                 return false;
             case Condition::Op::Range: return false;
-            case Condition::Op::Uncovered:
             case Condition::Op::Unreferenced:
             case Condition::Op::Unreached:
             case Condition::Op::Unmet: return false;
@@ -176,7 +173,6 @@ bool conditionHolds(const DocumentData& doc, const TypeDef& type, const Column& 
                 return column.kind == Column::Kind::Folder && text.empty();
             case Condition::Op::Other:
             case Condition::Op::Contains:
-            case Condition::Op::Uncovered:
             case Condition::Op::Unreferenced:
             case Condition::Op::Unreached:
             case Condition::Op::Unmet: return false;
@@ -253,7 +249,6 @@ bool conditionHolds(const DocumentData& doc, const TypeDef& type, const Column& 
         case Condition::Op::Unset:
         case Condition::Op::Other:
         // 按判断的条件不在这里判：matches 把它交给 judge 算好的编号集合，走不到这个函数。
-        case Condition::Op::Uncovered:
         case Condition::Op::Unreferenced:
         case Condition::Op::Unreached:
         case Condition::Op::Unmet: return false;
@@ -274,13 +269,11 @@ std::vector<Judged> judge(std::shared_ptr<const LibraryState> state, const Colle
     std::vector<Judged> out;
     for (const Condition& condition : query.conditions) {
         if (!isJudged(condition.op)) continue;
-        // unmet 判的是这一篇自己的判断，只写类型；其余三种判的是谁沿着一条关系指向它，写“类型.字段”。
+        // unmet 判的是这一篇自己的判断，只写类型；其余两种判的是谁沿着一条关系指向它，写“类型.字段”。
         const bool own = condition.op == Condition::Op::Unmet;
-        const bool covered = condition.op == Condition::Op::Uncovered;
-        const std::string name = own             ? "unmet"
-                                 : covered       ? "uncovered"
+        const std::string name = own         ? "unmet"
                                  : condition.op == Condition::Op::Unreferenced ? "unreferenced"
-                                                                               : "unreached";
+                                                                                 : "unreached";
         const std::size_t dot = condition.field.find('.');
         if (!own && (dot == std::string::npos || dot == 0 || dot + 1 == condition.field.size())) {
             throwError(errors::kBadRequest,
@@ -325,18 +318,6 @@ std::vector<Judged> judge(std::shared_ptr<const LibraryState> state, const Colle
                            name + "." + condition.field + "'",
                        {{"condition", condition.field}, {"type", typeName}, {"field", fieldName}});
         }
-        if (covered) {
-            if (field->trace != Trace::Derive) {
-                throwError(errors::kBadRequest,
-                           "'" + condition.field + "' is not a trace: derive relation; uncovered only judges derive",
-                           {{"condition", condition.field}, {"type", typeName}, {"field", fieldName}});
-            }
-            if (field->evidence && !field->evidence->valid) {
-                throwError(errors::kBadRequest,
-                           "'" + condition.field + "' has an invalid evidence declaration; the coverage is unjudged",
-                           {{"condition", condition.field}, {"type", typeName}, {"field", fieldName}});
-            }
-        }
         // 没到看的是指着它的准则；关系写在别的类型上时，指着它的不是准则，这个条件筛不出东西。
         if (condition.op == Condition::Op::Unreached && judgmentFieldOf(holder) == nullptr) {
             throwError(errors::kBadRequest,
@@ -354,7 +335,6 @@ std::vector<Judged> judge(std::shared_ptr<const LibraryState> state, const Colle
         }
         std::vector<std::string> ids;
         switch (condition.op) {
-            case Condition::Op::Uncovered: ids = TraceService(state).uncovered(typeName, fieldName); break;
             case Condition::Op::Unreferenced: ids = TraceService(state).unreferenced(typeName, fieldName); break;
             case Condition::Op::Unreached: ids = TraceService(state).unreached(typeName, fieldName); break;
             default: break;

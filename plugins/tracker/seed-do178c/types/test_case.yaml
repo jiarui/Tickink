@@ -11,7 +11,6 @@ fields:
     placeholder: { zh-CN: 无标题, en: Untitled }
     focus: true
   state:
-    role: lifecycle
     type: enum
     values: [draft, reviewing, approved, rejected]
     default: draft
@@ -34,21 +33,17 @@ fields:
       robustness: { zh-CN: 鲁棒性, en: Robustness }
     label: { zh-CN: 类别, en: Category }
   # 这个用例覆盖哪些需求。高层和低层需求都可以指向：of 写成类型列表，候选值是两个类型合在一起的。
-  # trace: derive 让需求那一头判断有没有被测试覆盖（没有已批准用例指向它的需求是未覆盖的）。
-  # evidence: settled 让草稿、评审中的用例不算覆盖；已批准（生命周期 done）才充当证据。
+  # trace: derive 让需求那一头判断有没有被测试覆盖（没有有效用例指向它的需求是未覆盖的）。
   covers:
     type: refs
     of: [hlr, llr]
     trace: derive
-    evidence: settled
     label: { zh-CN: 覆盖的需求, en: Covers }
   # 这个用例为哪些目标提供证据。评审记录和测试用例都没指向的目标，在目标集合的矩阵顶上列出来。
-  # evidence: settled 要求用例已批准；它是用例文档作为证据，不代表测试已经执行或通过。
   objectives:
     type: refs
     of: objective
     trace: derive
-    evidence: settled
     label: { zh-CN: 对应目标, en: Objectives }
   # 作者可以有好几位。
   author:

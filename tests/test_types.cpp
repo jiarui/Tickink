@@ -542,7 +542,6 @@ TEST_CASE("'dropped' lists the enum values that are withdrawn, and bad ones only
         "fields:\n"                    // 1
         "  f:\n"                       // 2
         "    type: enum\n"             // 3
-        "    role: lifecycle\n"        // 4
         "    values: [a, b]\n"         // 4
         "    done: [b]\n"              // 5
         "    dropped: [a, b]\n",       // 6
@@ -551,12 +550,35 @@ TEST_CASE("'dropped' lists the enum values that are withdrawn, and bad ones only
     REQUIRE(clash.issues.size() == 1);
     CHECK(clash.issues[0].code == issue_code::kTypeEnumDroppedInvalid);
     CHECK(clash.issues[0].severity == Issue::Severity::Warning);
-    CHECK(clash.issues[0].line == 7);
+    CHECK(clash.issues[0].line == 6);
     REQUIRE(clash.issues[0].params.size() == 2);
     CHECK(clash.issues[0].params[0] == Issue::Param("field", "f"));
     CHECK(clash.issues[0].params[1] == Issue::Param("value", "b"));
     REQUIRE(clash.fields[0].done.has_value());
     CHECK_FALSE(clash.fields[0].dropped.has_value());
+
+    // 两个枚举字段都写了 dropped：一篇算不算作废就说不清了。两份都不算，不保留第一个，各报一条；
+    // 没有生命周期字段，两个 done 各管各的进展。
+    const TypeDef twice = loadType(
+        "x",
+        "fields:\n"                                              // 1
+        "  f: { type: enum, values: [a, b], done: [a], dropped: [b] }\n"   // 2
+        "  g: { type: enum, values: [c, d], dropped: [d] }\n",           // 3
+        "types/x.yaml");
+    CHECK(twice.valid());
+    REQUIRE(twice.issues.size() == 2);
+    CHECK(twice.issues[0].code == issue_code::kTypeEnumDroppedInvalid);
+    CHECK(twice.issues[0].severity == Issue::Severity::Warning);
+    CHECK(twice.issues[0].line == 2);
+    CHECK(twice.issues[0].params.size() == 1);
+    CHECK(twice.issues[0].params[0] == Issue::Param("field", "f"));
+    CHECK(twice.issues[1].code == issue_code::kTypeEnumDroppedInvalid);
+    CHECK(twice.issues[1].line == 3);
+    CHECK_FALSE(twice.fields[0].dropped.has_value());
+    CHECK_FALSE(twice.fields[1].dropped.has_value());
+    REQUIRE(twice.fields[0].done.has_value());
+    CHECK(twice.lifecycleField() == nullptr);
+    CHECK(twice.progressFields().size() == 1);
 
     // 取值表自己有问题、字段的类型没读出来时都不查：那个错误已经报过一遍。
     const TypeDef noValues = field("{ type: enum, dropped: [a] }");
@@ -660,82 +682,25 @@ TEST_CASE("'independent' names the two fields whose values should not overlap, a
     CHECK(reported == 3);
 }
 
-TEST_CASE("'evidence' declares which holders count as support, and a bad declaration only warns and suppresses") {
-    const auto load = [](const std::string& fields) {
-        return loadType("x", "fields:\n" + fields, "types/x.yaml");
-    };
-    // 形状对、写在 derive 引用字段上的三种写法。
-    const TypeDef settled = load(
-        "  t: { type: string }\n"
-        "  f: { type: refs, trace: derive, evidence: settled }\n");
-    REQUIRE(settled.valid());
-    REQUIRE(settled.fields[1].evidence.has_value());
-    CHECK(settled.fields[1].evidence->valid);
-    CHECK(settled.fields[1].evidence->mode == EvidenceMode::Settled);
-    const TypeDef any = load("  f: { type: ref, trace: derive, evidence: any }\n");
-    REQUIRE(any.valid());
-    CHECK(any.fields[0].evidence->mode == EvidenceMode::Any);
-    const TypeDef explicitRule = load(
-        "  f: { type: refs, trace: derive, evidence: { lifecycle: [approved], verdict: [pass] } }\n");
-    REQUIRE(explicitRule.valid());
-    REQUIRE(explicitRule.fields[0].evidence->lifecycle.has_value());
-    CHECK(*explicitRule.fields[0].evidence->lifecycle == std::vector<std::string>{"approved"});
-    CHECK(*explicitRule.fields[0].evidence->verdict == std::vector<std::string>{"pass"});
-
-    // 写错位置的、取值不认识的、形状不对的：只是警告，类型照常可用，但声明标成无效（绝不退回 any）。
-    for (const char* definition :
-         {"  f: { type: ref, evidence: settled }\n",
-          "  f: { type: ref, trace: depends, evidence: settled }\n",
-          "  f: { type: string, trace: derive, evidence: settled }\n",
-          "  f: { type: ref, trace: derive, evidence: sometimes }\n",
-          "  f: { type: ref, trace: derive, evidence: { other: [a] } }\n",
-          "  f: { type: ref, trace: derive, evidence: { lifecycle: [] } }\n",
-          "  f: { type: ref, trace: derive, evidence: [settled] }\n"}) {
-        INFO(definition);
-        const TypeDef bad = load(definition);
-        REQUIRE(bad.valid());
-        REQUIRE(find(bad.issues, issue_code::kTypeFieldEvidenceInvalid) != nullptr);
-        REQUIRE(bad.fields[0].evidence.has_value());
-        CHECK_FALSE(bad.fields[0].evidence->valid);
-    }
-
-    // 显式列出的取值要等角色定下来才核对：不存在、写在不对的角色上、列了作废取值，整份声明无效。
-    test::TempDir dir;
-    dir.write("types/rec.yaml",
-              "fields:\n"                                                                          // 1
-              "  title: { type: string, required: true }\n"                                        // 2
-              "  state: { type: enum, role: lifecycle, values: [active, retired], dropped: [retired] }\n"  // 3
-              "  result: { type: enum, role: verdict, values: [pass, fail], passed: [pass] }\n"     // 4
-              "  ok: { type: ref, of: rec, trace: derive, evidence: { lifecycle: [active], verdict: [pass] } }\n"  // 5
-              "  bad_life: { type: ref, of: rec, trace: derive, evidence: { lifecycle: [draft] } }\n"  // 6
-              "  dropped: { type: ref, of: rec, trace: derive, evidence: { lifecycle: [retired] } }\n"  // 7
-              "  bad_verdict: { type: ref, of: rec, trace: derive, evidence: { verdict: [maybe] } }\n"  // 8
-              "  no_verdict: { type: ref, of: rec, trace: derive, evidence: { verdict: [nope] } }\n");   // 9
-    dir.write("types/plain.yaml",
-              "fields:\n"
-              "  title: { type: string, required: true }\n"
-              "  items: { type: refs, of: plain, trace: derive, evidence: { lifecycle: [active] } }\n");
-    Library library(dir.path);
-    const std::optional<TypeDef> rec = library.type("rec", true);
-    REQUIRE(rec.has_value());
-    REQUIRE(rec->valid());
-    CHECK(rec->field("ok")->evidence.has_value());
-    CHECK(rec->field("ok")->evidence->valid);
-    for (const char* name : {"bad_life", "dropped", "bad_verdict", "no_verdict"}) {
-        INFO(name);
-        REQUIRE(rec->field(name)->evidence.has_value());
-        CHECK_FALSE(rec->field(name)->evidence->valid);
-        bool found = false;
-        for (const Issue& issue : rec->issues) {
-            if (issue.code == issue_code::kTypeFieldEvidenceInvalid) found = true;
-        }
-        CHECK(found);
-    }
-    const std::optional<TypeDef> plain = library.type("plain", true);
-    REQUIRE(plain.has_value());
-    REQUIRE(plain->valid());
-    CHECK_FALSE(plain->field("items")->evidence->valid);
-    CHECK(find(plain->issues, issue_code::kTypeFieldEvidenceInvalid) != nullptr);
+TEST_CASE("'role', 'passed' and 'evidence' are no longer read: left in an old type file they do nothing and say nothing") {
+    // 声明只剩 done、dropped 和 trace。旧库里还留着这几行时照常加载：不报，也不再起作用。
+    // passed 要改成 done 才还有进展；怎么跟上见 tracker README 的迁移一节。
+    const TypeDef legacy = loadType(
+        "x",
+        "fields:\n"
+        "  state: { type: enum, role: lifecycle, values: [open, closed, voided], done: [closed], dropped: [voided] }\n"
+        "  result: { type: enum, role: verdict, values: [pass, fail], passed: [pass] }\n"
+        "  items: { type: refs, of: x, trace: derive, evidence: settled }\n",
+        "types/x.yaml");
+    REQUIRE(legacy.valid());
+    CHECK(legacy.issues.empty());
+    // 生命周期字段是推出来的，那一行 role 没有参与。
+    REQUIRE(legacy.lifecycleField() != nullptr);
+    CHECK(legacy.lifecycleField()->name == "state");
+    // 结论字段写的是 passed：没有 done，就没有它的进展。
+    REQUIRE(legacy.progressFields().size() == 1);
+    CHECK(legacy.progressFields()[0]->name == "state");
+    CHECK(legacy.field("items")->trace == Trace::Derive);
 }
 
 TEST_CASE("attachment directories are validated") {
@@ -1179,122 +1144,70 @@ TEST_CASE("the revision hash is stable and prints as sixteen hex digits") {
     CHECK(revToString(a).size() == 16);
 }
 
-TEST_CASE("roles are declared explicitly, never by field order, and bad roles fail closed") {
-    const TypeDef ordered = loadType(
-        "x",
-        "fields:\n"
-        "  priority: { type: enum, values: [low, high] }\n"
-        "  state: { type: enum, role: lifecycle, values: [open, closed, voided], done: [closed], dropped: [voided] }\n"
-        "  result: { type: enum, role: verdict, values: [pass, fail], passed: [pass] }\n",
-        "types/x.yaml");
-    REQUIRE(ordered.valid());
-    CHECK(ordered.issues.empty());
-    REQUIRE(ordered.lifecycleField() != nullptr);
-    CHECK(ordered.lifecycleField()->name == "state");
-    CHECK(ordered.lifecycleField()->done == std::vector<std::string>{"closed"});
-    CHECK(ordered.lifecycleField()->dropped == std::vector<std::string>{"voided"});
-    REQUIRE(ordered.verdictField() != nullptr);
-    CHECK(ordered.verdictField()->name == "result");
-    CHECK(ordered.verdictField()->passed == std::vector<std::string>{"pass"});
+TEST_CASE("the lifecycle field is derived from done and dropped, never declared and never taken by field order") {
+    const auto load = [](const std::string& fields) { return loadType("x", "fields:\n" + fields, "types/x.yaml"); };
 
-    // 重复角色整份判空，不取第一个；类型仍然有效，集合不因此只读。
-    const TypeDef duplicate = loadType(
-        "x",
-        "fields:\n"
-        "  a: { type: enum, role: lifecycle, values: [one], done: [one] }\n"
-        "  b: { type: enum, role: lifecycle, values: [two], done: [two] }\n",
-        "types/x.yaml");
-    CHECK(duplicate.valid());
-    CHECK(duplicate.lifecycleField() == nullptr);
-    CHECK_FALSE(duplicate.fields[0].role == Role::Lifecycle);
-    CHECK_FALSE(duplicate.fields[1].role == Role::Lifecycle);
-    CHECK_FALSE(duplicate.fields[0].done.has_value());
-    CHECK_FALSE(duplicate.fields[1].done.has_value());
-    std::size_t roleWarnings = 0;
-    for (const Issue& issue : duplicate.issues) {
-        if (issue.code == issue_code::kTypeFieldRoleInvalid) ++roleWarnings;
-    }
-    CHECK(roleWarnings == 2);
+    // 写了 dropped 的那个就是，和声明的顺序无关：结论字段写在前面试试。
+    const TypeDef withdrawn = load(
+        "  result: { type: enum, values: [pass, fail], done: [pass] }\n"
+        "  state: { type: enum, values: [open, closed, voided], done: [closed], dropped: [voided] }\n");
+    REQUIRE(withdrawn.valid());
+    CHECK(withdrawn.issues.empty());
+    REQUIRE(withdrawn.lifecycleField() != nullptr);
+    CHECK(withdrawn.lifecycleField()->name == "state");
+    CHECK(withdrawn.lifecycleField()->role == Role::Lifecycle);
+    CHECK(withdrawn.lifecycleField()->done == std::vector<std::string>{"closed"});
+    CHECK(withdrawn.lifecycleField()->dropped == std::vector<std::string>{"voided"});
+    CHECK(withdrawn.fields[0].role == Role::None);
+    // 进展按写了 done 的枚举字段各一份，按声明的顺序：结论也是一份。
+    const std::vector<const FieldDef*> progress = withdrawn.progressFields();
+    REQUIRE(progress.size() == 2);
+    CHECK(progress[0]->name == "result");
+    CHECK(progress[1]->name == "state");
 
-    // role 不认识，或者写在非枚举字段上：警告并当作没写。
-    const TypeDef unknown = field("{ type: enum, role: kind, values: [a] }");
-    CHECK(unknown.valid());
-    REQUIRE(unknown.issues.size() == 1);
-    CHECK(unknown.issues[0].code == issue_code::kTypeFieldRoleInvalid);
-    CHECK(unknown.fields[0].role == Role::None);
-    const TypeDef notEnum = field("{ type: string, role: lifecycle }");
-    CHECK(notEnum.valid());
-    REQUIRE(notEnum.issues.size() == 1);
-    CHECK(notEnum.issues[0].code == issue_code::kTypeFieldRoleInvalid);
+    // 没人写 dropped 时，唯一写了 done 的那个是：只有状态字段的任务就是这样。
+    const TypeDef onlyDone = load(
+        "  title: { type: string }\n"
+        "  state: { type: enum, values: [todo, done], done: [done] }\n");
+    REQUIRE(onlyDone.lifecycleField() != nullptr);
+    CHECK(onlyDone.lifecycleField()->name == "state");
+    CHECK_FALSE(onlyDone.lifecycleField()->dropped.has_value());
 
-    // done/dropped 只属于 lifecycle，passed 只属于 verdict；写错的位置警告并清掉。
-    const TypeDef misplaced = loadType(
-        "x",
-        "fields:\n"
-        "  state: { type: enum, role: lifecycle, values: [open, closed], done: [closed], passed: [closed] }\n"
-        "  result: { type: enum, role: verdict, values: [pass, fail], passed: [pass], done: [pass] }\n",
-        "types/x.yaml");
-    CHECK(misplaced.valid());
-    CHECK(misplaced.lifecycleField()->done == std::vector<std::string>{"closed"});
-    CHECK_FALSE(misplaced.lifecycleField()->passed.has_value());
-    CHECK(misplaced.verdictField()->passed == std::vector<std::string>{"pass"});
-    CHECK_FALSE(misplaced.verdictField()->done.has_value());
-    std::size_t passedWarnings = 0;
-    std::size_t doneWarnings = 0;
-    for (const Issue& issue : misplaced.issues) {
-        if (issue.code == issue_code::kTypeEnumPassedInvalid) ++passedWarnings;
-        if (issue.code == issue_code::kTypeEnumDoneInvalid) ++doneWarnings;
-    }
-    CHECK(passedWarnings == 1);
-    CHECK(doneWarnings == 1);
+    // 带空列表的 done 也算写了；别的类型的字段不算。
+    const TypeDef emptyDone = field("{ type: enum, values: [a, b], done: [] }");
+    REQUIRE(emptyDone.lifecycleField() != nullptr);
+    REQUIRE(emptyDone.progressFields().size() == 1);
+    CHECK(field("{ type: string, done: [a] }").lifecycleField() == nullptr);
+    CHECK(field("{ type: string }").lifecycleField() == nullptr);
 
-    // passed 的取值必须在取值表里；空列表是声明。
-    const TypeDef badPassed = field("{ type: enum, role: verdict, values: [pass, fail], passed: [nope] }");
-    REQUIRE(badPassed.issues.size() == 1);
-    CHECK(badPassed.issues[0].code == issue_code::kTypeEnumPassedInvalid);
-    CHECK_FALSE(badPassed.fields[0].passed.has_value());
-    const TypeDef emptyPassed = field("{ type: enum, role: verdict, values: [pass, fail], passed: [] }");
-    CHECK(emptyPassed.issues.empty());
-    CHECK(emptyPassed.fields[0].passed == std::vector<std::string>{});
-}
+    // done 也没人写时，仅有的那个枚举字段就是状态：状态不一定有“做完”的取值，比如加载件的候选、已发布、已退役。
+    const TypeDef bare = field("{ type: enum, values: [a, b] }");
+    REQUIRE(bare.lifecycleField() != nullptr);
+    CHECK(bare.lifecycleField()->name == "f");
+    CHECK(bare.lifecycleField()->role == Role::Lifecycle);
+    CHECK(bare.progressFields().empty());
+    const TypeDef titled = load(
+        "  title: { type: string }\n"
+        "  state: { type: enum, values: [a, b] }\n");
+    REQUIRE(titled.lifecycleField() != nullptr);
+    CHECK(titled.lifecycleField()->name == "state");
 
-TEST_CASE("a type without a role falls back to the unique enum declaring done or dropped") {
-    const TypeDef legacy = field("{ type: enum, values: [a, b], done: [b], dropped: [] }");
-    CHECK(legacy.valid());
-    REQUIRE(legacy.lifecycleField() != nullptr);
-    CHECK(legacy.lifecycleField()->name == "f");
-    CHECK(legacy.lifecycleField()->done == std::vector<std::string>{"b"});
-    bool implicit = false;
-    for (const Issue& issue : legacy.issues) {
-        if (issue.code == issue_code::kTypeFieldRoleImplicit) implicit = true;
-    }
-    CHECK(implicit);
+    // 好几个枚举字段都没写：推不出来，没有生命周期字段，也不报——位置不说明任何事。
+    const TypeDef twoBare = load(
+        "  one: { type: enum, values: [a] }\n"
+        "  two: { type: enum, values: [b] }\n");
+    CHECK(twoBare.valid());
+    CHECK(twoBare.issues.empty());
+    CHECK(twoBare.lifecycleField() == nullptr);
 
-    // 两个字段分别带 done/dropped：判歧义，不给角色，也不留半份声明。
-    const TypeDef ambiguous = loadType(
-        "x",
-        "fields:\n"
-        "  one: { type: enum, values: [a, b], done: [a] }\n"
-        "  two: { type: enum, values: [c, d], dropped: [c] }\n",
-        "types/x.yaml");
-    CHECK(ambiguous.valid());
-    CHECK(ambiguous.lifecycleField() == nullptr);
-    CHECK_FALSE(ambiguous.fields[0].done.has_value());
-    CHECK_FALSE(ambiguous.fields[1].dropped.has_value());
-    std::size_t ambiguousWarnings = 0;
-    for (const Issue& issue : ambiguous.issues) {
-        if (issue.code == issue_code::kTypeFieldRoleInvalid) ++ambiguousWarnings;
-    }
-    CHECK(ambiguousWarnings == 2);
-
-    // 有显式角色时，旧位置上的 done/dropped 一律不生效。
-    const TypeDef explicitOnly = loadType(
-        "x",
-        "fields:\n"
-        "  state: { type: enum, role: lifecycle, values: [open, closed], done: [closed] }\n"
-        "  legacy: { type: enum, values: [a, b], done: [b] }\n",
-        "types/x.yaml");
-    CHECK(explicitOnly.lifecycleField()->name == "state");
-    CHECK_FALSE(explicitOnly.fields[1].done.has_value());
-    CHECK(explicitOnly.fields[1].role == Role::None);
+    // 几个枚举字段都只写了 done、没人写 dropped：同样推不出来，也不报——进展照每个字段各算各的。
+    const TypeDef several = load(
+        "  state: { type: enum, values: [open, closed], done: [closed] }\n"
+        "  result: { type: enum, values: [pass, fail], done: [pass] }\n");
+    CHECK(several.valid());
+    CHECK(several.issues.empty());
+    CHECK(several.lifecycleField() == nullptr);
+    CHECK(several.fields[0].role == Role::None);
+    CHECK(several.fields[1].role == Role::None);
+    CHECK(several.progressFields().size() == 2);
 }

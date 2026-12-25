@@ -55,13 +55,9 @@ export interface RelationIndex {
   distributions: ReadonlyMap<string, FieldFacet>;
   // 只在 depends 的关系、带了 cycles 时有。
   cycles: readonly TraceCycle[];
-  // 字段没设置的持有方，和被指向的类型里没有任何文档指向的。文件夹里的层级两样都是空的。
+  // 字段没设置的持有方，和被指向的类型里没有任何未作废文档指向的。文件夹里的层级两样都是空的。
   unset: readonly string[];
-  uncovered: readonly string[];
-  // 覆盖判断是否有效（有效 derive 且 evidence 声明没写错）；旧引擎不带当作有效。
-  uncoveredValid: boolean;
-  // 关系带 evidence 约束时，合格的持有方编号；没有约束或者判断无效时是 null。
-  qualified: ReadonlySet<string> | null;
+  unreferenced: readonly string[];
   // 关系写在带 condition 字段的类型上时才有：持有方里条件不满足的编号，按编号排。响应里没有就没有（旧引擎）。
   unmet?: readonly string[];
 }
@@ -77,19 +73,12 @@ export function indexRelation(relation: RelationTrace): RelationIndex {
   const byHolder = new Map<string, string[]>();
   const missing = new Map<string, string[]>();
   const distributions = new Map<string, FieldFacet>();
-  const qualified = new Set<string>();
-  let hasQualified = false;
   for (const group of relation.groups) {
     byTarget.set(group.id, group.holders);
     if (group.distribution !== undefined) distributions.set(group.id, group.distribution);
     for (const holder of group.holders) push(byHolder, holder, group.id);
-    if (group.qualified !== undefined) {
-      hasQualified = true;
-      for (const holder of group.qualified) qualified.add(holder);
-    }
   }
   for (const entry of relation.missing) push(missing, entry.id, entry.ref);
-  const uncoveredValid = relation.uncoveredValid !== false;
   const index: RelationIndex = {
     byTarget,
     byHolder,
@@ -97,9 +86,7 @@ export function indexRelation(relation: RelationTrace): RelationIndex {
     distributions,
     cycles: relation.cycles,
     unset: relation.unset,
-    uncovered: relation.uncovered,
-    uncoveredValid,
-    qualified: uncoveredValid && hasQualified ? qualified : null,
+    unreferenced: relation.unreferenced,
   };
   if (relation.unmet !== undefined) index.unmet = relation.unmet;
   return index;

@@ -146,7 +146,7 @@
   });
 
   // 按判断的几条在筛选条上的文字。关系里的类型和字段换成显示名；unmet 只写类型。
-  function judgedNaming(): Pick<FilterNaming, 'uncovered' | 'unreferenced' | 'unreached' | 'unmet'> {
+  function judgedNaming(): Pick<FilterNaming, 'unreferenced' | 'unreached' | 'unmet'> {
     const labels = (relation: string) => {
       const parts = relationParts(relation);
       const holderName = parts?.holder ?? relation;
@@ -156,10 +156,6 @@
       return { holder: holder?.label ?? holderName, field: field?.label ?? fieldName };
     };
     return {
-      uncovered: (relation) => {
-        const { holder, field } = labels(relation);
-        return messages.list.uncoveredBy(holder, field);
-      },
       unreferenced: (relation) => {
         const { holder, field } = labels(relation);
         return messages.list.unreferencedBy(holder, field);

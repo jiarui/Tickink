@@ -95,47 +95,11 @@ std::vector<std::string> collectionsOfType(const LibrarySkeleton& skeleton, cons
 
 namespace {
 
-// 一个字段在文档里的标量值；缺失、不是标量（列表、映射、空值）都不算有一个值。
-std::optional<std::string> scalarFieldOf(const DocumentData& doc, std::string_view name) {
-    const frontmatter::KeyBlock* block = doc.find(name);
-    if (block == nullptr || !block->value.isScalar()) return std::nullopt;
-    return block->value.text;
-}
-
-bool listedValue(const DocumentData& doc, const FieldDef& field, const std::vector<std::string>& allowed) {
-    const std::optional<std::string> value = scalarFieldOf(doc, field.name);
-    return value && std::find(allowed.begin(), allowed.end(), *value) != allowed.end();
-}
-
-// 一条入边能不能充当支撑：先看关系字段上的 evidence 声明。调用处已经确认 evidence 声明有效。
-bool holderQualifies(const TypeDef& holderType, const FieldDef& field, const DocumentData& holder) {
-    if (isDropped(&holderType, holder)) return false;
-    if (!field.evidence || field.evidence->mode == EvidenceMode::Any) return true;
-    const Evidence& rule = *field.evidence;
-    if (!rule.valid) return false;
-    if (rule.mode == EvidenceMode::Settled) {
-        if (const FieldDef* lifecycle = holderType.lifecycleField(); lifecycle != nullptr && lifecycle->done) {
-            if (!listedValue(holder, *lifecycle, *lifecycle->done)) return false;
-        }
-        if (const FieldDef* verdict = holderType.verdictField(); verdict != nullptr && verdict->passed) {
-            if (!listedValue(holder, *verdict, *verdict->passed)) return false;
-        }
-        return true;
-    }
-    if (rule.lifecycle) {
-        const FieldDef* lifecycle = holderType.lifecycleField();
-        if (lifecycle == nullptr || !listedValue(holder, *lifecycle, *rule.lifecycle)) return false;
-    }
-    if (rule.verdict) {
-        const FieldDef* verdict = holderType.verdictField();
-        if (verdict == nullptr || !listedValue(holder, *verdict, *rule.verdict)) return false;
-    }
-    return true;
-}
-
-// 关系字段上写了不合法的 evidence 声明时，覆盖判断整体无效，不退回 any。
-bool evidenceBroken(const FieldDef* field) {
-    return field != nullptr && field->evidence && !field->evidence->valid;
+// 这一篇的这个枚举字段的取值在不在这串取值里。没值、不是标量（列表、映射、空值）都不算有。
+bool takesValue(const DocumentData& doc, const FieldDef& field, const std::vector<std::string>& allowed) {
+    const frontmatter::KeyBlock* block = doc.find(field.name);
+    if (block == nullptr || !block->value.isScalar()) return false;
+    return std::find(allowed.begin(), allowed.end(), block->value.text) != allowed.end();
 }
 
 }  // namespace
@@ -259,8 +223,8 @@ RelationScan allPointings(const LibraryState& state, const TypeDef& type, const 
 
 namespace {
 
-// 被这条关系指向的各个类型的集合里，不作废的每一篇，按集合、编号各交给 on 一次：它不需要被谁落实、也不替谁
-// 补上覆盖。覆盖和到了没到都在这上面数。文件夹里的层级不下判断，一篇都不给。
+// 被这条关系指向的各个类型的集合里，不作废的每一篇，按集合、编号各交给 on 一次：它不需要被谁落实。
+// 没被指向的清单和到了没到都在这上面数。文件夹里的层级不下判断，一篇都不给。
 template <typename On>
 void eachTarget(const LibraryState& state, const TypeDef& type, const FieldDef& field, On&& on) {
     for (const std::string& target : targetsOf(field, type)) {
@@ -283,20 +247,19 @@ std::vector<DocId> idsSorted(const LibraryState& state, std::vector<std::size_t>
     return out;
 }
 
-// 这条关系里没有任何文档指向的：不在 holders 的键上的那些。文件夹里的层级不下判断，不给。
-std::vector<DocId> uncoveredIn(const LibraryState& state, const TypeDef& type, const FieldDef* field,
-                               const RelationScan& all, bool qualified) {
+// 这条关系里没有被指向的：不在 holders 的键上的，或者指着它的全都作废了（作废的不替谁补上覆盖）。
+// 文件夹里的层级不下判断，不给。
+std::vector<DocId> unreferencedIn(const LibraryState& state, const TypeDef& type, const FieldDef* field,
+                                  const RelationScan& all) {
     std::vector<std::size_t> found;
     if (field == nullptr) return {};
     eachTarget(state, type, *field, [&](std::size_t i) {
         const auto holders = all.holders.find(i);
-        const bool covered = holders != all.holders.end() &&
-                             std::any_of(holders->second.begin(), holders->second.end(), [&](std::size_t h) {
-                                 const DocumentData& doc = *state.docs[h];
-                                 if (qualified) return holderQualifies(type, *field, doc);
-                                 return !isDropped(&type, doc);
-                             });
-        if (!covered) found.push_back(i);
+        const bool referenced = holders != all.holders.end() &&
+                                std::any_of(holders->second.begin(), holders->second.end(), [&](std::size_t h) {
+                                    return !isDropped(&type, *state.docs[h]);
+                                });
+        if (!referenced) found.push_back(i);
     });
     return idsSorted(state, found);
 }
@@ -712,7 +675,6 @@ TraceRow rowOf(const LibrarySkeleton& skeleton, const DocumentData& doc, const F
     row.hasErrors = doc.hasErrors();
     const TypeDef* type = skeleton.type(doc.typeName);
     row.lifecycle = scalarValueOf(doc, type != nullptr ? type->lifecycleField() : nullptr);
-    row.verdict = scalarValueOf(doc, type != nullptr ? type->verdictField() : nullptr);
     row.dropped = isDropped(type, doc);
     if (byField != nullptr) row.value = scalarValueOf(doc, byField);
     row.expandable =
@@ -836,22 +798,14 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
                 }
                 found[k] = std::move(unique);
             }
-            // 分布、进展看列的文档的类型显式声明的生命周期和结论字段。指向好几个类型的组里类型混杂，不判。
+            // 分布、进展看列的文档的类型的生命周期字段和写了 done 的枚举字段。指向好几个类型的组里类型混杂，不判。
             const TypeDef* targetType =
                 group.targetTypes.size() == 1 ? skeleton.type(group.targetTypes.front()) : nullptr;
             const FieldDef* lifecycleField = targetType != nullptr ? targetType->lifecycleField() : nullptr;
-            const FieldDef* verdictField = targetType != nullptr ? targetType->verdictField() : nullptr;
             if (lifecycleField != nullptr) {
                 EnumCount counter(*lifecycleField);
                 for (const DocumentData* doc : found[k]) counter.add(*doc);
                 group.lifecycleDistribution = counter.finish();
-            }
-            if (verdictField != nullptr) {
-                EnumCount counter(*verdictField);
-                for (const DocumentData* doc : found[k]) {
-                    if (!isDropped(targetType, *doc)) counter.add(*doc);
-                }
-                group.verdictDistribution = counter.finish();
             }
             group.total = found[k].size();
             // 作废的文档照实列在组里，但不参与任何判断：进展这些的分母是没作废的那些。
@@ -860,18 +814,6 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
                                                                      [&](const DocumentData* doc) {
                                                                          return !isDropped(skeleton.type(doc->typeName), *doc);
                                                                      }));
-            // 覆盖判断按关系字段上的 evidence 数合格的持有方；声明写错时不给这一项，界面就不下判断。
-            if (group.kind == TraceGroup::Kind::Field && group.side == TraceGroup::Side::Downstream) {
-                const TypeDef* holderType = skeleton.type(group.holderType);
-                const FieldDef* relation = holderType != nullptr ? holderType->field(group.field) : nullptr;
-                if (holderType != nullptr && relation != nullptr && relation->trace == Trace::Derive &&
-                    !evidenceBroken(relation)) {
-                    group.qualified = static_cast<std::size_t>(std::count_if(
-                        found[k].begin(), found[k].end(), [&](const DocumentData* doc) {
-                            return holderQualifies(*holderType, *relation, *doc);
-                        }));
-                }
-            }
             // 判断的求值：只有列的是带 judgment 字段的类型的文档、按条件取的入向组才有。作废的照实列着，不数。
             if (group.kind == TraceGroup::Kind::Field && !group.ids && judgmentFieldOf(targetType) != nullptr) {
                 TraceGroup::Judged judged;
@@ -888,6 +830,45 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
                 if (!nodeDropped) {
                     const std::size_t total = judged.met + judged.unmet + judged.unjudged;
                     group.reached = ReachedResult{judged.met > 0 && judged.met == total, total, judged.met, judged.unjudged};
+                }
+            }
+            // 下面几样判断都算好了挂在组上，界面只读。这一篇自己作废时都不给：作废的文档不参与任何判断。
+            const TypeDef* holderType = skeleton.type(group.holderType);
+            const FieldDef* relation =
+                holderType != nullptr && group.kind == TraceGroup::Kind::Field ? holderType->field(group.field) : nullptr;
+            if (!nodeDropped && group.total > 0 && targetType != nullptr) {
+                // 进展：每个写了 done 的枚举字段各一份，分母是不作废的篇数。空的组没有进展可说，0/0 只是噪音。
+                for (const FieldDef* field : targetType->progressFields()) {
+                    TraceGroup::Progress progress;
+                    progress.field = field->name;
+                    progress.total = group.nonDropped;
+                    for (const DocumentData* doc : found[k]) {
+                        if (!isDropped(targetType, *doc) && takesValue(*doc, *field, *field->done)) ++progress.done;
+                    }
+                    group.progress.push_back(std::move(progress));
+                }
+            }
+            if (!nodeDropped && relation != nullptr) {
+                // 未覆盖：derive 的下游一个不作废的持有方都没有，没有任务落实的需求。
+                // 无来源：derive 的上游是空的；写了编号但都找不到的是断链，那一篇自己另有警告，不算这里。
+                if (relation->trace == Trace::Derive) {
+                    if (group.side == TraceGroup::Side::Downstream && group.nonDropped == 0) group.uncovered = true;
+                    if (group.side == TraceGroup::Side::Upstream && group.ids && group.ids->empty() && group.missing.empty()) {
+                        group.unsourced = true;
+                    }
+                }
+                // 阻塞和还没做完：数上游的依赖、下游所影响的里面没到 done 的。列的类型的生命周期字段写了 done 才判。
+                const bool blocks = relation->trace == Trace::Depends && group.side == TraceGroup::Side::Upstream;
+                const bool affects = relation->trace == Trace::Affects && group.side == TraceGroup::Side::Downstream;
+                if ((blocks || affects) && targetType != nullptr && lifecycleField != nullptr && lifecycleField->done) {
+                    std::size_t done = 0;
+                    for (const DocumentData* doc : found[k]) {
+                        if (!isDropped(targetType, *doc) && takesValue(*doc, *lifecycleField, *lifecycleField->done)) ++done;
+                    }
+                    // 作废的不在分母里，所以不会减出负数。
+                    const std::size_t left = group.nonDropped - done;
+                    if (blocks) group.blocked = left;
+                    else group.pending = left;
                 }
             }
             // 只要组头的不带行。
@@ -994,26 +975,14 @@ RelationTrace TraceService::relation(const std::string& typeName, const std::str
     const RelationScan all = allPointings(state, *type, field);
     for (const std::size_t i : all.unset) out.unset.push_back(state.docs[i]->id);
     out.missing = all.missing;
-    const bool coverageBroken = evidenceBroken(field);
-    const bool qualifiedCoverage = field != nullptr && field->trace == Trace::Derive && !coverageBroken;
-    out.uncoveredValid = !coverageBroken;
-    // 有效的 derive 关系数合格持有方；别的字段照旧给原始关联（调用方只沿 derive 下覆盖判断）。
-    out.uncovered = uncoveredIn(state, *type, field, all, qualifiedCoverage);
-    const bool restrictedEvidence =
-        qualifiedCoverage && field->evidence && field->evidence->mode != EvidenceMode::Any;
+    // 没被指向的只有这一个意思：没有任何未作废的文档指着它，不看 trace。界面只在 derive 关系上把它叫“未覆盖”。
+    out.unreferenced = unreferencedIn(state, *type, field, all);
     for (const auto& [target, list] : all.holders) {
         RelationTrace::Group group;
         group.id = state.docs[target]->id;
         group.total = list.size();
         group.holders.reserve(list.size());
         for (const std::size_t i : list) group.holders.push_back(state.docs[i]->id);
-        if (restrictedEvidence) {
-            std::vector<DocId> qualified;
-            for (const std::size_t i : list) {
-                if (holderQualifies(*type, *field, *state.docs[i])) qualified.push_back(state.docs[i]->id);
-            }
-            group.qualified = std::move(qualified);
-        }
         if (byField != nullptr) {
             EnumCount counter(*byField);
             for (const std::size_t i : list) counter.add(*state.docs[i]);
@@ -1034,31 +1003,6 @@ RelationTrace TraceService::relation(const std::string& typeName, const std::str
     return out;
 }
 
-std::vector<DocId> TraceService::uncovered(const std::string& typeName, const std::string& fieldName) const {
-    const LibraryState& state = *state_;
-    const LibrarySkeleton& skeleton = *state.skeleton;
-    const TypeDef* type = skeleton.type(typeName);
-    if (type == nullptr) {
-        throwError(errors::kTypeNotFound, "type does not exist: " + typeName, {{"type", typeName}});
-    }
-    const FieldDef* field = type->field(fieldName);
-    if (field == nullptr || !isRef(*field)) {
-        throwError(errors::kBadRequest, "'" + fieldName + "' is not a reference field of type '" + typeName + "'",
-                   {{"type", typeName}, {"field", fieldName}});
-    }
-    if (field->trace != Trace::Derive) {
-        throwError(errors::kBadRequest,
-                   "'" + fieldName + "' is not a trace: derive relation of type '" + typeName + "'",
-                   {{"type", typeName}, {"field", fieldName}});
-    }
-    if (evidenceBroken(field)) {
-        throwError(errors::kBadRequest,
-                   "'" + fieldName + "' has an invalid evidence declaration of type '" + typeName + "'",
-                   {{"type", typeName}, {"field", fieldName}});
-    }
-    return uncoveredIn(state, *type, field, allPointings(state, *type, field), true);
-}
-
 std::vector<DocId> TraceService::unreferenced(const std::string& typeName, const std::string& fieldName) const {
     const LibraryState& state = *state_;
     const LibrarySkeleton& skeleton = *state.skeleton;
@@ -1071,7 +1015,7 @@ std::vector<DocId> TraceService::unreferenced(const std::string& typeName, const
         throwError(errors::kBadRequest, "'" + fieldName + "' is not a reference field of type '" + typeName + "'",
                    {{"type", typeName}, {"field", fieldName}});
     }
-    return uncoveredIn(state, *type, field, allPointings(state, *type, field), false);
+    return unreferencedIn(state, *type, field, allPointings(state, *type, field));
 }
 
 std::vector<DocId> TraceService::unreached(const std::string& typeName, const std::string& fieldName) const {

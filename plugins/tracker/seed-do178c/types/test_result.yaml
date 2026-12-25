@@ -13,7 +13,6 @@ fields:
   # 这条记录还有没有效：被重测取代或撤回的结果留档，但不再参与任何判断。
   state:
     type: enum
-    role: lifecycle
     values: [active, superseded, withdrawn]
     default: active
     dropped: [superseded, withdrawn]
@@ -26,22 +25,19 @@ fields:
   # 必填、没有默认值：通过还是不通过只能由执行的人写，不替他选一个。
   verdict:
     type: enum
-    role: verdict
     values: [pass, fail]
     required: true
-    passed: [pass]
+    done: [pass]
     labels:
       pass: { zh-CN: 通过, en: Pass }
       fail: { zh-CN: 不通过, en: Fail }
     label: { zh-CN: 判定, en: Verdict }
   # 这一份结果是哪条规程的一次执行。
   # trace: derive 让规程那一头判断有没有被执行过（没有有效结果记录指向它的规程是未覆盖的），并算结果的通过比例。
-  # evidence: any 表示执行过就算，不通过（fail）也是一次执行；已取代或撤回的结果由生命周期退出，不算数。
   procedure:
     type: ref
     of: test_procedure
     trace: derive
-    evidence: any
     label: { zh-CN: 测试规程, en: Procedure }
   # 测的是哪个加载件：验证结果要写明被测的配置项或软件版本。只是归属，不下判断。
   load:

@@ -82,7 +82,9 @@ const group = (partial: Partial<TraceGroup> = {}): TraceGroup => ({
   nonDropped: 0,
   items: [],
   lifecycleDistribution: null,
-  verdictDistribution: null,
+  progress: [],
+  uncovered: false,
+  unsourced: false,
   missing: [],
   ...partial,
 });
@@ -322,9 +324,9 @@ describe('where "show in table" leads', () => {
     ).toBeUndefined();
     expect(unreachedHrefOf(listed({}), open, defs, all, tables, 'en')).toBeUndefined();
     // 未覆盖的那条链接是同一个道理。
-    const uncovered = listed({ qualified: 0 });
+    const uncovered = listed({ uncovered: true });
     expect(uncoveredHrefOf(uncovered, open, definitionsOf(uncovered, all), all, tables, 'en')).toContain(
-      'col=requirements&view=list&uncovered.criterion.milestone=1',
+      'col=requirements&view=list&unreferenced.criterion.milestone=1',
     );
   });
 

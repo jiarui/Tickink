@@ -217,11 +217,6 @@
     return holder !== row.doc.id && graph.row(holder) === undefined;
   }
 
-  // 这条边存在，但持有方没达到字段声明的 evidence 条件：换中性样式，不当作有效覆盖。
-  function isUnqualified(holder: string): boolean {
-    return model?.qualified != null && !model.qualified.has(holder);
-  }
-
   function stateLabel(value: string): string {
     return value === '' ? '' : (link?.status?.labels?.[value] ?? value);
   }
@@ -231,7 +226,6 @@
     const found = graph.row(holder);
     const title = holder === row.doc.id ? row.doc.title : (found?.title ?? '');
     let note = verdictMode ? verdictText(cellVerdict(holder, row), messages.doc.trace) : stateLabel(stateOf(holder, row));
-    if (isUnqualified(holder)) note = note === '' ? messages.matrix.unqualified : `${note} · ${messages.matrix.unqualified}`;
     return messages.matrix.cell(holder, title || messages.doc.noTitle, note);
   }
 
@@ -249,7 +243,6 @@
       }
     }
     const entries = legendOf(link?.status, view.colors, used);
-    if (model?.unqualified === true) entries.push({ kind: 'unqualified', value: '', tone: 'unqualified' });
     return entries;
   });
 
@@ -258,7 +251,6 @@
     if (entry.kind === 'verdict') return verdictText(entry.value as Verdict, messages.doc.trace);
     if (entry.kind === 'none') return matrix.noValue;
     if (entry.kind === 'outside') return matrix.outOfTable;
-    if (entry.kind === 'unqualified') return matrix.unqualified;
     return link?.status?.labels?.[entry.value] ?? entry.value;
   }
 
@@ -299,17 +291,15 @@
   <PopupMenu label={messages.matrix.actions} title={messages.board.sort} items={sortItems()} onPick={pickSort} />
   {#if model !== null}
     {#if model.derive}
-      {#if model.covered}
-        <button
-          type="button"
-          class="matrix-count"
-          class:open={opened === 'uncovered'}
-          aria-expanded={opened === 'uncovered'}
-          onclick={() => toggle('uncovered')}
-        >
-          {messages.matrix.uncovered(model.uncovered.length)}
-        </button>
-      {/if}
+      <button
+        type="button"
+        class="matrix-count"
+        class:open={opened === 'uncovered'}
+        aria-expanded={opened === 'uncovered'}
+        onclick={() => toggle('uncovered')}
+      >
+        {messages.matrix.uncovered(model.uncovered.length)}
+      </button>
       <button
         type="button"
         class="matrix-count"
@@ -472,11 +462,9 @@
               <td class="matrix-cell" class:filled={holder !== undefined}>
                 {#if holder !== undefined}
                   {@const value = stateOf(holder, row)}
-                  {@const baseTone = model.judged
+                  {@const tone = model.judged
                     ? verdictTone(cellVerdict(holder, row))
                     : toneOf(link?.status, view.colors, value)}
-                  {@const unqualified = isUnqualified(holder) && baseTone !== 'dropped'}
-                  {@const tone = unqualified ? 'unqualified' : baseTone}
                   <!-- 格子的文档从行头、列头都能打开，这里不进 Tab 的顺序：一格一个的话有上万个落脚点。 -->
                   <a
                     class="matrix-dot"
@@ -487,7 +475,6 @@
                     class:tone-danger={tone === 'danger'}
                     class:tone-neutral={tone === 'neutral'}
                     class:tone-dropped={tone === 'dropped'}
-                    class:tone-unqualified={tone === 'unqualified'}
                     tabindex="-1"
                     href={docHref(holder)}
                     title={cellText(holder, row)}

@@ -59,7 +59,6 @@ const row = (id: string, type = 'task', expandable = true): TraceRow => ({
   collection: 'tasks',
   folder: '',
   lifecycle: '',
-  verdict: '',
   dropped: false,
   hasErrors: false,
   expandable,
@@ -82,18 +81,20 @@ const group = (key: string, side: TraceGroup['side'], ids: string[], extra: Part
     items: [],
     nonDropped: 0,
     lifecycleDistribution: null,
-    verdictDistribution: null,
+    progress: [],
+    uncovered: false,
+    unsourced: false,
     missing: [],
     ...extra,
   };
   return { ...whole, items: ids.map((id) => row(id, downstream ? 'task' : 'project')) };
 };
-// 落实这一篇的任务：空的下游是未覆盖。
+// 落实这一篇的任务：引擎判了它是未覆盖（一个不作废的持有方都没有），空组也要画出来。
 const uncovered = (): TraceGroup =>
   group('down:task:requirement', 'downstream', [], {
     field: 'requirement',
     inbound: [{ collection: 'tasks', type: 'task', field: 'requirement' }],
-    qualified: 0,
+    uncovered: true,
   });
 
 // 引擎给的组的两种样子：全的（带第一页的行）和组头（没有行）。
@@ -189,10 +190,11 @@ describe('the rows of the trace view', () => {
       holderType: 'task',
       field: 'requirement',
       targetTypes: ['requirement'],
+      unsourced: true,
     });
     const plain = group('down:task:depends', 'downstream', []);
     const { rows } = viewRows(modelOf({ 'P-0001': full([unsourced, plain]) }, undefined, ['P-0001']));
-    // 没写来处的组带着“无来源”这个判断，要画出来；旁边的空组照旧不画。
+    // 引擎说没写来处的组带着“无来源”这个判断，要画出来；旁边的空组照旧不画。
     expect(rows.filter((row) => row.kind === 'group').map((row) => row.group.key)).toEqual(['up:requirement']);
   });
 

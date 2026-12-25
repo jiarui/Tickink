@@ -115,8 +115,7 @@ describe('active filters', () => {
     other: '其他',
     pair: (label, value) => `${label}：${value}`,
     range: (field, from, to) => `${field}：${from || '…'} 至 ${to || '…'}`,
-    uncovered: (relation) => `没有被${relation}指向`,
-    unreferenced: (relation) => `没有被任何${relation}指向`,
+    unreferenced: (relation) => `没有被${relation}指向`,
     unreached: (relation) => `没到：${relation}`,
     unmet: (type) => `不满足：${type}`,
   };
@@ -145,24 +144,26 @@ describe('active filters', () => {
     expect(removeFilter(state, filter.key).tags).toEqual([]);
   });
 
-  it('round-trips an uncovered relation: the field is the relation, the value is not looked at', () => {
-    const search = '?col=requirements&uncovered.task.requirement=1&in.state=draft';
+  it('round-trips an unreferenced relation: the field is the relation, the value is not looked at', () => {
+    const search = '?col=requirements&unreferenced.task.requirement=1&in.state=draft';
     const state = parseListState(search);
     expect(state.conditions).toEqual([
-      { field: 'task.requirement', values: [], unset: false, other: false, from: '', to: '', uncovered: true },
+      { field: 'task.requirement', values: [], unset: false, other: false, from: '', to: '', unreferenced: true },
       { field: 'state', values: ['draft'], unset: false, other: false, from: '', to: '' },
     ]);
     expect(buildSearch(state)).toBe(search);
     // 写两次只算一个；值不是 1 也算。
-    expect(parseListState('?col=x&uncovered.task.requirement=1&uncovered.task.requirement=0').conditions).toHaveLength(1);
+    expect(parseListState('?col=x&unreferenced.task.requirement=1&unreferenced.task.requirement=0').conditions).toHaveLength(1);
     // 没有这种条件的字段上不写这一项，地址栏和接口查询里也就没有这个参数。
-    expect(buildQuery(parseListState('?col=x&in.state=draft')).has('uncovered.state')).toBe(false);
+    expect(buildQuery(parseListState('?col=x&in.state=draft')).has('unreferenced.state')).toBe(false);
+    // 旧的 uncovered 条件没有了：地址栏里留着它也不再筛掉任何文档，和引擎认不认这个参数一样。
+    expect(parseListState('?col=x&uncovered.task.requirement=1').conditions).toEqual([]);
   });
 
-  it('lists an uncovered condition as one chip and removes it alone', () => {
-    const state = parseListState('?col=requirements&uncovered.task.requirement=1&in.state=draft&page=2');
+  it('lists an unreferenced condition as one chip and removes it alone', () => {
+    const state = parseListState('?col=requirements&unreferenced.task.requirement=1&in.state=draft&page=2');
     const [chip, other] = activeFilters(state, naming);
-    expect(chip).toEqual({ key: 'uncovered:task.requirement', text: '没有被task.requirement指向' });
+    expect(chip).toEqual({ key: 'unreferenced:task.requirement', text: '没有被task.requirement指向' });
     expect(other.key).toBe('in:state=draft');
     const removed = removeFilter(state, chip.key);
     expect(removed.conditions.map((item) => item.field)).toEqual(['state']);
@@ -189,16 +190,16 @@ describe('active filters', () => {
   });
 
   it('lists each of them as one chip and removes it alone', () => {
-    // 同一条关系上既看未覆盖又看没到：落在同一条上，各是一枚标签。
-    const both = parseListState('?col=milestones&uncovered.criterion.milestone=1&unreached.criterion.milestone=1');
+    // 同一条关系上既看没被指向又看没到：落在同一条上，各是一枚标签。
+    const both = parseListState('?col=milestones&unreferenced.criterion.milestone=1&unreached.criterion.milestone=1');
     expect(both.conditions).toHaveLength(1);
     expect(activeFilters(both, naming).map((item) => item.key)).toEqual([
-      'uncovered:criterion.milestone',
+      'unreferenced:criterion.milestone',
       'unreached:criterion.milestone',
     ]);
     const kept = removeFilter(both, 'unreached:criterion.milestone');
-    expect(kept.conditions[0]).toMatchObject({ field: 'criterion.milestone', uncovered: true, unreached: false });
-    expect(buildSearch(kept)).toBe('?col=milestones&uncovered.criterion.milestone=1');
+    expect(kept.conditions[0]).toMatchObject({ field: 'criterion.milestone', unreferenced: true, unreached: false });
+    expect(buildSearch(kept)).toBe('?col=milestones&unreferenced.criterion.milestone=1');
 
     const unmet = parseListState('?col=criteria&unmet.criterion=1&page=2');
     expect(activeFilters(unmet, naming)).toEqual([{ key: 'unmet:criterion', text: '不满足：criterion' }]);

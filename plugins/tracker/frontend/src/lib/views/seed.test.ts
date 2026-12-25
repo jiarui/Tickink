@@ -22,9 +22,9 @@ const typeFiles = import.meta.glob<string>('../../../../seed*/types/*.yaml', {
 
 interface SeedField {
   type: string;
-  role?: 'lifecycle' | 'verdict';
   values?: string[];
-  passed?: string[];
+  done?: string[];
+  dropped?: string[];
   // 文件里写一个类型名也行，引擎读成一项；这里照引擎的做法包成列表。
   of?: string | string[];
 }
@@ -44,19 +44,31 @@ function typeNamed(seed: string, name: string): TypeDef {
   const raw = typeFiles[`${seed}types/${name}.yaml`];
   if (raw === undefined) throw new Error(`the seed ${seed} has no type '${name}'`);
   const parsed = YAML.parse(raw) as SeedType;
+  const definitions = Object.entries(parsed.fields ?? {});
+  // 生命周期字段照引擎的规矩推：写了 dropped 的那个枚举字段，没人写 dropped 时唯一写了 done 的那个，
+  // 都没写时仅有的那个枚举字段。
+  const enums = definitions.filter(([, definition]) => definition.type === 'enum');
+  const lifecycle =
+    enums.find(([, definition]) => definition.dropped !== undefined) ??
+    (enums.filter(([, definition]) => definition.done !== undefined).length === 1
+      ? enums.find(([, definition]) => definition.done !== undefined)
+      : enums.length === 1
+        ? enums[0]
+        : undefined);
   return {
     name,
     label: name,
     valid: true,
     issues: [],
-    fields: Object.entries(parsed.fields ?? {}).map(([field, definition]) => ({
+    fields: definitions.map(([field, definition]) => ({
       name: field,
       type: definition.type as FieldType,
       required: false,
       label: field,
-      role: definition.role,
+      role: lifecycle !== undefined && lifecycle[0] === field ? ('lifecycle' as const) : undefined,
       values: definition.values ?? [],
-      passed: definition.passed,
+      done: definition.done,
+      dropped: definition.dropped,
       of: definition.of === undefined ? undefined : typeof definition.of === 'string' ? [definition.of] : definition.of,
     })),
   };
