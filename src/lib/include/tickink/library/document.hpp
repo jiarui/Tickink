@@ -40,7 +40,7 @@ struct DocumentData {
 };
 
 // 把索引条目转成库边界上的摘要：字段按类型转成 FieldValue，解析结果不出这一层。
-// type 为空表示类型加载不出来，字段只能按通用规则给。
-std::shared_ptr<const DocSummary> summarizeDocument(const DocumentData& doc, const TypeDef* type);
+// type 为空表示类型加载不出来，字段只能按通用规则给。返回可写的：列表的每一行在它上面再补两样现算的求值。
+std::shared_ptr<DocSummary> summarizeDocument(const DocumentData& doc, const TypeDef* type);
 
 }  // namespace tickink

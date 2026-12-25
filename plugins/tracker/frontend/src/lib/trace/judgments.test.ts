@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FieldDef, FieldFacet, TraceGroup, TraceRow, TypeDef } from '../api/types';
 import {
+  arrivalOf,
   blockedOf,
   judgmentFieldOf,
   countOf,
@@ -372,5 +373,23 @@ describe('the verdict of a condition', () => {
     expect(judgmentFieldOf(task)).toBeUndefined();
     expect(judgmentFieldOf(null)).toBeUndefined();
     expect(judgmentFieldOf(undefined)).toBeUndefined();
+  });
+});
+
+describe('the arrival of a document', () => {
+  it('reads the reason out of the three counts, and keeps what cannot be judged apart from what is unmet', () => {
+    // 没有这一项：这一篇不是准则指着的目标，或者它作废了。
+    expect(arrivalOf(undefined)).toBeUndefined();
+    expect(arrivalOf({ reached: true, total: 3, met: 3, unjudged: 0 })).toEqual({ reached: true, none: false, unmet: 0, unjudged: 0 });
+    // 一条准则都没有。
+    expect(arrivalOf({ reached: false, total: 0, met: 0, unjudged: 0 })).toEqual({ reached: false, none: true, unmet: 0, unjudged: 0 });
+    // 四条里满足一条、判不了一篇，其余两条不满足：判不了的不算进不满足里。
+    expect(arrivalOf({ reached: false, total: 4, met: 1, unjudged: 1 })).toEqual({ reached: false, none: false, unmet: 2, unjudged: 1 });
+  });
+
+  it('reads the verdict off anything that carries a judgment, a trace row or a summary alike', () => {
+    expect(verdictOf({ judgment: { met: true, total: 1, hit: 1 } })).toBe('met');
+    expect(verdictOf({ judgment: { met: null, total: 0, hit: 0 } })).toBe('unjudged');
+    expect(verdictOf({})).toBeUndefined();
   });
 });

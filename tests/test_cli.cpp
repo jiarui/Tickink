@@ -302,14 +302,16 @@ TEST_CASE("export writes the verdict of a judgment in the sixth column") {
     makeExportLibraryWithConditions(dir);
     const std::string path = platform::pathToUtf8(dir.path);
 
-    // link、unset、missing 行写的是持有方的求值；uncovered 行的主角是里程碑，它的类型里没有 judgment 字段，是空的。
-    // 导出时 uncovered 行本来就不写状态（和这次改动之前一样）。
+    // link、unset、missing 行写的是持有方的求值；uncovered、unreached 行的主角是里程碑，它的类型里没有 judgment 字段，是空的。
+    // 导出时这两种行本来就不写状态（和这次改动之前一样）。
+    // MS-0001 被一条满足的准则指着：到了，不在 unreached 里。MS-0002 一条准则都没有：没到。
     const Run markdown = run({"export", path, "--relation", "criterion.milestone"});
     CHECK(markdown.code == 0);
     CHECK(has(markdown.out,
               "| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n"
               "| link | MS-0001 | MS-0001 | CRT-0001 |  | true |\n"
               "| uncovered | MS-0002 | MS-0002 |  |  |  |\n"
+              "| unreached | MS-0002 | MS-0002 |  |  |  |\n"
               "| unset | CRT-0002 | CRT-0002 |  |  | false |\n"
               "| missing | CRT-0003 | CRT-0003 | MS-0009 |  | unjudged |\n"));
     const Run csv = run({"export", path, "--relation", "criterion.milestone", "--format", "csv"});
@@ -317,6 +319,7 @@ TEST_CASE("export writes the verdict of a judgment in the sixth column") {
     CHECK(has(csv.out, "\xEF\xBB\xBFkind,id,title,other,state,met\r\n"));
     CHECK(has(csv.out, "link,MS-0001,MS-0001,CRT-0001,,true\r\n"));
     CHECK(has(csv.out, "uncovered,MS-0002,MS-0002,,,\r\n"));
+    CHECK(has(csv.out, "unreached,MS-0002,MS-0002,,,\r\n"));
     CHECK(has(csv.out, "unset,CRT-0002,CRT-0002,,,false\r\n"));
     CHECK(has(csv.out, "missing,CRT-0003,CRT-0003,MS-0009,,unjudged\r\n"));
 }

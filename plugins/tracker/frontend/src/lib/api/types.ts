@@ -137,6 +137,10 @@ export interface DocSummary {
   editability: DocEditability;
   hasErrors: boolean;
   issues: Issue[];
+  // 两样现算的求值，只有列表的每一行上有（单篇、新建这些入口不带）：这一篇自己那句判断的求值，类型里有且只有一个
+  // judgment 字段时才有；和它的到了没到，有带 judgment 字段的类型指着它的类型、而且这一篇不作废时才有。
+  judgment?: JudgmentResult;
+  reached?: ReachedResult;
 }
 
 export interface Doc extends DocSummary {
@@ -192,6 +196,8 @@ export interface TraceRow {
   expandable: boolean;
   // 这一篇的判断求值，类型里有且只有一个 judgment 字段时才有。类型里没有（或有多个）judgment 字段时没有这个键。
   judgment?: JudgmentResult;
+  // 这一篇是准则指着的目标、而且它不作废时才有（见 ReachedResult）。
+  reached?: ReachedResult;
 }
 
 // 一篇的判断求值：met 是 true 满足、false 不满足、null 判不了（没写、切不出一句话、锚点解析不出来、
@@ -201,6 +207,16 @@ export interface JudgmentResult {
   total: number;
   hit: number;
   problem?: JudgmentProblem;
+}
+
+// 一篇的到了没到：指着它的准则——带 judgment 字段的类型的文档——里不作废的全部满足、而且至少一条，才是到了。
+// total 是那些准则的篇数，met 是其中满足的，unjudged 是其中判不了的；其余是不满足的。没到的原因从这三个数里读：
+// 一条都没有、几条判不了、几条不满足。作废的目标、没有哪种准则指着它的类型，没有这个键。引擎读的时候现算，不写进文件。
+export interface ReachedResult {
+  reached: boolean;
+  total: number;
+  met: number;
+  unjudged: number;
 }
 
 // /api/judgments 的候选：value 是写进句子里的那段文字，label 是按界面语言排好的显示名。
@@ -283,9 +299,11 @@ export interface TraceGroup {
   cycle?: TraceCycle;
   // 字段声明了 independent 时才有：这一组里两头的字段有一样值的篇数。没有这一项就是不判。
   overlap?: number;
-  // 按条件取的组、列的是带 condition 字段的类型的文档时才有：满足、不满足、判不了的篇数，只数不作废的，
-  // 三者之和等于 nonDropped；空的组是三个 0。上游的组、子项、持有方的类型里没有 condition 字段时没有这一项。
+  // 按条件取的组、列的是带 judgment 字段的类型的文档时才有：满足、不满足、判不了的篇数，只数不作废的，
+  // 三者之和等于 nonDropped；空的组是三个 0。上游的组、子项、持有方的类型里没有 judgment 字段时没有这一项。
   judged?: { met: number; unmet: number; unjudged: number };
+  // 和 judged 同时给、这一篇不作废时才有：列的就是指着这一篇的准则，它们都满足了这一篇才算到了。
+  reached?: ReachedResult;
 }
 
 export interface DocumentTrace {
@@ -337,9 +355,11 @@ export interface RelationTrace {
   missing: { id: string; ref: string; reason?: string; target?: string }[];
   // 只在 depends 关系、带了 cycles=1 时有。
   cycles: TraceCycle[];
-  // 关系写在带 condition 字段的类型上时才有：持有方类型的全部文档里条件不满足的编号，不作废的才算，按编号排。
+  // 关系写在带 judgment 字段的类型上时才有：持有方类型的全部文档里判断不满足的编号，不作废的才算，按编号排。
   // 文件夹里的层级没有这一项，旧引擎也不带。
   unmet?: string[];
+  // 同样只在这种关系上才有：被指向的文档里没到的（准则没有全部满足，或者一条都没有），不作废的，按编号排。
+  unreached?: string[];
 }
 
 export interface Rendered {

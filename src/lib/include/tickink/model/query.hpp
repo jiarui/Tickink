@@ -17,6 +17,8 @@ struct Condition {
         Contains,   // 列表字段里含有 values 里的每一个
         Uncovered,    // 沿这条 trace: derive 关系没有任何合格持有方指向它。field 写“<类型>.<字段>”
         Unreferenced, // 没有任何未作废的文档沿这条关系指向它，不看 trace 和 evidence。field 同上
+        Unreached,    // 没到：沿这条关系指着它的准则（带 judgment 字段的类型的文档）没有全部满足，或者一条都没有。field 同上
+        Unmet,        // 这一篇自己的判断不满足。field 只写“<类型>”，集合也得是这个类型的
     };
     Op op = Op::In;
     std::string field;

@@ -142,23 +142,38 @@
           ? messages.list.rangeFrom(field, from)
           : messages.list.rangeTo(field, to),
     // “<类型>.<字段>”：说清是被哪个类型的哪个字段指向的。类型或字段读不到时退回名字。
-    uncovered: (relation) => {
-      const parts = relationParts(relation);
-      const holderName = parts?.holder ?? relation;
-      const fieldName = parts?.field ?? '';
-      const holder = types.find((item) => item.name === holderName);
-      const field = holder?.fields.find((item) => item.name === fieldName);
-      return messages.list.uncoveredBy(holder?.label ?? holderName, field?.label ?? fieldName);
-    },
-    unreferenced: (relation) => {
-      const parts = relationParts(relation);
-      const holderName = parts?.holder ?? relation;
-      const fieldName = parts?.field ?? '';
-      const holder = types.find((item) => item.name === holderName);
-      const field = holder?.fields.find((item) => item.name === fieldName);
-      return messages.list.unreferencedBy(holder?.label ?? holderName, field?.label ?? fieldName);
-    },
+    ...judgedNaming(),
   });
+
+  // 按判断的几条在筛选条上的文字。关系里的类型和字段换成显示名；unmet 只写类型。
+  function judgedNaming(): Pick<FilterNaming, 'uncovered' | 'unreferenced' | 'unreached' | 'unmet'> {
+    const labels = (relation: string) => {
+      const parts = relationParts(relation);
+      const holderName = parts?.holder ?? relation;
+      const fieldName = parts?.field ?? '';
+      const holder = types.find((item) => item.name === holderName);
+      const field = holder?.fields.find((item) => item.name === fieldName);
+      return { holder: holder?.label ?? holderName, field: field?.label ?? fieldName };
+    };
+    return {
+      uncovered: (relation) => {
+        const { holder, field } = labels(relation);
+        return messages.list.uncoveredBy(holder, field);
+      },
+      unreferenced: (relation) => {
+        const { holder, field } = labels(relation);
+        return messages.list.unreferencedBy(holder, field);
+      },
+      unreached: (relation) => {
+        const { holder, field } = labels(relation);
+        return messages.list.unreachedBy(holder, field);
+      },
+      unmet: (type) => {
+        const holder = types.find((item) => item.name === type);
+        return messages.list.unmetBy(holder?.label ?? type);
+      },
+    };
+  }
   const active = $derived(activeFilters(list, naming));
   // 面板里有没有东西可筛：标签、取值片、日期或先搜再选的入口，一样都没有就不画筛选片。
   const showTags = $derived(

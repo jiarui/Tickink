@@ -259,36 +259,60 @@ RelationScan allPointings(const LibraryState& state, const TypeDef& type, const 
 
 namespace {
 
-// 这条关系里没有任何文档指向的：被指向的各个类型的集合里，不在 holders 的键上的那些，按集合、编号排。
-// 文件夹里的层级不下判断，不给。
-std::vector<DocId> uncoveredIn(const LibraryState& state, const TypeDef& type, const FieldDef* field,
-                               const RelationScan& all, bool qualified) {
-    std::vector<DocId> out;
-    if (field == nullptr) return out;
-    std::vector<std::size_t> found;
-    for (const std::string& target : targetsOf(*field, type)) {
+// 被这条关系指向的各个类型的集合里，不作废的每一篇，按集合、编号各交给 on 一次：它不需要被谁落实、也不替谁
+// 补上覆盖。覆盖和到了没到都在这上面数。文件夹里的层级不下判断，一篇都不给。
+template <typename On>
+void eachTarget(const LibraryState& state, const TypeDef& type, const FieldDef& field, On&& on) {
+    for (const std::string& target : targetsOf(field, type)) {
         for (const std::string& name : collectionsOfType(*state.skeleton, target)) {
             const CollectionDef* def = state.collection(name);
             const TypeDef* targetType = def != nullptr ? state.skeleton->type(def->typeName) : nullptr;
             const auto [begin, end] = state.collectionRange(name);
             for (std::size_t i = begin; i < end; ++i) {
-                // 作废的文档不参与判断：它不需要被谁落实，也不替别人补上覆盖。
-                if (isDropped(targetType, *state.docs[i])) continue;
-                const auto holders = all.holders.find(i);
-                const bool covered = holders != all.holders.end() &&
-                                     std::any_of(holders->second.begin(), holders->second.end(), [&](std::size_t h) {
-                                         const DocumentData& doc = *state.docs[h];
-                                         if (qualified) return holderQualifies(type, *field, doc);
-                                         return !isDropped(&type, doc);
-                                     });
-                if (!covered) found.push_back(i);
+                if (!isDropped(targetType, *state.docs[i])) on(i);
             }
         }
     }
-    // 快照里的下标就是“集合、编号”的顺序；指向好几个类型时各类型的集合不是连着的，排一次。
+}
+
+// 快照里的下标就是“集合、编号”的顺序；指向好几个类型时各类型的集合不是连着的，排一次再换成编号。
+std::vector<DocId> idsSorted(const LibraryState& state, std::vector<std::size_t>& found) {
     std::sort(found.begin(), found.end());
+    std::vector<DocId> out;
     for (const std::size_t i : found) out.push_back(state.docs[i]->id);
     return out;
+}
+
+// 这条关系里没有任何文档指向的：不在 holders 的键上的那些。文件夹里的层级不下判断，不给。
+std::vector<DocId> uncoveredIn(const LibraryState& state, const TypeDef& type, const FieldDef* field,
+                               const RelationScan& all, bool qualified) {
+    std::vector<std::size_t> found;
+    if (field == nullptr) return {};
+    eachTarget(state, type, *field, [&](std::size_t i) {
+        const auto holders = all.holders.find(i);
+        const bool covered = holders != all.holders.end() &&
+                             std::any_of(holders->second.begin(), holders->second.end(), [&](std::size_t h) {
+                                 const DocumentData& doc = *state.docs[h];
+                                 if (qualified) return holderQualifies(type, *field, doc);
+                                 return !isDropped(&type, doc);
+                             });
+        if (!covered) found.push_back(i);
+    });
+    return idsSorted(state, found);
+}
+
+// 这条关系里没到的被指向文档：指着它的准则没有全部满足，或者一条都没有。准则是不作废的持有方，各按自己的判断算；
+// 判不了的也算没到，不说成到了。调用处已经确认持有方的类型带 judgment 字段。
+std::vector<DocId> unreachedIn(const LibraryState& state, const TypeDef& type, const FieldDef& field,
+                               const RelationScan& all) {
+    std::vector<std::size_t> found;
+    JudgmentEvaluator verdicts(state);
+    eachTarget(state, type, field, [&](std::size_t i) {
+        const auto holders = all.holders.find(i);
+        if (holders != all.holders.end() && reachedOf(state, verdicts, type, holders->second).reached) return;
+        found.push_back(i);
+    });
+    return idsSorted(state, found);
 }
 
 // 一个节点的各组组头：键、方向、关系写在谁身上、到哪里找。还没有文档。
@@ -675,7 +699,7 @@ std::string scalarValueOf(const DocumentData& doc, const FieldDef* field) {
 }
 
 TraceRow rowOf(const LibrarySkeleton& skeleton, const DocumentData& doc, const FieldDef* byField, const Reach& reach,
-               JudgmentEvaluator& verdicts) {
+               JudgmentEvaluator& verdicts, ReachedEvaluator& reached) {
     TraceRow row;
     row.id = doc.id;
     row.number = doc.number;
@@ -695,6 +719,8 @@ TraceRow rowOf(const LibrarySkeleton& skeleton, const DocumentData& doc, const F
         !doc.number.empty() || reach.withRefs.count(doc.typeName) != 0 || reach.pointed.count(doc.typeName) != 0;
     // 求值跟着这一篇自己的类型走，和它出现在哪种组里无关。没有（或有多个）judgment 字段时不带：没有这一项就是不下判断。
     if (judgmentFieldOf(skeleton.type(doc.typeName)) != nullptr) row.judgment = verdicts.evaluate(doc);
+    // 到了没到也一样跟着这一篇走：它是准则指着的目标时才有，作废的、没人拿准则指着的不带。
+    row.reached = reached.evaluate(doc);
     return row;
 }
 
@@ -739,8 +765,9 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
     // 依赖成环：同一条关系只算一遍。
     std::map<std::pair<std::string, std::string>, Dependency> dependencies;
     const Reach reach = reachOf(skeleton);
-    // 条件的求值一次调用一个：同一段条件文字只算一遍，整批节点共用。
+    // 判断的求值一次调用一个：同一段条件文字只算一遍，整批节点共用。到了没到也是：每条关系只扫一遍。
     JudgmentEvaluator verdicts(state);
+    ReachedEvaluator reached(state);
 
     std::vector<NodeTrace> out;
     out.reserve(nodes.size());
@@ -794,6 +821,10 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
             }
         }
 
+        // 这一篇自己作废了就不判：作废的文档不参与任何判断。
+        const DocumentData& node = *state.docs[at];
+        const bool nodeDropped = isDropped(skeleton.type(node.typeName), node);
+
         for (std::size_t k = 0; k < count; ++k) {
             TraceGroup& group = groups[k];
             // 两头都读的相关：自己指向的排在前面，对面那一头里已经列过的不重复。
@@ -846,23 +877,25 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
                 TraceGroup::Judged judged;
                 for (const DocumentData* doc : found[k]) {
                     if (isDropped(targetType, *doc)) continue;
-                    const auto result = verdicts.evaluate(*doc);
-                    if (!result || !result->met) {
-                        ++judged.unjudged;
-                    } else if (*result->met) {
-                        ++judged.met;
-                    } else {
-                        ++judged.unmet;
+                    switch (outcomeOf(verdicts.evaluate(*doc))) {
+                        case JudgmentOutcome::Met: ++judged.met; break;
+                        case JudgmentOutcome::Unmet: ++judged.unmet; break;
+                        case JudgmentOutcome::Unjudged: ++judged.unjudged; break;
                     }
                 }
                 group.judged = judged;
+                // 列的就是指着这一篇的准则：至少一条、而且都满足，才算到了。这一篇自己作废时不下这个判断。
+                if (!nodeDropped) {
+                    const std::size_t total = judged.met + judged.unmet + judged.unjudged;
+                    group.reached = ReachedResult{judged.met > 0 && judged.met == total, total, judged.met, judged.unjudged};
+                }
             }
             // 只要组头的不带行。
             const std::size_t shown =
                 request.pageSize > 0 ? (std::min)(found[k].size(), static_cast<std::size_t>(request.pageSize)) : 0;
             group.items.reserve(shown);
             for (std::size_t i = 0; i < shown; ++i) {
-                group.items.push_back(rowOf(skeleton, *found[k][i], nullptr, reach, verdicts));
+                group.items.push_back(rowOf(skeleton, *found[k][i], nullptr, reach, verdicts, reached));
             }
         }
 
@@ -885,9 +918,6 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
         // 独立性：字段声明了 independent 时，数这一组里两头的字段有一样值的篇数。自己指向的（按编号取的那一段）
         // 比的是这一篇的 by 和列出来的那篇的 from；对面指向这一篇的反过来，比的是列出来那篇的 by 和这一篇的 from。
         // 两头都读的相关里同一篇可能出现两次，只算一次。
-        const DocumentData& node = *state.docs[at];
-        // 这一篇自己作废了就不判：作废的文档不参与任何判断。
-        const bool nodeDropped = isDropped(skeleton.type(node.typeName), node);
         for (std::size_t k = 0; k < count; ++k) {
             const TraceGroup& group = groups[k];
             if (group.kind != TraceGroup::Kind::Field) continue;
@@ -995,20 +1025,11 @@ RelationTrace TraceService::relation(const std::string& typeName, const std::str
     if (withCycles && field != nullptr && field->trace == Trace::Depends) {
         out.cycles = cyclesIn(state, dependenciesOf(state, *type, *field), *field);
     }
-    // 关系写在带 judgment 字段的类型上时，持有方里判断不满足的那些。持有方的每个集合按名字走、集合里按快照的顺序走，
-    // 所以是按编号排的。文件夹里的层级不落在字段上，没有这一项。
+    // 关系写在带 judgment 字段的类型上时，持有方就是准则：另有判断不满足的那些，和被指向的文档里没到的。
+    // 两份都按集合、编号排。文件夹里的层级不落在字段上，没有这两项。
     if (field != nullptr && judgmentFieldOf(type) != nullptr) {
-        JudgmentEvaluator verdicts(state);
-        out.unmet.emplace();
-        for (const std::string& name : collectionsOfType(skeleton, type->name)) {
-            const auto [begin, end] = state.collectionRange(name);
-            for (std::size_t i = begin; i < end; ++i) {
-                const DocumentData& doc = *state.docs[i];
-                if (isDropped(type, doc)) continue;
-                const auto result = verdicts.evaluate(doc);
-                if (result && result->met == std::optional<bool>(false)) out.unmet->push_back(doc.id);
-            }
-        }
+        out.unmet = unmetOf(state, *type);
+        out.unreached = unreachedIn(state, *type, *field, all);
     }
     return out;
 }
@@ -1053,11 +1074,33 @@ std::vector<DocId> TraceService::unreferenced(const std::string& typeName, const
     return uncoveredIn(state, *type, field, allPointings(state, *type, field), false);
 }
 
+std::vector<DocId> TraceService::unreached(const std::string& typeName, const std::string& fieldName) const {
+    const LibraryState& state = *state_;
+    const LibrarySkeleton& skeleton = *state.skeleton;
+    const TypeDef* type = skeleton.type(typeName);
+    if (type == nullptr) {
+        throwError(errors::kTypeNotFound, "type does not exist: " + typeName, {{"type", typeName}});
+    }
+    const FieldDef* field = type->field(fieldName);
+    if (field == nullptr || !isRef(*field)) {
+        throwError(errors::kBadRequest, "'" + fieldName + "' is not a reference field of type '" + typeName + "'",
+                   {{"type", typeName}, {"field", fieldName}});
+    }
+    // 准则是带 judgment 字段的类型的文档；关系写在别的类型上时，指着它的不是准则，谈不上了到没到。
+    if (judgmentFieldOf(type) == nullptr) {
+        throwError(errors::kBadRequest,
+                   "'" + typeName + "' has no single judgment field; unreached only judges relations on such types",
+                   {{"type", typeName}, {"field", fieldName}});
+    }
+    return unreachedIn(state, *type, *field, allPointings(state, *type, field));
+}
+
 std::vector<TraceRow> TraceService::traceRows(const std::vector<DocId>& ids, const std::optional<std::string>& by) const {
     const LibraryState& state = *state_;
     const LibrarySkeleton& skeleton = *state.skeleton;
     const Reach reach = reachOf(skeleton);
     JudgmentEvaluator verdicts(state);
+    ReachedEvaluator reached(state);
     std::vector<TraceRow> out;
     out.reserve(ids.size());
     for (const DocId& id : ids) {
@@ -1069,7 +1112,7 @@ std::vector<TraceRow> TraceService::traceRows(const std::vector<DocId>& ids, con
         const TypeDef* type = skeleton.type(doc.typeName);
         const FieldDef* wanted = by ? (type != nullptr ? type->field(*by) : nullptr) : nullptr;
         const FieldDef* byField = wanted != nullptr && wanted->type == FieldType::Enum ? wanted : nullptr;
-        out.push_back(rowOf(skeleton, doc, byField, reach, verdicts));
+        out.push_back(rowOf(skeleton, doc, byField, reach, verdicts, reached));
     }
     return out;
 }

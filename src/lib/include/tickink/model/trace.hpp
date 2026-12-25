@@ -13,6 +13,16 @@
 
 namespace tickink {
 
+// 一篇的到了没到：指向它的准则——带 judgment 字段的类型的文档——里不作废的，全部满足、而且至少有一条，才算到了。
+// 没到的原因从三个数里读：一条都没有（total 是 0）、几条判不了（unjudged）、几条不满足（total 减去另外两个）。
+// 引擎按此刻的库算，不写进文件；作废的目标不下判断，接口上不出这一项。
+struct ReachedResult {
+    bool reached = false;
+    std::size_t total = 0;     // 指向它的、不作废的准则
+    std::size_t met = 0;       // 其中满足的
+    std::size_t unjudged = 0;  // 其中判不了的；其余是不满足的
+};
+
 // 追溯里的一行。紧凑的：只有编号、标题、类型、集合、子文件夹、状态和有没有错误，不是整篇摘要。
 // 展开一个节点是又一次单篇追溯，所以要画的只有这些。
 struct TraceRow {
@@ -37,6 +47,8 @@ struct TraceRow {
     bool expandable = false;
     // 这一篇的类型有且只有一个 judgment 字段时才有求值。类型里没有这个字段（或声明了多个）时接口上不出 judgment 这一项。
     std::optional<JudgmentResult> judgment;
+    // 这一篇是准则指着的目标时才有（比如被准则指着的里程碑），这一篇作废时没有：没有这一项就是不下判断。
+    std::optional<ReachedResult> reached;
 };
 
 // 依赖成环：沿这条关系走能回到出发的那一篇。按强连通分量找，一个分量报一条：初等环的数目可以是指数级的。
@@ -110,9 +122,12 @@ struct TraceGroup {
     // 字段声明了 independent 时才有：这一组里，持有方的 by 和被指向方的 from 有一样值的篇数。
     // 读的时候按此刻的文件算，不写进文件，也不挂成文档的问题：它取决于两篇文档，重扫的快路只重建改过的那一篇。
     std::optional<std::size_t> overlap;
-    // 只在列的是带 condition 字段的类型的文档、按条件取的入向组上才有：下游，和只读了对面那一头的相关。
+    // 只在列的是带 judgment 字段的类型的文档、按条件取的入向组上才有：下游，和只读了对面那一头的相关。
     // 上游、两头都写了的相关、上级和子项没有。
     std::optional<Judged> judged;
+    // 和 judged 同时出现：列的就是指着这一篇的准则，它们都满足了这一篇才算到了（见 ReachedResult）。
+    // 这一篇自己作废时不带：作废的文档不参与任何判断。
+    std::optional<ReachedResult> reached;
 };
 
 struct DocumentTrace {
@@ -172,9 +187,12 @@ struct RelationTrace {
     std::vector<Missing> missing;
     // 只在 depends 关系、调用方要环的时候有。
     std::vector<TraceCycle> cycles;
-    // 只在关系写在带 condition 字段的类型上时才有：持有方里条件不满足的那些，作废的不算，按编号排。
+    // 只在关系写在带 judgment 字段的类型上时才有：持有方里判断不满足的那些，作废的不算，按编号排。
     // 文件夹里的层级不落在字段上，没有这一项。
     std::optional<std::vector<DocId>> unmet;
+    // 同样只在这种关系上才有：被指向的文档里没到的——指着它的准则没有全部满足，或者一条都没有——不作废的，
+    // 按编号排。给列表上的“没到”筛选用。
+    std::optional<std::vector<DocId>> unreached;
 };
 
 // 整条关系里，文件夹里的层级也当成一条关系来取：子项放在和上级同名的文件夹里，读成上级 → 子项。

@@ -12,12 +12,13 @@
   import type { ListState } from '../lib/state/listState';
   import { docHref } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
-  import { lifecycleFieldOf, verdictFieldOf, verdictOf } from '../lib/trace/judgments';
-  import { markOf, tableHref, verdictDetailText, verdictText } from '../lib/trace/head';
+  import { lifecycleFieldOf, verdictFieldOf } from '../lib/trace/judgments';
+  import { markOf, tableHref } from '../lib/trace/head';
   import type { TraceNode } from '../lib/trace/relations';
   import { createTraceView } from '../lib/trace/view.svelte';
   import { viewRows, type ViewRow } from '../lib/trace/viewRows';
   import Banner from '../components/Banner.svelte';
+  import JudgmentBadges from '../components/JudgmentBadges.svelte';
   import PopupMenu from '../components/PopupMenu.svelte';
   import TraceGroupHead from '../components/TraceGroupHead.svelte';
 
@@ -254,7 +255,6 @@
       {:else if row.kind === 'doc'}
         {@const state = lifecycleText(row.node)}
         {@const outcome = verdictValueText(row.node)}
-        {@const verdict = verdictOf(row.node)}
         <span class="tree-toggle">
           {#if row.expandable}
             <button
@@ -276,15 +276,8 @@
         </a>
         {#if state !== ''}<span class="badge enum">{state}</span>{/if}
         {#if outcome !== ''}<span class="badge enum">{outcome}</span>{/if}
-        {#if verdict !== undefined}
-          <!-- 这一篇自己的条件求值：满足、不满足、未判。它是这一行的性质，不管展开它的那一篇作废没作废。 -->
-          <span
-            class="badge {verdict === 'met' ? 'enum ' : verdict === 'unmet' ? 'warn ' : ''}trace-{verdict}"
-            title={verdictDetailText(row.node, messages.doc.trace)}
-          >
-            {verdictText(verdict, messages.doc.trace)}
-          </span>
-        {/if}
+        <!-- 这一篇自己的判断求值（满足、不满足、未判）和它的到了没到（到了、没到）。都是这一行的性质，不管展开它的那一篇作废没作废。 -->
+        <JudgmentBadges judgment={row.node.judgment} reached={row.node.reached} />
         {#if row.cycle}
           <!-- 展开路径上已经有这一篇：只列出来，不再展开，免得绕回来。 -->
           <span class="badge trace-cycle">{messages.doc.trace.loopBack}</span>

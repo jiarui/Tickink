@@ -117,6 +117,8 @@ describe('active filters', () => {
     range: (field, from, to) => `${field}：${from || '…'} 至 ${to || '…'}`,
     uncovered: (relation) => `没有被${relation}指向`,
     unreferenced: (relation) => `没有被任何${relation}指向`,
+    unreached: (relation) => `没到：${relation}`,
+    unmet: (type) => `不满足：${type}`,
   };
 
   it('lists every condition except the keyword', () => {
@@ -166,6 +168,43 @@ describe('active filters', () => {
     expect(removed.conditions.map((item) => item.field)).toEqual(['state']);
     expect(removed.page).toBe(1);
     expect(buildSearch(removed)).toBe('?col=requirements&in.state=draft');
+  });
+
+  it('round-trips the two judgment conditions: unreached is written on a relation, unmet on a type alone', () => {
+    const search = '?col=milestones&unreached.criterion.milestone=1';
+    const state = parseListState(search);
+    expect(state.conditions).toEqual([
+      { field: 'criterion.milestone', values: [], unset: false, other: false, from: '', to: '', unreached: true },
+    ]);
+    expect(buildSearch(state)).toBe(search);
+    expect(buildQuery(state).get('unreached.criterion.milestone')).toBe('1');
+    const unmet = parseListState('?col=criteria&unmet.criterion=1&in.state=active');
+    expect(unmet.conditions).toEqual([
+      { field: 'criterion', values: [], unset: false, other: false, from: '', to: '', unmet: true },
+      { field: 'state', values: ['active'], unset: false, other: false, from: '', to: '' },
+    ]);
+    expect(buildSearch(unmet)).toBe('?col=criteria&unmet.criterion=1&in.state=active');
+    // 别的条件上不写这两项。
+    expect(buildQuery(parseListState('?col=x&in.state=draft')).has('unmet.state')).toBe(false);
+  });
+
+  it('lists each of them as one chip and removes it alone', () => {
+    // 同一条关系上既看未覆盖又看没到：落在同一条上，各是一枚标签。
+    const both = parseListState('?col=milestones&uncovered.criterion.milestone=1&unreached.criterion.milestone=1');
+    expect(both.conditions).toHaveLength(1);
+    expect(activeFilters(both, naming).map((item) => item.key)).toEqual([
+      'uncovered:criterion.milestone',
+      'unreached:criterion.milestone',
+    ]);
+    const kept = removeFilter(both, 'unreached:criterion.milestone');
+    expect(kept.conditions[0]).toMatchObject({ field: 'criterion.milestone', uncovered: true, unreached: false });
+    expect(buildSearch(kept)).toBe('?col=milestones&uncovered.criterion.milestone=1');
+
+    const unmet = parseListState('?col=criteria&unmet.criterion=1&page=2');
+    expect(activeFilters(unmet, naming)).toEqual([{ key: 'unmet:criterion', text: '不满足：criterion' }]);
+    const removed = removeFilter(unmet, 'unmet:criterion');
+    expect(removed.conditions).toEqual([]);
+    expect(buildSearch(removed)).toBe('?col=criteria');
   });
 
   it('removes one condition and keeps the rest', () => {

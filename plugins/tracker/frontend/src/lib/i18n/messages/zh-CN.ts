@@ -92,6 +92,8 @@ export const zhCN = {
     // 按判断的条件：没有任何文档沿这条关系指向它（需求没有被任务落实）。
     uncoveredBy: (holder: string, field: string) => `没有被${holder}的“${field}”指向`,
     unreferencedBy: (holder: string, field: string) => `没有被任何${holder}的“${field}”指向`,
+    unreachedBy: (holder: string, field: string) => `被${holder}的“${field}”指着，但没有全部满足`,
+    unmetBy: (type: string) => `${type}的判断不满足`,
   },
   doc: {
     saved: '已保存',
@@ -172,6 +174,21 @@ export const zhCN = {
       // 这一篇的状态和它下面那一组的求值对不上：只提醒，不拦。有判不了的不提。
       stateButUnmet: (state: string, n: number) => `状态已是“${state}”，但还有 ${formatCount(n, 'zh-CN')} 条不满足`,
       metButState: (doneLabel: string) => `条件都满足了，还没标成“${doneLabel}”`,
+      // 到了没到，引擎按此刻的库判、不写进文件：指着这一篇的准则里不作废的全部满足、而且至少一条才是到了。
+      // subject 是指着它的那一类文档的名字（组头上是列出来的类型的显示名，行上是 arrivalSubject）。没到时说原因：
+      // 一条都没有、几条不满足、几条判不了。
+      arrival: (subject: string, reached: boolean, none: boolean, unmet: number, unjudged: number) => {
+        if (reached) return `到了：${subject}都满足`;
+        if (none) return `没到：还没有${subject}指着它`;
+        const parts: string[] = [];
+        if (unmet > 0) parts.push(`${formatCount(unmet, 'zh-CN')} 条${subject}不满足`);
+        if (unjudged > 0) parts.push(`${formatCount(unjudged, 'zh-CN')} 条${subject}判不了`);
+        return `没到：${parts.join('、')}`;
+      },
+      arrivalSubject: '判断',
+      // 行上的徽章只写两个词，原因在悬停里。
+      reachedMark: '到了',
+      unreachedMark: '没到',
       // judgment 字段的文字：不写判断的那一项、级联下拉各级的名字和悬停的说明，和把一句话显示成文字的几句。
       condition: {
         none: '不设条件（由人判）',

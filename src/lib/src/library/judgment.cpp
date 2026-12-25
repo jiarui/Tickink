@@ -366,4 +366,89 @@ std::optional<std::string> JudgmentEvaluator::anchorOf(const DocumentData& holde
     return state_.docs[resolved.doc]->id;
 }
 
+JudgmentOutcome outcomeOf(const std::optional<JudgmentResult>& result) {
+    if (!result || !result->met) return JudgmentOutcome::Unjudged;
+    return *result->met ? JudgmentOutcome::Met : JudgmentOutcome::Unmet;
+}
+
+std::vector<DocId> unmetOf(const LibraryState& state, const TypeDef& type) {
+    std::vector<DocId> out;
+    JudgmentEvaluator verdicts(state);
+    for (const std::string& name : collectionsOfType(*state.skeleton, type.name)) {
+        const auto [begin, end] = state.collectionRange(name);
+        for (std::size_t i = begin; i < end; ++i) {
+            const DocumentData& doc = *state.docs[i];
+            // 作废的准则留档，不再说它满不满足。
+            if (isDropped(&type, doc)) continue;
+            if (outcomeOf(verdicts.evaluate(doc)) == JudgmentOutcome::Unmet) out.push_back(doc.id);
+        }
+    }
+    return out;
+}
+
+ReachedResult reachedOf(const LibraryState& state, JudgmentEvaluator& verdicts, const TypeDef& holder,
+                        const std::vector<std::size_t>& holders) {
+    ReachedResult out;
+    for (const std::size_t h : holders) {
+        const DocumentData& doc = *state.docs[h];
+        // 作废的准则留档，不替被指着的那一篇说话。
+        if (isDropped(&holder, doc)) continue;
+        ++out.total;
+        switch (outcomeOf(verdicts.evaluate(doc))) {
+            case JudgmentOutcome::Met: ++out.met; break;
+            case JudgmentOutcome::Unjudged: ++out.unjudged; break;
+            case JudgmentOutcome::Unmet: break;
+        }
+    }
+    // 至少有一条准则，而且都满足，才算到了：判不了的和一条都没有的都算没到，不说成到了。
+    out.reached = out.total > 0 && out.met == out.total;
+    return out;
+}
+
+ReachedEvaluator::ReachedEvaluator(const LibraryState& state) : state_(state), verdicts_(state) {
+    const LibrarySkeleton& skeleton = *state_.skeleton;
+    for (const auto& entry : skeleton.types) {
+        const TypeDef& holder = entry.second;
+        // 没有 judgment 字段的类型，它指过来不算准则：任务指着里程碑，不替里程碑判到了没到。
+        if (judgmentFieldOf(&holder) == nullptr) continue;
+        for (const FieldDef& field : holder.fields) {
+            if (!isRef(field)) continue;
+            for (const std::string& target : expectedTypesOf(holder, field)) {
+                relations_[target].emplace_back(holder.name, field.name);
+            }
+        }
+    }
+}
+
+const RelationScan& ReachedEvaluator::scanOf(const std::string& type, const std::string& field) {
+    const auto key = std::make_pair(type, field);
+    if (const auto found = scans_.find(key); found != scans_.end()) return found->second;
+    const TypeDef& holder = *state_.skeleton->type(type);
+    return scans_.emplace(key, allPointings(state_, holder, holder.field(field))).first->second;
+}
+
+std::optional<ReachedResult> ReachedEvaluator::evaluate(const DocumentData& doc) {
+    const TypeDef* type = state_.skeleton->type(doc.typeName);
+    // 作废的目标不下判断，和别的判断一样。
+    if (type == nullptr || isDropped(type, doc)) return std::nullopt;
+    const auto relations = relations_.find(doc.typeName);
+    // 没有哪种准则指着这个类型：不下判断，也不扫。
+    if (relations == relations_.end()) return std::nullopt;
+    const auto at = state_.skeleton->byId.find(doc.id);
+    if (at == state_.skeleton->byId.end()) return std::nullopt;
+    // 几种准则同时指着这一篇时合起来算：每一条都得满足。
+    ReachedResult out;
+    for (const auto& [holderName, fieldName] : relations->second) {
+        const RelationScan& scan = scanOf(holderName, fieldName);
+        const auto found = scan.holders.find(at->second);
+        if (found == scan.holders.end()) continue;
+        const ReachedResult part = reachedOf(state_, verdicts_, *state_.skeleton->type(holderName), found->second);
+        out.total += part.total;
+        out.met += part.met;
+        out.unjudged += part.unjudged;
+    }
+    out.reached = out.total > 0 && out.met == out.total;
+    return out;
+}
+
 }  // namespace tickink

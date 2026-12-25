@@ -45,6 +45,23 @@ nlohmann::json paramsToJson(const std::vector<Issue::Param>& params) {
     return {{"field", facet->field}, {"values", std::move(values)}, {"unset", facet->unset}};
 }
 
+// 一句判断的求值。met 显式分成三个值写，不指望 nlohmann 认得 std::optional：它认不认取决于版本和编译器。
+nlohmann::json judgmentJson(const JudgmentResult& judgment) {
+    nlohmann::json out = {
+        {"met", judgment.met ? nlohmann::json(*judgment.met) : nlohmann::json(nullptr)},
+        {"total", judgment.total},
+        {"hit", judgment.hit},
+    };
+    // 句子和类型声明对不上时另带原因；其余判不了（没写值、切不出、锚点解析不出来）不带。
+    if (judgment.problem) out["problem"] = judgmentProblemName(*judgment.problem);
+    return out;
+}
+
+// 一篇的到了没到：到了没有，和指着它的准则里满足、判不了的篇数。
+nlohmann::json reachedJson(const ReachedResult& reached) {
+    return {{"reached", reached.reached}, {"total", reached.total}, {"met", reached.met}, {"unjudged", reached.unjudged}};
+}
+
 }  // namespace
 
 // 追溯里的一组：一篇的追溯和一批节点的追溯共用。
@@ -89,10 +106,12 @@ nlohmann::json toJson(const TraceGroup& group) {
     if (group.cycle) out["cycle"] = toJson(*group.cycle);
     // 只在字段声明了 independent 时才带：没有这一项就是不判。
     if (group.overlap) out["overlap"] = *group.overlap;
-    // 只在带 condition 字段的类型按条件取的入向组上才有。
+    // 只在带 judgment 字段的类型按条件取的入向组上才有。
     if (group.judged) {
         out["judged"] = {{"met", group.judged->met}, {"unmet", group.judged->unmet}, {"unjudged", group.judged->unjudged}};
     }
+    // 和 judged 一起给，这一篇作废时不带。
+    if (group.reached) out["reached"] = reachedJson(*group.reached);
     return out;
 }
 
@@ -114,16 +133,9 @@ nlohmann::json toJson(const TraceRow& row) {
     };
     if (row.value) out["value"] = *row.value;
     // 只在类型有且只有一个 judgment 字段的文档上才有。没有这一项就是不下判断。
-    // met 显式分成三个值写，不指望 nlohmann 认得 std::optional：它认不认取决于版本和编译器。
-    if (row.judgment) {
-        out["judgment"] = {
-            {"met", row.judgment->met ? nlohmann::json(*row.judgment->met) : nlohmann::json(nullptr)},
-            {"total", row.judgment->total},
-            {"hit", row.judgment->hit},
-        };
-        // 句子和类型声明对不上时另带原因；其余判不了（没写值、切不出、锚点解析不出来）不带。
-        if (row.judgment->problem) out["judgment"]["problem"] = judgmentProblemName(*row.judgment->problem);
-    }
+    if (row.judgment) out["judgment"] = judgmentJson(*row.judgment);
+    // 只在这一篇是准则指着的目标、而且它不作废时才有。
+    if (row.reached) out["reached"] = reachedJson(*row.reached);
     return out;
 }
 
@@ -182,8 +194,9 @@ nlohmann::json toJson(const RelationTrace& trace) {
         {"missing", std::move(missing)},
         {"cycles", std::move(cycles)},
     };
-    // 只在关系写在带 condition 字段的类型上时才有。
+    // 只在关系写在带 judgment 字段的类型上时才有。
     if (trace.unmet) out["unmet"] = *trace.unmet;
+    if (trace.unreached) out["unreached"] = *trace.unreached;
     return out;
 }
 
@@ -327,7 +340,7 @@ nlohmann::json toJson(const DocSummary& doc, std::string_view /*lang*/) {
     nlohmann::json tags = nlohmann::json::array();
     for (const std::string& tag : doc.tags) tags.push_back(tag);
 
-    return {
+    nlohmann::json out = {
         {"id", doc.id},
         {"number", doc.number},
         {"canHaveChildren", doc.canHaveChildren},
@@ -345,6 +358,10 @@ nlohmann::json toJson(const DocSummary& doc, std::string_view /*lang*/) {
         {"hasErrors", doc.hasErrors()},
         {"issues", issuesToJson(doc.issues)},
     };
+    // 两样现算的求值，只在列表的每一行上才有（query 给当前页填的）；别的入口不带这一项。
+    if (doc.judgment) out["judgment"] = judgmentJson(*doc.judgment);
+    if (doc.reached) out["reached"] = reachedJson(*doc.reached);
+    return out;
 }
 
 nlohmann::json toJson(const LibraryInfo& library, std::string_view lang) {

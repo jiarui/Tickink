@@ -11,12 +11,13 @@ import {
   mergedHref,
   toneOf,
   unlinkedHref,
+  unmetHref,
   uncoveredHref,
   verdictLegend,
   verdictTone,
   type MatrixLink,
 } from './matrix';
-import { uncoveredListState } from './relations';
+import { uncoveredListState, unmetListState } from './relations';
 
 const field = (name: string, extra: Partial<FieldDef>): FieldDef => ({
   name,
@@ -532,6 +533,20 @@ describe('a matrix over a relation on a type with a condition field', () => {
       { kind: 'verdict', value: 'unmet', tone: 'danger' },
       { kind: 'verdict', value: 'unjudged', tone: 'none' },
     ]);
+  });
+
+  it("lands the list of the unmet in the holder's first collection with a table, the type alone as the condition", () => {
+    // 不满足的是持有方自己的判断：条件只写类型，清单落在持有方的集合里，不按行的类型落。
+    const tables = [
+      { name: 'milestones', type: 'milestone', views: [{ view: 'table', id: 'list', name: 'List', columns: ['id'] }] },
+      { name: 'criteria', type: 'criterion', views: [{ view: 'table', id: 'list', name: 'List', columns: ['id'] }] },
+    ];
+    const href = unmetHref(link, [criterion, milestone], tables, 'en') ?? '';
+    expect(href).toContain('/c?col=criteria');
+    expect(href).toContain('unmet.criterion=1');
+    expect(buildSearch(unmetListState(criterion, 'criteria'))).toBe('?col=criteria&unmet.criterion=1');
+    // 持有方的集合没有表格视图就没有链接。
+    expect(unmetHref(link, [criterion, milestone], [tables[0]!], 'en')).toBeUndefined();
   });
 });
 

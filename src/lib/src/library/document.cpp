@@ -28,7 +28,7 @@ bool DocSummary::hasErrors() const {
     return std::any_of(issues.begin(), issues.end(), [](const Issue& issue) { return issue.isError(); });
 }
 
-std::shared_ptr<const DocSummary> summarizeDocument(const DocumentData& doc, const TypeDef* type) {
+std::shared_ptr<DocSummary> summarizeDocument(const DocumentData& doc, const TypeDef* type) {
     auto out = std::make_shared<DocSummary>();
     out->id = doc.id;
     out->number = doc.number;

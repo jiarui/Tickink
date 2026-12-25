@@ -23,6 +23,7 @@
     mergedHref,
     toneOf,
     unlinkedHref,
+    unmetHref,
     uncoveredHref,
     verdictLegend,
     verdictTone,
@@ -273,6 +274,8 @@
   const uncoveredTable = $derived(
     link === null || type === null ? undefined : uncoveredHref(link, type, types, collections, i18n.lang),
   );
+  // “不满足”的清单一样：带着“判断不满足”的条件落到持有方的集合里。
+  const unmetTable = $derived(link === null ? undefined : unmetHref(link, types, collections, i18n.lang));
   // 列头写的是哪一头：行是持有方时列是被指向的类型，反过来也是。行是持有方时关系只指向一个类型。
   const columnType = $derived(
     link === null ? '' : (link.rowsHold ? (link.target ?? link.holder) : link.holder).label,
@@ -387,6 +390,11 @@
     {#if opened === 'uncovered' && uncoveredTable !== undefined}
       <p class="tree-more">
         <a href={uncoveredTable} onclick={(event) => openTable(event, uncoveredTable)}>{messages.board.showInTable}</a>
+      </p>
+    {/if}
+    {#if opened === 'unmet' && unmetTable !== undefined}
+      <p class="tree-more">
+        <a href={unmetTable} onclick={(event) => openTable(event, unmetTable)}>{messages.board.showInTable}</a>
       </p>
     {/if}
   </section>

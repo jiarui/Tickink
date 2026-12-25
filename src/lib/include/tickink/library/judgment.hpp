@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
@@ -8,7 +9,9 @@
 #include <utility>
 #include <vector>
 
+#include "tickink/model/document.hpp"
 #include "tickink/model/judgment.hpp"
+#include "tickink/model/trace.hpp"
 #include "tickink/model/types.hpp"
 
 namespace tickink {
@@ -21,6 +24,11 @@ struct RelationScan;
 // 一个类型里有且只有一个 judgment 字段时就是它。声明了多个时整类不下判断：接口的每一行、每一组只放得下一份结论，
 // 不按 YAML 顺序取第一个。
 const FieldDef* judgmentFieldOf(const TypeDef* type);
+
+// 一句判断落在哪一类：满足、不满足、判不了。求值没有（类型里没有 judgment 字段）也算判不了。
+// 组上的篇数、行上的徽章、到了没到，都按这一份分。
+enum class JudgmentOutcome : std::uint8_t { Met, Unmet, Unjudged };
+JudgmentOutcome outcomeOf(const std::optional<JudgmentResult>& result);
 
 // 对不上的地方：原因，和那个对不上的名字（类型、字段、关系或锚点），文案里要点明是哪一个。
 struct JudgmentMismatch {
@@ -101,6 +109,33 @@ private:
     const LibraryState& state_;
     std::map<std::pair<std::string, std::string>, Plan> plans_;  // （持有方类型，句子）
     std::map<std::pair<std::string, std::string>, RelationScan> scans_;  // （类型，字段）→ 谁指向谁
+};
+
+// 一个类型里判断不满足的文档，按编号排。只数不作废的；判不了的不算不满足。给列表上的 unmet 条件和整条关系用。
+std::vector<DocId> unmetOf(const LibraryState& state, const TypeDef& type);
+
+// 一串指向同一篇的准则（都是 holder 类型的文档）里不作废的，按各自的求值分三类，得出这一篇的到了没到。
+// 整条关系、单篇的追溯和行上共用这一种数法。holders 是它们在快照里的下标。
+ReachedResult reachedOf(const LibraryState& state, JudgmentEvaluator& verdicts, const TypeDef& holder,
+                        const std::vector<std::size_t>& holders);
+
+// 一批文档的到了没到。准则是带 judgment 字段的类型的文档，它用哪个字段指过来就沿哪条关系找；每条关系只扫一遍，
+// 整批共用。一次请求里的每一行各取各的。
+class ReachedEvaluator {
+public:
+    explicit ReachedEvaluator(const LibraryState& state);
+
+    // 这一篇的到了没到。这一篇作废、或者没有任何带 judgment 字段的类型指着它的类型时是空：不下判断，也不扫。
+    std::optional<ReachedResult> evaluate(const DocumentData& doc);
+
+private:
+    const RelationScan& scanOf(const std::string& type, const std::string& field);
+
+    const LibraryState& state_;
+    JudgmentEvaluator verdicts_;
+    // 被指向的类型 → （准则的类型，它指向这个类型用的字段）。
+    std::map<std::string, std::vector<std::pair<std::string, std::string>>> relations_;
+    std::map<std::pair<std::string, std::string>, RelationScan> scans_;
 };
 
 }  // namespace tickink

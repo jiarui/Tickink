@@ -4,7 +4,7 @@ import type { Collection, FieldDef, TraceGroup, TypeDef } from '../api/types';
 import { quickCreateTarget, type QuickTarget } from '../refs/quickCreate';
 import { collectionsOfType } from '../refs/titles';
 import type { CreateTarget } from '../state/draft';
-import type { ListState } from '../state/listState';
+import type { ConditionState, ListState } from '../state/listState';
 import type { Numbering } from '../tree/tree';
 
 // 追溯只用到集合的这几样：名字、类型和编号方式。
@@ -52,27 +52,52 @@ export function typeLabelOf(defs: GroupDefs, group: TraceGroup, separator: strin
   return group.targetTypes.join(separator);
 }
 
-// “未覆盖”的清单条件：没有任何文档沿这条关系指向它。字段写的是关系“<类型>.<字段>”，条件落在被指向的那一头的
-// 集合里。矩阵顶上的清单和追溯面板里的“未覆盖”徽章都从这里进表格。
-export function uncoveredListState(
+// 按判断的清单条件，落在被指向的那一头的集合里。字段写的是关系“<类型>.<字段>”。矩阵顶上的清单和追溯面板里的
+// 徽章都从这里进表格。
+function judgedListState(
   relation: { holder: { name: string }; field: { name: string } },
   collection: string,
+  judged: 'uncovered' | 'unreached',
 ): ListState {
+  const condition: ConditionState = { field: `${relation.holder.name}.${relation.field.name}`, values: [], unset: false, other: false, from: '', to: '' };
+  if (judged === 'uncovered') condition.uncovered = true;
+  else condition.unreached = true;
   return {
     collection,
     q: '',
     tags: [],
-    conditions: [
-      {
-        field: `${relation.holder.name}.${relation.field.name}`,
-        values: [],
-        unset: false,
-        other: false,
-        from: '',
-        to: '',
-        uncovered: true,
-      },
-    ],
+    conditions: [condition],
+    folder: undefined,
+    sort: [],
+    page: 1,
+  };
+}
+
+// “未覆盖”的清单条件：没有任何文档沿这条关系指向它（比如一条已批准任务都没有的需求）。
+export function uncoveredListState(
+  relation: { holder: { name: string }; field: { name: string } },
+  collection: string,
+): ListState {
+  return judgedListState(relation, collection, 'uncovered');
+}
+
+// “没到”的清单条件：指着它的准则没有全部满足，或者一条都没有。
+export function unreachedListState(
+  relation: { holder: { name: string }; field: { name: string } },
+  collection: string,
+): ListState {
+  return judgedListState(relation, collection, 'unreached');
+}
+
+// “不满足”的清单条件：这类文档里自己的判断不满足的。只写类型，落在它们自己的集合里。
+export function unmetListState(holder: { name: string }, collection: string): ListState {
+  const condition: ConditionState = { field: holder.name, values: [], unset: false, other: false, from: '', to: '' };
+  condition.unmet = true;
+  return {
+    collection,
+    q: '',
+    tags: [],
+    conditions: [condition],
     folder: undefined,
     sort: [],
     page: 1,

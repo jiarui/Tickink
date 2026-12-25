@@ -92,6 +92,8 @@ export const en: Messages = {
     // 按判断的条件：没有任何文档沿这条关系指向它（需求没有被任务落实）。
     uncoveredBy: (holder: string, field: string) => `not pointed at by any ${holder} through “${field}”`,
     unreferencedBy: (holder: string, field: string) => `not pointed at by any ${holder} through “${field}” (unreferenced)`,
+    unreachedBy: (holder: string, field: string) => `pointed at by ${holder} through “${field}”, but not all met`,
+    unmetBy: (type: string) => `${type} whose judgment is not met`,
   },
   doc: {
     saved: 'Saved',
@@ -166,6 +168,22 @@ export const en: Messages = {
       stateButUnmet: (state: string, n: number) =>
         `The state is “${state}”, but ${counted(n, 'en', '# is', '# are')} not met`,
       metButState: (doneLabel: string) => `Every condition is met, but it is not marked “${doneLabel}”`,
+      // Reached or not, judged by the engine on the library as it is now and never written to a file: every
+      // document pointing here has to be met, and there has to be at least one. subject is what points here (the
+      // label of the listed type on a group head, arrivalSubject on a row). When it is not reached, say why:
+      // none point at it, some are not met, some cannot be judged.
+      arrival: (subject: string, reached: boolean, none: boolean, unmet: number, unjudged: number) => {
+        if (reached) return `Reached: every ${subject} is met`;
+        if (none) return `Not reached: no ${subject} points at it yet`;
+        const parts: string[] = [];
+        if (unmet > 0) parts.push(`${counted(unmet, 'en', '# ' + subject + ' is', '# ' + subject + ' are')} not met`);
+        if (unjudged > 0) parts.push(`${counted(unjudged, 'en', '# cannot', '# cannot')} be judged`);
+        return `Not reached: ${parts.join(', ')}`;
+      },
+      arrivalSubject: 'judgments',
+      // A row's badge is two words; the reason is in its tooltip.
+      reachedMark: 'Reached',
+      unreachedMark: 'Not reached',
       condition: {
         none: 'No condition (judged by people)',
         hint: 'Which documents are checked, and what each of them must satisfy. With no document it is unjudged.',

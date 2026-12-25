@@ -14,6 +14,10 @@ export interface ConditionState {
   uncovered?: boolean;
   // 纯拓扑的“没有任何未作废引用指向它”，不看 trace 和 evidence。field 同样写关系。
   unreferenced?: boolean;
+  // 没到：沿着这条关系指着它的准则没有全部满足，或者一条都没有。field 同样写关系。入口是追溯里准则那一组的“没到”。
+  unreached?: boolean;
+  // 这一篇自己的判断不满足。field 只写类型，不是关系；入口是各处的“不满足”。
+  unmet?: boolean;
 }
 
 export interface SortKeyState {
@@ -32,7 +36,7 @@ export interface ListState {
   page: number;
 }
 
-const prefixes = ['in.', 'unset.', 'other.', 'from.', 'to.', 'uncovered.', 'unreferenced.'];
+const prefixes = ['in.', 'unset.', 'other.', 'from.', 'to.', 'uncovered.', 'unreferenced.', 'unreached.', 'unmet.'];
 
 function conditionFor(state: ListState, field: string): ConditionState {
   let condition = state.conditions.find((item) => item.field === field);
@@ -52,7 +56,9 @@ function isEmpty(item: ConditionState): boolean {
     item.from === '' &&
     item.to === '' &&
     !item.uncovered &&
-    !item.unreferenced
+    !item.unreferenced &&
+    !item.unreached &&
+    !item.unmet
   );
 }
 
@@ -90,6 +96,8 @@ export function parseListState(search: string, collection = ''): ListState {
     else if (prefix === 'from.') condition.from = value;
     else if (prefix === 'to.') condition.to = value;
     else if (prefix === 'uncovered.') condition.uncovered = true;  // 值不看：写 1 就行
+    else if (prefix === 'unreached.') condition.unreached = true;
+    else if (prefix === 'unmet.') condition.unmet = true;
     else condition.unreferenced = true;
   }
 
@@ -109,6 +117,8 @@ export function filterParams(state: ListState): URLSearchParams {
     if (condition.to !== '') params.set('to.' + condition.field, condition.to);
     if (condition.uncovered) params.set('uncovered.' + condition.field, '1');
     if (condition.unreferenced) params.set('unreferenced.' + condition.field, '1');
+    if (condition.unreached) params.set('unreached.' + condition.field, '1');
+    if (condition.unmet) params.set('unmet.' + condition.field, '1');
   }
   if (state.folder) params.set('folder', state.folder);
   for (const key of state.sort) params.append('sort', (key.descending ? '-' : '') + key.field);
@@ -151,9 +161,11 @@ export interface FilterNaming {
   other: string;
   pair: (label: string, value: string) => string;
   range: (field: string, from: string, to: string) => string;
-  // 按判断的条件，field 是关系“<类型>.<字段>”：文字要说清是被谁、沿哪个字段指向的。
+  // 按判断的条件，field 是关系“<类型>.<字段>”：文字要说清是被谁、沿哪个字段指向的。unmet 的 field 只是类型。
   uncovered: (relation: string) => string;
   unreferenced: (relation: string) => string;
+  unreached: (relation: string) => string;
+  unmet: (type: string) => string;
 }
 
 // 收起时筛选条上列出的条件，一条一个，点一下就去掉（见 removeFilter）。关键字不在这里：搜索框一直在。
@@ -177,6 +189,10 @@ export function activeFilters(state: ListState, naming: FilterNaming): ActiveFil
     if (condition.unreferenced) {
       out.push({ key: 'unreferenced:' + condition.field, text: naming.unreferenced(condition.field) });
     }
+    if (condition.unreached) {
+      out.push({ key: 'unreached:' + condition.field, text: naming.unreached(condition.field) });
+    }
+    if (condition.unmet) out.push({ key: 'unmet:' + condition.field, text: naming.unmet(condition.field) });
   }
   if (state.folder !== undefined) out.push({ key: 'folder', text: naming.pair(naming.group('folder'), state.folder) });
   return out;
@@ -216,6 +232,12 @@ export function removeFilter(state: ListState, key: string): ListState {
   } else if (key.startsWith('unreferenced:')) {
     const current = condition(key.slice(13));
     if (current) current.unreferenced = false;
+  } else if (key.startsWith('unreached:')) {
+    const current = condition(key.slice(10));
+    if (current) current.unreached = false;
+  } else if (key.startsWith('unmet:')) {
+    const current = condition(key.slice(6));
+    if (current) current.unmet = false;
   }
   next.page = 1;
   return dropEmpty(next);

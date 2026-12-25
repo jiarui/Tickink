@@ -10,8 +10,10 @@ import {
   typeLabelOf,
   type LibraryShape,
   type TraceNode,
+  unreachedListState,
 } from './relations';
-import { tableHref } from './head';
+import { buildSearch } from '../state/listState';
+import { tableHref, uncoveredHrefOf, unreachedHrefOf } from './head';
 
 const field = (name: string, extra: Partial<FieldDef>): FieldDef => ({
   name,
@@ -291,6 +293,39 @@ describe('where "show in table" leads', () => {
     // 只指向一个类型时照常落到它的集合。
     const single = upstream('subject', { ids: ['REQ-001'], targetTypes: ['requirement'], collections: ['requirements'] });
     expect(tableHref(single, doc, types, tables, 'en')).toContain('col=requirements');
+  });
+
+  it('lands the unreached badge on the list of everything not reached in this collection', () => {
+    // 准则指着需求。没到的徽章旁边那条链接带着 unreached 条件，落到被指着的那一头的集合里。
+    const criterion = type('criterion', 'Criterion', [
+      field('milestone', { type: 'ref', of: ['requirement'], label: 'Milestone', trace: 'derive' }),
+    ]);
+    const released = type('requirement', 'Requirement', [field('state', { type: 'string' })]);
+    // 表格视图的列只有需求自己的一个字段：视图要按这一篇自己的类型认，按组里列出来的准则认就一列都不剩。
+    const tables = [
+      { name: 'requirements', type: 'requirement', views: [{ view: 'table', id: 'list', name: 'List', columns: ['state'] }] },
+    ];
+    const open = node({ id: 'REQ-0001', type: 'requirement' });
+    const all = [criterion, released];
+    const listed = (extra: Partial<TraceGroup>): TraceGroup => ({ ...downstream('criteria', criterion, 'milestone'), ...extra });
+    expect(buildSearch(unreachedListState({ holder: criterion, field: criterion.fields[0] }, 'requirements'))).toBe(
+      '?col=requirements&unreached.criterion.milestone=1',
+    );
+    const notReached = listed({ reached: { reached: false, total: 2, met: 1, unjudged: 0 } });
+    const defs = definitionsOf(notReached, all);
+    expect(unreachedHrefOf(notReached, open, defs, all, tables, 'en')).toContain(
+      'col=requirements&view=list&unreached.criterion.milestone=1',
+    );
+    // 到了的时候清单是空的；引擎没判（这一篇作废）时没有徽章。两种都不给链接。
+    expect(
+      unreachedHrefOf(listed({ reached: { reached: true, total: 1, met: 1, unjudged: 0 } }), open, defs, all, tables, 'en'),
+    ).toBeUndefined();
+    expect(unreachedHrefOf(listed({}), open, defs, all, tables, 'en')).toBeUndefined();
+    // 未覆盖的那条链接是同一个道理。
+    const uncovered = listed({ qualified: 0 });
+    expect(uncoveredHrefOf(uncovered, open, definitionsOf(uncovered, all), all, tables, 'en')).toContain(
+      'col=requirements&view=list&uncovered.criterion.milestone=1',
+    );
   });
 
   it('follows the end of a two-way relation that holds the documents, and gives up when both do', () => {

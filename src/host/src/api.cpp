@@ -152,6 +152,10 @@ Query parseQuery(const httplib::Request& req) {
             addJudgedCondition(Condition::Op::Uncovered, relation);
         } else if (auto unrefRelation = fieldAfter(key, "unreferenced."); !unrefRelation.empty()) {
             addJudgedCondition(Condition::Op::Unreferenced, unrefRelation);
+        } else if (auto unreachRelation = fieldAfter(key, "unreached."); !unreachRelation.empty()) {
+            addJudgedCondition(Condition::Op::Unreached, unreachRelation);
+        } else if (auto unmetType = fieldAfter(key, "unmet."); !unmetType.empty()) {
+            addJudgedCondition(Condition::Op::Unmet, unmetType);
         }
     }
 

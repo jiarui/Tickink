@@ -2313,6 +2313,20 @@ a.matrix-plus:hover {
   font-size: 11px;
 }
 
+/* 卡片上的判断徽章：判断的求值、到了没到。 */
+.board-card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+/* 表格标题格里的判断徽章：和标题隔开一点。 */
+.cell-badges {
+  display: inline-flex;
+  margin-left: 6px;
+}
+
 .board-card-tags {
   display: flex;
   flex-wrap: wrap;

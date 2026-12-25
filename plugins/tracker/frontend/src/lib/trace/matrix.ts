@@ -8,7 +8,7 @@ import type { BoardTone, MatrixView } from '../views/config';
 import { relationNamed, type RelationDef, type RelationIndex } from './graph';
 import { tableViewHref, tableHref } from './head';
 import { judgmentFieldOf, type Verdict } from './judgments';
-import { uncoveredListState, unsetListState, type TraceNode } from './relations';
+import { uncoveredListState, unmetListState, unsetListState, type TraceNode } from './relations';
 
 // 最多画这么多列，多出来的并成一列。
 export const columnLimit = 100;
@@ -337,6 +337,17 @@ export function uncoveredHref(
 ): string | undefined {
   const state = (collection: string) => uncoveredListState(link, collection);
   return tableViewHref(collections, collectionsOfType(collections, rowType.name), rowType, types, lang, state);
+}
+
+// 矩阵顶上“不满足”的清单在表格里看：持有方的集合里第一个有表格视图的，带着“判断不满足”的条件。
+export function unmetHref(
+  link: MatrixLink,
+  types: TypeDef[],
+  collections: Pick<Collection, 'name' | 'type' | 'views'>[],
+  lang: string,
+): string | undefined {
+  const state = (collection: string) => unmetListState(link.holder, collection);
+  return tableViewHref(collections, collectionsOfType(collections, link.holder.name), link.holder, types, lang, state);
 }
 
 // 格子的色调。none 是没有值：空心的小方块，不是一个色调。dropped 是作废的取值：它不参与判断，比中性再淡一层。

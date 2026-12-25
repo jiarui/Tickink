@@ -4,7 +4,7 @@
 //   还有条件的求值（满足、不满足、判不了）。前几样这里按接口给的分布和声明算；求值是引擎算好挂在组和行上的，这里只是认出来、取出来。
 // 判断只看库此刻的内容，不看时钟也不看历史，所以读时现算、不写进文件、也不挂成文档的问题。
 // 看得见不需要声明，下判断需要：只沿类型文件里声明过的关系和取值算。纯逻辑，不认识 Svelte 和消息表。
-import type { FieldDef, FieldFacet, TraceCycle, TraceGroup, TraceRow, TypeDef } from '../api/types';
+import type { FieldDef, FieldFacet, JudgmentResult, ReachedResult, TraceCycle, TraceGroup, TypeDef } from '../api/types';
 
 // 显式声明的生命周期字段和结论字段。一个类型至多各有一个；位置不说明任何事。
 export function lifecycleFieldOf(type: TypeDef | null | undefined): FieldDef | undefined {
@@ -146,12 +146,32 @@ export function judgedOf(group: TraceGroup): Judged | undefined {
   return group.kind === 'field' && group.ids === null ? group.judged : undefined;
 }
 
-// 一行的判断求值。这一行的类型里没有（或有多个）judgment 字段时引擎不带 judgment，是 undefined；带了就是三种结果之一。
-export function verdictOf(row: TraceRow): Verdict | undefined {
+// 一行、一组的判断求值。这一行的类型里没有（或有多个）judgment 字段时引擎不带 judgment，是 undefined；带了就是三种结果之一。
+// 追溯里的行和列表里的行都带着同样的一项。
+export function verdictOf(row: { judgment?: JudgmentResult }): Verdict | undefined {
   if (row.judgment === undefined) return undefined;
   if (row.judgment.met === true) return 'met';
   if (row.judgment.met === false) return 'unmet';
   return 'unjudged';
+}
+
+// 一篇的到了没到，整理成说得出口的几个数：到了；或者没到，是因为一条准则都没有、几条不满足、几条判不了。
+// 判不了的不算不满足：没到的时候两类分开说。没有这一项（这一篇不是准则指着的目标、或者它作废了）时是 undefined。
+export interface Arrival {
+  reached: boolean;
+  none: boolean;       // 一条准则都没有
+  unmet: number;       // 不满足的准则
+  unjudged: number;    // 判不了的准则
+}
+
+export function arrivalOf(result: ReachedResult | undefined): Arrival | undefined {
+  if (result === undefined) return undefined;
+  return {
+    reached: result.reached,
+    none: !result.reached && result.total === 0,
+    unmet: result.reached ? 0 : result.total - result.met - result.unjudged,
+    unjudged: result.reached ? 0 : result.unjudged,
+  };
 }
 
 // 类型里有且只有一个 judgment 字段时就是它；多个时不下判断，同引擎。

@@ -108,6 +108,13 @@ std::string judgedText(const TraceGroup& group) {
            std::to_string(group.judged->unjudged);
 }
 
+// 到了没到写成“到了,准则数,满足,判不了”；没有时是 none。
+std::string reachedText(const std::optional<ReachedResult>& reached) {
+    if (!reached) return "none";
+    return std::string(reached->reached ? "true" : "false") + "," + std::to_string(reached->total) + "," +
+           std::to_string(reached->met) + "," + std::to_string(reached->unjudged);
+}
+
 // 入向的各项写成“集合:类型:字段”。
 std::vector<std::string> inboundOf(const TraceGroup& group) {
     std::vector<std::string> out;
@@ -150,8 +157,8 @@ std::vector<std::string> membersOf(const std::vector<TraceCycle>& cycles) {
     return out;
 }
 
-// 两组是不是一样：组头、篇数、行、分布、找不到的编号、环、重合的篇数和条件的求值。行比编号、子文件夹、状态、
-// 能不能展开和求值。
+// 两组是不是一样：组头、篇数、行、分布、找不到的编号、环、重合的篇数、条件的求值和到了没到。行比编号、子文件夹、
+// 状态、能不能展开和求值。
 bool sameGroup(const TraceGroup& a, const TraceGroup& b) {
     const auto rows = [](const std::vector<TraceRow>& items) {
         std::vector<std::string> out;
@@ -173,7 +180,7 @@ bool sameGroup(const TraceGroup& a, const TraceGroup& b) {
            inboundOf(a) == inboundOf(b) && a.ids == b.ids && a.total == b.total && a.nonDropped == b.nonDropped &&
            rows(a.items) == rows(b.items) &&
            spread(a) == spread(b) && a.missing == b.missing && sameCycle(a.cycle, b.cycle) && a.overlap == b.overlap &&
-           judgedText(a) == judgedText(b);
+           judgedText(a) == judgedText(b) && reachedText(a.reached) == reachedText(b.reached);
 }
 
 // 让一句话抛出的错误码，没抛时是空。
@@ -1735,12 +1742,16 @@ TEST_CASE("the verdict of a judgment rides on the group, the rows and the relati
     REQUIRE(tasks != nullptr);
     CHECK_FALSE(tasks->judged.has_value());
     CHECK(verdictText(tasks->items[0]) == "none");
-    // 准则自己那一篇：上游的组没有求值，里程碑那一行也没有。
+    // 到了没到挂在准则那一组上：四篇里满足一篇、不满足两篇、判不了一篇，没到。任务那一组没有。
+    CHECK(reachedText(criteria->reached) == "false,4,1,1");
+    CHECK(reachedText(tasks->reached) == "none");
+    // 准则自己那一篇：上游的组没有求值；里程碑那一行没有判断，但带到了没到。
     const DocumentTrace own = library.trace("CRT-0001", 50, false);
     const TraceGroup* up = groupOf(own, "up:milestone");
     REQUIRE(up != nullptr);
     CHECK_FALSE(up->judged.has_value());
     CHECK(verdictText(up->items[0]) == "none");
+    CHECK(reachedText(up->items[0].reached) == "false,4,1,1");
 
     // 只要组头（pageSize 为 0）时求值还在。
     TraceRequest request;
@@ -1768,22 +1779,190 @@ TEST_CASE("the verdict of a judgment rides on the group, the rows and the relati
     CHECK(dropped->nonDropped == 0);
     CHECK(judgedText(*dropped) == "0,0,0");
     CHECK(verdictText(dropped->items[0]) == "false");
+    // 唯一指着它的准则作废了，等于一条都没有：没到。
+    CHECK(reachedText(dropped->reached) == "false,0,0,0");
 
     // 整条关系：持有方里判断不满足的那些。没设字段的也在，作废的不在，按编号排。
     const RelationTrace relation = library.relation("criterion", "milestone", std::nullopt, false, false);
     REQUIRE(relation.unmet.has_value());
     CHECK(*relation.unmet == list("CRT-0001", "CRT-0004", "CRT-0006"));
-    // 没带判断的类型上、文件夹里的层级上没有这一项。
+    // 被指向的那一头里没到的：两个里程碑都没到，按编号排。
+    REQUIRE(relation.unreached.has_value());
+    CHECK(*relation.unreached == list("MS-0001", "MS-0002"));
+    // 没带判断的类型上、文件夹里的层级上没有这两项。
     CHECK_FALSE(library.relation("task", "milestone", std::nullopt, false, false).unmet.has_value());
+    CHECK_FALSE(library.relation("task", "milestone", std::nullopt, false, false).unreached.has_value());
     CHECK_FALSE(library.relation("criterion", kChildrenRelation, std::nullopt, false, false).unmet.has_value());
+    CHECK_FALSE(library.relation("criterion", kChildrenRelation, std::nullopt, false, false).unreached.has_value());
 
-    // 按编号取的行也带。
+    // 按编号取的行也带。准则是被谁指的那一头，不带到了没到；里程碑带。
     const std::vector<TraceRow> rows =
-        library.traceRows(list("CRT-0002", "TSK-0001", "CRT-0003"), std::nullopt, false);
-    REQUIRE(rows.size() == 3);
+        library.traceRows(list("CRT-0002", "TSK-0001", "CRT-0003", "MS-0001"), std::nullopt, false);
+    REQUIRE(rows.size() == 4);
     CHECK(verdictText(rows[0]) == "true");
     CHECK(verdictText(rows[1]) == "none");
     CHECK(verdictText(rows[2]) == "unjudged");
+    CHECK(reachedText(rows[0].reached) == "none");
+    CHECK(reachedText(rows[1].reached) == "none");
+    CHECK(reachedText(rows[3].reached) == "false,4,1,1");
+}
+
+TEST_CASE("a target is reached only when at least one criterion points at it and all of them are met") {
+    test::TempDir dir;
+    dir.write("types/milestone.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, role: lifecycle, values: [planned, reached, cancelled], done: [reached], dropped: [cancelled] }\n");
+    dir.write("types/criterion.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  condition: { type: judgment }\n"
+              "  milestone: { type: ref, of: milestone }\n");
+    dir.write("types/task.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, role: lifecycle, values: [todo, done], done: [done] }\n"
+              "  milestone: { type: ref, of: milestone }\n");
+    const auto collection = [](const char* type, const char* prefix) {
+        return std::string("type: ") + type + "\nidPrefix: " + prefix + "\n" + kViews;
+    };
+    dir.write("milestones/collection.yaml", collection("milestone", "MS"));
+    dir.write("criteria/collection.yaml", collection("criterion", "CRT"));
+    dir.write("tasks/collection.yaml", collection("task", "TSK"));
+    dir.write("milestones/MS-0001.md", document("milestone", "MS-0001", "state: planned\n"));
+    dir.write("milestones/MS-0002.md", document("milestone", "MS-0002", "state: reached\n"));
+    dir.write("milestones/MS-0003.md", document("milestone", "MS-0003", "state: cancelled\n"));
+    dir.write("milestones/MS-0004.md", document("milestone", "MS-0004", "state: planned\n"));
+    dir.write("milestones/MS-0005.md", document("milestone", "MS-0005", "state: planned\n"));
+    dir.write("tasks/TSK-0001.md", document("task", "TSK-0001", "state: todo\nmilestone: MS-0001\n"));
+    dir.write("tasks/TSK-0002.md", document("task", "TSK-0002", "state: done\nmilestone: MS-0001\n"));
+    dir.write("tasks/TSK-0003.md", document("task", "TSK-0003", "state: done\nmilestone: MS-0003\n"));
+    dir.write("tasks/TSK-0004.md", document("task", "TSK-0004", "state: done\nmilestone: MS-0004\n"));
+    // MS-0001：两篇任务只做完一篇，all 不满足、any 满足，没到。MS-0002：名下一篇任务都没有，判不了，没到——
+    // 人写的状态是“已到达”，引擎不认。MS-0003：准则满足，但它作废了，不下判断。MS-0004：到了。MS-0005：没有准则。
+    dir.write("criteria/CRT-0001.md",
+              document("criterion", "CRT-0001", "condition: all task of milestone state in done\nmilestone: MS-0001\n"));
+    dir.write("criteria/CRT-0002.md",
+              document("criterion", "CRT-0002", "condition: any task of milestone state in done\nmilestone: MS-0001\n"));
+    dir.write("criteria/CRT-0003.md",
+              document("criterion", "CRT-0003", "condition: all task of milestone state in done\nmilestone: MS-0002\n"));
+    dir.write("criteria/CRT-0004.md",
+              document("criterion", "CRT-0004", "condition: all task of milestone state in done\nmilestone: MS-0003\n"));
+    dir.write("criteria/CRT-0005.md",
+              document("criterion", "CRT-0005", "condition: all task of milestone state in done\nmilestone: MS-0004\n"));
+    Library library(dir.path);
+    const auto reachedOf = [&](const char* id) {
+        const DocumentTrace trace = library.trace(id, 50, false);
+        const TraceGroup* group = groupOf(trace, "down:criteria:milestone");
+        REQUIRE(group != nullptr);
+        return reachedText(group->reached);
+    };
+
+    // 组上：到了是 true；没到的三种原因各一篇，从三个数里读得出来；作废的目标不带这一项。
+    CHECK(reachedOf("MS-0004") == "true,1,1,0");
+    CHECK(reachedOf("MS-0001") == "false,2,1,0");  // 一篇不满足
+    CHECK(reachedOf("MS-0002") == "false,1,0,1");  // 一篇判不了
+    CHECK(reachedOf("MS-0005") == "false,0,0,0");  // 一条都没有
+    CHECK(reachedOf("MS-0003") == "none");
+    // 作废的目标，组上的篇数照旧数着：准则那一篇是满足的，只是不下到了没到的判断。
+    {
+        const DocumentTrace trace = library.trace("MS-0003", 50, false);
+        const TraceGroup* group = groupOf(trace, "down:criteria:milestone");
+        REQUIRE(group != nullptr);
+        CHECK(judgedText(*group) == "1,0,0");
+    }
+
+    // 行上：里程碑带，准则不带；作废的里程碑不带。
+    const std::vector<TraceRow> rows = library.traceRows(
+        list("MS-0001", "MS-0002", "MS-0004", "MS-0003", "MS-0005", "CRT-0005"), std::nullopt, false);
+    REQUIRE(rows.size() == 6);
+    CHECK(reachedText(rows[0].reached) == "false,2,1,0");
+    CHECK(reachedText(rows[1].reached) == "false,1,0,1");
+    CHECK(reachedText(rows[2].reached) == "true,1,1,0");
+    CHECK(reachedText(rows[3].reached) == "none");
+    CHECK(reachedText(rows[4].reached) == "false,0,0,0");
+    CHECK(reachedText(rows[5].reached) == "none");
+    CHECK(verdictText(rows[5]) == "true");
+
+    // 整条关系：没到的是不作废、又没到的那些；到了的和作废的不在。
+    const RelationTrace relation = library.relation("criterion", "milestone", std::nullopt, false, false);
+    REQUIRE(relation.unreached.has_value());
+    CHECK(*relation.unreached == list("MS-0001", "MS-0002", "MS-0005"));
+    REQUIRE(relation.unmet.has_value());
+    CHECK(*relation.unmet == list("CRT-0001"));
+
+    // 列表的每一行：自己的判断和到了没到都由 query 给当前页填上，别的入口不带。
+    const auto pageOf = [&](const char* name) {
+        Query query;
+        query.collection = name;
+        query.pageSize = 50;
+        return library.query(query, false);
+    };
+    const Page<std::shared_ptr<const DocSummary>> milestones = pageOf("milestones");
+    REQUIRE(milestones.items.size() == 5);
+    for (const auto& item : milestones.items) CHECK_FALSE(item->judgment.has_value());
+    CHECK(reachedText(milestones.items[0]->reached) == "false,2,1,0");
+    CHECK(reachedText(milestones.items[1]->reached) == "false,1,0,1");
+    CHECK(reachedText(milestones.items[2]->reached) == "none");
+    CHECK(reachedText(milestones.items[3]->reached) == "true,1,1,0");
+    CHECK(reachedText(milestones.items[4]->reached) == "false,0,0,0");
+    const Page<std::shared_ptr<const DocSummary>> criteria = pageOf("criteria");
+    REQUIRE(criteria.items.size() == 5);
+    CHECK(criteria.items[0]->judgment.has_value());
+    CHECK(criteria.items[0]->judgment->met == std::optional<bool>(false));
+    CHECK(criteria.items[1]->judgment->met == std::optional<bool>(true));
+    CHECK(criteria.items[2]->judgment->met == std::nullopt);
+    for (const auto& item : criteria.items) CHECK_FALSE(item->reached.has_value());
+    // 任务两头都不是：既没有判断，也没有谁拿准则指着它。
+    const Page<std::shared_ptr<const DocSummary>> tasks = pageOf("tasks");
+    REQUIRE(tasks.items.size() == 4);
+    CHECK_FALSE(tasks.items[0]->judgment.has_value());
+    CHECK_FALSE(tasks.items[0]->reached.has_value());
+    // 单篇的摘要不带这两样：追溯面板另取。
+    CHECK_FALSE(library.readDocument("MS-0004", false).data->reached.has_value());
+    CHECK_FALSE(library.readDocument("CRT-0005", false).data->judgment.has_value());
+
+    // 两个筛选条件。unreached 写“类型.字段”，落在被指向的那一头；unmet 只写类型，落在准则自己的集合里。
+    const auto listed = [&](const char* name, Condition::Op op, const char* field) {
+        Query query;
+        query.collection = name;
+        query.pageSize = 50;
+        query.conditions.push_back(Condition{op, field, {}, {}, {}});
+        const Page<std::shared_ptr<const DocSummary>> page = library.query(query, false);
+        std::vector<std::string> out;
+        for (const auto& item : page.items) out.push_back(item->id);
+        return out;
+    };
+    CHECK((listed("milestones", Condition::Op::Unreached, "criterion.milestone") ==
+           list("MS-0001", "MS-0002", "MS-0005")));
+    // 不满足的才在 unmet 里；判不了的（CRT-0003）不算。
+    CHECK((listed("criteria", Condition::Op::Unmet, "criterion") == list("CRT-0001")));
+    // 聚合也认它：总数只在这没到的三篇里算。
+    {
+        Query query;
+        query.collection = "milestones";
+        query.conditions.push_back(Condition{Condition::Op::Unreached, "criterion.milestone", {}, {}, {}});
+        CHECK(library.facets(query, false).total == 3);
+    }
+
+    // 写法、类型、字段和集合的那一头不对都是 BAD_REQUEST。
+    const auto rejects = [&](const char* name, Condition::Op op, const char* field) {
+        try {
+            listed(name, op, field);
+            return false;
+        } catch (const Error& error) {
+            return error.code == errors::kBadRequest;
+        }
+    };
+    CHECK(rejects("milestones", Condition::Op::Unreached, "criterion"));          // 没写字段
+    CHECK(rejects("milestones", Condition::Op::Unreached, "nope.milestone"));     // 类型不存在
+    CHECK(rejects("milestones", Condition::Op::Unreached, "criterion.nope"));     // 字段不存在
+    CHECK(rejects("milestones", Condition::Op::Unreached, "task.milestone"));     // 类型里没有 judgment 字段
+    CHECK(rejects("tasks", Condition::Op::Unreached, "criterion.milestone"));     // 不是被指向的那一头
+    CHECK(rejects("criteria", Condition::Op::Unmet, "criterion.milestone"));      // 多写了字段
+    CHECK(rejects("criteria", Condition::Op::Unmet, "task"));                     // 没有 judgment 字段
+    CHECK(rejects("milestones", Condition::Op::Unmet, "criterion"));              // 不是这个类型自己的集合
+    CHECK(rejects("criteria", Condition::Op::Unmet, "nope"));                     // 类型不存在
 }
 
 TEST_CASE("a record keeps both distributions, and its judgment reads the values it names") {

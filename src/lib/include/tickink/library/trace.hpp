@@ -58,6 +58,10 @@ public:
     std::vector<DocId> uncovered(const std::string& type, const std::string& field) const;
     // 同一份扫描，不看 evidence：没有任何未作废的持有方指向它。给 unreferenced 条件用。
     std::vector<DocId> unreferenced(const std::string& type, const std::string& field) const;
+    // 这条关系上没到的被指向文档：指着它的准则（不作废的持有方，按各自的判断算）没有全部满足，或者一条都没有。
+    // 关系必须写在带 judgment 字段的类型上。给 unreached 条件用。
+    // 类型不存在抛 TYPE_NOT_FOUND；字段不存在、不是引用字段，或者类型里没有 judgment 字段，抛 BAD_REQUEST。
+    std::vector<DocId> unreached(const std::string& type, const std::string& field) const;
     // 按编号取追溯里的行，顺序照请求；找不到的编号不在结果里。
     std::vector<TraceRow> traceRows(const std::vector<DocId>& ids, const std::optional<std::string>& by) const;
 

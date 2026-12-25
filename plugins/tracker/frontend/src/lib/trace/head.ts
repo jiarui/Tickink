@@ -1,11 +1,12 @@
 // 追溯的组头上有什么：组叫什么、方向标记、分布和判断怎么画、“在表格中查看”落到哪。文档下的面板和集合上的
 // 追溯视图共用这一份。纯逻辑，不认识 Svelte。
-import type { Collection, TraceGroup, TraceRow, TraceSide, TypeDef } from '../api/types';
+import type { Collection, JudgmentResult, ReachedResult, TraceGroup, TraceSide, TypeDef } from '../api/types';
 import type { Messages } from '../i18n/messages/zh-CN';
 import { collectionHref } from '../router/route';
 import { buildSearch, type ListState } from '../state/listState';
 import { implementedViews, parseViews, tableViewOf } from '../views/config';
 import {
+  arrivalOf,
   blockedOf,
   countOf,
   cycleOf,
@@ -29,6 +30,7 @@ import {
   tableSideOf,
   typeLabelOf,
   uncoveredListState,
+  unreachedListState,
   unsetListState,
   type GroupDefs,
   type TraceNode,
@@ -76,6 +78,10 @@ export interface HeadView {
   unconcluded: boolean;
   // 这一篇的状态和它下面那一组的求值对不上时的那一句；对得上、没有结论、这一篇作废、类型没写 done 时是空串。
   mismatch: string;
+  // 列的是指着这一篇的准则时：到了，或者没到和原因（一条都没有、几条不满足、几条判不了）。引擎判的，按此刻的库算。
+  // 别的组、这一篇作废时是空串。
+  arrival: string;
+  arrivalReached: boolean;
 }
 
 // 组头的分布、进展和判断。nodeType 和 nodeLifecycle 是这一篇自己的类型和它在生命周期字段上的值：重合的文字
@@ -103,7 +109,7 @@ export function headOf(group: TraceGroup, defs: GroupDefs, trace: Trace, nodeTyp
     const hereField = own ? rule.by : rule.from;
     overlapText = trace.overlap(overlap, label(listed, listedField), label(nodeType, hereField));
   }
-  // 条件的求值：引擎数好挂在组上。这一篇自己作废时同别的判断一样不提。
+  // 判断的求值：引擎数好挂在组上。这一篇自己作废时同别的判断一样不提。
   const counts = judged ? judgedOf(group) : undefined;
   // 未判的不进 N/M，有结论的才算数；全是未判时不说 0/0，只给“未判 N”。
   const concluded = counts === undefined ? 0 : counts.met + counts.unmet;
@@ -117,12 +123,19 @@ export function headOf(group: TraceGroup, defs: GroupDefs, trace: Trace, nodeTyp
   let mismatch = '';
   if (counts !== undefined && stateField !== undefined && done.length > 0) {
     const label = (value: string): string => stateField.labels?.[value] ?? value;
+    // 引擎已经判了到了没到的组，没到的原因说在那一枚徽章上；这里只补另一半——都满足了，人还没标。
     if (nodeLifecycle !== '' && done.includes(nodeLifecycle)) {
-      if (counts.unmet > 0) mismatch = trace.stateButUnmet(label(nodeLifecycle), counts.unmet);
+      if (group.reached === undefined && counts.unmet > 0) mismatch = trace.stateButUnmet(label(nodeLifecycle), counts.unmet);
     } else if (counts.unmet === 0 && counts.unjudged === 0 && counts.met > 0) {
       mismatch = trace.metButState(label(done[0]));
     }
   }
+  // 到了没到：引擎算好挂在组上，和求值一起给；这一篇作废时引擎不给，这里也不提。
+  const arrival = judged ? arrivalOf(group.reached) : undefined;
+  const arrivalText =
+    arrival === undefined
+      ? ''
+      : trace.arrival(typeLabelOf(defs, group, ' / '), arrival.reached, arrival.none, arrival.unmet, arrival.unjudged);
   return {
     values: (lifecycleField?.values ?? []).map((value) => ({
       value,
@@ -148,6 +161,8 @@ export function headOf(group: TraceGroup, defs: GroupDefs, trace: Trace, nodeTyp
     unjudged,
     unconcluded,
     mismatch,
+    arrival: arrivalText,
+    arrivalReached: arrival?.reached ?? false,
   };
 }
 
@@ -200,11 +215,33 @@ export function uncoveredHrefOf(
   collections: Pick<Collection, 'name' | 'views'>[],
   lang: string,
 ): string | undefined {
-  const { holder, field, target } = defs;
+  const { holder, field } = defs;
   if (holder === null || field === null || !isUncovered(group, field)) return undefined;
-  return tableViewHref(collections, [node.collection], target, types, lang, (name) =>
+  return tableViewHref(collections, [node.collection], nodeTypeOf(node, types), types, lang, (name) =>
     uncoveredListState({ holder, field }, name),
   );
+}
+
+// “没到”的徽章旁边的“在表格中查看”：这一篇所在的集合里所有没到的。准则都满足时清单是空的，不给链接。
+export function unreachedHrefOf(
+  group: TraceGroup,
+  node: TraceNode,
+  defs: GroupDefs,
+  types: TypeDef[],
+  collections: Pick<Collection, 'name' | 'views'>[],
+  lang: string,
+): string | undefined {
+  const { holder, field } = defs;
+  if (holder === null || field === null) return undefined;
+  if (group.reached === undefined || group.reached.reached) return undefined;
+  return tableViewHref(collections, [node.collection], nodeTypeOf(node, types), types, lang, (name) =>
+    unreachedListState({ holder, field }, name),
+  );
+}
+
+// 清单落在这一篇自己的集合里，所以视图按这一篇自己的类型认，不是按组里列出来的类型。
+function nodeTypeOf(node: TraceNode, types: TypeDef[]): TypeDef | null {
+  return types.find((item) => item.name === node.type) ?? null;
 }
 
 // “无来源”的徽章旁边的“在表格中查看”：这一篇所在的集合里所有没写这个字段的。组是空的，普通的
@@ -231,11 +268,19 @@ export function verdictText(verdict: Verdict, trace: Trace): string {
 
 // 徽章悬停时的解释：不满足时说查了几篇、几篇不满足；判不了时，句子和类型声明对不上的说对不上，
 // 其余（没写、切不出、锚点解析不出来、要查的一篇都没有）都是没有可查的。
-export function verdictDetailText(row: TraceRow, trace: Trace): string {
+export function verdictDetailText(row: { judgment?: JudgmentResult }, trace: Trace): string {
   const result = row.judgment;
   if (result === undefined) return '';
   if (result.met === false) return trace.unsatisfied(result.total, result.total - result.hit);
   if (result.met === null && result.problem !== undefined) return trace.unfit;
   if (result.met === null) return trace.noCandidates;
   return '';
+}
+
+// 到了没到的文字：到了，或者没到和原因。subject 是指着它的那一类文档的名字：组头上有列出来的类型的显示名，
+// 行上只有通称。没有这一项时是空串。
+export function arrivalText(result: ReachedResult | undefined, subject: string, trace: Trace): string {
+  const arrival = arrivalOf(result);
+  if (arrival === undefined) return '';
+  return trace.arrival(subject, arrival.reached, arrival.none, arrival.unmet, arrival.unjudged);
 }

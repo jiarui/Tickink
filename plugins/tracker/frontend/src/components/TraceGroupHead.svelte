@@ -5,7 +5,15 @@
   import { formatCount } from '../lib/format/format';
   import { router } from '../lib/router/router.svelte';
   import { definitionsOf, type TraceNode, typeLabelOf } from '../lib/trace/relations';
-  import { groupTitle, headOf, markOf, tableHref, unsourcedHrefOf, uncoveredHrefOf } from '../lib/trace/head';
+  import {
+    groupTitle,
+    headOf,
+    markOf,
+    tableHref,
+    unsourcedHrefOf,
+    uncoveredHrefOf,
+    unreachedHrefOf,
+  } from '../lib/trace/head';
 
   // 追溯的一组的组头：方向标记、关系的名字、篇数、分布和判断，加上“在表格中查看”。文档下的面板和集合上的
   // 追溯视图共用。组头上的操作（“新建”那一类）由用它的地方经 children 放进来；没有就不画。
@@ -33,6 +41,8 @@
   // 未覆盖的组是空的：普通的那条链接带不出东西，另给一条到这个集合里所有没被指向的。无来源的组一样。
   const uncoveredHref = $derived(uncoveredHrefOf(group, node, defs, types, collections, i18n.lang));
   const unsourcedHref = $derived(unsourcedHrefOf(group, node, defs, types, collections, i18n.lang));
+  // 没到的准则那一组也一样：另给一条到这个集合里所有没到的。
+  const unreachedHref = $derived(unreachedHrefOf(group, node, defs, types, collections, i18n.lang));
   // 方向标记是图形：读屏和悬停时说全称。
   const sideText = $derived(
     group.side === 'upstream'
@@ -84,6 +94,13 @@
   <!-- 这一篇的状态和这一组的求值对不上：状态到了还有不满足的，或者都满足了还没标。 -->
   {#if view.mismatch !== ''}
     <span class="badge warn trace-mismatch">{view.mismatch}</span>
+  {/if}
+  <!-- 列的是指着这一篇的准则时：到了，或者没到和原因。引擎按此刻的库判，不写进文件；没到的徽章旁边给一条到清单的链接。 -->
+  {#if view.arrival !== ''}
+    <span class="badge {view.arrivalReached ? 'enum ' : 'warn '}trace-arrival">{view.arrival}</span>
+    {#if !view.arrivalReached && unreachedHref !== undefined}
+      <a href={unreachedHref} onclick={(event) => openTable(event, unreachedHref)}>{messages.doc.trace.showAll}</a>
+    {/if}
   {/if}
   <!-- 未覆盖的组是空的，没有进展可画：说明它没有被谁落实。 -->
   {#if view.uncovered}

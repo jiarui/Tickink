@@ -9,7 +9,8 @@
   import { docHref } from '../lib/router/route';
   import { cardFocus } from '../lib/state/focus.svelte';
   import { parentOf } from '../lib/tree/children';
-  
+  import JudgmentBadges from '../components/JudgmentBadges.svelte';
+
   let {
     type,
     view,
@@ -128,6 +129,8 @@
                   {#if doc.hasErrors}
                     <span class="row-flag" title={messages.list.errorRow} aria-label={messages.list.errorRow}>!</span>
                   {/if}
+                  <!-- 这一篇自己的判断求值、它的到了没到：引擎给在列表的行上。 -->
+                  <span class="cell-badges"><JudgmentBadges judgment={doc.judgment} reached={doc.reached} /></span>
                   {#if parent !== null}
                     {@render parentLink(parent)}
                   {/if}

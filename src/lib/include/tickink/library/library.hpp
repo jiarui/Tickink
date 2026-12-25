@@ -66,6 +66,11 @@ struct DocSummary {
     std::vector<std::pair<std::string, FieldValue>> fields;  // 保持键的顺序
     DocEditability editability = DocEditability::Editable;
     std::vector<Issue> issues;
+    // 两样现算的求值，只在列表的每一行上由 query 给当前页填，别的入口不带（单篇的追溯面板另取）。都不写进文件：
+    // judgment 是这一篇自己那句判断的求值，类型里有且只有一个 judgment 字段时才有；
+    // reached 是这一篇的到了没到，有带 judgment 字段的类型指着它的类型、而且这一篇不作废时才有。
+    std::optional<JudgmentResult> judgment;
+    std::optional<ReachedResult> reached;
 
     const FieldValue* field(std::string_view name) const;
     bool hasErrors() const;
@@ -162,6 +167,7 @@ public:
     std::optional<TypeDef> type(const std::string& name, bool refresh);
     // 集合不存在时抛 COLLECTION_NOT_FOUND。
     CollectionDef collection(const std::string& name, bool refresh);
+    // 当前页的每一行另带它自己的判断求值和到了没到（见 DocSummary 里的两项），筛选条件 unmet、unreached 也走这里。
     Page<std::shared_ptr<const DocSummary>> query(const Query& query, bool refresh);
     // 聚合：每个维度用“除它自己以外的其余条件”计数，已选中的值也算进计数。
     Facets facets(const Query& query, bool refresh);
@@ -179,6 +185,7 @@ public:
     // 追溯由快照上的只读视图 TraceService 现算，下面四个方法只取快照并转发。
     // 一篇文档的追溯：上游、下游、相关各组，每组带篇数、第一页、生命周期和结论两套分布，在同一份快照里算出来；
     // 类型里有 judgment 字段的文档，行上另带它那句判断的求值，按条件取的入向组另带满足、不满足、判不了的篇数。
+    // 列的是指着这一篇的准则时（比如里程碑下的准则），组上另带到了没到；被准则指着的文档，行上也带。
     // 读的时候现算，不建索引。文档不存在时抛 DOC_NOT_FOUND，pageSize 越界抛 BAD_REQUEST。
     DocumentTrace trace(const DocId& id, int pageSize, bool refresh, TraceGrouping grouping = TraceGrouping::PerCollection);
     // 一组节点的追溯，规则同一篇的追溯，都在同一份快照里算：顺序照请求，找不到的编号不在结果里。
@@ -186,7 +193,8 @@ public:
     std::vector<NodeTrace> traces(const TraceRequest& request, bool refresh);
     // 整条关系（一个类型的一个引用字段）：谁指向谁，按被指向的文档分组，带持有方的编号；另有字段没设置的文档、
     // 被指向的类型里没有任何文档指向的文档，和指向不存在编号的引用。by 是那个类型的一个枚举字段时，每组再带
-    // 持有方按它的分布。关系写在带 judgment 字段的类型上时，另有持有方里判断不满足的文档（unmet）。
+    // 持有方按它的分布。关系写在带 judgment 字段的类型上时，另有持有方里判断不满足的文档（unmet），
+    // 和被指向的文档里没到的（unreached）。
     // field 也可以是文件夹里的层级（kChildrenRelation）：在这个类型的每个集合里各自算，按上级分组，持有方是子项；
     // 上级不在同一个集合里的文档进 missing。没有上级的文档不算没设置，层级不下判断，也没有未被指向的。
     // withCycles 只对 trace: depends 的关系有用：一并找出依赖成环；别的关系上不给环，也不报错。

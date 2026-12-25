@@ -1878,10 +1878,13 @@ TEST_CASE("the verdict of a judgment reaches the front-end as met, unmet and unj
     CHECK(criteria["items"][0].size() == 14);
     CHECK(criteria["items"][1]["judgment"] == nlohmann::json({{"met", true}, {"total", 2}, {"hit", 1}}));
     CHECK(criteria["items"][2]["judgment"] == nlohmann::json({{"met", nullptr}, {"total", 0}, {"hit", 0}}));
-    // 任务的组没有 judged 这个键，行上没有 judgment 这个键，还是十三项。
+    // 到了没到挂在准则那一组上：三篇里满足一篇、不满足一篇、判不了一篇，没到。四个数：到了没有、准则数、满足、判不了。
+    CHECK(criteria["reached"] == nlohmann::json({{"reached", false}, {"total", 3}, {"met", 1}, {"unjudged", 1}}));
+    // 任务的组没有 judged、reached 这两个键，行上没有 judgment 这个键，还是十三项。
     const nlohmann::json tasks = groupOf(traceJson["groups"], "down:tasks:milestone");
     REQUIRE_FALSE(tasks.is_null());
     CHECK(tasks.count("judged") == 0);
+    CHECK(tasks.count("reached") == 0);
     REQUIRE(tasks["items"].size() == 2);
     CHECK(tasks["items"][0].count("judgment") == 0);
     CHECK(tasks["items"][0].size() == 13);
@@ -1892,25 +1895,73 @@ TEST_CASE("the verdict of a judgment reaches the front-end as met, unmet and unj
     const nlohmann::json head = groupOf(json(heads)["items"][0]["groups"], "down:criteria:milestone");
     REQUIRE_FALSE(head.is_null());
     CHECK(head["judged"] == nlohmann::json({{"met", 1}, {"unmet", 1}, {"unjudged", 1}}));
+    CHECK(head["reached"] == nlohmann::json({{"reached", false}, {"total", 3}, {"met", 1}, {"unjudged", 1}}));
     CHECK(head["items"] == nlohmann::json::array());
 
-    // 整条关系带 unmet；关系写在没带判断的类型上时没有这个键。
+    // 整条关系带 unmet 和没到的 unreached；关系写在没带判断的类型上时没有这两个键。
     const httplib::Result relation = get("/api/trace?relation=criterion.milestone");
     REQUIRE(relation);
     CHECK(json(relation)["unmet"] == std::vector<std::string>{"CRT-0001"});
+    CHECK(json(relation)["unreached"] == std::vector<std::string>{"MS-0001"});
     const httplib::Result plain = get("/api/trace?relation=task.milestone");
     REQUIRE(plain);
     CHECK(json(plain).count("unmet") == 0);
+    CHECK(json(plain).count("unreached") == 0);
 
-    // 按编号取的行同上。
-    const httplib::Result rows = get("/api/trace/rows?id=CRT-0001&id=CRT-0002&id=CRT-0003&id=TSK-0001");
+    // 按编号取的行同上。里程碑那一行没有判断，带到了没到；准则的行反过来。
+    const httplib::Result rows = get("/api/trace/rows?id=CRT-0001&id=CRT-0002&id=CRT-0003&id=TSK-0001&id=MS-0001");
     REQUIRE(rows);
     const nlohmann::json items = json(rows)["items"];
-    REQUIRE(items.size() == 4);
+    REQUIRE(items.size() == 5);
     CHECK(items[0]["judgment"]["met"] == false);
     CHECK(items[1]["judgment"]["met"] == true);
     CHECK(items[2]["judgment"]["met"].is_null());
     CHECK(items[3].count("judgment") == 0);
+    for (int at = 0; at < 4; ++at) CHECK(items[at].count("reached") == 0);
+    CHECK(items[4].count("judgment") == 0);
+    CHECK(items[4]["reached"] == nlohmann::json({{"reached", false}, {"total", 3}, {"met", 1}, {"unjudged", 1}}));
+
+    // 列表的每一行：里程碑带着到了没到、没有判断；准则带着判断、没有到了没到。
+    const httplib::Result milestones = get("/api/collection/docs?name=milestones");
+    REQUIRE(milestones);
+    const nlohmann::json msItems = json(milestones)["items"];
+    REQUIRE(msItems.size() == 1);
+    CHECK(msItems[0]["reached"] == nlohmann::json({{"reached", false}, {"total", 3}, {"met", 1}, {"unjudged", 1}}));
+    CHECK(msItems[0].count("judgment") == 0);
+    const httplib::Result criteriaList = get("/api/collection/docs?name=criteria");
+    REQUIRE(criteriaList);
+    const nlohmann::json crtItems = json(criteriaList)["items"];
+    REQUIRE(crtItems.size() == 3);
+    CHECK(crtItems[0]["judgment"]["met"] == false);
+    CHECK(crtItems[1]["judgment"]["met"] == true);
+    CHECK(crtItems[2]["judgment"]["met"].is_null());
+    for (const nlohmann::json& item : crtItems) CHECK(item.count("reached") == 0);
+
+    // 两个筛选条件：unreached 写“类型.字段”，落在被指向的那一头；unmet 只写类型，落在准则自己的集合里，
+    // 判不了的（CRT-0003）不算不满足。聚合也认它们。
+    const httplib::Result unmet = get("/api/collection/docs?name=criteria&unmet.criterion=1");
+    REQUIRE(unmet);
+    CHECK(json(unmet)["total"] == 1);
+    CHECK(json(unmet)["items"][0]["id"] == "CRT-0001");
+    const httplib::Result unreached = get("/api/collection/docs?name=milestones&unreached.criterion.milestone=1");
+    REQUIRE(unreached);
+    CHECK(json(unreached)["total"] == 1);
+    CHECK(json(unreached)["items"][0]["id"] == "MS-0001");
+    const httplib::Result unreachedFacets = get("/api/collection/facets?name=milestones&unreached.criterion.milestone=1");
+    REQUIRE(unreachedFacets);
+    CHECK(json(unreachedFacets)["total"] == 1);
+    // 写法不对、类型里没有 judgment 字段、集合不是该落的那一头：400。
+    for (const char* path : {"/api/collection/docs?name=milestones&unreached.criterion=1",
+                             "/api/collection/docs?name=milestones&unreached.task.milestone=1",
+                             "/api/collection/docs?name=tasks&unreached.criterion.milestone=1",
+                             "/api/collection/docs?name=criteria&unmet.criterion.milestone=1",
+                             "/api/collection/docs?name=criteria&unmet.task=1",
+                             "/api/collection/docs?name=milestones&unmet.criterion=1"}) {
+        const httplib::Result malformed = get(path);
+        REQUIRE(malformed);
+        CHECK(malformed->status == 400);
+        CHECK(code(malformed) == errors::kBadRequest);
+    }
 
     // 形状不对存不进去：422，码是 DOC_INVALID，details 里是 DOC_FIELD_INVALID。文件没动，rev 还能用。
     const std::string rev = json(read)["rev"];

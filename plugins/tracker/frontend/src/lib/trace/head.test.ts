@@ -271,3 +271,58 @@ describe('the satisfied count on a group head', () => {
     expect(head(criteria({ met: 1, unmet: 0, unjudged: 0 }), bare, 'b').mismatch).toBe('条件都满足了，还没标成“a”');
   });
 });
+
+// 指着里程碑的准则。它的类型得在 types 里，组头的原因里才点得出“准则”这个名字。
+const criterionType = type('criterion', '准则', [field('milestone', '里程碑', { type: 'ref', of: ['milestone'] })]);
+const arrived = (
+  judged: { met: number; unmet: number; unjudged: number },
+  reached: { reached: boolean; total: number; met: number; unjudged: number } | undefined,
+): TraceGroup => ({ ...criteria(judged), ...(reached === undefined ? {} : { reached }) });
+const arrivalHead = (g: TraceGroup, state = 'planned'): HeadView =>
+  headOf(g, definitionsOf(g, [criterionType, gate]), zhCN.doc.trace, gate, state);
+
+describe('the arrival on a group head', () => {
+  it('says reached when at least one criterion points here and they are all met', () => {
+    const view = arrivalHead(arrived({ met: 2, unmet: 0, unjudged: 0 }, { reached: true, total: 2, met: 2, unjudged: 0 }));
+    expect(view.arrival).toBe('到了：准则都满足');
+    expect(view.arrivalReached).toBe(true);
+  });
+
+  it('says why when it is not reached: none, some unmet, some that cannot be judged', () => {
+    // 一条准则都没有。
+    expect(arrivalHead(arrived({ met: 0, unmet: 0, unjudged: 0 }, { reached: false, total: 0, met: 0, unjudged: 0 })).arrival).toBe(
+      '没到：还没有准则指着它',
+    );
+    // 不满足几条、判不了几条分开说；两类都有时都说。
+    expect(arrivalHead(arrived({ met: 1, unmet: 2, unjudged: 0 }, { reached: false, total: 3, met: 1, unjudged: 0 })).arrival).toBe(
+      '没到：2 条准则不满足',
+    );
+    expect(arrivalHead(arrived({ met: 0, unmet: 0, unjudged: 1 }, { reached: false, total: 1, met: 0, unjudged: 1 })).arrival).toBe(
+      '没到：1 条准则判不了',
+    );
+    const both = arrivalHead(arrived({ met: 1, unmet: 2, unjudged: 1 }, { reached: false, total: 4, met: 1, unjudged: 1 }));
+    expect(both.arrival).toBe('没到：2 条准则不满足、1 条准则判不了');
+    expect(both.arrivalReached).toBe(false);
+  });
+
+  it('is silent when the engine sent no verdict, when the group lists something else, or on a dropped document', () => {
+    // 这一篇作废时引擎不给 reached；旧引擎也不给。
+    expect(arrivalHead(arrived({ met: 1, unmet: 0, unjudged: 0 }, undefined)).arrival).toBe('');
+    expect(arrivalHead(arrived({ met: 1, unmet: 0, unjudged: 0 }, { reached: true, total: 1, met: 1, unjudged: 0 }), 'cancelled').arrival).toBe('');
+    // 列的不是准则：类型里没有 judgment 字段，引擎不给 judged 和 reached。
+    const tasks = group({ holderType: 'task', targetTypes: ['task'], inbound: [], ids: null });
+    expect(arrivalHead(tasks).arrival).toBe('');
+    expect(arrivalHead(tasks).arrivalReached).toBe(false);
+  });
+
+  it('leaves the state-versus-verdict reminder to the badge once the engine judges the arrival', () => {
+    // 状态写的是“已到达”，引擎说没到：原因已经在徽章上，不再重复一句“状态已是……”。
+    expect(arrivalHead(arrived({ met: 1, unmet: 2, unjudged: 0 }, { reached: false, total: 3, met: 1, unjudged: 0 }), 'reached').mismatch).toBe('');
+    // 都满足了还没标的那句照旧：引擎说到了，人那边还没改。
+    expect(arrivalHead(arrived({ met: 3, unmet: 0, unjudged: 0 }, { reached: true, total: 3, met: 3, unjudged: 0 }), 'planned').mismatch).toBe(
+      '条件都满足了，还没标成“已到达”',
+    );
+    // 引擎没判到了没到时（旧引擎），那一句提醒照旧。
+    expect(arrivalHead(arrived({ met: 1, unmet: 2, unjudged: 0 }, undefined), 'reached').mismatch).toBe('状态已是“已到达”，但还有 2 条不满足');
+  });
+});
