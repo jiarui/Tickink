@@ -439,6 +439,8 @@ export const en: Messages = {
       `The 'focus' of ${p.field ?? ''} cannot be used: it must be true or false, cannot sit on a managed field, and only one field may have it. Only the focus after creating is affected.`,
     TYPE_FIELD_TRACE_INVALID: (p) =>
       `The 'trace' of ${p.field ?? ''} cannot be used: it only belongs on ref and refs fields and must be derive, depends, related or affects. Only the judgments in the trace are affected.`,
+    TYPE_FIELD_SYMMETRIC_INVALID: (p) =>
+      `The 'symmetric' of ${p.field ?? ''} cannot be used: it only belongs on ref and refs fields and must be true or false. Only the grouping in the trace is affected.`,
     TYPE_FIELD_INDEPENDENT_INVALID: (p) =>
       `The 'independent' of ${p.field ?? ''} cannot be used (${p.independent ?? ''}): it only belongs on ref and refs fields, is written {by: <field>, from: <field>}, and both must be string or string-list fields of this type and of the pointed-to type. Only the reminder in the trace is affected.`,
     TYPE_FIELD_JUDGMENT_MULTIPLE: (p) =>

@@ -11,6 +11,7 @@
 #include <nlohmann/json.hpp>
 
 #include "tickink/host/serialize.hpp"
+#include "tickink/library/projection.hpp"
 #include "tickink/model/error.hpp"
 #include "tickink/model/lang.hpp"
 #include "tickink/model/query.hpp"
@@ -159,6 +160,8 @@ Query parseQuery(const httplib::Request& req) {
 
     query.page = integerParam(req, "page", 1, kMaxPage);
     query.pageSize = integerParam(req, "pageSize", kDefaultPageSize, kMaxPageSize);
+    // 值不是 1 就当没写：GET 参数上没有“带了但为假”的写法。
+    query.hasIssues = req.get_param_value("hasIssues") == "1";
     return query;
 }
 
@@ -200,6 +203,142 @@ nlohmann::json parseJsonBody(const httplib::Request& req) {
     } catch (const nlohmann::json::exception& e) {
         throwError(errors::kBadRequest, std::string("the request body is not valid JSON: ") + e.what());
     }
+}
+
+// JSON 里的字符串列表（值本身）。每一项先查编码：错误对象要原样带得上它们。
+std::vector<std::string> stringListValue(const nlohmann::json& value, const char* key) {
+    std::vector<std::string> out;
+    if (value.is_null()) return out;
+    if (!value.is_array()) {
+        throwError(errors::kBadRequest, std::string("'") + key + "' must be a list of strings", {{"param", key}});
+    }
+    for (const nlohmann::json& item : value) {
+        if (!item.is_string()) {
+            throwError(errors::kBadRequest, std::string("'") + key + "' must be a list of strings", {{"param", key}});
+        }
+        std::string text = item.get<std::string>();
+        requireUtf8(text, key);
+        out.push_back(std::move(text));
+    }
+    return out;
+}
+
+// POST /api/query/* 的请求体 → 查询。GET 的参数在这里换成显式的 JSON 结构，最终走同一个
+// Library::query / Library::facets；字段和条件的合法性由引擎把关。ids 键“存在”与“缺省”必须分开：
+// 带了键（哪怕空列表）就按它过滤，只有完全缺省才不过滤——语义筛选经常算出空集，空集一旦退化成全量，
+// 整个集合会被原样列出来。
+Query parseJsonQuery(const nlohmann::json& body) {
+    if (!body.is_object()) throwError(errors::kBadRequest, "the request body must be a JSON object");
+    Query query;
+
+    const auto textOf = [&](const char* key) {
+        const auto found = body.find(key);
+        if (found == body.end() || found->is_null()) return std::string();
+        if (!found->is_string()) {
+            throwError(errors::kBadRequest, std::string("'") + key + "' must be a string", {{"param", key}});
+        }
+        std::string value = found->get<std::string>();
+        requireUtf8(value, key);
+        return value;
+    };
+    query.collection = textOf("collection");
+    query.keyword = textOf("q");
+    query.folder = textOf("folder");
+    if (const auto tags = body.find("tag"); tags != body.end()) query.tags = stringListValue(*tags, "tag");
+
+    // sort 和 GET 一样：-updated 表示降序。
+    if (const auto sort = body.find("sort"); sort != body.end()) {
+        for (const std::string& key : stringListValue(*sort, "sort")) {
+            SortKey order;
+            order.descending = !key.empty() && key.front() == '-';
+            order.field = order.descending ? key.substr(1) : key;
+            if (order.field.empty()) throwError(errors::kBadRequest, "'sort' needs a field name", {{"param", "sort"}});
+            query.sort.push_back(std::move(order));
+        }
+    }
+
+    if (const auto conditions = body.find("conditions"); conditions != body.end() && !conditions->is_null()) {
+        if (!conditions->is_array()) {
+            throwError(errors::kBadRequest, "'conditions' must be a list", {{"param", "conditions"}});
+        }
+        for (const nlohmann::json& item : *conditions) {
+            if (!item.is_object()) {
+                throwError(errors::kBadRequest, "a condition must be an object", {{"param", "conditions"}});
+            }
+            const auto op = item.find("op");
+            if (op == item.end() || !op->is_string()) {
+                throwError(errors::kBadRequest, "a condition needs a string 'op'", {{"param", "conditions"}});
+            }
+            const std::string opName = op->get<std::string>();
+            requireUtf8(opName, "op");
+            Condition condition;
+            // 只认 GET 上有的那几种通用条件：按判断的条件由调用方先算成 ids，不走这里。
+            if (opName == "in") condition.op = Condition::Op::In;
+            else if (opName == "has") condition.op = Condition::Op::Contains;
+            else if (opName == "unset") condition.op = Condition::Op::Unset;
+            else if (opName == "other") condition.op = Condition::Op::Other;
+            else if (opName == "range") condition.op = Condition::Op::Range;
+            else throwError(errors::kBadRequest, "unknown condition op '" + opName + "'", {{"op", opName}});
+
+            const auto field = item.find("field");
+            if (field == item.end() || !field->is_string()) {
+                throwError(errors::kBadRequest, "a condition needs a string 'field'", {{"op", opName}});
+            }
+            condition.field = field->get<std::string>();
+            requireUtf8(condition.field, "field");
+            if (const auto values = item.find("values"); values != item.end()) {
+                condition.values = stringListValue(*values, "values");
+            }
+            const auto bound = [&](const char* key, std::string& into) {
+                const auto found = item.find(key);
+                if (found == item.end() || found->is_null()) return;
+                if (!found->is_string()) {
+                    throwError(errors::kBadRequest, std::string("'") + key + "' must be a string",
+                               {{"field", condition.field}});
+                }
+                into = found->get<std::string>();
+                requireUtf8(into, key);
+            };
+            bound("from", condition.from);
+            bound("to", condition.to);
+            query.conditions.push_back(std::move(condition));
+        }
+    }
+
+    // 键在不在是查询的一部分。ids 带了键就必须是列表，null 也不当没传：否则调用方一个空值笔误就会把全集合列出来。
+    if (const auto ids = body.find("ids"); ids != body.end()) {
+        if (!ids->is_array()) {
+            throwError(errors::kBadRequest, "'ids' must be a list of strings", {{"param", "ids"}});
+        }
+        query.ids = stringListValue(*ids, "ids");
+    }
+    if (const auto flag = body.find("hasIssues"); flag != body.end() && !flag->is_null()) {
+        if (!flag->is_boolean()) {
+            throwError(errors::kBadRequest, "'hasIssues' must be a boolean", {{"param", "hasIssues"}});
+        }
+        query.hasIssues = flag->get<bool>();
+    }
+
+    // 分页上限照 GET。
+    const auto pageOf = [&](const char* key, int fallback, int highest) {
+        const auto found = body.find(key);
+        if (found == body.end() || found->is_null()) return fallback;
+        if (!found->is_number_integer()) {
+            throwError(errors::kBadRequest,
+                       std::string("'") + key + "' must be an integer from 1 to " + std::to_string(highest),
+                       {{"param", key}});
+        }
+        const long long value = found->get<long long>();
+        if (value < 1 || value > highest) {
+            throwError(errors::kBadRequest,
+                       std::string("'") + key + "' must be an integer from 1 to " + std::to_string(highest),
+                       {{"param", key}});
+        }
+        return static_cast<int>(value);
+    };
+    query.page = pageOf("page", 1, kMaxPage);
+    query.pageSize = pageOf("pageSize", kDefaultPageSize, kMaxPageSize);
+    return query;
 }
 
 // JSON 的值 → 库边界上的字段值。和字段类型无关：数字和布尔保留它们的文本形态，写进文件时由编码器决定要不要加引号。
@@ -453,6 +592,52 @@ void handleRender(const httplib::Request& req, httplib::Response& res, Library& 
     sendJson(res, 200, nlohmann::json({{"html", rendered.html}, {"warnings", std::move(warnings)}}));
 }
 
+// POST /api/query/docs 和 /api/query/facets：带请求体的查询。响应形状和 GET 完全一样，集合找不到的错误
+// 也照 GET 由取集合那一步报。ids 是语义筛选算出来的大编号集，写在请求体里，不受 URL 长度限制。
+void handleJsonQuery(const httplib::Request& req, httplib::Response& res, Library& library, bool asDocs) {
+    const Query query = parseJsonQuery(parseJsonBody(req));
+    // 重扫最多一次：集合找不到时它来报错。之后的两步都走节流，沿用刚扫出来的那份快照。
+    library.collection(query.collection, req.get_param_value("refresh") == "1");
+    if (asDocs) {
+        sendJson(res, 200, pageToJson(library.query(query, false), normalizeLanguage(req.get_param_value("lang"))));
+    } else {
+        sendJson(res, 200, facetsToJson(library.facets(query, false)));
+    }
+}
+
+// POST /api/projection：一次取齐语义层要的字段值和原始边。types 的键是类型名、值是字段名的列表，
+// relations 是“类型.字段”的列表；形状不对是请求写错了，类型和字段的不对由引擎报。
+void handleProjection(const httplib::Request& req, httplib::Response& res, Library& library) {
+    const nlohmann::json body = parseJsonBody(req);
+    if (!body.is_object()) throwError(errors::kBadRequest, "the request body must be a JSON object");
+
+    const auto types = body.find("types");
+    if (types == body.end() || types->is_null()) {
+        throwError(errors::kBadRequest, "'types' is required", {{"param", "types"}});
+    }
+    if (!types->is_object()) {
+        throwError(errors::kBadRequest, "'types' must be an object", {{"param", "types"}});
+    }
+    ProjectionRequest request;
+    for (auto entry = types->begin(); entry != types->end(); ++entry) {
+        // 键是类型名，也要放得进错误对象，先查编码。
+        requireUtf8(entry.key(), "types");
+        if (!entry.value().is_array()) {
+            throwError(errors::kBadRequest, "'types' values must be lists of strings", {{"param", "types"}});
+        }
+        request.types.emplace(entry.key(), stringListValue(entry.value(), "types"));
+    }
+
+    const auto relations = body.find("relations");
+    if (relations == body.end() || relations->is_null()) {
+        throwError(errors::kBadRequest, "'relations' is required", {{"param", "relations"}});
+    }
+    request.relations = stringListValue(*relations, "relations");
+
+    const Projection projected = library.projection(request, req.get_param_value("refresh") == "1");
+    sendJsonText(res, 200, projectionToJsonText(projected));
+}
+
 }  // namespace
 
 void handlePresentations(const httplib::Request& req, httplib::Response& res, const PluginSet& plugins) {
@@ -480,13 +665,16 @@ int httpStatusFor(std::string_view errorCode) {
     return 400;
 }
 
-void sendJson(httplib::Response& res, int status, const nlohmann::json& body) {
+void sendJsonText(httplib::Response& res, int status, std::string body) {
     res.status = status;
     res.set_header("Cache-Control", "no-store");
+    res.set_content(std::move(body), "application/json; charset=utf-8");
+}
+
+void sendJson(httplib::Response& res, int status, const nlohmann::json& body) {
     // 文件和请求里的字节在进 JSON 之前各自校验过，这里只是兜底：真漏了一个放不进 JSON 的字符，
     // 把请求报成失败比换成替换字符糟得多。
-    res.set_content(body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace),
-                    "application/json; charset=utf-8");
+    sendJsonText(res, status, body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
 }
 
 void sendError(httplib::Response& res, int status, std::string_view code, std::string message) {
@@ -531,6 +719,19 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
         }
         if (req.method == "POST" && req.path == "/api/files") {
             handleUpload(req, res, library);
+            return;
+        }
+        // 带请求体的查询：和新建文档的 POST /api/collection/docs 不是一回事，路径也不同。
+        if (req.method == "POST" && req.path == "/api/query/docs") {
+            handleJsonQuery(req, res, library, true);
+            return;
+        }
+        if (req.method == "POST" && req.path == "/api/query/facets") {
+            handleJsonQuery(req, res, library, false);
+            return;
+        }
+        if (req.method == "POST" && req.path == "/api/projection") {
+            handleProjection(req, res, library);
             return;
         }
         if (req.method == "PATCH" && req.path == "/api/doc") {
@@ -586,7 +787,7 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
             sendJson(res, 200, documentToJson(content, lang, true));
         } else if (path == "/api/doc/backlinks") {
             nlohmann::json out = nlohmann::json::array();
-            for (const auto& doc : library.backlinks(requireParam(req, "id"))) out.push_back(toJson(*doc, lang));
+            for (const auto& doc : library.backlinks(requireParam(req, "id"), refresh)) out.push_back(toJson(*doc, lang));
             sendJson(res, 200, std::move(out));
         } else if (path == "/api/doc/trace") {
             // 一个节点一个请求：上游、下游、相关各组都在引擎里算好。行不带显示名，界面按类型自己排，所以不要语言。
@@ -608,10 +809,12 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
             }
             const std::string by = req.get_param_value("by");
             requireUtf8(by, "by");
+            // missingOnly=1：只要解析不到的，groups 是空的。设置页查断链时用，响应里不带整条邻接。
             sendJson(res, 200,
                      toJson(library.relation(relation.substr(0, dot), relation.substr(dot + 1),
                                               by.empty() ? std::nullopt : std::optional<std::string>(by),
-                                              req.get_param_value("cycles") == "1", refresh)));
+                                              req.get_param_value("cycles") == "1", refresh,
+                                              req.get_param_value("missingOnly") == "1")));
         } else if (path == "/api/trace/rows") {
             const std::vector<DocId> ids = repeatedIds(req);
             // by 指定行上的状态取哪个枚举字段。行可以跨类型，同一个字段名不会每个类型都有，所以不校验它。

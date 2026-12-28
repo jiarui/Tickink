@@ -1,5 +1,5 @@
 {
- "scenario": "__fixtures__",
+ "scenario": "affects",
  "collections": [
   "reports",
   "requirements"
@@ -7,17 +7,30 @@
  "libraryIssues": [],
  "types": [
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
      "done": [
       "closed"
      ],
+     "extensionLines": {
+      "done": 8
+     },
+     "extensions": {
+      "done": [
+       "closed"
+      ]
+     },
      "label": "state",
      "labels": {
       "closed": "closed",
@@ -26,6 +39,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "open",
@@ -33,12 +47,19 @@
      ]
     },
     {
+     "extensionLines": {
+      "trace": 12
+     },
+     "extensions": {
+      "trace": "affects"
+     },
      "label": "items",
      "name": "items",
      "of": [
       "requirement"
      ],
      "required": false,
+     "symmetric": false,
      "trace": "affects",
      "type": "refs"
     }
@@ -49,17 +70,30 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
      "done": [
       "released"
      ],
+     "extensionLines": {
+      "done": 8
+     },
+     "extensions": {
+      "done": [
+       "released"
+      ]
+     },
      "label": "state",
      "labels": {
       "draft": "draft",
@@ -68,6 +102,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "draft",

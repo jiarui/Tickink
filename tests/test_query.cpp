@@ -643,3 +643,88 @@ TEST_CASE("a dropped document stays out of the unreferenced and unset judgments"
     const Query doing = withCondition(Condition::Op::In, "state", "doing");
     CHECK((run(library, doing) == std::vector<std::string>{"T-0001", "T-0003"}));
 }
+
+TEST_CASE("hasIssues and an explicit id set narrow the list and the facets") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    // T-0001 干干净净；T-0002 只有一个警告（引用指向不存在的编号）；T-0003 有错误（必填的标题没写）。
+    dir.write("tasks/T-0001.md", test::task("T-0001", "state: todo\n"));
+    dir.write("tasks/T-0002.md", test::task("T-0002", "state: doing\ndepends: [T-0099]\n"));
+    dir.write("tasks/T-0003.md", "---\ntype: task\nstate: todo\n---\n");
+    Library library(dir.path);
+
+    CHECK(library.document("T-0001", true)->issues.empty());
+    REQUIRE(library.document("T-0002", true)->issues.size() == 1);
+    CHECK_FALSE(library.document("T-0002", true)->hasErrors());
+    CHECK(library.document("T-0003", true)->hasErrors());
+
+    // 错误和警告都算。
+    Query issues;
+    issues.collection = "tasks";
+    issues.hasIssues = true;
+    CHECK((run(library, issues) == std::vector<std::string>{"T-0002", "T-0003"}));
+
+    // 和字段条件正常取交集。
+    Query todoWithIssues = issues;
+    todoWithIssues.conditions.push_back(Condition{Condition::Op::In, "state", {"todo"}, {}, {}});
+    CHECK((run(library, todoWithIssues) == std::vector<std::string>{"T-0003"}));
+
+    // 分页照旧。
+    issues.page = 2;
+    issues.pageSize = 1;
+    const Page<std::shared_ptr<const DocSummary>> page = library.query(issues, true);
+    CHECK(page.total == 2);
+    REQUIRE(page.items.size() == 1);
+    CHECK(page.items[0]->id == "T-0003");
+
+    // 聚合只在有问题的那些里算。
+    const Facets withIssues = library.facets(issues, true);
+    CHECK(withIssues.total == 2);
+    const FieldFacet* state = facetOf(withIssues, "state");
+    REQUIRE(state != nullptr);
+    CHECK(facetCount(state->values, "todo") == 1);
+    CHECK(facetCount(state->values, "doing") == 1);
+    CHECK(facetCount(state->values, "done") == 0);
+
+    // 编号集的三态：没带键不过滤；带了空集一篇都不命中，聚合也全是 0；带了非空的只命中集合里的。
+    CHECK(run(library, Query{}).size() == 3);
+    Query emptyIds;
+    emptyIds.collection = "tasks";
+    emptyIds.ids = std::vector<DocId>{};
+    CHECK(run(library, emptyIds).empty());
+    CHECK(library.facets(emptyIds, true).total == 0);
+
+    Query someIds;
+    someIds.collection = "tasks";
+    someIds.ids = std::vector<DocId>{"T-0001", "T-0003", "T-0099"};
+    CHECK((run(library, someIds) == std::vector<std::string>{"T-0001", "T-0003"}));
+
+    // 和字段条件也是交集：交集本来就可能是空，空集不是“不过滤”。
+    Query narrowed = someIds;
+    narrowed.conditions.push_back(Condition{Condition::Op::In, "state", {"doing"}, {}, {}});
+    CHECK(run(library, narrowed).empty());
+
+    // 和 hasIssues 也是交集。
+    Query both = someIds;
+    both.hasIssues = true;
+    CHECK((run(library, both) == std::vector<std::string>{"T-0003"}));
+
+    // 分页照旧。
+    Query paged;
+    paged.collection = "tasks";
+    paged.ids = std::vector<DocId>{"T-0003", "T-0001", "T-0002"};
+    paged.pageSize = 1;
+    paged.page = 2;
+    const Page<std::shared_ptr<const DocSummary>> secondPage = library.query(paged, true);
+    CHECK(secondPage.total == 3);
+    REQUIRE(secondPage.items.size() == 1);
+    CHECK(secondPage.items[0]->id == "T-0002");
+
+    // 聚合同样只在集合里算。
+    const Facets byIds = library.facets(someIds, true);
+    CHECK(byIds.total == 2);
+    const FieldFacet* byIdsState = facetOf(byIds, "state");
+    REQUIRE(byIdsState != nullptr);
+    CHECK(facetCount(byIdsState->values, "todo") == 2);
+    CHECK(facetCount(byIdsState->values, "doing") == 0);
+}

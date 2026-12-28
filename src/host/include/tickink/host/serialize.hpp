@@ -7,6 +7,7 @@
 
 #include "tickink/library/judgment.hpp"
 #include "tickink/library/library.hpp"
+#include "tickink/library/projection.hpp"
 #include "tickink/model/trace.hpp"
 
 namespace tickink::host {
@@ -23,6 +24,9 @@ nlohmann::json toJson(const TypeDef& type, std::string_view lang);
 nlohmann::json toJson(const CollectionDef& collection, std::string_view lang);
 // 摘要：不含正文。字段已经按类型转好。
 nlohmann::json toJson(const DocSummary& doc, std::string_view lang);
+// 投影：请求的字段值和解析成功的边。字段值和摘要同一个形状。直接给出 JSON 正文：这个响应有几 MB、十几万个键，
+// 先建树再 dump 比直接写慢好几倍。
+std::string projectionToJsonText(const Projection& projection);
 nlohmann::json toJson(const LibraryInfo& library, std::string_view lang);
 // 追溯：一篇文档的各组，和整条关系。行是紧凑的，不带字段和问题。
 nlohmann::json toJson(const TraceRow& row);

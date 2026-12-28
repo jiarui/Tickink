@@ -109,6 +109,25 @@ TEST_CASE("a dangling reference pins its number without burning the floor; body 
     CHECK(library.create("tasks", "", {{"title", text("再一个")}}).data->id == "T-0009");
 }
 
+TEST_CASE("only real links pin a number: code does not, a reference-style link does") {
+    // 每种子样各开一个小库，让候选号恰好是紧挨地板的 T-0005：只要这种写法会被钉住，新建第一号就会跳成 T-0006。
+    // 以前靠扫 “](” 认链接，代码里的被钉住、引用式的漏掉，下一次新建拿走号，旧链接就悄悄改指了。
+    const auto firstIdWith = [](std::string_view body) {
+        test::TempDir dir;
+        test::makeTaskLibrary(dir);
+        dir.write("tasks/T-0004.md", test::task("T-0004", "", body));
+        Library library(dir.path);
+        return library.create("tasks", "", {{"title", text("新的")}}).data->id;
+    };
+
+    CHECK(firstIdWith("见行内代码里的 `[示例](T-0005.md)`。\n") == "T-0005");
+    CHECK(firstIdWith("```\n[块里](T-0005.md)\n```\n") == "T-0005");
+    CHECK(firstIdWith("![图](T-0005.md)\n") == "T-0005");
+    CHECK(firstIdWith("见 [页内](#锚点)，没有指向别的文档。\n") == "T-0005");
+    // 引用式链接渲染时点得开，要钉住 T-0005：第一号跳过它。
+    CHECK(firstIdWith("见 [旧文档][r]\n\n[r]: T-0005.md\n") == "T-0006");
+}
+
 TEST_CASE("references resolve globally by identity; of only states the expected type") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);

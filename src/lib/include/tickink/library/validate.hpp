@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "tickink/frontmatter/document.hpp"
 #include "tickink/library/collection.hpp"
 #include "tickink/library/document.hpp"
 #include "tickink/library/library.hpp"
@@ -57,6 +58,10 @@ struct LibraryState {
     std::pair<std::size_t, std::size_t> collectionRange(const std::string& name) const;
 };
 
+// 一个键块在文件里的行号，从 1 数，报到键所在的行。文档问题的行号、投影带出去的字段行号都用这一条口径，
+// 报到的问题才能和文件对得上。
+int lineOf(const frontmatter::Parsed& parsed, const frontmatter::KeyBlock& block);
+
 // 一个引用值的解析结果。只按身份键全库查一次；of/期望类型只决定类型相符还是不符，不决定到哪里找。
 enum class RefState : std::uint8_t { Valid, TypeMismatch, Deleted, NotFound, Ambiguous, Malformed };
 
@@ -94,7 +99,7 @@ struct PendingDoc {
     std::string collection;
     std::uint64_t rev = 0;
     std::shared_ptr<const frontmatter::Parsed> parsed;
-    std::vector<std::string> bodyRefs;
+    std::vector<std::string> bodyLinks;
 };
 
 struct Collected {

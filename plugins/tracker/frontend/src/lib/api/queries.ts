@@ -19,6 +19,7 @@ import type {
 } from './types';
 import { buildQuery as listQuery, type ListState } from '../state/listState';
 import type { CollectionSpec } from '../collections/defaults';
+import type { Projection, ProjectionRequest } from '../semantics/projection';
 
 export function fetchLibrary(refresh: boolean, signal?: AbortSignal): Promise<LibraryInfo> {
   return getJson<LibraryInfo>('/api/library' + (refresh ? '?refresh=1' : ''), { signal });
@@ -88,6 +89,49 @@ export function fetchFacets(state: ListState, refresh: boolean, signal?: AbortSi
   return fetchFacetsWith(listQuery(state), refresh, signal);
 }
 
+// 带请求体的查询（POST /api/query/docs、/api/query/facets）的一个条件。op 只有通用的五种，和 GET 的前缀同名；
+// 按判断的条件不走这里，由调用方先算成编号集放进 ids。
+export interface QueryCondition {
+  op: 'in' | 'has' | 'unset' | 'other' | 'range';
+  field: string;
+  values?: string[];
+  from?: string;
+  to?: string;
+}
+
+// 带请求体的查询：键和 GET 的参数同名，响应的形状也相同。用在编号集大到放不进地址栏的场合。
+// ids 键在就按它过滤，空列表就是空集；不写这个键才不过滤。列表一律写成数组，不接受单个字符串。
+export interface QueryBody {
+  collection: string;
+  q?: string;
+  tag?: string[];
+  conditions?: QueryCondition[];
+  folder?: string;
+  // - 开头的是降序，和 GET 的 sort 一样。
+  sort?: string[];
+  ids?: string[];
+  hasIssues?: boolean;
+  page?: number;
+  pageSize?: number;
+}
+
+export function queryDocs(body: QueryBody, lang: string, refresh: boolean, signal?: AbortSignal): Promise<PageResult> {
+  return postJson<PageResult>('/api/query/docs' + queryString({ lang, refresh: refresh ? '1' : undefined }), body, { signal });
+}
+
+export function queryFacets(body: QueryBody, refresh: boolean, signal?: AbortSignal): Promise<Facets> {
+  return postJson<Facets>('/api/query/facets' + queryString({ refresh: refresh ? '1' : undefined }), body, { signal });
+}
+
+// 一次取齐语义计算要用的字段值和原始边。不分页、不带 rev，只给纯计算用；lang 用不上。
+export function fetchProjection(
+  request: ProjectionRequest,
+  refresh: boolean,
+  signal?: AbortSignal,
+): Promise<Projection> {
+  return postJson<Projection>('/api/projection' + queryString({ refresh: refresh ? '1' : undefined }), request, { signal });
+}
+
 // 引用字段的候选值：一个集合里编号正常的文档，只有编号和标题，一次取全。
 export function fetchTitles(collection: string, refresh: boolean, signal?: AbortSignal): Promise<TitleEntry[]> {
   return getJson<TitleEntry[]>(
@@ -140,16 +184,24 @@ export function fetchTraces(
 }
 
 // 整条关系：谁指向谁，按被指向的文档分组，带持有方的编号。矩阵视图的一条关系取一次。by 给了就带持有方
-// 按那个枚举字段的分布；cycles 只对 depends 的关系有用。行不带显示名，不要语言。
+// 按那个枚举字段的分布；cycles 只对 depends 的关系有用。relation 写“<类型>.<字段>”，字段也可以是 @children
+// 或 @links。行不带显示名，不要语言。
+// missingOnly 是给设置页查断链用的：只要解析不到的那一项，groups 是空的、不算分布，整条邻接不跟着出来。
 export function fetchRelation(
   relation: string,
-  options: { by?: string; cycles?: boolean },
+  options: { by?: string; cycles?: boolean; missingOnly?: boolean },
   refresh: boolean,
   signal?: AbortSignal,
 ): Promise<RelationTrace> {
   return getJson<RelationTrace>(
     '/api/trace' +
-      queryString({ relation, by: options.by, cycles: options.cycles ? '1' : undefined, refresh: refresh ? '1' : undefined }),
+      queryString({
+        relation,
+        by: options.by,
+        cycles: options.cycles ? '1' : undefined,
+        missingOnly: options.missingOnly ? '1' : undefined,
+        refresh: refresh ? '1' : undefined,
+      }),
     { signal },
   );
 }

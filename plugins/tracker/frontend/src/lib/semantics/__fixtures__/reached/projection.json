@@ -1,0 +1,452 @@
+{
+ "scenario": "reached",
+ "types": [
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "extensionLines": {
+      "judgment": 8
+     },
+     "extensions": {
+      "judgment": true
+     },
+     "label": "condition",
+     "name": "condition",
+     "required": false,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "milestone",
+     "name": "milestone",
+     "of": [
+      "milestone"
+     ],
+     "required": false,
+     "symmetric": false,
+     "type": "ref"
+    }
+   ],
+   "issues": [],
+   "label": "criterion",
+   "name": "criterion",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "done": [
+      "reached"
+     ],
+     "dropped": [
+      "cancelled"
+     ],
+     "extensionLines": {
+      "done": 9,
+      "dropped": 10
+     },
+     "extensions": {
+      "done": [
+       "reached"
+      ],
+      "dropped": [
+       "cancelled"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "cancelled": "cancelled",
+      "planned": "planned",
+      "reached": "reached"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "planned",
+      "reached",
+      "cancelled"
+     ]
+    }
+   ],
+   "issues": [],
+   "label": "milestone",
+   "name": "milestone",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "done": [
+      "done"
+     ],
+     "extensionLines": {
+      "done": 9
+     },
+     "extensions": {
+      "done": [
+       "done"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "done": "done",
+      "todo": "todo"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "todo",
+      "done"
+     ]
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "milestone",
+     "name": "milestone",
+     "of": [
+      "milestone"
+     ],
+     "required": false,
+     "symmetric": false,
+     "type": "ref"
+    }
+   ],
+   "issues": [],
+   "label": "task",
+   "name": "task",
+   "valid": true
+  }
+ ],
+ "docs": [
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "milestone": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all task of milestone state in done",
+    "milestone": "MS-0001",
+    "title": "CRT-0001"
+   },
+   "id": "CRT-0001",
+   "number": "CRT-0001",
+   "path": "criteria/CRT-0001.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "milestone": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "any task of milestone state in done",
+    "milestone": "MS-0001",
+    "title": "CRT-0002"
+   },
+   "id": "CRT-0002",
+   "number": "CRT-0002",
+   "path": "criteria/CRT-0002.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "milestone": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all task of milestone state in done",
+    "milestone": "MS-0002",
+    "title": "CRT-0003"
+   },
+   "id": "CRT-0003",
+   "number": "CRT-0003",
+   "path": "criteria/CRT-0003.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "milestone": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all task of milestone state in done",
+    "milestone": "MS-0003",
+    "title": "CRT-0004"
+   },
+   "id": "CRT-0004",
+   "number": "CRT-0004",
+   "path": "criteria/CRT-0004.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "milestone": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all task of milestone state in done",
+    "milestone": "MS-0004",
+    "title": "CRT-0005"
+   },
+   "id": "CRT-0005",
+   "number": "CRT-0005",
+   "path": "criteria/CRT-0005.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "milestones",
+   "fieldLines": {
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "state": "planned",
+    "title": "MS-0001"
+   },
+   "id": "MS-0001",
+   "number": "MS-0001",
+   "path": "milestones/MS-0001.md",
+   "type": "milestone"
+  },
+  {
+   "collection": "milestones",
+   "fieldLines": {
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "state": "reached",
+    "title": "MS-0002"
+   },
+   "id": "MS-0002",
+   "number": "MS-0002",
+   "path": "milestones/MS-0002.md",
+   "type": "milestone"
+  },
+  {
+   "collection": "milestones",
+   "fieldLines": {
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "state": "cancelled",
+    "title": "MS-0003"
+   },
+   "id": "MS-0003",
+   "number": "MS-0003",
+   "path": "milestones/MS-0003.md",
+   "type": "milestone"
+  },
+  {
+   "collection": "milestones",
+   "fieldLines": {
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "state": "planned",
+    "title": "MS-0004"
+   },
+   "id": "MS-0004",
+   "number": "MS-0004",
+   "path": "milestones/MS-0004.md",
+   "type": "milestone"
+  },
+  {
+   "collection": "milestones",
+   "fieldLines": {
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "state": "planned",
+    "title": "MS-0005"
+   },
+   "id": "MS-0005",
+   "number": "MS-0005",
+   "path": "milestones/MS-0005.md",
+   "type": "milestone"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "milestone": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "milestone": "MS-0001",
+    "state": "todo",
+    "title": "TSK-0001"
+   },
+   "id": "TSK-0001",
+   "number": "TSK-0001",
+   "path": "tasks/TSK-0001.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "milestone": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "milestone": "MS-0001",
+    "state": "done",
+    "title": "TSK-0002"
+   },
+   "id": "TSK-0002",
+   "number": "TSK-0002",
+   "path": "tasks/TSK-0002.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "milestone": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "milestone": "MS-0003",
+    "state": "done",
+    "title": "TSK-0003"
+   },
+   "id": "TSK-0003",
+   "number": "TSK-0003",
+   "path": "tasks/TSK-0003.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "milestone": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "milestone": "MS-0004",
+    "state": "done",
+    "title": "TSK-0004"
+   },
+   "id": "TSK-0004",
+   "number": "TSK-0004",
+   "path": "tasks/TSK-0004.md",
+   "type": "task"
+  }
+ ],
+ "relations": [
+  {
+   "edges": [
+    [
+     "CRT-0001",
+     "MS-0001"
+    ],
+    [
+     "CRT-0002",
+     "MS-0001"
+    ],
+    [
+     "CRT-0003",
+     "MS-0002"
+    ],
+    [
+     "CRT-0004",
+     "MS-0003"
+    ],
+    [
+     "CRT-0005",
+     "MS-0004"
+    ]
+   ],
+   "relation": "criterion.milestone"
+  },
+  {
+   "edges": [
+    [
+     "TSK-0001",
+     "MS-0001"
+    ],
+    [
+     "TSK-0002",
+     "MS-0001"
+    ],
+    [
+     "TSK-0003",
+     "MS-0003"
+    ],
+    [
+     "TSK-0004",
+     "MS-0004"
+    ]
+   ],
+   "relation": "task.milestone"
+  }
+ ]
+}

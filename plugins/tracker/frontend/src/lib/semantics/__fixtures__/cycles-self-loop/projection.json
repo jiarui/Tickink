@@ -1,0 +1,110 @@
+{
+ "scenario": "cycles-self-loop",
+ "types": [
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "extensionLines": {
+      "trace": 9
+     },
+     "extensions": {
+      "trace": "depends"
+     },
+     "label": "depends",
+     "name": "depends",
+     "of": [
+      "task"
+     ],
+     "required": false,
+     "symmetric": false,
+     "trace": "depends",
+     "type": "refs"
+    }
+   ],
+   "issues": [],
+   "label": "task",
+   "name": "task",
+   "valid": true
+  }
+ ],
+ "docs": [
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": [
+     "T-0007"
+    ],
+    "title": "T-0007"
+   },
+   "id": "T-0007",
+   "number": "T-0007",
+   "path": "tasks/T-0007.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": [
+     "T-0007"
+    ],
+    "title": "T-0008"
+   },
+   "id": "T-0008",
+   "number": "T-0008",
+   "path": "tasks/T-0008.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "title": 3
+   },
+   "fields": {
+    "depends": null,
+    "title": "T-0009"
+   },
+   "id": "T-0009",
+   "number": "T-0009",
+   "path": "tasks/T-0009.md",
+   "type": "task"
+  }
+ ],
+ "relations": [
+  {
+   "edges": [
+    [
+     "T-0007",
+     "T-0007"
+    ],
+    [
+     "T-0008",
+     "T-0007"
+    ]
+   ],
+   "relation": "task.depends"
+  }
+ ]
+}

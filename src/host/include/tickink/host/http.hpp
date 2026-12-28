@@ -27,6 +27,8 @@ void sendError(httplib::Response& res, int status, std::string_view code, std::s
 
 // 发一个 JSON 响应。放不进 JSON 的字节换成替换字符：请求已经做完了，不能让序列化的异常把它报成失败。
 void sendJson(httplib::Response& res, int status, const nlohmann::json& body);
+// 正文已经是 JSON 文本时用这个（投影这种几 MB 的响应直接写正文，不建树）。
+void sendJsonText(httplib::Response& res, int status, std::string body);
 
 // 库的接口：/api/*。path 是 req.path，方法已经由路由分好了。
 void handleApi(const httplib::Request& req, httplib::Response& res, Library& library);

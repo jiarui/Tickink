@@ -1,5 +1,5 @@
 {
- "scenario": "__fixtures__",
+ "scenario": "cycles-nonself-of",
  "collections": [
   "requirements",
   "tasks"
@@ -7,17 +7,30 @@
  "libraryIssues": [],
  "types": [
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
      "done": [
       "released"
      ],
+     "extensionLines": {
+      "done": 8
+     },
+     "extensions": {
+      "done": [
+       "released"
+      ]
+     },
      "label": "state",
      "labels": {
       "draft": "draft",
@@ -26,6 +39,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "draft",
@@ -33,12 +47,19 @@
      ]
     },
     {
+     "extensionLines": {
+      "trace": 12
+     },
+     "extensions": {
+      "trace": "related"
+     },
      "label": "tasks",
      "name": "tasks",
      "of": [
       "task"
      ],
      "required": false,
+     "symmetric": false,
      "trace": "related",
      "type": "refs"
     }
@@ -49,17 +70,30 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
      "done": [
       "done"
      ],
+     "extensionLines": {
+      "done": 8
+     },
+     "extensions": {
+      "done": [
+       "done"
+      ]
+     },
      "label": "state",
      "labels": {
       "doing": "doing",
@@ -69,6 +103,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "todo",
@@ -77,12 +112,19 @@
      ]
     },
     {
+     "extensionLines": {
+      "trace": 12
+     },
+     "extensions": {
+      "trace": "depends"
+     },
      "label": "depends",
      "name": "depends",
      "of": [
       "requirement"
      ],
      "required": false,
+     "symmetric": false,
      "trace": "depends",
      "type": "refs"
     }

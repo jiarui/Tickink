@@ -1,5 +1,5 @@
 {
- "scenario": "__fixtures__",
+ "scenario": "multi-of",
  "collections": [
   "items",
   "notes",
@@ -8,17 +8,30 @@
  "libraryIssues": [],
  "types": [
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
      "done": [
       "old"
      ],
+     "extensionLines": {
+      "done": 8
+     },
+     "extensions": {
+      "done": [
+       "old"
+      ]
+     },
      "label": "state",
      "labels": {
       "new": "new",
@@ -27,6 +40,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "new",
@@ -40,11 +54,16 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     }
    ],
@@ -54,17 +73,30 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
      "done": [
       "closed"
      ],
+     "extensionLines": {
+      "done": 8
+     },
+     "extensions": {
+      "done": [
+       "closed"
+      ]
+     },
      "label": "state",
      "labels": {
       "closed": "closed",
@@ -73,6 +105,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "open",
@@ -80,6 +113,12 @@
      ]
     },
     {
+     "extensionLines": {
+      "trace": 12
+     },
+     "extensions": {
+      "trace": "affects"
+     },
      "label": "items",
      "name": "items",
      "of": [
@@ -87,6 +126,7 @@
       "note"
      ],
      "required": false,
+     "symmetric": false,
      "trace": "affects",
      "type": "refs"
     }

@@ -1,0 +1,238 @@
+{
+ "scenario": "dropped",
+ "types": [
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "done": [
+      "done"
+     ],
+     "dropped": [
+      "doing"
+     ],
+     "extensionLines": {
+      "done": 9,
+      "dropped": 10
+     },
+     "extensions": {
+      "done": [
+       "done"
+      ],
+      "dropped": [
+       "doing"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "doing": "doing",
+      "done": "done",
+      "todo": "todo"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "todo",
+      "doing",
+      "done"
+     ]
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "reviewer",
+     "name": "reviewer",
+     "required": false,
+     "symmetric": false,
+     "type": "strings"
+    },
+    {
+     "extensionLines": {
+      "independent": 17,
+      "trace": 16
+     },
+     "extensions": {
+      "independent": {
+       "by": "reviewer",
+       "from": "reviewer"
+      },
+      "trace": "depends"
+     },
+     "independent": {
+      "by": "reviewer",
+      "from": "reviewer"
+     },
+     "label": "depends",
+     "name": "depends",
+     "of": [
+      "task"
+     ],
+     "required": false,
+     "symmetric": false,
+     "trace": "depends",
+     "type": "refs"
+    }
+   ],
+   "issues": [],
+   "label": "task",
+   "name": "task",
+   "valid": true
+  }
+ ],
+ "docs": [
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 6,
+    "reviewer": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": [
+     "T-0002"
+    ],
+    "reviewer": [
+     "同一个人"
+    ],
+    "state": "doing",
+    "title": "T-0001"
+   },
+   "id": "T-0001",
+   "number": "T-0001",
+   "path": "tasks/T-0001.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "reviewer": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": null,
+    "reviewer": [
+     "同一个人"
+    ],
+    "state": "todo",
+    "title": "T-0002"
+   },
+   "id": "T-0002",
+   "number": "T-0002",
+   "path": "tasks/T-0002.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": null,
+    "reviewer": null,
+    "state": "doing",
+    "title": "T-0003"
+   },
+   "id": "T-0003",
+   "number": "T-0003",
+   "path": "tasks/T-0003.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": [],
+    "reviewer": null,
+    "state": "todo",
+    "title": "T-0004"
+   },
+   "id": "T-0004",
+   "number": "T-0004",
+   "path": "tasks/T-0004.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": [
+     "T-0006"
+    ],
+    "reviewer": null,
+    "state": "doing",
+    "title": "T-0005"
+   },
+   "id": "T-0005",
+   "number": "T-0005",
+   "path": "tasks/T-0005.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": [
+     "T-0005"
+    ],
+    "reviewer": null,
+    "state": "todo",
+    "title": "T-0006"
+   },
+   "id": "T-0006",
+   "number": "T-0006",
+   "path": "tasks/T-0006.md",
+   "type": "task"
+  }
+ ],
+ "relations": [
+  {
+   "edges": [
+    [
+     "T-0001",
+     "T-0002"
+    ],
+    [
+     "T-0005",
+     "T-0006"
+    ],
+    [
+     "T-0006",
+     "T-0005"
+    ]
+   ],
+   "relation": "task.depends"
+  }
+ ]
+}

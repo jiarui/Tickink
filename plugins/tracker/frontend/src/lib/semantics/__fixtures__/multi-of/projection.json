@@ -1,0 +1,281 @@
+{
+ "scenario": "multi-of",
+ "types": [
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "done": [
+      "old"
+     ],
+     "extensionLines": {
+      "done": 9
+     },
+     "extensions": {
+      "done": [
+       "old"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "new": "new",
+      "old": "old"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "new",
+      "old"
+     ]
+    }
+   ],
+   "issues": [],
+   "label": "item",
+   "name": "item",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    }
+   ],
+   "issues": [],
+   "label": "note",
+   "name": "note",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "done": [
+      "closed"
+     ],
+     "extensionLines": {
+      "done": 9
+     },
+     "extensions": {
+      "done": [
+       "closed"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "closed": "closed",
+      "open": "open"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "open",
+      "closed"
+     ]
+    },
+    {
+     "extensionLines": {
+      "trace": 13
+     },
+     "extensions": {
+      "trace": "affects"
+     },
+     "label": "items",
+     "name": "items",
+     "of": [
+      "item",
+      "note"
+     ],
+     "required": false,
+     "symmetric": false,
+     "trace": "affects",
+     "type": "refs"
+    }
+   ],
+   "issues": [],
+   "label": "report",
+   "name": "report",
+   "valid": true
+  }
+ ],
+ "docs": [
+  {
+   "collection": "items",
+   "fieldLines": {
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "state": "new",
+    "title": "I-0001"
+   },
+   "id": "I-0001",
+   "number": "I-0001",
+   "path": "items/I-0001.md",
+   "type": "item"
+  },
+  {
+   "collection": "items",
+   "fieldLines": {
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "state": "old",
+    "title": "I-0002"
+   },
+   "id": "I-0002",
+   "number": "I-0002",
+   "path": "items/I-0002.md",
+   "type": "item"
+  },
+  {
+   "collection": "notes",
+   "fieldLines": {
+    "title": 3
+   },
+   "fields": {
+    "title": "N-0001"
+   },
+   "id": "N-0001",
+   "number": "N-0001",
+   "path": "notes/N-0001.md",
+   "type": "note"
+  },
+  {
+   "collection": "notes",
+   "fieldLines": {
+    "title": 3
+   },
+   "fields": {
+    "title": "N-0002"
+   },
+   "id": "N-0002",
+   "number": "N-0002",
+   "path": "notes/N-0002.md",
+   "type": "note"
+  },
+  {
+   "collection": "reports",
+   "fieldLines": {
+    "items": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "items": [
+     "I-0001",
+     "N-0001",
+     "I-0009"
+    ],
+    "state": "open",
+    "title": "R-0001"
+   },
+   "id": "R-0001",
+   "number": "R-0001",
+   "path": "reports/R-0001.md",
+   "type": "report"
+  },
+  {
+   "collection": "reports",
+   "fieldLines": {
+    "items": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "items": [
+     "I-0001"
+    ],
+    "state": "closed",
+    "title": "R-0002"
+   },
+   "id": "R-0002",
+   "number": "R-0002",
+   "path": "reports/R-0002.md",
+   "type": "report"
+  },
+  {
+   "collection": "reports",
+   "fieldLines": {
+    "items": 4,
+    "title": 3
+   },
+   "fields": {
+    "items": [
+     "R-0001"
+    ],
+    "state": null,
+    "title": "R-0003"
+   },
+   "id": "R-0003",
+   "number": "R-0003",
+   "path": "reports/R-0003.md",
+   "type": "report"
+  }
+ ],
+ "relations": [
+  {
+   "edges": [
+    [
+     "R-0001",
+     "I-0001"
+    ],
+    [
+     "R-0001",
+     "N-0001"
+    ],
+    [
+     "R-0002",
+     "I-0001"
+    ]
+   ],
+   "relation": "report.items"
+  }
+ ]
+}

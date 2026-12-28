@@ -14,6 +14,8 @@
 #include <utility>
 #include <vector>
 
+#include "tickink/library/links.hpp"
+#include "tickink/library/projection.hpp"
 #include "tickink/model/document.hpp"
 #include "tickink/model/error.hpp"
 #include "tickink/model/issue.hpp"
@@ -174,14 +176,18 @@ public:
     // 一个集合里编号正常的文档，按编号排好。给界面的引用字段当候选值：一次取全，不分页。
     // 编号不可用的文档（文件名不合规、编号重复）引用不了，不在里面。集合不存在时抛 COLLECTION_NOT_FOUND。
     std::vector<DocRef> titles(const std::string& collection, bool refresh);
+    // 投影：指定类型的全部文档各带请求字段的值（没写的是空值，键不省略）和键在文件里的行号，加上指定关系
+    // 解析成功的原始边。调用方在这份结果上算语义结论、报文档问题，不再按字符串解析编号、也不再猜行号。
+    // 类型不存在抛 TYPE_NOT_FOUND；字段不存在、关系没写全或者不是引用字段抛 BAD_REQUEST。
+    Projection projection(const ProjectionRequest& request, bool refresh);
     // 文档不存在时抛 DOC_NOT_FOUND。
     std::shared_ptr<const DocSummary> document(const DocId& id, bool refresh);
     // 读磁盘上此刻的正文和原始文件。
     DocumentContent readDocument(const DocId& id, bool refresh);
     // 渲染。markdown 为空时渲染磁盘上的正文。链接目标在渲染时解析：判断它是不是内部文档需要全库索引。
     Rendered render(const DocId& id, const std::optional<std::string>& markdown);
-    // 链接到这篇文档的文档。第一版是空的，为笔记呈现预留。
-    std::vector<std::shared_ptr<const DocSummary>> backlinks(const DocId& id);
+    // 链接到这篇文档的文档：正文里用标准 Markdown 链接指着它的，不限类型和集合。文档不存在时抛 DOC_NOT_FOUND。
+    std::vector<std::shared_ptr<const DocSummary>> backlinks(const DocId& id, bool refresh = false);
     // 追溯由快照上的只读视图 TraceService 现算，下面四个方法只取快照并转发。
     // 一篇文档的追溯：上游、下游、相关各组，每组带篇数、第一页、生命周期字段的分布、每个写了 done 的枚举字段
     // 各一份的进展，和轮得到它的判断（未覆盖、无来源、阻塞、还没做完、环、重合），都在同一份快照里算出来；
@@ -199,9 +205,12 @@ public:
     // field 也可以是文件夹里的层级（kChildrenRelation）：在这个类型的每个集合里各自算，按上级分组，持有方是子项；
     // 上级不在同一个集合里的文档进 missing。没有上级的文档不算没设置，层级不下判断，也没有未被指向的。
     // withCycles 只对 trace: depends 的关系有用：一并找出依赖成环；别的关系上不给环，也不报错。
+    // field 也可以是正文链接（kLinksRelation）：这个类型的文档正文里链到谁，目标不限类型和集合，按被链接的文档分组；
+    // missing 是正文里解析不到内部文档的链接，id 是写它的那一篇，ref 是正文里写的地址。
+    // missingOnly 为真时三种关系都只算并返回 missing，groups 是空的、不算分布：设置页查断链用，不必把整条邻接拉回来。
     // 类型不存在抛 TYPE_NOT_FOUND；字段不存在或者不是引用字段、by 不是枚举字段抛 BAD_REQUEST。
     RelationTrace relation(const std::string& type, const std::string& field, const std::optional<std::string>& by,
-                           bool withCycles, bool refresh);
+                           bool withCycles, bool refresh, bool missingOnly = false);
     // 按编号取追溯里的行（和单篇追溯里的一样，带条件的求值），顺序照请求；找不到的编号不在结果里。追溯视图展开
     // 一行时取要画的那几十行：整条关系只给编号，行另取，关系响应里就不用每一行都带一遍。
     // by 指定行上的状态取哪个枚举字段，不写是各类型里的第一个；文档的类型没有这个枚举字段时那一行没有状态。
@@ -292,6 +301,9 @@ private:
     std::mutex writeMutex_;  // 写操作串行：读盘、改写、校验、留副本、落盘是一条链
     Logger logger_;
     std::unordered_map<std::string, std::chrono::steady_clock::time_point> lastBackup_;
+
+    // 正文链接的图按快照缓存：追溯、backlinks 和 @links 关系都从它取，同一份快照只建一次。
+    LinkGraphCache linksCache_;
 };
 
 }  // namespace tickink

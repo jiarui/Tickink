@@ -440,6 +440,8 @@ export const zhCN = {
       `字段 ${p.field ?? ''} 的 focus 不可用：它只能是 true 或 false，不能写在托管字段上，一个类型里只能有一个字段写它。只影响新建后的焦点。`,
     TYPE_FIELD_TRACE_INVALID: (p) =>
       `字段 ${p.field ?? ''} 的 trace 不可用：它只能写在 ref 和 refs 字段上，取值只能是 derive、depends、related 或 affects。只影响追溯里的判断。`,
+    TYPE_FIELD_SYMMETRIC_INVALID: (p) =>
+      `字段 ${p.field ?? ''} 的 symmetric 不可用：它只能写在 ref 和 refs 字段上，并且是 true 或 false。只影响追溯里的分组。`,
     TYPE_FIELD_INDEPENDENT_INVALID: (p) =>
       `字段 ${p.field ?? ''} 的 independent 不可用（${p.independent ?? ''}）：它只能写在 ref 和 refs 字段上，形如 {by: <字段>, from: <字段>}，两个都得是本类型和被指向类型里的字符串或字符串列表字段。只影响追溯里的提醒。`,
     TYPE_FIELD_JUDGMENT_MULTIPLE: (p) =>

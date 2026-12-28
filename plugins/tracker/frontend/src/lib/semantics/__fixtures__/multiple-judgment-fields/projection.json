@@ -1,0 +1,188 @@
+{
+ "scenario": "multiple-judgment-fields",
+ "types": [
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "extensionLines": {
+      "judgment": 8
+     },
+     "extensions": {
+      "judgment": true
+     },
+     "label": "condition",
+     "name": "condition",
+     "required": false,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "extensionLines": {
+      "judgment": 11
+     },
+     "extensions": {
+      "judgment": true
+     },
+     "label": "condition2",
+     "name": "condition2",
+     "required": false,
+     "symmetric": false,
+     "type": "string"
+    }
+   ],
+   "issues": [],
+   "label": "criterion",
+   "name": "criterion",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "done": [
+      "old"
+     ],
+     "dropped": [
+      "voided"
+     ],
+     "extensionLines": {
+      "done": 9,
+      "dropped": 10
+     },
+     "extensions": {
+      "done": [
+       "old"
+      ],
+      "dropped": [
+       "voided"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "new": "new",
+      "old": "old",
+      "voided": "voided"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "new",
+      "old",
+      "voided"
+     ]
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "owner",
+     "name": "owner",
+     "of": [
+      "person"
+     ],
+     "required": false,
+     "symmetric": false,
+     "type": "ref"
+    }
+   ],
+   "issues": [],
+   "label": "item",
+   "name": "item",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    }
+   ],
+   "issues": [],
+   "label": "person",
+   "name": "person",
+   "valid": true
+  }
+ ],
+ "docs": [
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all item state in old",
+    "condition2": null,
+    "title": "CRT-0001"
+   },
+   "id": "CRT-0001",
+   "number": "CRT-0001",
+   "path": "criteria/CRT-0001.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition2": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": null,
+    "condition2": "all item state in old",
+    "title": "CRT-0002"
+   },
+   "id": "CRT-0002",
+   "number": "CRT-0002",
+   "path": "criteria/CRT-0002.md",
+   "type": "criterion"
+  }
+ ],
+ "relations": [
+  {
+   "edges": [],
+   "relation": "item.owner"
+  }
+ ]
+}

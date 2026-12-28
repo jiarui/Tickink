@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "support/temp_dir.hpp"
 #include "tickink/library/library.hpp"
@@ -265,4 +266,31 @@ TEST_CASE("numeric character references that are not code points become the repl
 
     // 正文里的实体原样递给浏览器，由它解码，引擎不碰。
     CHECK(md("&#xD800;\n") == "<p>&#xD800;</p>\n");
+}
+
+TEST_CASE("body links are extracted by the same rules that rendering uses") {
+    // 抽链接和渲染共用同一个解析器与同一组开关：预览里点得开的才收，其余（代码、图片、脚注、原始 HTML）都不算。
+    const std::string markdown =
+        "[a](T-0001.md) ![图](T-0002.md) ` [c](T-0003.md) `\n"
+        "\n"
+        "```\n"
+        "[d](T-0004.md)\n"
+        "```\n"
+        "\n"
+        "[e][ref] [f](<T 0005.md>) [g](https://example.com/x) <https://example.com/y>\n"
+        "\n"
+        "![alt with [h](T-0006.md)](x.png)\n"
+        "\n"
+        "<a href=\"T-0008.md\">raw</a>\n"
+        "\n"
+        "[ref]: T-0007.md \"title\"\n"
+        "[i](&#x54;-0009.md \"title\")\n";
+    const std::vector<std::string> links = render::extractMarkdownLinks(markdown, false);
+    // 按正文里出现的顺序，实体还原，不去重、不解析。引用式链接的定义在文末，链接本身在前面的段落里。
+    CHECK(links == std::vector<std::string>{"T-0001.md", "T-0007.md", "T 0005.md", "https://example.com/x",
+                                           "https://example.com/y", "T-0009.md"});
+    // 打开 rawHtml 时原始 HTML 照样不是 Markdown 链接：它不经解析器，也就不进图。
+    CHECK(render::extractMarkdownLinks(markdown, true) == links);
+    CHECK(render::extractMarkdownLinks("", false).empty());
+    CHECK(render::extractMarkdownLinks("---\n只写 `](T-0001.md)` 不成链接\n", false).empty());
 }

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "tickink/library/judgment.hpp"
+#include "tickink/library/links.hpp"
 #include "tickink/library/validate.hpp"
 #include "tickink/model/document.hpp"
 #include "tickink/model/error.hpp"
@@ -27,6 +28,11 @@ constexpr std::size_t kNotFound = static_cast<std::size_t>(-1);
 
 bool isRef(const FieldDef& field) {
     return field.type == FieldType::Ref || field.type == FieldType::Refs;
+}
+
+// 不分上下游的关系：新的写法是 symmetric，过渡期 trace: related 照旧认，两处都写了也只算一条。
+bool isSymmetric(const FieldDef& field) {
+    return field.symmetric || field.trace == Trace::Related;
 }
 
 // 引用字段的期望类型：写了有效的 of 是它们，没写或者写错的是字段所在的类型（一个）。
@@ -313,7 +319,7 @@ std::vector<TraceGroup> groupHeaders(const LibrarySkeleton& skeleton, const Docu
     if (type != nullptr) {
         for (const FieldDef& field : type->fields) {
             if (!isRef(field)) continue;
-            if (field.trace == Trace::Related) {
+            if (isSymmetric(field)) {
                 relatedOwn.push_back(&field);
                 continue;
             }
@@ -341,13 +347,22 @@ std::vector<TraceGroup> groupHeaders(const LibrarySkeleton& skeleton, const Docu
         }
     }
 
+    // 正文链接到谁：排在字段的上游和上级之后。正文写的是路径不是编号，所以没有 ids，列的是解析出来的目标。
+    {
+        TraceGroup group;
+        group.key = std::string("up:") + kLinksRelation;
+        group.kind = TraceGroup::Kind::Links;
+        group.holderType = node.typeName;
+        groups.push_back(std::move(group));
+    }
+
     // 下游：指向这个类型的字段，写在各个类型里。双向的关系不分上下游，记下来收到相关里。
     std::vector<std::pair<const TypeDef*, const FieldDef*>> relatedInbound;
     for (const auto& entry : skeleton.types) {
         const TypeDef& holder = entry.second;
         for (const FieldDef& field : holder.fields) {
             if (!isRef(field) || !pointsAt(holder, field, node.typeName)) continue;
-            if (field.trace == Trace::Related) {
+            if (isSymmetric(field)) {
                 relatedInbound.emplace_back(&holder, &field);
                 continue;
             }
@@ -364,6 +379,15 @@ std::vector<TraceGroup> groupHeaders(const LibrarySkeleton& skeleton, const Docu
         group.holderType = type->name;
         group.targetTypes = {type->name};
         group.inbound.push_back(TraceGroup::Inbound{node.collection, type->name, std::string()});
+        groups.push_back(std::move(group));
+    }
+
+    // 谁从正文链到这一篇：排在字段下游和子项之后。来源跨类型跨集合，没有单一的关系可以拿来做筛选条件。
+    {
+        TraceGroup group;
+        group.key = std::string("down:") + kLinksRelation;
+        group.side = TraceGroup::Side::Downstream;
+        group.kind = TraceGroup::Kind::Links;
         groups.push_back(std::move(group));
     }
 
@@ -677,8 +701,10 @@ TraceRow rowOf(const LibrarySkeleton& skeleton, const DocumentData& doc, const F
     row.lifecycle = scalarValueOf(doc, type != nullptr ? type->lifecycleField() : nullptr);
     row.dropped = isDropped(type, doc);
     if (byField != nullptr) row.value = scalarValueOf(doc, byField);
-    row.expandable =
-        !doc.number.empty() || reach.withRefs.count(doc.typeName) != 0 || reach.pointed.count(doc.typeName) != 0;
+    // 这一篇自己还有没有组可展开：有引用字段、有谁指向它的类型、带编号（有子项那一组），或者正文里有链接。
+    // 后一样只读它自己的字段，不必为了知道能不能展开先扫一遍全库的正文链接。
+    row.expandable = !doc.number.empty() || !doc.bodyLinks.empty() || reach.withRefs.count(doc.typeName) != 0 ||
+                     reach.pointed.count(doc.typeName) != 0;
     // 求值跟着这一篇自己的类型走，和它出现在哪种组里无关。没有（或有多个）judgment 字段时不带：没有这一项就是不下判断。
     if (judgmentFieldOf(skeleton.type(doc.typeName)) != nullptr) row.judgment = verdicts.evaluate(doc);
     // 到了没到也一样跟着这一篇走：它是准则指着的目标时才有，作废的、没人拿准则指着的不带。
@@ -686,7 +712,15 @@ TraceRow rowOf(const LibrarySkeleton& skeleton, const DocumentData& doc, const F
     return row;
 }
 
-TraceService::TraceService(std::shared_ptr<const LibraryState> snapshot) : state_(std::move(snapshot)) {}
+TraceService::TraceService(std::shared_ptr<const LibraryState> snapshot, const LinkGraphCache* links)
+    : state_(std::move(snapshot)), links_(links) {}
+
+const LinkGraph& TraceService::linkGraph() const {
+    if (graph_ == nullptr) {
+        graph_ = links_ != nullptr ? links_->get(state_) : std::make_shared<const LinkGraph>(linkGraphOf(*state_));
+    }
+    return *graph_;
+}
 
 std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
     if (request.pageSize < 0 || request.pageSize > kMaxPageSize) {
@@ -704,6 +738,7 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
         nodes.push_back(slot->second);
         headers.push_back(groupHeaders(skeleton, *state.docs[slot->second], request.grouping));
     }
+    if (nodes.empty()) return {};
 
     // 按条件取的组要查的指向：每个（集合，关系）只扫一遍，整批节点共用。文件夹里的层级没有字段，用空串。
     std::set<std::pair<std::string, std::string>> asked;
@@ -730,6 +765,8 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
     // 判断的求值一次调用一个：同一段条件文字只算一遍，整批节点共用。到了没到也是：每条关系只扫一遍。
     JudgmentEvaluator verdicts(state);
     ReachedEvaluator reached(state);
+    // 正文链接的邻接：整批节点共用同一份，Library 传进来的是按快照缓存的那份。
+    const LinkGraph& links = linkGraph();
 
     std::vector<NodeTrace> out;
     out.reserve(nodes.size());
@@ -744,6 +781,29 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
         std::vector<std::size_t> ownCount(count, 0);
         for (std::size_t k = 0; k < count; ++k) {
             TraceGroup& group = groups[k];
+            if (group.kind == TraceGroup::Kind::Links) {
+                // 上游组列这一篇正文链到谁，按正文里的顺序，解析不到的进 missing；下游组列谁从正文链到这一篇。
+                if (group.side == TraceGroup::Side::Upstream) {
+                    const auto targets = links.outgoing.find(at);
+                    if (targets != links.outgoing.end()) {
+                        for (const std::size_t i : targets->second) found[k].push_back(state.docs[i].get());
+                    }
+                    const auto broken = links.missing.find(at);
+                    if (broken != links.missing.end()) {
+                        for (const LinkGraph::Missing& entry : broken->second) {
+                            group.missing.push_back(entry.target);
+                            group.missingInfo.push_back({entry.target, entry.reason, std::string()});
+                        }
+                    }
+                } else {
+                    const auto sources = links.incoming.find(at);
+                    if (sources != links.incoming.end()) {
+                        for (const std::size_t i : sources->second) found[k].push_back(state.docs[i].get());
+                    }
+                }
+                ownCount[k] = found[k].size();
+                continue;
+            }
             if (group.ids) {
                 const TypeDef* holder = skeleton.type(group.holderType);
                 const FieldDef* relation =
@@ -799,8 +859,18 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
                 found[k] = std::move(unique);
             }
             // 分布、进展看列的文档的类型的生命周期字段和写了 done 的枚举字段。指向好几个类型的组里类型混杂，不判。
+            // 正文链接只是提及和跳转，不参与任何判断：列的文档涉及哪些类型只作参考，不给分布。
+            if (group.kind == TraceGroup::Kind::Links) {
+                for (const DocumentData* doc : found[k]) {
+                    if (std::find(group.targetTypes.begin(), group.targetTypes.end(), doc->typeName) ==
+                        group.targetTypes.end()) {
+                        group.targetTypes.push_back(doc->typeName);
+                    }
+                }
+            }
             const TypeDef* targetType =
-                group.targetTypes.size() == 1 ? skeleton.type(group.targetTypes.front()) : nullptr;
+                group.kind != TraceGroup::Kind::Links && group.targetTypes.size() == 1 ? skeleton.type(group.targetTypes.front())
+                                                                                       : nullptr;
             const FieldDef* lifecycleField = targetType != nullptr ? targetType->lifecycleField() : nullptr;
             if (lifecycleField != nullptr) {
                 EnumCount counter(*lifecycleField);
@@ -922,6 +992,11 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
             groups[k].overlap = overlap;
         }
 
+        // 正文链接的两组空了就不画：既没有连上的，也没有断的。
+        std::erase_if(groups, [](const TraceGroup& group) {
+            return group.kind == TraceGroup::Kind::Links && group.total == 0 && group.missing.empty();
+        });
+
         out.push_back(NodeTrace{state.docs[at]->id, DocumentTrace{std::move(groups)}});
     }
     return out;
@@ -941,17 +1016,18 @@ DocumentTrace TraceService::trace(const DocId& id, int pageSize, TraceGrouping g
 }
 
 RelationTrace TraceService::relation(const std::string& typeName, const std::string& fieldName,
-                                     const std::optional<std::string>& by, bool withCycles) const {
+                                     const std::optional<std::string>& by, bool withCycles, bool missingOnly) const {
     const LibraryState& state = *state_;
     const LibrarySkeleton& skeleton = *state.skeleton;
     const TypeDef* type = skeleton.type(typeName);
     if (type == nullptr) {
         throwError(errors::kTypeNotFound, "type does not exist: " + typeName, {{"type", typeName}});
     }
-    // 文件夹里的层级也是一条关系：不落在字段上，按上级分组、持有方是子项，输出的形状和字段的关系一样。
+    // 文件夹里的层级和正文链接也是关系：都不落在字段上，输出的形状和字段的关系一样。
     const bool children = fieldName == kChildrenRelation;
-    const FieldDef* field = children ? nullptr : type->field(fieldName);
-    if (!children && (field == nullptr || !isRef(*field))) {
+    const bool links = fieldName == kLinksRelation;
+    const FieldDef* field = children || links ? nullptr : type->field(fieldName);
+    if (!children && !links && (field == nullptr || !isRef(*field))) {
         throwError(errors::kBadRequest, "'" + fieldName + "' is not a reference field of type '" + typeName + "'",
                    {{"type", typeName}, {"field", fieldName}});
     }
@@ -967,14 +1043,52 @@ RelationTrace TraceService::relation(const std::string& typeName, const std::str
     RelationTrace out;
     out.type = typeName;
     out.field = fieldName;
-    out.list = children || field->type == FieldType::Refs;
-    out.targetTypes = children ? std::vector<std::string>{typeName} : targetsOf(*field, *type);
+    out.list = children || links || field->type == FieldType::Refs;
+    // 正文链接不限目标的类型，targetTypes 是空的；没写 of 的字段默认同类型，两者靠这一点区分。
+    out.targetTypes = children ? std::vector<std::string>{typeName} : links ? std::vector<std::string>{} : targetsOf(*field, *type);
     if (field != nullptr) out.trace = field->trace;
+
+    // 正文链接：这个类型的文档正文里链到谁，目标不限类型和集合，按被链接的文档分组；解析不到的按写它的文档记。
+    // 它只是提及和跳转，不参与任何判断：没有没设置的、没有被指向的，也没有环和求值。
+    // 图是全库一份（按快照缓存的），这里只看来源是这个类型的那些边。
+    if (links) {
+        const LinkGraph& graph = linkGraph();
+        const auto ofThisType = [&](std::size_t source) { return state.docs[source]->typeName == typeName; };
+        for (const auto& [source, entries] : graph.missing) {
+            if (!ofThisType(source)) continue;
+            for (const LinkGraph::Missing& entry : entries) {
+                out.missing.push_back(RelationTrace::Missing{state.docs[source]->id, entry.target, entry.reason, std::string()});
+            }
+        }
+        if (!missingOnly) {
+            for (const auto& [target, sources] : graph.incoming) {
+                RelationTrace::Group group;
+                group.id = state.docs[target]->id;
+                group.holders.reserve(sources.size());
+                for (const std::size_t i : sources) {
+                    if (ofThisType(i)) group.holders.push_back(state.docs[i]->id);
+                }
+                if (group.holders.empty()) continue;
+                group.total = group.holders.size();
+                if (byField != nullptr) {
+                    EnumCount counter(*byField);
+                    for (const std::size_t i : sources) {
+                        if (ofThisType(i)) counter.add(*state.docs[i]);
+                    }
+                    group.distribution = counter.finish();
+                }
+                out.groups.push_back(std::move(group));
+            }
+        }
+        return out;
+    }
 
     // 被指向的文档 → 持有方，连同没设置字段的和指向了找不到的编号的：一条关系在持有方的每个集合里各扫一遍。
     const RelationScan all = allPointings(state, *type, field);
-    for (const std::size_t i : all.unset) out.unset.push_back(state.docs[i]->id);
     out.missing = all.missing;
+    // 只要断链的（设置页查正文和引用里打不开的）：分布和后面的判断都不算，这里扫出的 holders 和 unset 直接丢掉。
+    if (missingOnly) return out;
+    for (const std::size_t i : all.unset) out.unset.push_back(state.docs[i]->id);
     // 没被指向的只有这一个意思：没有任何未作废的文档指着它，不看 trace。界面只在 derive 关系上把它叫“未覆盖”。
     out.unreferenced = unreferencedIn(state, *type, field, all);
     for (const auto& [target, list] : all.holders) {

@@ -682,6 +682,191 @@ TEST_CASE("'independent' names the two fields whose values should not overlap, a
     CHECK(reported == 3);
 }
 
+TEST_CASE("keys the engine does not interpret pass through with their line numbers") {
+    const TypeDef type = loadType(
+        "x",
+        "label: { zh-CN: 任务, en: Task }\n"                    // 1
+        "bodyTemplate: |\n"                                      // 2
+        "  ## 描述\n"                                             // 3
+        "  这里是中文说明，占到第二行。\n"                            // 4
+        "sections: [描述, 验收标准]\n"                             // 5
+        "semantics: trace/v1\n"                                  // 6
+        "unknownTop: hello\n"                                    // 7
+        "fields:\n"                                              // 8
+        "  target:\n"                                            // 9
+        "    type: refs\n"                                       // 10
+        "    of: x\n"                                            // 11
+        "    symmetric: true\n"                                  // 12
+        "    trace: related\n"                                   // 13
+        "    independent: { by: reviewer, from: author }\n"      // 14
+        "    ask: true\n"                                        // 15
+        "  state: { type: enum, values: [todo, done], done: [done] }\n",  // 16
+        "types/x.yaml");
+    REQUIRE(type.issues.empty());
+    CHECK(type.valid());
+
+    // 类型一级：label、sections、attachments、bodyTemplate、fields 之外的键都透传，行号是键自己的行。
+    REQUIRE(type.extensions.isMapping());
+    REQUIRE(type.extensions.mapping.size() == 2);
+    REQUIRE(type.extensionLines.size() == 2);
+    const FieldValue* semantics = type.extensions.find("semantics");
+    REQUIRE(semantics != nullptr);
+    CHECK(semantics->text == "trace/v1");
+    const FieldValue* unknownTop = type.extensions.find("unknownTop");
+    REQUIRE(unknownTop != nullptr);
+    CHECK(unknownTop->text == "hello");
+    CHECK(type.extensionLines.at("semantics") == 6);
+    CHECK(type.extensionLines.at("unknownTop") == 7);
+
+    // 字段一级：核心键不透传；已有的声明照旧解析，同时也透传一份。前面有中文和多行的 YAML 时行号仍然准。
+    REQUIRE(type.fields.size() == 2);
+    const FieldDef& target = type.fields[0];
+    CHECK(target.symmetric);
+    CHECK(target.trace == std::optional<Trace>(Trace::Related));
+    REQUIRE(target.independent.has_value());
+    CHECK(target.independent->by == "reviewer");
+    CHECK(target.ask);
+    REQUIRE(target.extensions.isMapping());
+    REQUIRE(target.extensions.mapping.size() == 3);
+    REQUIRE(target.extensionLines.size() == 3);
+    CHECK(target.extensionLines.at("trace") == 13);
+    CHECK(target.extensionLines.at("independent") == 14);
+    CHECK(target.extensionLines.at("ask") == 15);
+    const FieldValue* independent = target.extensions.find("independent");
+    REQUIRE(independent != nullptr);
+    CHECK(independent->isMapping());
+    const FieldValue* by = independent->find("by");
+    REQUIRE(by != nullptr);
+    CHECK(by->text == "reviewer");
+    const FieldValue* ask = target.extensions.find("ask");
+    REQUIRE(ask != nullptr);
+    CHECK(ask->text == "true");
+    CHECK(target.extensions.find("type") == nullptr);
+    CHECK(target.extensions.find("of") == nullptr);
+    CHECK(target.extensions.find("symmetric") == nullptr);
+
+    // 键后没写东西的也收：值是 null。
+    const TypeDef emptyValue = loadType("x", "custom:\nfields:\n  f: { type: string }\n", "types/x.yaml");
+    REQUIRE(emptyValue.valid());
+    const FieldValue* custom = emptyValue.extensions.find("custom");
+    REQUIRE(custom != nullptr);
+    CHECK(custom->isNull());
+    CHECK(emptyValue.extensionLines.at("custom") == 1);
+
+    // 没有扩展键时是空映射。
+    const TypeDef bare = field("{ type: string }");
+    CHECK(bare.fields[0].extensions.isMapping());
+    CHECK(bare.fields[0].extensions.mapping.empty());
+    CHECK(bare.fields[0].extensionLines.empty());
+    CHECK(bare.extensions.isMapping());
+    CHECK(bare.extensions.mapping.empty());
+    CHECK(bare.extensionLines.empty());
+}
+
+TEST_CASE("'symmetric' marks a reference as bidirectional, and bad ones only warn") {
+    CHECK(field("{ type: ref, symmetric: true }").fields[0].symmetric);
+    CHECK_FALSE(field("{ type: refs, symmetric: false }").fields[0].symmetric);
+    CHECK_FALSE(field("{ type: ref }").fields[0].symmetric);
+    // 和 trace 并存：两个都写时都成立。
+    const TypeDef both = field("{ type: ref, symmetric: true, trace: related }");
+    CHECK(both.issues.empty());
+    CHECK(both.fields[0].symmetric);
+    CHECK(both.fields[0].trace == std::optional<Trace>(Trace::Related));
+
+    // 键后留空（null）和 trace、done、ask 一样当没写：按 false 处理，也不报警告。
+    const TypeDef nullSym = field("{ type: ref, symmetric: ~ }");
+    CHECK(nullSym.issues.empty());
+    CHECK_FALSE(nullSym.fields[0].symmetric);
+
+    struct Case {
+        const char* name;
+        std::string definition;
+    };
+    const Case cases[] = {
+        {"not a boolean", "{ type: ref, symmetric: sure }"},
+        {"not a scalar", "{ type: ref, symmetric: [true] }"},
+        {"on a string field", "{ type: string, symmetric: true }"},
+        {"on an enum field", "{ type: enum, values: [a], symmetric: true }"},
+        {"on a managed field", "{ type: datetime, managed: created, symmetric: true }"},
+    };
+    for (const Case& item : cases) {
+        INFO(item.name);
+        const TypeDef bad = field(item.definition);
+        REQUIRE(bad.issues.size() == 1);
+        CHECK(bad.issues[0].code == issue_code::kTypeFieldSymmetricInvalid);
+        CHECK(bad.issues[0].severity == Issue::Severity::Warning);
+        // fields: 在第 1 行，字段定义在第 2 行。
+        CHECK(bad.issues[0].line == 2);
+        REQUIRE(bad.issues[0].params.size() == 1);
+        CHECK(bad.issues[0].params[0].first == "field");
+        CHECK(bad.issues[0].params[0].second == "f");
+        // 只是警告：类型照常可用，写错的声明按 false 处理。
+        CHECK(bad.valid());
+        CHECK_FALSE(bad.fields[0].symmetric);
+    }
+
+    // 字段的类型自己都没读出来时不再报：那个错误已经报过一遍。
+    const TypeDef broken = field("{ symmetric: true }");
+    REQUIRE(broken.issues.size() == 1);
+    CHECK(broken.issues[0].code == issue_code::kTypeFieldInvalid);
+
+    // 警告也进配置问题的汇总，tickink check 和设置页靠它。
+    test::TempDir dir;
+    dir.write("types/x.yaml", "fields:\n  f: { type: string, symmetric: true }\n");
+    Library library(dir.path);
+    std::size_t reported = 0;
+    for (const Issue& issue : library.info(true).issues) {
+        if (issue.code == issue_code::kTypeFieldSymmetricInvalid) ++reported;
+    }
+    CHECK(reported == 1);
+}
+
+TEST_CASE("declared hints and trace declarations also pass through, and their codes still warn") {
+    // 写错的声明照旧发各自的问题码，同时原样透传一份给界面；透传的是文件里的原值，不看对错。
+    const TypeDef badAsk = field("{ type: string, ask: sure }");
+    REQUIRE(badAsk.issues.size() == 1);
+    CHECK(badAsk.issues[0].code == issue_code::kTypeFieldAskInvalid);
+    const FieldValue* ask = badAsk.fields[0].extensions.find("ask");
+    REQUIRE(ask != nullptr);
+    CHECK(ask->text == "sure");
+    CHECK(badAsk.fields[0].extensionLines.at("ask") == 2);
+
+    const TypeDef badFocus = field("{ type: string, focus: sure }");
+    REQUIRE(badFocus.issues.size() == 1);
+    CHECK(badFocus.issues[0].code == issue_code::kTypeFieldFocusInvalid);
+    CHECK(badFocus.fields[0].extensions.find("focus") != nullptr);
+
+    const TypeDef badTrace = field("{ type: string, trace: derive }");
+    REQUIRE(badTrace.issues.size() == 1);
+    CHECK(badTrace.issues[0].code == issue_code::kTypeFieldTraceInvalid);
+    const FieldValue* trace = badTrace.fields[0].extensions.find("trace");
+    REQUIRE(trace != nullptr);
+    CHECK(trace->text == "derive");
+
+    const TypeDef badDone = field("{ type: string, done: [a] }");
+    REQUIRE(badDone.issues.size() == 1);
+    CHECK(badDone.issues[0].code == issue_code::kTypeEnumDoneInvalid);
+    const FieldValue* done = badDone.fields[0].extensions.find("done");
+    REQUIRE(done != nullptr);
+    CHECK(done->isSequence());
+    REQUIRE(done->sequence.size() == 1);
+    CHECK(done->sequence[0].text == "a");
+
+    const TypeDef badDropped = field("{ type: string, dropped: [a] }");
+    CHECK(find(badDropped.issues, issue_code::kTypeEnumDroppedInvalid) != nullptr);
+    CHECK(badDropped.fields[0].extensions.find("dropped") != nullptr);
+
+    const TypeDef badIndependent = field("{ type: string, independent: { by: reviewer, from: author } }");
+    CHECK(find(badIndependent.issues, issue_code::kTypeFieldIndependentInvalid) != nullptr);
+    CHECK(badIndependent.fields[0].extensions.find("independent") != nullptr);
+
+    const TypeDef badPlaceholder = field("{ type: string, required: true, placeholder: '' }");
+    CHECK(find(badPlaceholder.issues, issue_code::kTypeFieldPlaceholderInvalid) != nullptr);
+    const FieldValue* placeholder = badPlaceholder.fields[0].extensions.find("placeholder");
+    REQUIRE(placeholder != nullptr);
+    CHECK(placeholder->text.empty());
+}
+
 TEST_CASE("'role', 'passed' and 'evidence' are no longer read: left in an old type file they do nothing and say nothing") {
     // 声明只剩 done、dropped 和 trace。旧库里还留着这几行时照常加载：不报，也不再起作用。
     // passed 要改成 done 才还有进展；怎么跟上见 tracker README 的迁移一节。

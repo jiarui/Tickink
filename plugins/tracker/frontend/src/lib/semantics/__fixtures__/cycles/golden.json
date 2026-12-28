@@ -1,5 +1,5 @@
 {
- "scenario": "__fixtures__",
+ "scenario": "cycles",
  "collections": [
   "archive",
   "leaves",
@@ -10,11 +10,16 @@
  "libraryIssues": [],
  "types": [
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     }
    ],
@@ -24,36 +29,54 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "task",
      "name": "task",
      "of": [
       "task"
      ],
      "required": false,
+     "symmetric": false,
      "type": "ref"
     },
     {
+     "extensionLines": {
+      "trace": 11
+     },
+     "extensions": {
+      "trace": "related"
+     },
      "label": "blocking",
      "name": "blocking",
      "of": [
       "task"
      ],
      "required": false,
+     "symmetric": false,
      "trace": "related",
      "type": "refs"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "sibling",
      "name": "sibling",
      "required": false,
+     "symmetric": false,
      "type": "ref"
     }
    ],
@@ -63,17 +86,30 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
      "done": [
       "released"
      ],
+     "extensionLines": {
+      "done": 8
+     },
+     "extensions": {
+      "done": [
+       "released"
+      ]
+     },
      "label": "state",
      "labels": {
       "draft": "draft",
@@ -82,6 +118,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "draft",
@@ -89,12 +126,19 @@
      ]
     },
     {
+     "extensionLines": {
+      "trace": 12
+     },
+     "extensions": {
+      "trace": "related"
+     },
      "label": "tasks",
      "name": "tasks",
      "of": [
       "task"
      ],
      "required": false,
+     "symmetric": false,
      "trace": "related",
      "type": "refs"
     }
@@ -105,17 +149,30 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
      "done": [
       "done"
      ],
+     "extensionLines": {
+      "done": 8
+     },
+     "extensions": {
+      "done": [
+       "done"
+      ]
+     },
      "label": "state",
      "labels": {
       "doing": "doing",
@@ -125,6 +182,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "todo",
@@ -133,42 +191,70 @@
      ]
     },
     {
+     "extensionLines": {
+      "trace": 12
+     },
+     "extensions": {
+      "trace": "derive"
+     },
      "label": "requirement",
      "name": "requirement",
      "of": [
       "requirement"
      ],
      "required": false,
+     "symmetric": false,
      "trace": "derive",
      "type": "ref"
     },
     {
+     "extensionLines": {
+      "trace": 16
+     },
+     "extensions": {
+      "trace": "depends"
+     },
      "label": "depends",
      "name": "depends",
      "of": [
       "task"
      ],
      "required": false,
+     "symmetric": false,
      "trace": "depends",
      "type": "refs"
     },
     {
+     "extensionLines": {
+      "trace": 20
+     },
+     "extensions": {
+      "trace": "related"
+     },
      "label": "conflict",
      "name": "conflict",
      "of": [
       "task"
      ],
      "required": false,
+     "symmetric": false,
      "trace": "related",
      "type": "refs"
     },
     {
+     "extensionLines": {
+      "trace": 24
+     },
+     "extensions": {
+      "trace": "related"
+     },
      "label": "linked",
      "name": "linked",
      "of": [
       "requirement"
      ],
      "required": false,
+     "symmetric": false,
      "trace": "related",
      "type": "ref"
     }

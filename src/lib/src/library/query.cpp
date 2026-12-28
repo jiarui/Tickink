@@ -348,14 +348,18 @@ std::vector<Judged> judge(std::shared_ptr<const LibraryState> state, const Colle
 }
 
 // skip 是一个字段名：不算它上面的条件。聚合时用它把“自己这个维度”摘出去。judged 是 judge 算好的编号集合。
+// idFilter 是查询里带了值的编号集，没带值时是空指针：空集也是空集，一篇都不命中，不能当成没给。
 bool matches(const DocumentData& doc, const TypeDef& type, const Query& query, std::string_view skip,
-             const std::vector<Judged>& judged) {
+             const std::vector<Judged>& judged, const std::unordered_set<std::string>* idFilter) {
     if (!query.keyword.empty() && !asciiContainsIgnoreCase(doc.title, query.keyword) &&
         !asciiContainsIgnoreCase(doc.id, query.keyword)) {
         return false;
     }
     if (!query.folder.empty() && doc.folder != query.folder) return false;
     if (skip != "tags" && !containsAll(doc.tags, query.tags)) return false;
+    // 有问题就命中：错误和警告都算，和检查列出全部问题的口径一致。
+    if (query.hasIssues && doc.issues.empty()) return false;
+    if (idFilter != nullptr && idFilter->find(doc.id) == idFilter->end()) return false;
     for (const Condition& condition : query.conditions) {
         if (isJudged(condition.op)) continue;
         if (condition.field == skip) continue;
@@ -446,11 +450,17 @@ Page<std::shared_ptr<const DocSummary>> Library::query(const Query& query, bool 
     validateQuery(query, fields);
     const std::vector<Judged> judged = judge(state, collection, query);
 
+    // 编号集带了值就先换成集合：区间里每篇查一次，别在 matches 里线性找。空集照常过滤，一篇都不命中。
+    const std::unordered_set<std::string> idSet = query.ids.has_value()
+                                                     ? std::unordered_set<std::string>(query.ids->begin(), query.ids->end())
+                                                     : std::unordered_set<std::string>();
+    const std::unordered_set<std::string>* const idFilter = query.ids.has_value() ? &idSet : nullptr;
+
     const auto [begin, end] = state->collectionRange(query.collection);
 
     std::vector<std::shared_ptr<const DocumentData>> found;
     for (std::size_t i = begin; i < end; ++i) {
-        if (matches(*state->docs[i], fields, query, std::string_view(), judged)) found.push_back(state->docs[i]);
+        if (matches(*state->docs[i], fields, query, std::string_view(), judged, idFilter)) found.push_back(state->docs[i]);
     }
 
     // 次级键固定是 id 升序，翻页才不会重复或漏行。
@@ -505,13 +515,19 @@ Facets Library::facets(const Query& query, bool refresh) {
     validateQuery(query, fields);
     const std::vector<Judged> judged = judge(state, collection, query);
 
+    // 编号集带了值就先换成集合，理由同 query。空集照常过滤，各维度的计数都是 0。
+    const std::unordered_set<std::string> idSet = query.ids.has_value()
+                                                     ? std::unordered_set<std::string>(query.ids->begin(), query.ids->end())
+                                                     : std::unordered_set<std::string>();
+    const std::unordered_set<std::string>* const idFilter = query.ids.has_value() ? &idSet : nullptr;
+
     const auto [begin, end] = state->collectionRange(query.collection);
 
     // 除某个维度之外的其余条件。按判断的条件不是维度，每一遍都算。
     const auto count = [&](std::string_view skip, const auto& onDoc) {
         for (std::size_t i = begin; i < end; ++i) {
             const DocumentData& doc = *state->docs[i];
-            if (matches(doc, fields, query, skip, judged)) onDoc(doc);
+            if (matches(doc, fields, query, skip, judged, idFilter)) onDoc(doc);
         }
     };
 
@@ -550,7 +566,7 @@ Facets Library::facets(const Query& query, bool refresh) {
         std::vector<std::string_view> seen;
         for (std::size_t i = begin; i < end && !tooMany; ++i) {
             const DocumentData& doc = *state->docs[i];
-            if (!matches(doc, fields, query, field.name, judged)) continue;
+            if (!matches(doc, fields, query, field.name, judged, idFilter)) continue;
             const frontmatter::KeyBlock* block = doc.find(field.name);
             if (block == nullptr || block->value.isNullish()) {
                 ++facet.unset;

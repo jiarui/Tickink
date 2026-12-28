@@ -1,5 +1,5 @@
 {
- "scenario": "__fixtures__",
+ "scenario": "proposal-example",
  "collections": [
   "criteria",
   "milestones",
@@ -9,11 +9,21 @@
  "libraryIssues": [],
  "types": [
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
      "dropped": [
       "retired"
      ],
+     "extensionLines": {
+      "dropped": 5
+     },
+     "extensions": {
+      "dropped": [
+       "retired"
+      ]
+     },
      "label": "state",
      "labels": {
       "active": "active",
@@ -22,6 +32,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "active",
@@ -29,18 +40,24 @@
      ]
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "condition",
      "name": "condition",
      "required": false,
+     "symmetric": false,
      "type": "judgment"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "milestone",
      "name": "milestone",
      "of": [
       "milestone"
      ],
      "required": true,
+     "symmetric": false,
      "type": "ref"
     }
    ],
@@ -50,11 +67,16 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     }
    ],
@@ -64,11 +86,16 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
@@ -78,6 +105,18 @@
      "dropped": [
       "rejected"
      ],
+     "extensionLines": {
+      "done": 8,
+      "dropped": 9
+     },
+     "extensions": {
+      "done": [
+       "released"
+      ],
+      "dropped": [
+       "rejected"
+      ]
+     },
      "label": "state",
      "labels": {
       "accepted": "accepted",
@@ -89,6 +128,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "draft",
@@ -105,17 +145,30 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
      "done": [
       "done"
      ],
+     "extensionLines": {
+      "done": 8
+     },
+     "extensions": {
+      "done": [
+       "done"
+      ]
+     },
      "label": "state",
      "labels": {
       "doing": "doing",
@@ -125,6 +178,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "todo",
@@ -133,31 +187,48 @@
      ]
     },
     {
+     "extensionLines": {
+      "trace": 12
+     },
+     "extensions": {
+      "trace": "derive"
+     },
      "label": "requirement",
      "name": "requirement",
      "of": [
       "requirement"
      ],
      "required": false,
+     "symmetric": false,
      "trace": "derive",
      "type": "ref"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "milestone",
      "name": "milestone",
      "of": [
       "milestone"
      ],
      "required": false,
+     "symmetric": false,
      "type": "ref"
     },
     {
+     "extensionLines": {
+      "trace": 19
+     },
+     "extensions": {
+      "trace": "depends"
+     },
      "label": "depends",
      "name": "depends",
      "of": [
       "task"
      ],
      "required": false,
+     "symmetric": false,
      "trace": "depends",
      "type": "refs"
     }
@@ -1016,6 +1087,43 @@
      "total": 0,
      "uncovered": false,
      "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "",
+     "ids": null,
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "T-0003",
+       "collection": "tasks",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "T-0003",
+       "lifecycle": "todo",
+       "number": "T-0003",
+       "title": "对接单点登录",
+       "type": "task"
+      }
+     ],
+     "key": "down:@links",
+     "kind": "links",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
     }
    ]
   },
@@ -1729,6 +1837,43 @@
      "side": "upstream",
      "targetTypes": [
       "task"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "REQ-001",
+       "collection": "requirements",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "REQ-001",
+       "lifecycle": "accepted",
+       "number": "REQ-001",
+       "title": "用户登录",
+       "type": "requirement"
+      }
+     ],
+     "key": "up:@links",
+     "kind": "links",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "requirement"
      ],
      "total": 1,
      "uncovered": false,

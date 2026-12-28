@@ -16,6 +16,7 @@
 #include "tickink/frontmatter/rewrite.hpp"
 #include "tickink/library/collection.hpp"
 #include "tickink/library/convert.hpp"
+#include "tickink/library/links.hpp"
 #include "tickink/library/paths.hpp"
 #include "tickink/library/tombstone.hpp"
 #include "tickink/library/validate.hpp"
@@ -25,6 +26,7 @@
 #include "tickink/model/utf8.hpp"
 #include "tickink/platform/file.hpp"
 #include "tickink/platform/path.hpp"
+#include "tickink/render/render.hpp"
 
 namespace tickink {
 
@@ -186,7 +188,10 @@ std::unordered_set<std::string> pinnedIdentityKeys(const LibraryState& state, st
                 }
             }
         }
-        for (const std::string& token : doc->bodyRefs) pin(token);
+        // 正文里的“编号.md”链接也占号。按解析链接的同一处认定：代码段里的不算链接，引用式链接里的才算。
+        for (const std::string& target : doc->bodyLinks) {
+            if (const std::optional<std::string> number = linkedDocumentNumber(target)) pin(*number);
+        }
     }
     return out;
 }
@@ -845,9 +850,12 @@ Library::DocumentContent Library::patch(const DocId& id, const DocEdit& edit, co
     candidate->sortKey = doc->sortKey;
     candidate->collection = doc->collection;
     candidate->rev = revToString(hashContent(edited.text));
-    candidate->bodyRefs = candidate->frontmatter->split.ok
-                              ? documentNumberLinks(std::string_view(edited.text).substr(candidate->frontmatter->split.bodyStart))
-                              : std::vector<std::string>{};
+    if (candidate->frontmatter->split.ok) {
+        const CollectionDef* ownCollection = state->collection(doc->collection);
+        candidate->bodyLinks = render::extractMarkdownLinks(
+            std::string_view(edited.text).substr(candidate->frontmatter->split.bodyStart),
+            ownCollection != nullptr && ownCollection->rawHtml);
+    }
 
     DocumentContent out;
     out.data = summarizeDocument(*candidate, type);

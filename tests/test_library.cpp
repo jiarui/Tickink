@@ -1,13 +1,17 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "support/describe.hpp"
 #include "support/temp_dir.hpp"
 #include "tickink/library/library.hpp"
+#include "tickink/library/projection.hpp"
 #include "tickink/model/error.hpp"
 #include "tickink/model/issue.hpp"
 #include "tickink/model/query.hpp"
@@ -879,10 +883,263 @@ TEST_CASE("things that do not exist raise the documented errors") {
     } catch (const tickink::Error& e) {
         CHECK(e.code == errors::kDocNotFound);
     }
-    // 第一版的反向链接是空的，接口先留出来。
+    // 没有人从正文链到它时是空的。
     dir.write("tasks/T-0001.md", test::task("T-0001"));
     REQUIRE(library.document("T-0001", true) != nullptr);
     CHECK(library.backlinks("T-0001").empty());
+}
+
+TEST_CASE("body links are edges across types and collections, and a pure anchor stays on the page") {
+    test::TempDir dir;
+    dir.write("types/task.yaml", test::kTaskType);
+    dir.write("types/note.yaml", "fields:\n  title: { type: string, required: true }\n");
+    dir.write("tasks/collection.yaml", test::kTasksCollection);
+    dir.write("notes/collection.yaml", "type: note\nidPrefix: N\n");
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    dir.write("tasks/T-0002.md", test::task("T-0002"));
+    // 同一篇链到 T-0001 两次，另有一个纯页内锚点：锚点不产边，重复的目标只算一条。
+    dir.write("notes/N-0001.md",
+              "---\ntype: note\ntitle: 备注\n---\n见 [任务](T-0001.md#验收)、[又是它](T-0001.md) 和 [见下文](#验收)。\n");
+    Library library(dir.path);
+
+    const auto groupOf = [](const DocumentTrace& trace, const char* key) -> const TraceGroup* {
+        for (const TraceGroup& group : trace.groups) {
+            if (group.key == key) return &group;
+        }
+        return nullptr;
+    };
+    const auto idsOf = [](const TraceGroup& group) {
+        std::vector<std::string> out;
+        for (const TraceRow& row : group.items) out.push_back(row.id);
+        return out;
+    };
+
+    // 纯锚点以前被当成打不开的链接：现在解析到这一篇自己，带锚点，不带警告。
+    const Rendered rendered = library.render("N-0001", std::nullopt);
+    CHECK(rendered.html.find("<a href=\"#验收\" data-tickink-doc=\"N-0001\" data-tickink-anchor=\"验收\">见下文</a>") !=
+          std::string::npos);
+    CHECK(rendered.warnings.empty());
+
+    // 查询串写在锚点前面时锚点也不丢。
+    const Rendered withQuery = library.render("N-0001", "[任务](T-0001.md?tab=1#验收)");
+    CHECK(withQuery.html.find("data-tickink-anchor=\"验收\"") != std::string::npos);
+    CHECK(withQuery.warnings.empty());
+
+    // 上游一组：这一篇正文链到谁。正文写的是路径，没有 ids；不参与任何判断，没有分布。
+    const DocumentTrace from = library.trace("N-0001", 50, false);
+    const TraceGroup* up = groupOf(from, "up:@links");
+    REQUIRE(up != nullptr);
+    CHECK(up->kind == TraceGroup::Kind::Links);
+    CHECK(up->side == TraceGroup::Side::Upstream);
+    CHECK(up->holderType == "note");
+    CHECK_FALSE(up->ids.has_value());
+    CHECK(up->targetTypes == std::vector<std::string>{"task"});
+    CHECK(up->total == 1);
+    CHECK(idsOf(*up) == std::vector<std::string>{"T-0001"});
+    CHECK(up->missing.empty());
+    CHECK_FALSE(up->lifecycleDistribution.has_value());
+    CHECK(up->progress.empty());
+
+    // 下游一组：谁从正文链到这一篇，跨类型跨集合。
+    const DocumentTrace to = library.trace("T-0001", 50, false);
+    const TraceGroup* down = groupOf(to, "down:@links");
+    REQUIRE(down != nullptr);
+    CHECK(down->kind == TraceGroup::Kind::Links);
+    CHECK(down->side == TraceGroup::Side::Downstream);
+    CHECK(down->holderType.empty());
+    CHECK(idsOf(*down) == std::vector<std::string>{"N-0001"});
+    CHECK(down->targetTypes == std::vector<std::string>{"note"});
+    // 两组排在各自那一段的末尾：正文链接在字段和子项之后。
+    std::vector<std::string> keys;
+    for (const TraceGroup& group : to.groups) keys.push_back(group.key);
+    const auto children = std::find(keys.begin(), keys.end(), "down:@children");
+    const auto links = std::find(keys.begin(), keys.end(), "down:@links");
+    REQUIRE(children != keys.end());
+    REQUIRE(links != keys.end());
+    CHECK(children < links);
+    // 没有正文链接、也没有断链的文档不出这两组。
+    const DocumentTrace plain = library.trace("T-0002", 50, false);
+    CHECK(groupOf(plain, "up:@links") == nullptr);
+    CHECK(groupOf(plain, "down:@links") == nullptr);
+
+    // 整条关系按被链接的文档分组，来源限定在那个类型里。
+    const RelationTrace relation = library.relation("note", kLinksRelation, std::nullopt, false, false);
+    CHECK(relation.list);
+    CHECK(relation.targetTypes.empty());
+    REQUIRE(relation.groups.size() == 1);
+    CHECK(relation.groups[0].id == "T-0001");
+    CHECK(relation.groups[0].holders == std::vector<std::string>{"N-0001"});
+    CHECK(relation.missing.empty());
+    CHECK(relation.unset.empty());
+    CHECK(relation.unreferenced.empty());
+    CHECK(relation.cycles.empty());
+    CHECK_FALSE(relation.unmet.has_value());
+    CHECK_FALSE(relation.unreached.has_value());
+
+    // 反向链接：正文链到 T-0001 的来源文档，重复的只列一次。
+    const auto backlinks = library.backlinks("T-0001");
+    REQUIRE(backlinks.size() == 1);
+    CHECK(backlinks[0]->id == "N-0001");
+
+    // 断链：写了链接但解析不到内部文档的，按写它的文档记，带着原因；外部地址和附件不算。
+    dir.write("notes/N-0002.md",
+              "---\ntype: note\ntitle: 断的\n---\n见 [不存在](T-0099.md)、[打不开](../外面.md) 和 [外站](https://example.com)。\n");
+    library.info(true);
+    // 先接住再找：指进临时对象的话，语句一完就悬空。
+    const DocumentTrace brokenTrace = library.trace("N-0002", 50, false);
+    const TraceGroup* broken = groupOf(brokenTrace, "up:@links");
+    REQUIRE(broken != nullptr);
+    CHECK(broken->items.empty());
+    CHECK(broken->missing == std::vector<std::string>{"T-0099.md", "../外面.md"});
+    REQUIRE(broken->missingInfo.size() == 2);
+    CHECK(broken->missingInfo[0].ref == "T-0099.md");
+    CHECK(broken->missingInfo[0].reason == "notFound");
+    CHECK(broken->missingInfo[0].target.empty());
+    CHECK(broken->missingInfo[1].ref == "../外面.md");
+    const RelationTrace whole = library.relation("note", kLinksRelation, std::nullopt, false, false);
+    REQUIRE(whole.missing.size() == 2);
+    CHECK(whole.missing[0].id == "N-0002");
+    CHECK(whole.missing[0].ref == "T-0099.md");
+    CHECK(whole.missing[0].reason == "notFound");
+    CHECK(whole.missing[0].target.empty());
+    // 只要断链的：groups 是空的，missing 照给。
+    const RelationTrace only = library.relation("note", kLinksRelation, std::nullopt, false, false, true);
+    CHECK(only.groups.empty());
+    CHECK(only.missing.size() == 2);
+    const RelationTrace fieldOnly = library.relation("task", "depends", std::nullopt, false, false, true);
+    CHECK(fieldOnly.groups.empty());
+
+    // 目标删掉之后，指着它的正文链接是“已删除”，不是“找不到”。
+    library.remove("T-0001", library.document("T-0001", true)->rev);
+    library.info(true);
+    const DocumentTrace retiredTrace = library.trace("N-0001", 50, false);
+    const TraceGroup* retired = groupOf(retiredTrace, "up:@links");
+    REQUIRE(retired != nullptr);
+    CHECK(retired->items.empty());
+    REQUIRE(retired->missingInfo.size() == 2);
+    CHECK(retired->missingInfo[0].ref == "T-0001.md#验收");
+    CHECK(retired->missingInfo[0].reason == "deleted");
+    CHECK(retired->missingInfo[1].ref == "T-0001.md");
+}
+
+TEST_CASE("body links cache follows the collection rawHtml switch without touching documents") {
+    test::TempDir dir;
+    dir.write("types/task.yaml", test::kTaskType);
+    dir.write("tasks/collection.yaml", std::string("render: { rawHtml: false }\n") + test::kTasksCollection);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    dir.write("tasks/T-0002.md", test::task("T-0002", "", "<div>\n[块里的链接](T-0001.md)\n</div>\n"));
+    Library library(dir.path);
+
+    const auto sourceIds = [&](bool refresh) {
+        std::vector<std::string> ids;
+        for (const auto& doc : library.backlinks("T-0001", refresh)) ids.push_back(doc->id);
+        return ids;
+    };
+    // rawHtml=false 时 HTML 标签当普通文字，div 里的 Markdown 链接照样成边；与预览里能不能点开一致。
+    CHECK(sourceIds(true) == std::vector<std::string>{"T-0002"});
+    CHECK(library.render("T-0002", std::nullopt).html.find("data-tickink-doc=\"T-0001\"") != std::string::npos);
+
+    // 只改集合的 rawHtml、不动 .md：文件没变也要重抽链接，图上和预览里同时消失。
+    dir.write("tasks/collection.yaml", std::string("render: { rawHtml: true }\n") + test::kTasksCollection);
+    CHECK(sourceIds(true).empty());
+    CHECK(library.render("T-0002", std::nullopt).html.find("data-tickink-doc=\"T-0001\"") == std::string::npos);
+
+    dir.write("tasks/collection.yaml", std::string("render: { rawHtml: false }\n") + test::kTasksCollection);
+    CHECK(sourceIds(true) == std::vector<std::string>{"T-0002"});
+}
+
+TEST_CASE("backlinks orders cross-collection sources by sortKey") {
+    test::TempDir dir;
+    dir.write("types/task.yaml", test::kTaskType);
+    dir.write("tasks/collection.yaml", test::kTasksCollection);
+    // 集合名 aaa 排在 zzz 前面，但按 sortKey（前缀加补零序号）zzz 的 A- 比 aaa 的 Z- 靠前。
+    dir.write("aaa/collection.yaml", "type: task\nidPrefix: Z\n");
+    dir.write("zzz/collection.yaml", "type: task\nidPrefix: A\n");
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    dir.write("aaa/Z-0001.md", test::task("Z-0001", "", "[目标](T-0001.md)\n"));
+    dir.write("aaa/Z-0002.md", test::task("Z-0002", "", "[目标](T-0001.md)\n"));
+    dir.write("zzz/A-0001.md", test::task("A-0001", "", "[目标](T-0001.md)\n"));
+    Library library(dir.path);
+
+    std::vector<std::string> ids;
+    for (const auto& doc : library.backlinks("T-0001")) ids.push_back(doc->id);
+    CHECK(ids == std::vector<std::string>{"A-0001", "Z-0001", "Z-0002"});
+}
+
+TEST_CASE("body links report ambiguous when two files share a document number") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("types/note.yaml", "fields:\n  title: { type: string, required: true }\n");
+    dir.write("notes/collection.yaml", "type: note\nidPrefix: N\n");
+    dir.write("tasks/T-0005.md", test::task("T-0005"));
+    dir.write("tasks/sub/T-0005.md", test::task("T-0005"));
+    // 来源放在另一个集合目录：按编号撞号后回退相对路径（notes/T-0005.md）也找不到，才不会落到其中一份上。
+    dir.write("notes/N-0001.md", "---\ntype: note\ntitle: 备注\n---\n见 [撞号](T-0005.md)。\n");
+    Library library(dir.path);
+
+    const DocumentTrace trace = library.trace("N-0001", 50, false);
+    const TraceGroup* up = nullptr;
+    for (const TraceGroup& group : trace.groups) {
+        if (group.key == "up:@links") up = &group;
+    }
+    REQUIRE(up != nullptr);
+    CHECK(up->items.empty());
+    REQUIRE(up->missingInfo.size() == 1);
+    CHECK(up->missingInfo[0].ref == "T-0005.md");
+    CHECK(up->missingInfo[0].reason == "ambiguous");
+}
+
+TEST_CASE("projection dedupes requested names, keeps dropped endpoints, and validates requests") {
+    test::TempDir dir;
+    dir.write("types/task.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [todo, done, off], done: [done], dropped: [off] }\n"
+              "  deps: { type: refs, of: task }\n");
+    dir.write("tasks/collection.yaml", "type: task\nidPrefix: T\n");
+    dir.write("tasks/T-0001.md", test::task("T-0001", "state: off\ndeps: [T-0002, T-0002]\n"));
+    dir.write("tasks/T-0002.md", test::task("T-0002", "state: off\ndeps: [T-0003]\n"));
+    dir.write("tasks/T-0003.md", test::task("T-0003", "state: todo\n"));
+    Library library(dir.path);
+
+    ProjectionRequest request;
+    request.types["task"] = {"state", "state", "title"};
+    request.relations = {"task.deps", "task.deps"};
+    const Projection out = library.projection(request, true);
+    REQUIRE(out.docs.size() == 3);
+    // 字段去重后只剩 state、title 两项，字段和行号都不重复。
+    CHECK(out.docs[0].fields.size() == 2);
+    CHECK(out.docs[0].fieldLines.size() == 2);
+    CHECK(out.docs[0].fields[0].first == "state");
+    CHECK(out.docs[0].fields[0].second.text == "off");
+    // 作废两端的边照收，refs 里重复的同一个目标只出一条边，重复请求的关系只回一条。
+    REQUIRE(out.relations.size() == 1);
+    const std::vector<std::pair<std::string, std::string>> expected = {{"T-0001", "T-0002"}, {"T-0002", "T-0003"}};
+    CHECK(out.relations[0].edges == expected);
+
+    const auto errorCodeOf = [&](const ProjectionRequest& bad) {
+        try {
+            library.projection(bad, false);
+        } catch (const Error& e) {
+            return e.code;
+        }
+        return std::string();
+    };
+    ProjectionRequest unknownField = request;
+    unknownField.types["task"] = {"nope"};
+    CHECK(errorCodeOf(unknownField) == errors::kBadRequest);
+    ProjectionRequest nonRefRelation;
+    nonRefRelation.relations = {"task.state"};
+    CHECK(errorCodeOf(nonRefRelation) == errors::kBadRequest);
+    ProjectionRequest childrenRelation;
+    childrenRelation.relations = {"task.@children"};
+    CHECK(errorCodeOf(childrenRelation) == errors::kBadRequest);
+    ProjectionRequest linksRelation;
+    linksRelation.relations = {"task.@links"};
+    CHECK(errorCodeOf(linksRelation) == errors::kBadRequest);
+    ProjectionRequest unknownType;
+    unknownType.types["ghost"] = {};
+    CHECK(errorCodeOf(unknownType) == errors::kTypeNotFound);
 }
 
 TEST_CASE("attachments are only served from the attachment directories") {

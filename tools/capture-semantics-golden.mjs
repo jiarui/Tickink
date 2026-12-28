@@ -2,15 +2,18 @@
 // 判断的三态、到了没到和导出的表格存成文件，给前端 lib/semantics 的差分测试比对。
 // TS 那份实现对齐之后引擎里的旧语义求值删掉，这里的语义采集也一起删，只留投影那一段。
 //
+// 同一趟还采每个场景的 projection.json：新格式库上的类型声明，加上全部字段值和全部引用关系的边。这是纯结构，
+// 长期保留；TS 运行时就吃这一份。
+//
 //   node tools/capture-semantics-golden.mjs --exe <tickink 可执行文件> [--fixtures <目录>] [--only a,b]
 //
-// 夹具里的类型文件写的是新格式（semantics、judgment: true、symmetric）。采集时把场景拷进临时目录并改回引擎
-// 现在认的旧写法，服务起在临时找的空闲端口上，带上 --no-open。每次只开一个库，采完就停掉、删掉。
+// 夹具里的类型文件写的是新格式（semantics、judgment: true、symmetric）。采语义时把场景拷进临时目录并改回引擎
+// 现在认的旧写法；采投影时原样拷。服务起在临时找的空闲端口上，带上 --no-open。每次只开一个库，采完就停掉、删掉。
 // 导出表格里的导出时间、引擎版本和库路径三行每次都不同，去掉。
 import { spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import net from 'node:net';
 
 const kFixtures = 'plugins/tracker/frontend/src/lib/semantics/__fixtures__';
@@ -61,11 +64,11 @@ function toOldFormat(text, file) {
     return rewritten;
 }
 
-// 把场景拷到临时目录，类型文件顺手改成旧写法。黄金结果和说明不进库：它们不是知识库的内容。
-function stage(scenario, staged) {
+// 把场景拷到临时目录。采语义时类型文件顺手改成旧写法；采投影时原样拷。黄金结果和说明不进库：它们不是知识库的内容。
+function stage(scenario, staged, toOld) {
     cpSync(scenario, staged, { recursive: true });
-    rmSync(join(staged, 'golden.json'), { force: true });
-    rmSync(join(staged, 'notes.json'), { force: true });
+    for (const name of ['golden.json', 'projection.json', 'notes.json']) rmSync(join(staged, name), { force: true });
+    if (!toOld) return;
     const types = join(staged, 'types');
     for (const name of readdirSync(types)) {
         if (!name.endsWith('.yaml')) continue;
@@ -124,6 +127,17 @@ async function getJson(base, path) {
     return JSON.parse(text);
 }
 
+async function postJson(base, path, body) {
+    const response = await fetch(`${base}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+    });
+    const text = await response.text();
+    if (!response.ok) throw new Error(`POST ${path} → ${response.status}: ${text}`);
+    return JSON.parse(text);
+}
+
 // 按编号取一批：参数名是 id，可以重复，一次最多 kPageSize 个。
 function idsPath(path, ids) {
     const params = new URLSearchParams();
@@ -146,10 +160,10 @@ function summaryOf(doc) {
     return rest;
 }
 
-async function capture(exe, scenario, staged) {
+async function capture(exe, name, scenario, staged) {
     const port = await freePort();
     const { child, base, log } = await startServer(exe, staged, port);
-    const golden = { scenario: dirname(scenario).split(/[\\/]/).pop() };
+    const golden = { scenario: name };
     try {
         const library = await getJson(base, '/api/library?refresh=1');
         const types = await getJson(base, '/api/types?refresh=1');
@@ -222,6 +236,27 @@ function runExport(exe, staged, relation, format, log) {
     });
 }
 
+// 投影从新格式的库上采：类型声明就是 TS 运行时要读的那一份（语义键都在 extensions 里），字段值和边和格式无关。
+// 每个类型要全部字段、每条引用关系都要边：夹具都很小，采全了差分测试想比哪一项都有。
+async function captureProjection(exe, name, staged) {
+    const port = await freePort();
+    const { child, base, log } = await startServer(exe, staged, port);
+    let out;
+    try {
+        const types = await getJson(base, '/api/types?refresh=1');
+        const isRef = (field) => field.type === 'ref' || field.type === 'refs';
+        const projection = await postJson(base, '/api/projection?refresh=1', {
+            types: Object.fromEntries(types.map((type) => [type.name, type.fields.map((field) => field.name)])),
+            relations: types.flatMap((type) => type.fields.filter(isRef).map((field) => `${type.name}.${field.name}`)),
+        });
+        out = { scenario: name, types, docs: projection.docs, relations: projection.relations };
+    } finally {
+        await stopServer(child);
+        rmSync(log, { force: true });
+    }
+    return out;
+}
+
 async function main() {
     const options = parseArgs(process.argv.slice(2));
     const scenarios = readdirSync(options.fixtures, { withFileTypes: true })
@@ -237,11 +272,16 @@ async function main() {
         const staged = join(tmpdir(), `tickink-golden-${name}-${process.pid}`);
         rmSync(staged, { recursive: true, force: true });
         try {
-            stage(scenario, staged);
-            const golden = await capture(options.exe, scenario, staged);
+            stage(scenario, staged, true);
+            const golden = await capture(options.exe, name, scenario, staged);
             writeFileSync(join(scenario, 'golden.json'), `${JSON.stringify(golden, null, 1)}\n`, 'utf8');
             const size = (JSON.stringify(golden).length / 1024).toFixed(0);
             console.log(`${name}: ${Object.keys(golden.docs).length} docs, ${Object.keys(golden.relations).length} relations, ${size} KB`);
+
+            rmSync(staged, { recursive: true, force: true });
+            stage(scenario, staged, false);
+            const structural = await captureProjection(options.exe, name, staged);
+            writeFileSync(join(scenario, 'projection.json'), `${JSON.stringify(structural, null, 1)}\n`, 'utf8');
         } catch (error) {
             ++failed;
             console.error(`${name}: ${error.message}`);

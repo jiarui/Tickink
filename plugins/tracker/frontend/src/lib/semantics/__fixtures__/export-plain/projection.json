@@ -1,0 +1,135 @@
+{
+ "scenario": "export-plain",
+ "types": [
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "done": [
+      "done"
+     ],
+     "extensionLines": {
+      "done": 9
+     },
+     "extensions": {
+      "done": [
+       "done"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "done": "done",
+      "todo": "todo"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "todo",
+      "done"
+     ]
+    },
+    {
+     "extensionLines": {
+      "trace": 13
+     },
+     "extensions": {
+      "trace": "depends"
+     },
+     "label": "depends",
+     "name": "depends",
+     "of": [
+      "task"
+     ],
+     "required": false,
+     "symmetric": false,
+     "trace": "depends",
+     "type": "refs"
+    }
+   ],
+   "issues": [],
+   "label": "task",
+   "name": "task",
+   "valid": true
+  }
+ ],
+ "docs": [
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": [
+     "T-0002",
+     "T-0009"
+    ],
+    "state": null,
+    "title": "T-0001"
+   },
+   "id": "T-0001",
+   "number": "T-0001",
+   "path": "tasks/T-0001.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": null,
+    "state": "done",
+    "title": "T-0002"
+   },
+   "id": "T-0002",
+   "number": "T-0002",
+   "path": "tasks/T-0002.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "title": 3
+   },
+   "fields": {
+    "depends": null,
+    "state": null,
+    "title": "=SUM(1,2) | \"a\", b"
+   },
+   "id": "T-0003",
+   "number": "T-0003",
+   "path": "tasks/T-0003.md",
+   "type": "task"
+  }
+ ],
+ "relations": [
+  {
+   "edges": [
+    [
+     "T-0001",
+     "T-0002"
+    ]
+   ],
+   "relation": "task.depends"
+  }
+ ]
+}

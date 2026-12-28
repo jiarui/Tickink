@@ -1,0 +1,599 @@
+{
+ "scenario": "cycles",
+ "types": [
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    }
+   ],
+   "issues": [],
+   "label": "leaf",
+   "name": "leaf",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "task",
+     "name": "task",
+     "of": [
+      "task"
+     ],
+     "required": false,
+     "symmetric": false,
+     "type": "ref"
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "blocking",
+     "name": "blocking",
+     "of": [
+      "task"
+     ],
+     "required": false,
+     "symmetric": true,
+     "type": "refs"
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "sibling",
+     "name": "sibling",
+     "required": false,
+     "symmetric": false,
+     "type": "ref"
+    }
+   ],
+   "issues": [],
+   "label": "note",
+   "name": "note",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "done": [
+      "released"
+     ],
+     "extensionLines": {
+      "done": 9
+     },
+     "extensions": {
+      "done": [
+       "released"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "draft": "draft",
+      "released": "released"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "draft",
+      "released"
+     ]
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "tasks",
+     "name": "tasks",
+     "of": [
+      "task"
+     ],
+     "required": false,
+     "symmetric": true,
+     "type": "refs"
+    }
+   ],
+   "issues": [],
+   "label": "requirement",
+   "name": "requirement",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "done": [
+      "done"
+     ],
+     "extensionLines": {
+      "done": 9
+     },
+     "extensions": {
+      "done": [
+       "done"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "doing": "doing",
+      "done": "done",
+      "todo": "todo"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "todo",
+      "doing",
+      "done"
+     ]
+    },
+    {
+     "extensionLines": {
+      "trace": 13
+     },
+     "extensions": {
+      "trace": "derive"
+     },
+     "label": "requirement",
+     "name": "requirement",
+     "of": [
+      "requirement"
+     ],
+     "required": false,
+     "symmetric": false,
+     "trace": "derive",
+     "type": "ref"
+    },
+    {
+     "extensionLines": {
+      "trace": 17
+     },
+     "extensions": {
+      "trace": "depends"
+     },
+     "label": "depends",
+     "name": "depends",
+     "of": [
+      "task"
+     ],
+     "required": false,
+     "symmetric": false,
+     "trace": "depends",
+     "type": "refs"
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "conflict",
+     "name": "conflict",
+     "of": [
+      "task"
+     ],
+     "required": false,
+     "symmetric": true,
+     "type": "refs"
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "linked",
+     "name": "linked",
+     "of": [
+      "requirement"
+     ],
+     "required": false,
+     "symmetric": true,
+     "type": "ref"
+    }
+   ],
+   "issues": [],
+   "label": "task",
+   "name": "task",
+   "valid": true
+  }
+ ],
+ "docs": [
+  {
+   "collection": "requirements",
+   "fieldLines": {
+    "tasks": 4,
+    "title": 3
+   },
+   "fields": {
+    "state": null,
+    "tasks": [
+     "T-0040"
+    ],
+    "title": "REQ-0001"
+   },
+   "id": "REQ-0001",
+   "number": "REQ-0001",
+   "path": "requirements/REQ-0001.md",
+   "type": "requirement"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "conflict": null,
+    "depends": [
+     "T-0004"
+    ],
+    "linked": null,
+    "requirement": null,
+    "state": "todo",
+    "title": "T-0001"
+   },
+   "id": "T-0001",
+   "number": "T-0001",
+   "path": "tasks/T-0001.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 4,
+    "title": 3
+   },
+   "fields": {
+    "conflict": null,
+    "depends": [
+     "T-0001"
+    ],
+    "linked": null,
+    "requirement": null,
+    "state": null,
+    "title": "T-0004"
+   },
+   "id": "T-0004",
+   "number": "T-0004",
+   "path": "tasks/T-0004.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 4,
+    "title": 3
+   },
+   "fields": {
+    "conflict": null,
+    "depends": [
+     "T-0007"
+    ],
+    "linked": null,
+    "requirement": null,
+    "state": null,
+    "title": "T-0007"
+   },
+   "id": "T-0007",
+   "number": "T-0007",
+   "path": "tasks/T-0007.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 4,
+    "title": 3
+   },
+   "fields": {
+    "conflict": null,
+    "depends": [
+     "T-0011"
+    ],
+    "linked": null,
+    "requirement": null,
+    "state": null,
+    "title": "T-0010"
+   },
+   "id": "T-0010",
+   "number": "T-0010",
+   "path": "tasks/T-0010.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 4,
+    "title": 3
+   },
+   "fields": {
+    "conflict": null,
+    "depends": [
+     "T-0012"
+    ],
+    "linked": null,
+    "requirement": null,
+    "state": null,
+    "title": "T-0011"
+   },
+   "id": "T-0011",
+   "number": "T-0011",
+   "path": "tasks/T-0011.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 4,
+    "title": 3
+   },
+   "fields": {
+    "conflict": null,
+    "depends": [
+     "T-0010"
+    ],
+    "linked": null,
+    "requirement": null,
+    "state": null,
+    "title": "T-0012"
+   },
+   "id": "T-0012",
+   "number": "T-0012",
+   "path": "tasks/T-0012.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 4,
+    "title": 3
+   },
+   "fields": {
+    "conflict": null,
+    "depends": [
+     "T-0021"
+    ],
+    "linked": null,
+    "requirement": null,
+    "state": null,
+    "title": "T-0020"
+   },
+   "id": "T-0020",
+   "number": "T-0020",
+   "path": "tasks/T-0020.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 4,
+    "title": 3
+   },
+   "fields": {
+    "conflict": null,
+    "depends": [
+     "T-0020",
+     "T-0022"
+    ],
+    "linked": null,
+    "requirement": null,
+    "state": null,
+    "title": "T-0021"
+   },
+   "id": "T-0021",
+   "number": "T-0021",
+   "path": "tasks/T-0021.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 4,
+    "title": 3
+   },
+   "fields": {
+    "conflict": null,
+    "depends": [
+     "T-0021"
+    ],
+    "linked": null,
+    "requirement": null,
+    "state": null,
+    "title": "T-0022"
+   },
+   "id": "T-0022",
+   "number": "T-0022",
+   "path": "tasks/T-0022.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 4,
+    "title": 3
+   },
+   "fields": {
+    "conflict": null,
+    "depends": [
+     "T-0001"
+    ],
+    "linked": null,
+    "requirement": null,
+    "state": null,
+    "title": "T-0030"
+   },
+   "id": "T-0030",
+   "number": "T-0030",
+   "path": "tasks/T-0030.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 4,
+    "title": 3
+   },
+   "fields": {
+    "conflict": null,
+    "depends": [
+     "T-0040",
+     "T-0099",
+     "REQ-0001"
+    ],
+    "linked": null,
+    "requirement": null,
+    "state": null,
+    "title": "T-0040"
+   },
+   "id": "T-0040",
+   "number": "T-0040",
+   "path": "tasks/T-0040.md",
+   "type": "task"
+  }
+ ],
+ "relations": [
+  {
+   "edges": [],
+   "relation": "note.task"
+  },
+  {
+   "edges": [],
+   "relation": "note.blocking"
+  },
+  {
+   "edges": [],
+   "relation": "note.sibling"
+  },
+  {
+   "edges": [
+    [
+     "REQ-0001",
+     "T-0040"
+    ]
+   ],
+   "relation": "requirement.tasks"
+  },
+  {
+   "edges": [],
+   "relation": "task.requirement"
+  },
+  {
+   "edges": [
+    [
+     "T-0001",
+     "T-0004"
+    ],
+    [
+     "T-0004",
+     "T-0001"
+    ],
+    [
+     "T-0007",
+     "T-0007"
+    ],
+    [
+     "T-0010",
+     "T-0011"
+    ],
+    [
+     "T-0011",
+     "T-0012"
+    ],
+    [
+     "T-0012",
+     "T-0010"
+    ],
+    [
+     "T-0020",
+     "T-0021"
+    ],
+    [
+     "T-0021",
+     "T-0020"
+    ],
+    [
+     "T-0021",
+     "T-0022"
+    ],
+    [
+     "T-0022",
+     "T-0021"
+    ],
+    [
+     "T-0030",
+     "T-0001"
+    ],
+    [
+     "T-0040",
+     "T-0040"
+    ]
+   ],
+   "relation": "task.depends"
+  },
+  {
+   "edges": [],
+   "relation": "task.conflict"
+  },
+  {
+   "edges": [],
+   "relation": "task.linked"
+  }
+ ]
+}

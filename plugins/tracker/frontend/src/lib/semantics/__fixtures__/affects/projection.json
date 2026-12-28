@@ -1,0 +1,193 @@
+{
+ "scenario": "affects",
+ "types": [
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "done": [
+      "closed"
+     ],
+     "extensionLines": {
+      "done": 9
+     },
+     "extensions": {
+      "done": [
+       "closed"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "closed": "closed",
+      "open": "open"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "open",
+      "closed"
+     ]
+    },
+    {
+     "extensionLines": {
+      "trace": 13
+     },
+     "extensions": {
+      "trace": "affects"
+     },
+     "label": "items",
+     "name": "items",
+     "of": [
+      "requirement"
+     ],
+     "required": false,
+     "symmetric": false,
+     "trace": "affects",
+     "type": "refs"
+    }
+   ],
+   "issues": [],
+   "label": "report",
+   "name": "report",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "done": [
+      "released"
+     ],
+     "extensionLines": {
+      "done": 9
+     },
+     "extensions": {
+      "done": [
+       "released"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "draft": "draft",
+      "released": "released"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "draft",
+      "released"
+     ]
+    }
+   ],
+   "issues": [],
+   "label": "requirement",
+   "name": "requirement",
+   "valid": true
+  }
+ ],
+ "docs": [
+  {
+   "collection": "reports",
+   "fieldLines": {
+    "items": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "items": [
+     "REQ-0001",
+     "REQ-0009"
+    ],
+    "state": "open",
+    "title": "PR-0001"
+   },
+   "id": "PR-0001",
+   "number": "PR-0001",
+   "path": "reports/PR-0001.md",
+   "type": "report"
+  },
+  {
+   "collection": "reports",
+   "fieldLines": {
+    "items": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "items": [
+     "REQ-0001"
+    ],
+    "state": "closed",
+    "title": "PR-0002"
+   },
+   "id": "PR-0002",
+   "number": "PR-0002",
+   "path": "reports/PR-0002.md",
+   "type": "report"
+  },
+  {
+   "collection": "requirements",
+   "fieldLines": {
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "state": "draft",
+    "title": "REQ-0001"
+   },
+   "id": "REQ-0001",
+   "number": "REQ-0001",
+   "path": "requirements/REQ-0001.md",
+   "type": "requirement"
+  }
+ ],
+ "relations": [
+  {
+   "edges": [
+    [
+     "PR-0001",
+     "REQ-0001"
+    ],
+    [
+     "PR-0002",
+     "REQ-0001"
+    ]
+   ],
+   "relation": "report.items"
+  }
+ ]
+}

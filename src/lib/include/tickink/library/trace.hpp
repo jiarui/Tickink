@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "tickink/frontmatter/document.hpp"
+#include "tickink/library/links.hpp"
 #include "tickink/model/trace.hpp"
 
 namespace tickink {
@@ -41,9 +42,12 @@ RelationScan allPointings(const LibraryState& state, const TypeDef& type, const 
 
 // 一份快照上的追溯只读视图：关系图、环和各组的结果都从快照现算，不改也不缓存快照。
 // Library 只负责取快照并转发；测试可以拿一份现成的快照直接用它，不必建整库。
+// 一个对象只在一个线程里用，一次请求建一个。
 class TraceService {
 public:
-    explicit TraceService(std::shared_ptr<const LibraryState> snapshot);
+    // links 是正文链接图的缓存（Library 持有的那一份）：用到时从它取这份快照的图，同一份快照上的请求共用；
+    // 不传时用到才在这份快照上现算。
+    explicit TraceService(std::shared_ptr<const LibraryState> snapshot, const LinkGraphCache* links = nullptr);
 
     // 一组节点的追溯：顺序照请求，找不到的编号不在结果里；一条关系在一个集合里只扫一遍，整批节点共用。
     // pageSize 越界抛 BAD_REQUEST。
@@ -51,8 +55,9 @@ public:
     // 一篇文档的追溯。文档不存在时抛 DOC_NOT_FOUND，pageSize 越界抛 BAD_REQUEST。
     DocumentTrace trace(const DocId& id, int pageSize, TraceGrouping grouping = TraceGrouping::PerCollection) const;
     // 整条关系。类型不存在抛 TYPE_NOT_FOUND；字段不存在或者不是引用字段、by 不是枚举字段抛 BAD_REQUEST。
+    // field 也可以是 kChildrenRelation（文件夹里的层级）或 kLinksRelation（正文链接）；missingOnly 时只算 missing。
     RelationTrace relation(const std::string& type, const std::string& field, const std::optional<std::string>& by,
-                           bool withCycles) const;
+                           bool withCycles, bool missingOnly = false) const;
     // 这条关系里没有任何未作废的文档指向的：没有任务落实的需求。同一次扫描是整条关系的一部分，给列表上的
     // unreferenced 条件用。类型不存在抛 TYPE_NOT_FOUND；字段不存在或者不是引用字段抛 BAD_REQUEST。
     std::vector<DocId> unreferenced(const std::string& type, const std::string& field) const;
@@ -64,7 +69,12 @@ public:
     std::vector<TraceRow> traceRows(const std::vector<DocId>& ids, const std::optional<std::string>& by) const;
 
 private:
+    // 正文链接的图：有缓存就从缓存取这份快照的，没有就现建；都只在第一次用到时做。
+    const LinkGraph& linkGraph() const;
+
     std::shared_ptr<const LibraryState> state_;
+    const LinkGraphCache* links_ = nullptr;
+    mutable std::shared_ptr<const LinkGraph> graph_;
 };
 
 }  // namespace tickink

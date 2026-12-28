@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -70,6 +71,9 @@ struct FieldDef {
     // 阻塞这些判断是读的时候现算的，所以写错了只是警告，不让类型失效。
     // 写在 ref / refs 上：这条关系是哪一种。不写就是有向的关系。
     std::optional<Trace> trace;
+    // 写在 ref / refs 上：这条关系不分上下游，两边互相看得见，和 trace: related 说的是同一件事。
+    // 同样只校验形状、按原样送到接口上，写错了只是警告、当作 false；往哪一组放是追溯读的时候现算的。
+    bool symmetric = false;
     // 推导出来的生命周期字段，不是声明。没推出来就是 None。
     Role role = Role::None;
     // 写在 enum 上：哪些取值算做完。空列表也是声明（没有取值算做完），所以用 optional 区分没写。
@@ -83,6 +87,11 @@ struct FieldDef {
     // 它的形状、按原样送到接口上；重合的篇数是追溯读的时候现算的。
     std::optional<Independence> independent;
     int independentLine = 0;  // 'independent' 所在的行，从 1 数；报问题用
+
+    // 类型文件里引擎不解释的键，按 YAML 原值透传给界面：界面上的提示和语义声明（trace、done 这些也在内，
+    // 过渡期两处都有）怎么用由界面定。值不带引号风格和行号；键后没写值的读成 null；没有扩展键时是空映射。
+    FieldValue extensions;
+    std::map<std::string, int> extensionLines;  // extensions 里每个键所在的行，从 1 数；语义报问题要落到那一行
 
     // 显示名。回退顺序：当前语言、英文、字段名。
     std::string labelFor(std::string_view lang) const;
@@ -99,6 +108,9 @@ struct TypeDef {
     // 类型声明的小节，每个是一个二级标题。编辑器给它们各留一栏，写了内容才写进正文；引擎自己不用它。
     std::vector<std::string> sections;
     std::optional<std::string> attachments;  // 规范化后的相对路径，不带尾斜杠
+    // 一级键里引擎不解释的（semantics 这类声明），和字段上的 extensions 同一个待遇：原样透传并带着行号。
+    FieldValue extensions;
+    std::map<std::string, int> extensionLines;
     std::vector<FieldDef> fields;
     std::vector<Issue> issues;
 

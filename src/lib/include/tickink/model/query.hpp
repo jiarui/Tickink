@@ -2,8 +2,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
+
+#include "tickink/model/document.hpp"
 
 namespace tickink {
 
@@ -38,6 +41,12 @@ struct Query {
     std::vector<std::string> tags;  // 同时满足
     std::vector<Condition> conditions;
     std::string folder;  // 子文件夹，相对集合根；空表示不限
+    // 有问题就命中，错误和警告都算。纯结构条件：不依赖字段的种类，任何集合都合法。
+    bool hasIssues = false;
+    // 编号/句柄的集合。有值和无值必须用 optional 严格分开：有值就按集合过滤，有值且为空表示一篇都不命中，
+    // 只有没值才不过滤。语义筛选经常算出空集（比如所有里程碑都到了），空集一旦退化成“不过滤”，
+    // 整个集合会被原样列出来。
+    std::optional<std::vector<DocId>> ids;
     std::vector<SortKey> sort;
     int page = 1;
     int pageSize = 50;

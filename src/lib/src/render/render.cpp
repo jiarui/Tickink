@@ -512,18 +512,65 @@ int onText(MD_TEXTTYPE type, const MD_CHAR* text, MD_SIZE size, void* userdata) 
 
 }  // namespace
 
+// flags 为 0 时只遵循 CommonMark，扩展要显式打开。任务列表渲染成只读的复选框；不许原始 HTML 时连标签一起关掉，
+// 那样写在尖括号里的地址就是普通文字，不成链接。渲染和抽链接必须用同一组 flags，抽出来的才是渲染时会点的那些。
+unsigned parserFlags(bool rawHtml) {
+    unsigned flags = MD_FLAG_TABLES | MD_FLAG_STRIKETHROUGH | MD_FLAG_FOOTNOTES | MD_FLAG_PERMISSIVEAUTOLINKS |
+                    MD_FLAG_TASKLISTS;
+    if (!rawHtml) flags |= MD_FLAG_NOHTML;
+    return flags;
+}
+
+namespace {
+
+// 只收链接的目标，不拼 HTML。图片的替代文字里嵌着的链接渲染时不出标签，这里也不收，两边才对得上。
+class LinkCollector {
+public:
+    explicit LinkCollector(std::vector<std::string>& out) : out_(out) {}
+
+    void enterSpan(MD_SPANTYPE type, void* detail) {
+        if (type == MD_SPAN_IMG) {
+            ++imageDepth_;
+            return;
+        }
+        if (type == MD_SPAN_A && imageDepth_ == 0) {
+            const auto* info = static_cast<MD_SPAN_A_DETAIL*>(detail);
+            out_.push_back(attributeToText(info->href));
+        }
+    }
+
+    void leaveSpan(MD_SPANTYPE type) {
+        if (type == MD_SPAN_IMG) --imageDepth_;
+    }
+
+private:
+    std::vector<std::string>& out_;
+    int imageDepth_ = 0;
+};
+
+int onCollectEnterSpan(MD_SPANTYPE type, void* detail, void* userdata) {
+    static_cast<LinkCollector*>(userdata)->enterSpan(type, detail);
+    return 0;
+}
+
+int onCollectLeaveSpan(MD_SPANTYPE type, void* detail, void* userdata) {
+    (void)detail;
+    static_cast<LinkCollector*>(userdata)->leaveSpan(type);
+    return 0;
+}
+
+int onNothing(MD_BLOCKTYPE, void*, void*) { return 0; }
+int onNothingText(MD_TEXTTYPE, const MD_CHAR*, MD_SIZE, void*) { return 0; }
+
+}  // namespace
+
 std::string renderMarkdown(std::string_view markdown, bool rawHtml, const LinkResolver& resolve) {
     if (markdown.empty()) return std::string();
     Renderer renderer(resolve);
 
-    // flags 为 0 时只遵循 CommonMark，扩展要显式打开。任务列表渲染成只读的复选框。
-    unsigned flags = MD_FLAG_TABLES | MD_FLAG_STRIKETHROUGH | MD_FLAG_FOOTNOTES | MD_FLAG_PERMISSIVEAUTOLINKS |
-                    MD_FLAG_TASKLISTS;
-    if (!rawHtml) flags |= MD_FLAG_NOHTML;
-
     MD_PARSER parser{};
     parser.abi_version = 0;
-    parser.flags = flags;
+    parser.flags = parserFlags(rawHtml);
     parser.enter_block = onEnterBlock;
     parser.leave_block = onLeaveBlock;
     parser.enter_span = onEnterSpan;
@@ -535,6 +582,26 @@ std::string renderMarkdown(std::string_view markdown, bool rawHtml, const LinkRe
         throwError(errors::kRenderError, "the markdown parser ran out of memory");
     }
     return renderer.takeHtml();
+}
+
+std::vector<std::string> extractMarkdownLinks(std::string_view markdown, bool rawHtml) {
+    std::vector<std::string> out;
+    if (markdown.empty()) return out;
+    LinkCollector collector(out);
+
+    MD_PARSER parser{};
+    parser.abi_version = 0;
+    parser.flags = parserFlags(rawHtml);
+    parser.enter_block = onNothing;
+    parser.leave_block = onNothing;
+    parser.enter_span = onCollectEnterSpan;
+    parser.leave_span = onCollectLeaveSpan;
+    parser.text = onNothingText;
+
+    // 和渲染一样只会在内存耗尽时失败。调用处都在扫描和写路径上，没有可以报给谁的请求，整篇按没有链接处理，
+    // 不能把已经收到一半的链接当全量写进缓存。
+    if (md_parse(markdown.data(), static_cast<MD_SIZE>(markdown.size()), &parser, &collector) != 0) return {};
+    return out;
 }
 
 }  // namespace tickink::render

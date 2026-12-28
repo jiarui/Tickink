@@ -8,7 +8,9 @@
 任务分在若干子文件夹里，state / priority / due / assignee / tags / milestone / depends / requirement / project
 按比例分配，留出 2% 没有 state 的文档，让看板的“其他”一栏有内容。
 需求按种子约定的层级放：前一百篇在集合根，其余的放在各自主页的同名文件夹里（子项的编号接在上级后面，
-放在 REQ-xxxxx/ 里），树形视图、候选值和追溯面板都有东西可量。已有文件不覆盖；重复运行会跳过它们。
+放在 REQ-xxxxx/ 里），树形视图、候选值和追溯面板都有东西可量。
+每篇任务的正文里有 2～5 个跨文档的 Markdown 链接，需求里 1～3 个：多数按编号写（T-00042.md 这种），
+一成带相对路径，半成指向不存在的编号，正文链接的边、断链和按路径解析都有负载。已有文件不覆盖；重复运行会跳过它们。
 
 生成之后先跑一次 `tickink check <path>` 预热（Windows 上第一次读刚写出来的文件
 会被杀毒软件逐个扫描），再量冷启动。
@@ -298,6 +300,33 @@ def requirement_id(number: int) -> str:
     return f"{requirement_folder(number)}-{number:05d}"
 
 
+def body_links(seed: str, count: int, docs: int, requirements: int, folders: int | None) -> str:
+    """正文里跨文档的 Markdown 链接，写成一行。目标按种子的哈希挑，稳定、可重现。
+
+    folders 给了（任务在子文件夹里）时约一成写成带相对路径的地址，走到集合根再进别的集合：按路径找文档的那条路
+    也要有负载。半成指向不存在的编号，正文断链要有东西可量。
+    """
+    digest = hashlib.sha256(f"tickink-bench-links-{seed}".encode("utf-8")).digest()
+    links = []
+    for i in range(count):
+        kind = digest[i + 20] % 4
+        if kind == 0:
+            label, target = "需求", f"REQ-{digest[i + 16] % min(requirements, REQUIREMENT_ROOTS) + 1:05d}.md"
+        elif kind == 1 or (kind == 3 and docs == 0):
+            label, target = "里程碑", f"M-{digest[i + 16] % MILESTONES + 1:04d}.md"
+        elif kind == 2:
+            label, target = "项目", f"P-{digest[i + 16] % PROJECTS + 1:04d}.md"
+        else:
+            label, target = "任务", f"T-{digest[i + 16] % docs + 1:05d}.md"
+        if digest[i + 8] % 20 == 0:
+            label, target = "没有的", f"T-{docs + 100 + digest[i + 16] % 1000:05d}.md"
+        elif folders is not None and kind != 3 and digest[i + 8] % 10 == 0:
+            directory = {"需求": "requirements", "里程碑": "milestones", "项目": "projects"}[label]
+            target = f"../../{directory}/{target}"
+        links.append(f"[{label} {target.rsplit('/', 1)[-1][:-3]}]({target})")
+    return "、".join(links)
+
+
 def requirement_text(number: int) -> str:
     """生成一篇需求，字段分布稳定、可重现。"""
     digest = hashlib.sha256(f"tickink-bench-requirement-{number}".encode("utf-8")).digest()
@@ -312,6 +341,7 @@ def requirement_text(number: int) -> str:
     if milestone:
         lines.append(f"milestone: {milestone}")
     lines += ["---", "## 背景与目标", "", "这是一篇用于性能核对的需求，内容重复但合法。" * 3, ""]
+    lines += ["相关：" + body_links(f"requirement-{number}", 1 + digest[6] % 3, 0, number, None), ""]
     return "\n".join(lines) + "\n"
 
 
@@ -395,6 +425,9 @@ def document_text(number: int, index: int, folders: int, docs: int, requirements
     lines.append("")
     lines.append(f"- 2026-{month:02d}-{day:02d}：按种子的类型生成了这篇文档。")
     lines.append("- 下一步：按同一组条件再量一轮。")
+    lines.append("")
+    # 正文链接是第三种边：每篇 2～5 个，任务在子文件夹里，所以带路径的要走到集合根。
+    lines.append("- 相关：" + body_links(f"task-{index}", 2 + digest[16] % 4, docs, requirements, folders if folders > 0 else None))
     return "\n".join(lines) + "\n"
 
 

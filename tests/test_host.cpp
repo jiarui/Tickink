@@ -608,6 +608,241 @@ TEST_CASE("the trace of a document carries the overlap of a group only where the
     serving.join();
 }
 
+TEST_CASE("query bodies intersect big id sets with conditions, paging and facets, and projection gives fields and edges") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    // T-0001 用 CRLF、带 BOM，priority 上面还压了一行注释：投影报出的行号要和真实文件对得上。
+    dir.write("tasks/T-0001.md",
+              "\xEF\xBB\xBF---\r\ntype: task\r\ntitle: 任务 T-0001\r\n# 优先级先顶着\r\npriority: high\r\n"
+              "state: todo\r\ndepends:\r\n  - T-0002\r\n---\r\n正文");
+    dir.write("tasks/T-0002.md", test::task("T-0002", "state: doing\npriority: medium\n"));
+    // T-0003 的依赖指向不存在的编号：文档有一个警告，投影的边里不该有它。
+    dir.write("tasks/T-0003.md", test::task("T-0003", "state: todo\npriority: low\ndepends: [T-9999]\n"));
+    dir.write("tasks/T-0004.md", test::task("T-0004", "state: done\npriority: urgent\n"));
+    dir.write("tasks/T-0005.md", test::task("T-0005", "priority: medium\n"));
+    Library library(dir.path);
+    PluginSet plugins;
+    HttpServer server(library, plugins);
+    const int port = server.raw().bind_to_any_port("127.0.0.1");
+    REQUIRE(port > 0);
+    server.setPort(port);
+    std::thread serving([&server] { server.raw().listen_after_bind(); });
+    httplib::Client client("127.0.0.1", port);
+    client.set_connection_timeout(std::chrono::milliseconds(2000));
+    httplib::Result ready;
+    for (int i = 0; i < 100 && !ready; ++i) {
+        ready = client.Get("/api/ping");
+        if (!ready) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    REQUIRE(ready);
+
+    const auto json = [](const httplib::Result& res) { return nlohmann::json::parse(res->body); };
+    const auto code = [&](const httplib::Result& res) { return json(res)["code"].get<std::string>(); };
+    const auto post = [&](const char* path, const std::string& body) {
+        return client.Post(path, body, "application/json");
+    };
+
+    SECTION("hasIssues arrives over get and over post") {
+        // 只有 T-0003 有问题（一条警告）：错误和警告都算。
+        const httplib::Result byGet = client.Get("/api/collection/docs?name=tasks&hasIssues=1");
+        REQUIRE(byGet);
+        CHECK(json(byGet)["total"] == 1);
+        CHECK(json(byGet)["items"][0]["id"] == "T-0003");
+        const httplib::Result facetsGet = client.Get("/api/collection/facets?name=tasks&hasIssues=1");
+        REQUIRE(facetsGet);
+        CHECK(json(facetsGet)["total"] == 1);
+        // 值不是 1 就当没写。
+        const httplib::Result off = client.Get("/api/collection/docs?name=tasks&hasIssues=0");
+        REQUIRE(off);
+        CHECK(json(off)["total"] == 5);
+
+        // POST 体里是布尔：docs 和 facets 都按它过滤，非布尔是 BAD_REQUEST。
+        const httplib::Result byPost = post("/api/query/docs", R"json({"collection":"tasks","hasIssues":true})json");
+        REQUIRE(byPost);
+        REQUIRE(byPost->status == 200);
+        CHECK(json(byPost)["total"] == 1);
+        CHECK(json(byPost)["items"][0]["id"] == "T-0003");
+        const httplib::Result facetsPost =
+            post("/api/query/facets", R"json({"collection":"tasks","hasIssues":true})json");
+        REQUIRE(facetsPost);
+        CHECK(facetsPost->status == 200);
+        CHECK(json(facetsPost)["total"] == 1);
+        const httplib::Result badFlag = post("/api/query/docs", R"json({"collection":"tasks","hasIssues":1})json");
+        REQUIRE(badFlag);
+        CHECK(badFlag->status == 400);
+        CHECK(code(badFlag) == errors::kBadRequest);
+    }
+
+    SECTION("a big id set intersects conditions, sort and paging") {
+        // 一千多个编号走请求体：大部分不存在，和条件的交集只剩三篇。
+        nlohmann::json ids = nlohmann::json::array({"T-0001", "T-0003", "T-0004"});
+        for (int i = 0; i < 1200; ++i) ids.push_back("T-9" + std::to_string(10000 + i));
+        const nlohmann::json body = {
+            {"collection", "tasks"},
+            {"ids", ids},
+            {"conditions", nlohmann::json::array({nlohmann::json{
+                {"op", "in"}, {"field", "state"}, {"values", nlohmann::json::array({"todo", "done"})}}})},
+            {"sort", nlohmann::json::array({"-priority"})},
+            {"page", 1},
+            {"pageSize", 2},
+        };
+        const httplib::Result docs = post("/api/query/docs", body.dump());
+        REQUIRE(docs);
+        REQUIRE(docs->status == 200);
+        const nlohmann::json page = json(docs);
+        // state 在 todo/done 里的剩三篇，按 priority 降序：urgent、high、low。第一页放前两篇。
+        CHECK(page["total"] == 3);
+        REQUIRE(page["items"].size() == 2);
+        CHECK(page["items"][0]["id"] == "T-0004");
+        CHECK(page["items"][1]["id"] == "T-0001");
+
+        // 第二页只剩剩下的一篇。
+        nlohmann::json nextPage = body;
+        nextPage["page"] = 2;
+        const httplib::Result page2 = post("/api/query/docs", nextPage.dump());
+        REQUIRE(page2);
+        CHECK(json(page2)["total"] == 3);
+        REQUIRE(json(page2)["items"].size() == 1);
+        CHECK(json(page2)["items"][0]["id"] == "T-0003");
+
+        // 聚合也在同一个交集里算，不带分页。
+        nlohmann::json facetsBody = body;
+        facetsBody.erase("sort");
+        facetsBody.erase("page");
+        facetsBody.erase("pageSize");
+        const httplib::Result facets = post("/api/query/facets", facetsBody.dump());
+        REQUIRE(facets);
+        CHECK(json(facets)["total"] == 3);
+        // 先接住整份响应再找：从临时对象里取出的子项，语句一完就悬空。
+        const nlohmann::json facetsJson = json(facets);
+        const nlohmann::json state = [&] {
+            for (const auto& entry : facetsJson["fields"]) {
+                if (entry["field"] == "state") return entry;
+            }
+            return nlohmann::json();
+        }();
+        CHECK(state["values"][0] == nlohmann::json({{"value", "todo"}, {"count", 2}}));
+        CHECK(state["values"][1] == nlohmann::json({{"value", "doing"}, {"count", 0}}));
+        CHECK(state["values"][2] == nlohmann::json({{"value", "done"}, {"count", 1}}));
+    }
+
+    SECTION("an empty id set is an empty result, a missing one is not a filter") {
+        const httplib::Result none = post("/api/query/docs", R"json({"collection":"tasks","ids":[]})json");
+        REQUIRE(none);
+        CHECK(json(none)["total"] == 0);
+        CHECK(json(none)["items"].empty());
+        const httplib::Result facetsNone = post("/api/query/facets", R"json({"collection":"tasks","ids":[]})json");
+        REQUIRE(facetsNone);
+        CHECK(json(facetsNone)["total"] == 0);
+
+        const httplib::Result all = post("/api/query/docs", R"json({"collection":"tasks"})json");
+        REQUIRE(all);
+        CHECK(json(all)["total"] == 5);
+        REQUIRE(json(all)["items"].size() == 5);
+        CHECK(json(all)["items"][0]["id"] == "T-0001");
+        const httplib::Result allFacets = post("/api/query/facets", R"json({"collection":"tasks"})json");
+        REQUIRE(allFacets);
+        CHECK(json(allFacets)["total"] == 5);
+    }
+
+    SECTION("broken requests are rejected") {
+        // 带 Content-Type 的写请求必须是 JSON：三个 POST 都先过守卫。
+        for (const char* path : {"/api/query/docs", "/api/query/facets", "/api/projection"}) {
+            INFO(path);
+            const httplib::Result wrongType = client.Post(path, "{}", "text/plain");
+            REQUIRE(wrongType);
+            CHECK(wrongType->status == 403);
+            CHECK(code(wrongType) == errors::kRequestRejected);
+
+            const httplib::Result broken = post(path, "{ not json");
+            REQUIRE(broken);
+            CHECK(broken->status == 400);
+            CHECK(code(broken) == errors::kBadRequest);
+        }
+
+        // ids 键在就必须是字符串数组，写成 null 不能退化成“不过滤全集合”。
+        for (const char* path : {"/api/query/docs", "/api/query/facets"}) {
+            INFO(path);
+            const httplib::Result nullIds = post(path, R"json({"collection":"tasks","ids":null})json");
+            REQUIRE(nullIds);
+            CHECK(nullIds->status == 400);
+            CHECK(code(nullIds) == errors::kBadRequest);
+            const httplib::Result scalarIds =
+                post(path, R"json({"collection":"tasks","ids":"T-0001"})json");
+            REQUIRE(scalarIds);
+            CHECK(scalarIds->status == 400);
+        }
+        // projection 的 types 每个值也必须是字段名列表，null 不当空列表收。
+        const httplib::Result nullFields =
+            post("/api/projection", R"json({"types":{"task":null},"relations":[]})json");
+        REQUIRE(nullFields);
+        CHECK(nullFields->status == 400);
+        CHECK(code(nullFields) == errors::kBadRequest);
+
+        // op 只认那几种通用条件：按判断的条件由调用方先算成 ids。
+        const httplib::Result badOp =
+            post("/api/query/docs", R"json({"collection":"tasks","conditions":[{"op":"unreferenced","field":"task.depends"}]})json");
+        REQUIRE(badOp);
+        CHECK(badOp->status == 400);
+        CHECK(code(badOp) == errors::kBadRequest);
+    }
+
+    SECTION("projection gives the requested fields, the real lines and the resolved edges") {
+        const httplib::Result projected =
+            post("/api/projection", R"json({"types":{"task":["state","priority"]},"relations":["task.depends"]})json");
+        REQUIRE(projected);
+        CHECK(projected->status == 200);
+        const nlohmann::json projection = json(projected);
+        REQUIRE(projection["docs"].size() == 5);
+        // 顺序照集合、再照快照：五篇都在 tasks 里，按编号排。
+        CHECK(projection["docs"][0]["id"] == "T-0001");
+        CHECK(projection["docs"][0]["path"] == "tasks/T-0001.md");
+        CHECK(projection["docs"][0]["type"] == "task");
+        CHECK(projection["docs"][0]["collection"] == "tasks");
+        CHECK(projection["docs"][0]["number"] == "T-0001");
+        // 只含请求的字段；没写的给 null，键不省略。
+        CHECK(projection["docs"][0]["fields"]["state"] == "todo");
+        CHECK(projection["docs"][0]["fields"]["priority"] == "high");
+        CHECK(projection["docs"][4]["id"] == "T-0005");
+        CHECK(projection["docs"][4]["fields"].contains("state"));
+        CHECK(projection["docs"][4]["fields"]["state"].is_null());
+        CHECK(projection["docs"][4]["fields"]["priority"] == "medium");
+        // T-0001 是 CRLF 加 BOM：state 在第 6 行、priority 在第 5 行（键上方还压着一行注释）。
+        CHECK(projection["docs"][0]["fieldLines"]["state"] == 6);
+        CHECK(projection["docs"][0]["fieldLines"]["priority"] == 5);
+        CHECK(projection["docs"][0]["fieldLines"].size() == 2);
+        // T-0002 是普通 LF 文件：state 在第 4 行、priority 在第 5 行。
+        CHECK(projection["docs"][1]["fieldLines"]["state"] == 4);
+        CHECK(projection["docs"][1]["fieldLines"]["priority"] == 5);
+        // 没写的键没有行号这一项。
+        CHECK_FALSE(projection["docs"][4]["fieldLines"].contains("state"));
+        CHECK(projection["docs"][4]["fieldLines"]["priority"] == 4);
+
+        // 只有解析成功的边：T-0001 的依赖算一条，T-0003 写的断链不进。
+        REQUIRE(projection["relations"].size() == 1);
+        CHECK(projection["relations"][0]["relation"] == "task.depends");
+        CHECK(projection["relations"][0]["edges"] ==
+              nlohmann::json::array({nlohmann::json::array({"T-0001", "T-0002"})}));
+
+        // 同一关系名重复请求也只回一条。
+        const httplib::Result dupRel = post(
+            "/api/projection", R"json({"types":{"task":["state"]},"relations":["task.depends","task.depends"]})json");
+        REQUIRE(dupRel);
+        REQUIRE(dupRel->status == 200);
+        CHECK(json(dupRel)["relations"].size() == 1);
+
+        // 类型不存在是 404。
+        const httplib::Result noType =
+            post("/api/projection", R"json({"types":{"nope":["state"]},"relations":[]})json");
+        REQUIRE(noType);
+        CHECK(noType->status == 404);
+        CHECK(code(noType) == errors::kTypeNotFound);
+    }
+
+    server.raw().stop();
+    serving.join();
+}
+
 TEST_CASE("the list endpoints filter by an unreferenced relation and reject malformed ones") {
     test::TempDir dir;
     dir.write("types/task.yaml",
@@ -932,6 +1167,200 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
         CHECK(code(get("/api/trace?relation=task.nope")) == errors::kBadRequest);
         CHECK(get("/api/trace?relation=task.depends&by=title")->status == 400);
         CHECK(get("/api/trace?relation=task.depends&by=nope")->status == 400);
+    }
+
+    server.raw().stop();
+    serving.join();
+}
+
+TEST_CASE("body links are one relation over http, missing alone on request, and backlinks list their sources") {
+    test::TempDir dir;
+    // semantics 和 trace 是引擎不解释的键：要原样到前端，各带自己所在的行。
+    dir.write("types/task.yaml",
+              "semantics: trace/v1\n"
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [todo, done], done: [done] }\n"
+              "  depends: { type: refs, of: task, trace: depends }\n");
+    dir.write("types/note.yaml", "fields:\n  title: { type: string, required: true }\n");
+    dir.write("tasks/collection.yaml", "type: task\nidPrefix: T\n");
+    dir.write("notes/collection.yaml", "type: note\nidPrefix: N\n");
+    const auto task = [](const char* id, const char* fields, const char* body) {
+        return std::string("---\ntype: task\ntitle: ") + id + '\n' + fields + "---\n" + body + "\n";
+    };
+    dir.write("tasks/T-0001.md", task("T-0001", "state: todo\ndepends: [T-0099]\n", "见 [备注](N-0001.md) 和 [没有的](T-0099.md)。"));
+    dir.write("notes/N-0001.md", "---\ntype: note\ntitle: N-0001\n---\n提到 [任务](T-0001.md)。\n");
+    Library library(dir.path);
+    PluginSet plugins;
+    HttpServer server(library, plugins);
+    const int port = server.raw().bind_to_any_port("127.0.0.1");
+    REQUIRE(port > 0);
+    server.setPort(port);
+    std::thread serving([&server] { server.raw().listen_after_bind(); });
+
+    httplib::Client client("127.0.0.1", port);
+    client.set_connection_timeout(std::chrono::milliseconds(2000));
+    for (int i = 0; i < 100 && !client.Get("/api/ping"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+
+    const auto get = [&](const std::string& path) { return client.Get(path); };
+    const auto json = [](const httplib::Result& res) { return nlohmann::json::parse(res->body); };
+    const auto code = [&](const httplib::Result& res) { return json(res)["code"].get<std::string>(); };
+    const auto groupOf = [](const nlohmann::json& groups, const char* key) {
+        for (const auto& group : groups) {
+            if (group["key"] == key) return group;
+        }
+        return nlohmann::json();
+    };
+
+    SECTION("the whole relation is grouped by the linked document and judges nothing") {
+        const httplib::Result whole = get("/api/trace?relation=note.@links");
+        REQUIRE(whole);
+        CHECK(whole->status == 200);
+        const nlohmann::json body = json(whole);
+        CHECK(body["relation"] == nlohmann::json({{"type", "note"}, {"field", "@links"}, {"list", true},
+                                                   {"targetTypes", nlohmann::json::array()}}));
+        REQUIRE(body["groups"].size() == 1);
+        CHECK(body["groups"][0]["id"] == "T-0001");
+        CHECK(body["groups"][0]["holders"] == nlohmann::json::array({"N-0001"}));
+        CHECK(body["missing"] == nlohmann::json::array());
+        CHECK(body["unreferenced"] == nlohmann::json::array());
+        CHECK(body["unset"] == nlohmann::json::array());
+        CHECK(body["cycles"] == nlohmann::json::array());
+        // 没有这一项就是不下判断：键不出现。
+        CHECK_FALSE(body.contains("unmet"));
+        CHECK_FALSE(body.contains("unreached"));
+        // 来源类型没有枚举字段：by 写什么都不行。
+        CHECK(get("/api/trace?relation=note.@links&by=state")->status == 400);
+    }
+
+    SECTION("missing only: no groups, on the links relation and on a field relation alike") {
+        const httplib::Result links = get("/api/trace?relation=task.@links&missingOnly=1");
+        REQUIRE(links);
+        CHECK(links->status == 200);
+        const nlohmann::json body = json(links);
+        CHECK(body["groups"] == nlohmann::json::array());
+        REQUIRE(body["missing"].size() == 1);
+        CHECK(body["missing"][0] == nlohmann::json({{"id", "T-0001"}, {"ref", "T-0099.md"},
+                                                     {"reason", "notFound"}, {"target", ""}}));
+
+        const httplib::Result field = get("/api/trace?relation=task.depends&missingOnly=1&by=state");
+        REQUIRE(field);
+        const nlohmann::json depedency = json(field);
+        CHECK(depedency["groups"] == nlohmann::json::array());
+        REQUIRE(depedency["missing"].size() == 1);
+        CHECK(depedency["missing"][0]["ref"] == "T-0099");
+        // 不带 missingOnly 的同一个请求照常给组。
+        CHECK(json(get("/api/trace?relation=note.@links"))["groups"].size() == 1);
+    }
+
+    SECTION("the trace of a document carries the groups with kind links") {
+        const nlohmann::json from = json(get("/api/doc/trace?id=T-0001&pageSize=50"));
+        const nlohmann::json up = groupOf(from["groups"], "up:@links");
+        REQUIRE_FALSE(up.is_null());
+        CHECK(up["kind"] == "links");
+        CHECK(up["side"] == "upstream");
+        CHECK(up["holderType"] == "task");
+        CHECK(up["field"] == "");
+        CHECK(up["ids"].is_null());
+        CHECK(up["lifecycleDistribution"].is_null());
+        CHECK(up["targetTypes"] == nlohmann::json::array({"note"}));
+        REQUIRE(up["items"].size() == 1);
+        CHECK(up["items"][0]["id"] == "N-0001");
+        CHECK(up["missing"] == nlohmann::json::array({"T-0099.md"}));
+        CHECK(up["missingInfo"][0] == nlohmann::json({{"ref", "T-0099.md"}, {"reason", "notFound"}, {"target", ""}}));
+        // 备注从正文链到它：下游那一组列的是备注。
+        const nlohmann::json mine = groupOf(from["groups"], "down:@links");
+        REQUIRE_FALSE(mine.is_null());
+        REQUIRE(mine["items"].size() == 1);
+        CHECK(mine["items"][0]["id"] == "N-0001");
+
+        const nlohmann::json to = json(get("/api/doc/trace?id=N-0001&pageSize=50"));
+        const nlohmann::json down = groupOf(to["groups"], "down:@links");
+        REQUIRE_FALSE(down.is_null());
+        CHECK(down["kind"] == "links");
+        CHECK(down["side"] == "downstream");
+        CHECK(down["holderType"] == "");
+        REQUIRE(down["items"].size() == 1);
+        CHECK(down["items"][0]["id"] == "T-0001");
+    }
+
+    SECTION("backlinks list the documents whose body links here") {
+        const httplib::Result sources = get("/api/doc/backlinks?id=T-0001");
+        REQUIRE(sources);
+        CHECK(sources->status == 200);
+        const nlohmann::json body = json(sources);
+        REQUIRE(body.size() == 1);
+        CHECK(body[0]["id"] == "N-0001");
+        CHECK(body[0]["type"] == "note");
+        // 形状和列表里的摘要一样，带字段。
+        CHECK(body[0]["fields"]["title"] == "N-0001");
+
+        const httplib::Result other = get("/api/doc/backlinks?id=N-0001");
+        REQUIRE(other);
+        const nlohmann::json otherBody = json(other);
+        REQUIRE(otherBody.size() == 1);
+        CHECK(otherBody[0]["id"] == "T-0001");
+
+        // 保存正文把 N-0001 里的链接去掉：换入快照后不重扫看不到来源，强制重扫复用缓存条目也不会丢这个变化。
+        const nlohmann::json note = json(get("/api/doc?id=N-0001"));
+        const nlohmann::json patch = {{"rev", note["rev"]}, {"body", "不再链任何任务。\n"}};
+        const httplib::Result patched = client.Patch("/api/doc?id=N-0001", patch.dump(), "application/json");
+        REQUIRE(patched);
+        REQUIRE(patched->status == 200);
+        CHECK(json(get("/api/doc/backlinks?id=T-0001")).empty());
+        CHECK(json(get("/api/doc/backlinks?id=T-0001&refresh=1")).empty());
+
+        // 在外部直接改盘：backlinks 的 refresh=1 要真的重扫才看得到；再重扫一次也还在。
+        dir.write("notes/N-0001.md", "---\ntype: note\ntitle: N-0001\n---\n又链回 [任务](T-0001.md) 了。\n");
+        const httplib::Result refreshed = get("/api/doc/backlinks?id=T-0001&refresh=1");
+        REQUIRE(refreshed);
+        REQUIRE(json(refreshed).size() == 1);
+        CHECK(json(refreshed)[0]["id"] == "N-0001");
+        const httplib::Result again = get("/api/doc/backlinks?id=T-0001&refresh=1");
+        REQUIRE(again);
+        CHECK(json(again).size() == 1);
+
+        const httplib::Result missing = get("/api/doc/backlinks?id=T-9999");
+        REQUIRE(missing);
+        CHECK(missing->status == 404);
+        CHECK(code(missing) == errors::kDocNotFound);
+    }
+
+    SECTION("types carry the keys the engine does not interpret, each with its line") {
+        const httplib::Result types = get("/api/types?refresh=1");
+        REQUIRE(types);
+        const nlohmann::json body = json(types);
+        REQUIRE(body.size() == 2);
+        const auto byName = [](const nlohmann::json& items, const char* name) {
+            for (const auto& item : items) {
+                if (item["name"] == name) return item;
+            }
+            return nlohmann::json();
+        };
+        const nlohmann::json taskType = byName(body, "task");
+        REQUIRE_FALSE(taskType.is_null());
+        CHECK(taskType["extensions"] == nlohmann::json({{"semantics", "trace/v1"}}));
+        CHECK(taskType["extensionLines"] == nlohmann::json({{"semantics", 1}}));
+        // 一个扩展键都没写的类型：两张表是空对象，不是 null。
+        const nlohmann::json noteType = byName(body, "note");
+        CHECK(noteType["extensions"] == nlohmann::json::object());
+        CHECK(noteType["extensionLines"] == nlohmann::json::object());
+        const nlohmann::json titleField = byName(taskType["fields"], "title");
+        CHECK(titleField["symmetric"] == false);
+        CHECK(titleField["extensions"] == nlohmann::json::object());
+        CHECK(titleField["extensionLines"] == nlohmann::json::object());
+        // 引擎解释的 of 不进 extensions；行号是文件里的行。
+        const nlohmann::json dependsField = byName(taskType["fields"], "depends");
+        CHECK(dependsField["symmetric"] == false);
+        CHECK(dependsField["extensions"] == nlohmann::json({{"trace", "depends"}}));
+        CHECK(dependsField["extensionLines"] == nlohmann::json({{"trace", 5}}));
+        const nlohmann::json stateField = byName(taskType["fields"], "state");
+        CHECK(stateField["extensions"] == nlohmann::json({{"done", nlohmann::json::array({"done"})}}));
+        CHECK(stateField["extensionLines"] == nlohmann::json({{"done", 4}}));
+        // 过渡期原来规范化输出的键照旧在。
+        CHECK(dependsField["trace"] == "depends");
+        CHECK(dependsField["of"] == nlohmann::json::array({"task"}));
+        CHECK(stateField["done"] == nlohmann::json::array({"done"}));
     }
 
     server.raw().stop();
@@ -2005,4 +2434,42 @@ TEST_CASE("the verdict of a judgment reaches the front-end as met, unmet and unj
     CHECK(warned);
     server.raw().stop();
     serving.join();
+}
+
+TEST_CASE("the projection is written straight into json text, byte for byte as nlohmann would dump it") {
+    // 这个响应有几 MB、十几万个键，不建树直接写正文。规则要和 dump 的一致：键按字典序，引号、反斜杠和控制字符
+    // 转义，数字和布尔照 nlohmann 的写法，非法 UTF-8 换成替换字符。
+    Projection projection;
+    ProjectionDoc doc;
+    doc.id = "T-0001";
+    doc.path = "tasks/g000/T-0001.md";
+    doc.number = "T-0001";
+    doc.type = "task";
+    doc.collection = "tasks";
+    // 请求的顺序是反的：写出来仍按字典序。
+    doc.fields.emplace_back("title", FieldValue::makeString("引号 \" 反斜杠 \\ 换行\n 控制\x01\x1f 制表\t 中文 é 😀"));
+    doc.fields.emplace_back("state", FieldValue());
+    doc.fields.emplace_back("count", FieldValue::makeNumber("42"));
+    doc.fields.emplace_back("ratio", FieldValue::makeNumber("3.5"));
+    doc.fields.emplace_back("flag", FieldValue::makeBoolean(true));
+    doc.fields.emplace_back("tags", FieldValue::makeSequence({FieldValue::makeString("a"), FieldValue::makeString("b")}));
+    doc.fields.emplace_back("broken", FieldValue::makeString("x\xFFy"));
+    doc.fieldLines.emplace_back("title", 3);
+    doc.fieldLines.emplace_back("state", 4);
+    projection.docs.push_back(doc);
+    ProjectionRelation relation;
+    relation.relation = "task.depends";
+    relation.edges.emplace_back("T-0001", "T-0002");
+    projection.relations.push_back(relation);
+
+    const std::string text = projectionToJsonText(projection);
+    CHECK(text == R"({"docs":[{"collection":"tasks","fieldLines":{"state":4,"title":3},"fields":{"broken":)"
+                     "\"x\xEF\xBF\xBDy\""
+                     R"(,"count":42,"flag":true,"ratio":3.5,"state":null,"tags":["a","b"],)"
+                     R"("title":"引号 \" 反斜杠 \\ 换行\n 控制\u0001\u001f 制表\t 中文 é 😀"},)"
+                     R"("id":"T-0001","number":"T-0001","path":"tasks/g000/T-0001.md","type":"task"}],)"
+                     R"("relations":[{"edges":[["T-0001","T-0002"]],"relation":"task.depends"}]})");
+    // 解析回来再 dump，还是这一段文字：和建树再 dump 的老写法逐字节相同。
+    CHECK(nlohmann::json::parse(text).dump() == text);
+    CHECK(projectionToJsonText(Projection{}) == R"({"docs":[],"relations":[]})");
 }

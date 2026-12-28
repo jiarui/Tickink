@@ -9,7 +9,9 @@ add_library(tickink_lib STATIC
   src/library/document.cpp
   src/library/judgment.cpp
   src/library/library.cpp
+  src/library/links.cpp
   src/library/paths.cpp
+  src/library/projection.cpp
   src/library/query.cpp
   src/library/scan.cpp
   src/library/tombstone.cpp

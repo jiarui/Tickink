@@ -1,0 +1,233 @@
+{
+ "scenario": "cycles-nonself-of",
+ "types": [
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "done": [
+      "released"
+     ],
+     "extensionLines": {
+      "done": 9
+     },
+     "extensions": {
+      "done": [
+       "released"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "draft": "draft",
+      "released": "released"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "draft",
+      "released"
+     ]
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "tasks",
+     "name": "tasks",
+     "of": [
+      "task"
+     ],
+     "required": false,
+     "symmetric": true,
+     "type": "refs"
+    }
+   ],
+   "issues": [],
+   "label": "requirement",
+   "name": "requirement",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "done": [
+      "done"
+     ],
+     "extensionLines": {
+      "done": 9
+     },
+     "extensions": {
+      "done": [
+       "done"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "doing": "doing",
+      "done": "done",
+      "todo": "todo"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "todo",
+      "doing",
+      "done"
+     ]
+    },
+    {
+     "extensionLines": {
+      "trace": 13
+     },
+     "extensions": {
+      "trace": "depends"
+     },
+     "label": "depends",
+     "name": "depends",
+     "of": [
+      "requirement"
+     ],
+     "required": false,
+     "symmetric": false,
+     "trace": "depends",
+     "type": "refs"
+    }
+   ],
+   "issues": [],
+   "label": "task",
+   "name": "task",
+   "valid": true
+  }
+ ],
+ "docs": [
+  {
+   "collection": "requirements",
+   "fieldLines": {
+    "state": 4,
+    "tasks": 5,
+    "title": 3
+   },
+   "fields": {
+    "state": "draft",
+    "tasks": [
+     "T-0002"
+    ],
+    "title": "R-0001"
+   },
+   "id": "~requirements/R-0001.md",
+   "number": "",
+   "path": "requirements/R-0001.md",
+   "type": "requirement"
+  },
+  {
+   "collection": "requirements",
+   "fieldLines": {
+    "state": 4,
+    "tasks": 5,
+    "title": 3
+   },
+   "fields": {
+    "state": "draft",
+    "tasks": [
+     "T-0001"
+    ],
+    "title": "R-0002"
+   },
+   "id": "~requirements/R-0002.md",
+   "number": "",
+   "path": "requirements/R-0002.md",
+   "type": "requirement"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": [
+     "R-0001"
+    ],
+    "state": "todo",
+    "title": "T-0001"
+   },
+   "id": "T-0001",
+   "number": "T-0001",
+   "path": "tasks/T-0001.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": [
+     "R-0002"
+    ],
+    "state": "todo",
+    "title": "T-0002"
+   },
+   "id": "T-0002",
+   "number": "T-0002",
+   "path": "tasks/T-0002.md",
+   "type": "task"
+  }
+ ],
+ "relations": [
+  {
+   "edges": [
+    [
+     "~requirements/R-0001.md",
+     "T-0002"
+    ],
+    [
+     "~requirements/R-0002.md",
+     "T-0001"
+    ]
+   ],
+   "relation": "requirement.tasks"
+  },
+  {
+   "edges": [],
+   "relation": "task.depends"
+  }
+ ]
+}

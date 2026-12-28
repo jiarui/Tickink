@@ -14,6 +14,11 @@
 
 namespace tickink {
 
+// 键块在文件里的行号，从 1 数。报到键所在的行。
+int lineOf(const frontmatter::Parsed& parsed, const frontmatter::KeyBlock& block) {
+    return parsed.split.contentFirstLine + block.keyLine + 1;
+}
+
 namespace {
 
 // 比较键里序号补齐到的位数。
@@ -39,11 +44,6 @@ bool hasError(const std::vector<Issue>& issues) {
 std::string_view parentDir(std::string_view path) {
     const std::size_t slash = path.rfind('/');
     return slash == std::string_view::npos ? std::string_view() : path.substr(0, slash);
-}
-
-// 键块在文件里的行号，从 1 数。报到键所在的行。
-int lineOf(const frontmatter::Parsed& parsed, const frontmatter::KeyBlock& block) {
-    return parsed.split.contentFirstLine + block.keyLine + 1;
 }
 
 // 标签：不含空白、逗号和控制字符的非空字符串，保留大小写。写成单个值时算一个标签，不按逗号拆分。
@@ -379,7 +379,7 @@ std::shared_ptr<const DocumentData> buildDocument(const LibrarySkeleton& skeleto
     doc->collection = std::move(pending.collection);
     doc->rev = revToString(pending.rev);
     doc->frontmatter = std::move(pending.parsed);
-    doc->bodyRefs = std::move(pending.bodyRefs);
+    doc->bodyLinks = std::move(pending.bodyLinks);
 
     // 文档只会从集合的目录里收上来，它的集合一定在。
     const CollectionDef& collection = *skeleton.collection(doc->collection);

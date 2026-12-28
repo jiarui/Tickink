@@ -1,0 +1,180 @@
+{
+ "scenario": "cycles-dropped-off",
+ "types": [
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "done": [
+      "done"
+     ],
+     "dropped": [
+      "doing"
+     ],
+     "extensionLines": {
+      "done": 9,
+      "dropped": 10
+     },
+     "extensions": {
+      "done": [
+       "done"
+      ],
+      "dropped": [
+       "doing"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "doing": "doing",
+      "done": "done",
+      "todo": "todo"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "todo",
+      "doing",
+      "done"
+     ]
+    },
+    {
+     "extensionLines": {
+      "trace": 14
+     },
+     "extensions": {
+      "trace": "depends"
+     },
+     "label": "depends",
+     "name": "depends",
+     "of": [
+      "task"
+     ],
+     "required": false,
+     "symmetric": false,
+     "trace": "depends",
+     "type": "refs"
+    }
+   ],
+   "issues": [],
+   "label": "task",
+   "name": "task",
+   "valid": true
+  }
+ ],
+ "docs": [
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": [
+     "T-0006"
+    ],
+    "state": "doing",
+    "title": "T-0005"
+   },
+   "id": "T-0005",
+   "number": "T-0005",
+   "path": "tasks/T-0005.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": [
+     "T-0005"
+    ],
+    "state": "todo",
+    "title": "T-0006"
+   },
+   "id": "T-0006",
+   "number": "T-0006",
+   "path": "tasks/T-0006.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": [
+     "T-0011"
+    ],
+    "state": null,
+    "title": "T-0010"
+   },
+   "id": "T-0010",
+   "number": "T-0010",
+   "path": "tasks/T-0010.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": [
+     "T-0010"
+    ],
+    "state": null,
+    "title": "T-0011"
+   },
+   "id": "T-0011",
+   "number": "T-0011",
+   "path": "tasks/T-0011.md",
+   "type": "task"
+  }
+ ],
+ "relations": [
+  {
+   "edges": [
+    [
+     "T-0005",
+     "T-0006"
+    ],
+    [
+     "T-0006",
+     "T-0005"
+    ],
+    [
+     "T-0010",
+     "T-0011"
+    ],
+    [
+     "T-0011",
+     "T-0010"
+    ]
+   ],
+   "relation": "task.depends"
+  }
+ ]
+}

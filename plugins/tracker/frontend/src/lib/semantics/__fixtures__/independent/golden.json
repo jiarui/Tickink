@@ -1,5 +1,5 @@
 {
- "scenario": "__fixtures__",
+ "scenario": "independent",
  "collections": [
   "items",
   "reviews"
@@ -7,23 +7,34 @@
  "libraryIssues": [],
  "types": [
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "author",
      "name": "author",
      "required": false,
+     "symmetric": false,
      "type": "strings"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "size",
      "name": "size",
      "required": false,
+     "symmetric": false,
      "type": "number"
     }
    ],
@@ -33,20 +44,37 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "reviewer",
      "name": "reviewer",
      "required": false,
+     "symmetric": false,
      "type": "strings"
     },
     {
+     "extensionLines": {
+      "independent": 10
+     },
+     "extensions": {
+      "independent": {
+       "by": "reviewer",
+       "from": "author"
+      }
+     },
      "independent": {
       "by": "reviewer",
       "from": "author"
@@ -57,15 +85,19 @@
       "item"
      ],
      "required": false,
+     "symmetric": false,
      "type": "refs"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "mentioned",
      "name": "mentioned",
      "of": [
       "item"
      ],
      "required": false,
+     "symmetric": false,
      "type": "refs"
     }
    ],

@@ -1,0 +1,278 @@
+{
+ "scenario": "independent",
+ "types": [
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "author",
+     "name": "author",
+     "required": false,
+     "symmetric": false,
+     "type": "strings"
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "size",
+     "name": "size",
+     "required": false,
+     "symmetric": false,
+     "type": "number"
+    }
+   ],
+   "issues": [],
+   "label": "item",
+   "name": "item",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "reviewer",
+     "name": "reviewer",
+     "required": false,
+     "symmetric": false,
+     "type": "strings"
+    },
+    {
+     "extensionLines": {
+      "independent": 11
+     },
+     "extensions": {
+      "independent": {
+       "by": "reviewer",
+       "from": "author"
+      }
+     },
+     "independent": {
+      "by": "reviewer",
+      "from": "author"
+     },
+     "label": "reviewed",
+     "name": "reviewed",
+     "of": [
+      "item"
+     ],
+     "required": false,
+     "symmetric": false,
+     "type": "refs"
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "mentioned",
+     "name": "mentioned",
+     "of": [
+      "item"
+     ],
+     "required": false,
+     "symmetric": false,
+     "type": "refs"
+    }
+   ],
+   "issues": [],
+   "label": "review",
+   "name": "review",
+   "valid": true
+  }
+ ],
+ "docs": [
+  {
+   "collection": "items",
+   "fieldLines": {
+    "author": 4,
+    "title": 3
+   },
+   "fields": {
+    "author": [
+     "alice"
+    ],
+    "size": null,
+    "title": "I-0001"
+   },
+   "id": "I-0001",
+   "number": "I-0001",
+   "path": "items/I-0001.md",
+   "type": "item"
+  },
+  {
+   "collection": "items",
+   "fieldLines": {
+    "author": 4,
+    "title": 3
+   },
+   "fields": {
+    "author": [
+     "bob"
+    ],
+    "size": null,
+    "title": "I-0002"
+   },
+   "id": "I-0002",
+   "number": "I-0002",
+   "path": "items/I-0002.md",
+   "type": "item"
+  },
+  {
+   "collection": "items",
+   "fieldLines": {
+    "author": 4,
+    "title": 3
+   },
+   "fields": {
+    "author": [
+     "carol",
+     "dave"
+    ],
+    "size": null,
+    "title": "I-0003"
+   },
+   "id": "I-0003",
+   "number": "I-0003",
+   "path": "items/I-0003.md",
+   "type": "item"
+  },
+  {
+   "collection": "items",
+   "fieldLines": {
+    "title": 3
+   },
+   "fields": {
+    "author": null,
+    "size": null,
+    "title": "I-0004"
+   },
+   "id": "I-0004",
+   "number": "I-0004",
+   "path": "items/I-0004.md",
+   "type": "item"
+  },
+  {
+   "collection": "reviews",
+   "fieldLines": {
+    "reviewed": 5,
+    "reviewer": 4,
+    "title": 3
+   },
+   "fields": {
+    "mentioned": null,
+    "reviewed": [
+     "I-0001",
+     "I-0002",
+     "I-0009"
+    ],
+    "reviewer": [
+     "alice",
+     "erin"
+    ],
+    "title": "R-0001"
+   },
+   "id": "R-0001",
+   "number": "R-0001",
+   "path": "reviews/R-0001.md",
+   "type": "review"
+  },
+  {
+   "collection": "reviews",
+   "fieldLines": {
+    "reviewed": 5,
+    "reviewer": 4,
+    "title": 3
+   },
+   "fields": {
+    "mentioned": null,
+    "reviewed": [
+     "I-0003"
+    ],
+    "reviewer": [
+     "dave"
+    ],
+    "title": "R-0002"
+   },
+   "id": "R-0002",
+   "number": "R-0002",
+   "path": "reviews/R-0002.md",
+   "type": "review"
+  },
+  {
+   "collection": "reviews",
+   "fieldLines": {
+    "reviewed": 4,
+    "title": 3
+   },
+   "fields": {
+    "mentioned": null,
+    "reviewed": [
+     "I-0001"
+    ],
+    "reviewer": null,
+    "title": "R-0003"
+   },
+   "id": "R-0003",
+   "number": "R-0003",
+   "path": "reviews/R-0003.md",
+   "type": "review"
+  }
+ ],
+ "relations": [
+  {
+   "edges": [
+    [
+     "R-0001",
+     "I-0001"
+    ],
+    [
+     "R-0001",
+     "I-0002"
+    ],
+    [
+     "R-0002",
+     "I-0003"
+    ],
+    [
+     "R-0003",
+     "I-0001"
+    ]
+   ],
+   "relation": "review.reviewed"
+  },
+  {
+   "edges": [],
+   "relation": "review.mentioned"
+  }
+ ]
+}

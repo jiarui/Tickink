@@ -1,5 +1,5 @@
 {
- "scenario": "__fixtures__",
+ "scenario": "export-conditions",
  "collections": [
   "criteria",
   "milestones"
@@ -7,26 +7,37 @@
  "libraryIssues": [],
  "types": [
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "condition",
      "name": "condition",
      "required": false,
+     "symmetric": false,
      "type": "judgment"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "milestone",
      "name": "milestone",
      "of": [
       "milestone"
      ],
      "required": false,
+     "symmetric": false,
      "type": "ref"
     }
    ],
@@ -36,17 +47,30 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
      "done": [
       "reached"
      ],
+     "extensionLines": {
+      "done": 8
+     },
+     "extensions": {
+      "done": [
+       "reached"
+      ]
+     },
      "label": "state",
      "labels": {
       "planned": "planned",
@@ -55,6 +79,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "planned",

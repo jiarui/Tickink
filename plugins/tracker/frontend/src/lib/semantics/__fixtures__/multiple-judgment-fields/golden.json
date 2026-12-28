@@ -1,5 +1,5 @@
 {
- "scenario": "__fixtures__",
+ "scenario": "multiple-judgment-fields",
  "collections": [
   "criteria",
   "items",
@@ -29,23 +29,34 @@
  ],
  "types": [
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "condition",
      "name": "condition",
      "required": false,
+     "symmetric": false,
      "type": "judgment"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "condition2",
      "name": "condition2",
      "required": false,
+     "symmetric": false,
      "type": "judgment"
     }
    ],
@@ -66,11 +77,16 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
@@ -80,6 +96,18 @@
      "dropped": [
       "voided"
      ],
+     "extensionLines": {
+      "done": 8,
+      "dropped": 9
+     },
+     "extensions": {
+      "done": [
+       "old"
+      ],
+      "dropped": [
+       "voided"
+      ]
+     },
      "label": "state",
      "labels": {
       "new": "new",
@@ -89,6 +117,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "new",
@@ -97,12 +126,15 @@
      ]
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "owner",
      "name": "owner",
      "of": [
       "person"
      ],
      "required": false,
+     "symmetric": false,
      "type": "ref"
     }
    ],
@@ -112,11 +144,16 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     }
    ],

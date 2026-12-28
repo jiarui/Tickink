@@ -64,8 +64,10 @@ struct TraceCycle {
 // 一篇文档的追溯里的一组：一条关系加一串文档。读的时候现算，不建索引。
 struct TraceGroup {
     enum class Side : std::uint8_t { Upstream, Downstream, Related };
-    // 关系由引用字段表达，还是由文件夹里的层级表达。
-    enum class Kind : std::uint8_t { Field, Parent, Children };
+    // 关系由引用字段表达，由文件夹里的层级表达，还是由正文里的链接表达。
+    // 正文链接不落在字段上、不看 of、跨类型跨集合：上游一组是这一篇正文链到谁，下游一组是谁从正文链到它。
+    // 它只是提及和跳转，不参与任何判断，所以没有分布、进展和求值，ids 和 inbound 也是空的。
+    enum class Kind : std::uint8_t { Field, Parent, Children, Links };
 
     // 按条件取的那一头：到哪个集合里、按哪个类型的哪个字段找指向这一篇的文档。
     struct Inbound {
@@ -173,7 +175,8 @@ struct RelationTrace {
         // by 指定的枚举字段在持有方里的分布。
         std::optional<FieldFacet> distribution;
     };
-    // 引用指向的编号找不到。
+    // 引用指向的编号找不到。正文链接解析不到时也用它：id 是写这个链接的文档，ref 是正文里写的地址，
+    // reason 是 notFound、deleted 或 ambiguous，target 为空。
     struct Missing {
         DocId id;   // 持有方
         std::string ref;  // 它指向的编号
@@ -206,5 +209,9 @@ struct RelationTrace {
 // 整条关系里，文件夹里的层级也当成一条关系来取：子项放在和上级同名的文件夹里，读成上级 → 子项。
 // 它不落在任何字段上，所以用一个字段名里用不了的记号；单篇追溯里子项那一组的键（down:@children）也是它。
 inline constexpr char kChildrenRelation[] = "@children";
+
+// 正文里的标准 Markdown 链接也当成一条关系来取：它不需要在类型里声明，所有类型天然都有。同样用一个字段名里用不了的
+// 记号；单篇追溯里那两组的键（up:@links、down:@links）也是它。
+inline constexpr char kLinksRelation[] = "@links";
 
 }  // namespace tickink

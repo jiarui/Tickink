@@ -33,7 +33,9 @@ struct DocumentData {
     DocEditability editability = DocEditability::Editable;
     std::string title;
     std::vector<std::string> tags;
-    std::vector<std::string> bodyRefs;  // 正文里形如 [..](T-0005.md) 的编号链接；分配编号时指着悬空编号的也占号
+    // 正文里标准 Markdown 链接的目标，按出现的顺序，实体已经还原。分配编号时钉住悬空编号的链接从它来；
+    //   图上的正文链接边也在读的时候从它解析。正文不留在内存里，所以扫描时顺手抽出来跟着索引走。
+    std::vector<std::string> bodyLinks;
 
     const frontmatter::KeyBlock* find(std::string_view key) const;
     bool hasErrors() const;

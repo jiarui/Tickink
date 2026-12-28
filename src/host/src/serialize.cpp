@@ -1,11 +1,15 @@
 #include "tickink/host/serialize.hpp"
 
+#include <algorithm>
 #include <functional>
+#include <map>
 #include <utility>
+#include <vector>
 
 #include "tickink/model/issue.hpp"
 #include "tickink/model/scalar.hpp"
 #include "tickink/model/types.hpp"
+#include "tickink/model/utf8.hpp"
 
 namespace tickink::host {
 
@@ -23,6 +27,22 @@ const char* editabilityText(DocEditability value) {
 nlohmann::json paramsToJson(const std::vector<Issue::Param>& params) {
     nlohmann::json out = nlohmann::json::object();
     for (const Issue::Param& param : params) out[param.first] = param.second;
+    return out;
+}
+
+// extensions 恒为对象：没有扩展键时是 {}，前端不用判空。值是干净的 FieldValue，不混进行号。
+nlohmann::json extensionsJson(const FieldValue& extensions) {
+    nlohmann::json out = nlohmann::json::object();
+    if (extensions.isMapping()) {
+        for (const auto& entry : extensions.mapping) out[entry.first] = toJson(entry.second);
+    }
+    return out;
+}
+
+// extensionLines 同样恒为对象：键是扩展键的名字，值是它在类型文件里的行号（从 1 数），语义报问题要落到那一行。
+nlohmann::json extensionLinesJson(const std::map<std::string, int>& lines) {
+    nlohmann::json out = nlohmann::json::object();
+    for (const auto& [key, line] : lines) out[key] = line;
     return out;
 }
 
@@ -77,6 +97,7 @@ nlohmann::json toJson(const TraceGroup& group) {
                                                                     : "related";
     const char* kind = group.kind == TraceGroup::Kind::Field    ? "field"
                        : group.kind == TraceGroup::Kind::Parent ? "parent"
+                       : group.kind == TraceGroup::Kind::Links  ? "links"
                                                                 : "children";
     nlohmann::json out = {
         {"key", group.key},
@@ -278,6 +299,10 @@ nlohmann::json toJson(const TypeDef& type, std::string_view lang) {
         if (field.independent) {
             entry["independent"] = nlohmann::json{{"by", field.independent->by}, {"from", field.independent->from}};
         }
+        // symmetric 恒有：false 就是没写。extensions 和 extensionLines 恒为对象，空时是 {}，前端不用判空。
+        entry["symmetric"] = field.symmetric;
+        entry["extensions"] = extensionsJson(field.extensions);
+        entry["extensionLines"] = extensionLinesJson(field.extensionLines);
         fields.push_back(std::move(entry));
     }
 
@@ -291,6 +316,9 @@ nlohmann::json toJson(const TypeDef& type, std::string_view lang) {
     if (type.attachments) out["attachments"] = *type.attachments;
     if (type.bodyTemplate) out["bodyTemplate"] = *type.bodyTemplate;
     if (!type.sections.empty()) out["sections"] = type.sections;
+    // 一级键的透传同样恒为对象，和字段上的一样。
+    out["extensions"] = extensionsJson(type.extensions);
+    out["extensionLines"] = extensionLinesJson(type.extensionLines);
     return out;
 }
 
@@ -352,6 +380,167 @@ nlohmann::json toJson(const DocSummary& doc, std::string_view /*lang*/) {
     if (doc.judgment) out["judgment"] = judgmentJson(*doc.judgment);
     if (doc.reached) out["reached"] = reachedJson(*doc.reached);
     return out;
+}
+
+namespace {
+
+// 直接往 JSON 正文里写的笔。字符串的转义和 nlohmann 的 dump 一致：引号、反斜杠和控制字符转义，其余照抄；
+// 非法 UTF-8 换成替换字符，和 sendJson 兜底的规则相同。数字借 nlohmann 写出同样的文字。
+class JsonWriter {
+public:
+    void raw(std::string_view text) { out_.append(text); }
+
+    void string(std::string_view text) {
+        if (!isValidUtf8(text)) {
+            // dump 的结果自带两头的引号。
+            out_.append(nlohmann::json(std::string(text)).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+            return;
+        }
+        out_.push_back('"');
+        for (const char ch : text) {
+            const auto byte = static_cast<unsigned char>(ch);
+            switch (byte) {
+                case '"': out_.append("\\\""); break;
+                case '\\': out_.append("\\\\"); break;
+                case '\b': out_.append("\\b"); break;
+                case '\f': out_.append("\\f"); break;
+                case '\n': out_.append("\\n"); break;
+                case '\r': out_.append("\\r"); break;
+                case '\t': out_.append("\\t"); break;
+                default:
+                    if (byte < 0x20) {
+                        static const char* kHex = "0123456789abcdef";
+                        out_.append("\\u00");
+                        out_.push_back(kHex[byte >> 4]);
+                        out_.push_back(kHex[byte & 15]);
+                    } else {
+                        out_.push_back(ch);
+                    }
+            }
+        }
+        out_.push_back('"');
+    }
+
+    // 和 toJson(const FieldValue&) 同一个形状。
+    void value(const FieldValue& field) {
+        switch (field.kind) {
+            case FieldValue::Kind::Null: raw("null"); break;
+            case FieldValue::Kind::String: string(field.text); break;
+            case FieldValue::Kind::Number: {
+                if (const std::optional<Number> number = parseNumber(field.text)) {
+                    raw(number->integer ? nlohmann::json(number->asInteger).dump() : nlohmann::json(number->asReal).dump());
+                } else {
+                    string(field.text);
+                }
+                break;
+            }
+            case FieldValue::Kind::Boolean: raw(field.text == "true" ? "true" : "false"); break;
+            case FieldValue::Kind::Sequence: {
+                raw("[");
+                bool first = true;
+                for (const FieldValue& item : field.sequence) {
+                    if (!first) raw(",");
+                    first = false;
+                    value(item);
+                }
+                raw("]");
+                break;
+            }
+            case FieldValue::Kind::Mapping: {
+                raw("{");
+                bool first = true;
+                for (const auto& entry : field.mapping) {
+                    if (!first) raw(",");
+                    first = false;
+                    string(entry.first);
+                    raw(":");
+                    value(entry.second);
+                }
+                raw("}");
+                break;
+            }
+        }
+    }
+
+    std::string take() { return std::move(out_); }
+
+private:
+    std::string out_;
+};
+
+// 键按字典序写，和先建 nlohmann 的树再 dump 出来的一样（它的对象是有序的 map）：同一份投影两种写法逐字节相同。
+template <typename Entry>
+std::vector<const Entry*> sortedByKey(const std::vector<Entry>& entries) {
+    std::vector<const Entry*> out;
+    out.reserve(entries.size());
+    for (const Entry& entry : entries) out.push_back(&entry);
+    std::sort(out.begin(), out.end(), [](const Entry* a, const Entry* b) { return a->first < b->first; });
+    return out;
+}
+
+}  // namespace
+
+std::string projectionToJsonText(const Projection& projection) {
+    JsonWriter out;
+    out.raw(R"({"docs":[)");
+    bool firstDoc = true;
+    for (const ProjectionDoc& doc : projection.docs) {
+        if (!firstDoc) out.raw(",");
+        firstDoc = false;
+        out.raw(R"({"collection":)");
+        out.string(doc.collection);
+        // fieldLines 只在文件里有这个键时才有。
+        out.raw(R"(,"fieldLines":{)");
+        bool first = true;
+        for (const auto* entry : sortedByKey(doc.fieldLines)) {
+            if (!first) out.raw(",");
+            first = false;
+            out.string(entry->first);
+            out.raw(":");
+            out.raw(std::to_string(entry->second));
+        }
+        // fields 只含请求的字段，键不省略：没写的值就是 null。
+        out.raw(R"(},"fields":{)");
+        first = true;
+        for (const auto* entry : sortedByKey(doc.fields)) {
+            if (!first) out.raw(",");
+            first = false;
+            out.string(entry->first);
+            out.raw(":");
+            out.value(entry->second);
+        }
+        out.raw(R"(},"id":)");
+        out.string(doc.id);
+        out.raw(R"(,"number":)");
+        out.string(doc.number);
+        out.raw(R"(,"path":)");
+        out.string(doc.path);
+        out.raw(R"(,"type":)");
+        out.string(doc.type);
+        out.raw("}");
+    }
+    out.raw(R"(],"relations":[)");
+    bool firstRelation = true;
+    for (const ProjectionRelation& relation : projection.relations) {
+        if (!firstRelation) out.raw(",");
+        firstRelation = false;
+        out.raw(R"({"edges":[)");
+        bool first = true;
+        for (const auto& [holder, target] : relation.edges) {
+            if (!first) out.raw(",");
+            first = false;
+            out.raw("[");
+            out.string(holder);
+            out.raw(",");
+            out.string(target);
+            out.raw("]");
+        }
+        out.raw(R"(],"relation":)");
+        out.string(relation.relation);
+        out.raw("}");
+    }
+    out.raw("]}");
+    return out.take();
 }
 
 nlohmann::json toJson(const LibraryInfo& library, std::string_view lang) {

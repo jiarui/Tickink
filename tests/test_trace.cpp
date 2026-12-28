@@ -325,6 +325,97 @@ TEST_CASE("the trace of a document lists its upstream, downstream and related gr
     CHECK(rowIds(blocking.items) == list("N-0002"));
 }
 
+TEST_CASE("body links add two groups after the field groups and take no part in the judgments") {
+    test::TempDir dir;
+    makeTraceLibrary(dir);
+    // T-0001 的正文链到 REQ-0001 两次（算一条）和一个打不开的地址；N-0001 从正文链到 T-0001。
+    dir.write("requirements/REQ-0001.md", document("requirement", "REQ-0001", "state: draft\n"));
+    dir.write("tasks/T-0001.md",
+              "---\ntype: task\ntitle: T-0001\nstate: todo\n---\n见 [需求](REQ-0001.md)、[又是它](REQ-0001.md) 和 [没有的](REQ-0099.md)。\n");
+    dir.write("notes/N-0001.md", "---\ntype: note\ntitle: N-0001\n---\n提到 [任务](T-0001.md)。\n");
+    Library library(dir.path);
+
+    const DocumentTrace trace = library.trace("T-0001", 50, false);
+    // 上游字段之后是正文链接到谁；字段下游和子项之后是谁从正文链过来。正文写的是路径，所以没有 ids。
+    const std::vector<std::string> keys = keysOf(trace);
+    const auto at = [&](const char* key) { return std::find(keys.begin(), keys.end(), std::string(key)); };
+    REQUIRE(at("up:depends") < keys.end());
+    REQUIRE(at("up:@links") < keys.end());
+    REQUIRE(at("down:notes:task") < keys.end());
+    CHECK(at("up:depends") < at("up:@links"));
+    CHECK(at("up:@links") < at("down:notes:task"));
+    CHECK(at("down:@children") < at("down:@links"));
+    CHECK(at("down:@links") < at("rel:conflict"));
+
+    const TraceGroup& up = *groupOf(trace, "up:@links");
+    CHECK(up.kind == TraceGroup::Kind::Links);
+    CHECK(up.side == TraceGroup::Side::Upstream);
+    CHECK(up.holderType == "task");
+    CHECK(up.field.empty());
+    CHECK(!up.ids.has_value());
+    CHECK(up.collections.empty());
+    CHECK(up.inbound.empty());
+    CHECK(up.targetTypes == list("requirement"));
+    CHECK(up.total == 1);
+    CHECK(rowIds(up.items) == list("REQ-0001"));
+    CHECK(up.missing == list("REQ-0099.md"));
+    REQUIRE(up.missingInfo.size() == 1);
+    CHECK(up.missingInfo[0].ref == "REQ-0099.md");
+    CHECK(up.missingInfo[0].reason == "notFound");
+    CHECK(up.missingInfo[0].target.empty());
+    // 只是提及和跳转：没有分布、进展、重合和求值，也不算无来源。
+    CHECK(!up.lifecycleDistribution.has_value());
+    CHECK(up.progress.empty());
+    CHECK(!up.overlap.has_value());
+    CHECK(!up.judged.has_value());
+    CHECK_FALSE(up.unsourced);
+
+    const TraceGroup& down = *groupOf(trace, "down:@links");
+    CHECK(down.kind == TraceGroup::Kind::Links);
+    CHECK(down.side == TraceGroup::Side::Downstream);
+    CHECK(down.holderType.empty());
+    CHECK(down.field.empty());
+    CHECK(!down.ids.has_value());
+    CHECK(down.inbound.empty());
+    CHECK(down.targetTypes == list("note"));
+    CHECK(down.total == 1);
+    CHECK(rowIds(down.items) == list("N-0001"));
+    CHECK(down.missing.empty());
+
+    // 整条关系：按被链接的文档分组，目标不限类型；missing 按写它的文档记。没有名单、环和求值。
+    const RelationTrace links = library.relation("task", kLinksRelation, std::nullopt, false, false);
+    CHECK(links.type == "task");
+    CHECK(std::string(kLinksRelation) == links.field);
+    CHECK(links.list);
+    CHECK(links.targetTypes.empty());
+    CHECK(!links.trace.has_value());
+    REQUIRE(links.groups.size() == 1);
+    CHECK(links.groups[0].id == "REQ-0001");
+    CHECK(links.groups[0].holders == list("T-0001"));
+    REQUIRE(links.missing.size() == 1);
+    CHECK(links.missing[0].id == "T-0001");
+    CHECK(links.missing[0].ref == "REQ-0099.md");
+    CHECK(links.missing[0].reason == "notFound");
+    CHECK(links.unreferenced.empty());
+    CHECK(links.unset.empty());
+    CHECK(links.cycles.empty());
+    CHECK(!links.unmet.has_value());
+    CHECK(!links.unreached.has_value());
+
+    // 一批节点一起读和各读各的一样：邻接一次建好，整批共用。pageSize 为 0 是只要组头，这里要行。
+    TraceRequest request;
+    request.ids = list("T-0001", "N-0001");
+    request.pageSize = 50;
+    const std::vector<NodeTrace> batch = library.traces(request, false);
+    REQUIRE(batch.size() == 2);
+    CHECK(keysOf(batch[0].trace) == keys);
+    CHECK(keysOf(batch[1].trace) ==
+          list("up:task", "up:sibling", "up:@links", "down:notes:sibling", "down:@children", "rel:blocking"));
+    const TraceGroup* fromNote = groupOf(batch[1].trace, "up:@links");
+    REQUIRE(fromNote != nullptr);
+    CHECK(rowIds(fromNote->items) == list("T-0001"));
+}
+
 TEST_CASE("a relation marked affects groups like a plain reference: the holder lists what it points at, the target sees what points at it") {
     test::TempDir dir;
     dir.write("types/requirement.yaml",
@@ -369,6 +460,52 @@ TEST_CASE("a relation marked affects groups like a plain reference: the holder l
     REQUIRE(relation.groups.size() == 1);
     CHECK(relation.groups[0].holders == list("PR-0001", "PR-0002"));
     CHECK(relation.cycles.empty());
+}
+
+TEST_CASE("a reference marked symmetric is a related group on both ends, with or without trace: related") {
+    test::TempDir dir;
+    dir.write("types/task.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [todo, done], done: [done] }\n"
+              "  conflict: { type: ref, of: task, symmetric: true }\n"
+              "  linked: { type: ref, of: task, symmetric: true, trace: related }\n"
+              "  depends: { type: refs, of: task, trace: depends }\n");
+    dir.write("tasks/collection.yaml", std::string("type: task\nidPrefix: T\n") + kViews);
+    dir.write("tasks/T-0001.md", document("task", "T-0001", "conflict: T-0002\nlinked: T-0002\ndepends: [T-0002]\n"));
+    dir.write("tasks/T-0002.md", document("task", "T-0002", "depends: [T-0001]\n"));
+    Library library(dir.path);
+
+    // 自指的相关字段两头读的是同一个字段，并成一组；depends 照旧是有向的。没写 trace: related 的 conflict 和写了的一样。
+    const std::vector<std::string> expected = list("up:depends", "down:tasks:depends", "down:@children", "rel:conflict", "rel:linked");
+    const DocumentTrace first = library.trace("T-0001", 50, false);
+    CHECK(keysOf(first) == expected);
+    const TraceGroup& conflict = *groupOf(first, "rel:conflict");
+    CHECK(conflict.side == TraceGroup::Side::Related);
+    CHECK(conflict.holderType == "task");
+    CHECK(conflict.field == "conflict");
+    REQUIRE(conflict.ids.has_value());
+    CHECK(*conflict.ids == list("T-0002"));
+    CHECK(rowIds(conflict.items) == list("T-0002"));
+    REQUIRE(conflict.inbound.size() == 1);
+    CHECK(conflict.inbound[0].collection == "tasks");
+    CHECK(conflict.inbound[0].field == "conflict");
+    // 相关不判任何东西。
+    CHECK(conflict.blocked == std::nullopt);
+    CHECK_FALSE(conflict.uncovered);
+
+    // 对面那一头自己没写这个字段，也从同一个组读到指过来的那一篇。
+    const DocumentTrace second = library.trace("T-0002", 50, false);
+    CHECK(keysOf(second) == expected);
+    const TraceGroup& theirs = *groupOf(second, "rel:conflict");
+    CHECK(theirs.ids->empty());
+    CHECK(rowIds(theirs.items) == list("T-0001"));
+
+    // 整条关系照常给出；只写 symmetric 的字段没有 trace。
+    const RelationTrace relation = library.relation("task", "conflict", std::nullopt, true, false);
+    CHECK(relation.trace == std::nullopt);
+    REQUIRE(relation.groups.size() == 1);
+    CHECK(relation.groups[0].holders == list("T-0001"));
 }
 
 TEST_CASE("a dropped document is still listed but takes no part in the judgments") {

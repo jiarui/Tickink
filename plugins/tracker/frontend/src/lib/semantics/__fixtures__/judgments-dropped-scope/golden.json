@@ -1,5 +1,5 @@
 {
- "scenario": "__fixtures__",
+ "scenario": "judgments-dropped-scope",
  "collections": [
   "criteria",
   "items",
@@ -11,23 +11,34 @@
  "libraryIssues": [],
  "types": [
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "condition",
      "name": "condition",
      "required": false,
+     "symmetric": false,
      "type": "judgment"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "condition2",
      "name": "condition2",
      "required": false,
+     "symmetric": false,
      "type": "string"
     }
    ],
@@ -37,11 +48,16 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
@@ -51,6 +67,18 @@
      "dropped": [
       "voided"
      ],
+     "extensionLines": {
+      "done": 8,
+      "dropped": 9
+     },
+     "extensions": {
+      "done": [
+       "old"
+      ],
+      "dropped": [
+       "voided"
+      ]
+     },
      "label": "state",
      "labels": {
       "new": "new",
@@ -60,6 +88,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "new",
@@ -68,12 +97,15 @@
      ]
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "owner",
      "name": "owner",
      "of": [
       "person"
      ],
      "required": false,
+     "symmetric": false,
      "type": "ref"
     }
    ],
@@ -83,11 +115,16 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     }
    ],
@@ -97,14 +134,21 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "role",
      "labels": {
       "admin": "admin",
@@ -112,6 +156,7 @@
      },
      "name": "role",
      "required": false,
+     "symmetric": false,
      "type": "enum",
      "values": [
       "admin",
@@ -122,6 +167,14 @@
      "dropped": [
       "left"
      ],
+     "extensionLines": {
+      "dropped": 11
+     },
+     "extensions": {
+      "dropped": [
+       "left"
+      ]
+     },
      "label": "state",
      "labels": {
       "active": "active",
@@ -130,6 +183,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "active",
@@ -143,17 +197,30 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
      "dropped": [
       "voided"
      ],
+     "extensionLines": {
+      "dropped": 8
+     },
+     "extensions": {
+      "dropped": [
+       "voided"
+      ]
+     },
      "label": "state",
      "labels": {
       "closed": "closed",
@@ -163,6 +230,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "open",
@@ -171,6 +239,12 @@
      ]
     },
     {
+     "extensionLines": {
+      "trace": 12
+     },
+     "extensions": {
+      "trace": "derive"
+     },
      "label": "items",
      "name": "items",
      "of": [
@@ -178,6 +252,7 @@
       "note"
      ],
      "required": false,
+     "symmetric": false,
      "trace": "derive",
      "type": "refs"
     }
@@ -188,17 +263,30 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
      "dropped": [
       "voided"
      ],
+     "extensionLines": {
+      "dropped": 8
+     },
+     "extensions": {
+      "dropped": [
+       "voided"
+      ]
+     },
      "label": "state",
      "labels": {
       "closed": "closed",
@@ -208,6 +296,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "open",
@@ -216,12 +305,15 @@
      ]
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "reviewed",
      "name": "reviewed",
      "of": [
       "item"
      ],
      "required": false,
+     "symmetric": false,
      "type": "ref"
     }
    ],

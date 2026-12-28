@@ -1,0 +1,359 @@
+{
+ "scenario": "record-invalid-sentences",
+ "types": [
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "dropped": [
+      "retired"
+     ],
+     "extensionLines": {
+      "dropped": 9
+     },
+     "extensions": {
+      "dropped": [
+       "retired"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "active": "active",
+      "retired": "retired"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "active",
+      "retired"
+     ]
+    },
+    {
+     "extensionLines": {
+      "judgment": 12
+     },
+     "extensions": {
+      "judgment": true
+     },
+     "label": "condition",
+     "name": "condition",
+     "required": false,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "milestone",
+     "name": "milestone",
+     "of": [
+      "milestone"
+     ],
+     "required": false,
+     "symmetric": false,
+     "type": "ref"
+    }
+   ],
+   "issues": [],
+   "label": "criterion",
+   "name": "criterion",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "done": [
+      "reached"
+     ],
+     "dropped": [
+      "cancelled"
+     ],
+     "extensionLines": {
+      "done": 9,
+      "dropped": 10
+     },
+     "extensions": {
+      "done": [
+       "reached"
+      ],
+      "dropped": [
+       "cancelled"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "cancelled": "cancelled",
+      "planned": "planned",
+      "reached": "reached"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "planned",
+      "reached",
+      "cancelled"
+     ]
+    }
+   ],
+   "issues": [],
+   "label": "milestone",
+   "name": "milestone",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    }
+   ],
+   "issues": [],
+   "label": "procedure",
+   "name": "procedure",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "dropped": [
+      "superseded",
+      "withdrawn"
+     ],
+     "extensionLines": {
+      "dropped": 9
+     },
+     "extensions": {
+      "dropped": [
+       "superseded",
+       "withdrawn"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "active": "active",
+      "superseded": "superseded",
+      "withdrawn": "withdrawn"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "active",
+      "superseded",
+      "withdrawn"
+     ]
+    },
+    {
+     "done": [
+      "pass"
+     ],
+     "extensionLines": {
+      "done": 13
+     },
+     "extensions": {
+      "done": [
+       "pass"
+      ]
+     },
+     "label": "verdict",
+     "labels": {
+      "fail": "fail",
+      "pass": "pass"
+     },
+     "name": "verdict",
+     "required": false,
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "pass",
+      "fail"
+     ]
+    },
+    {
+     "extensionLines": {
+      "trace": 17
+     },
+     "extensions": {
+      "trace": "derive"
+     },
+     "label": "procedure",
+     "name": "procedure",
+     "of": [
+      "procedure"
+     ],
+     "required": false,
+     "symmetric": false,
+     "trace": "derive",
+     "type": "ref"
+    }
+   ],
+   "issues": [],
+   "label": "test_result",
+   "name": "test_result",
+   "valid": true
+  }
+ ],
+ "docs": [
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all test_result result in pass",
+    "milestone": null,
+    "state": null,
+    "title": "CRT-0003"
+   },
+   "id": "CRT-0003",
+   "number": "CRT-0003",
+   "path": "criteria/CRT-0003.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all test_result verdict in nosuch",
+    "milestone": null,
+    "state": null,
+    "title": "CRT-0004"
+   },
+   "id": "CRT-0004",
+   "number": "CRT-0004",
+   "path": "criteria/CRT-0004.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all test_result state in active,nosuch",
+    "milestone": null,
+    "state": null,
+    "title": "CRT-0005"
+   },
+   "id": "CRT-0005",
+   "number": "CRT-0005",
+   "path": "criteria/CRT-0005.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "procedures",
+   "fieldLines": {
+    "title": 3
+   },
+   "fields": {
+    "title": "P-0001"
+   },
+   "id": "P-0001",
+   "number": "P-0001",
+   "path": "procedures/P-0001.md",
+   "type": "procedure"
+  },
+  {
+   "collection": "test_results",
+   "fieldLines": {
+    "procedure": 6,
+    "state": 4,
+    "title": 3,
+    "verdict": 5
+   },
+   "fields": {
+    "procedure": "P-0001",
+    "state": "active",
+    "title": "TR-0002",
+    "verdict": "pass"
+   },
+   "id": "TR-0002",
+   "number": "TR-0002",
+   "path": "test_results/TR-0002.md",
+   "type": "test_result"
+  }
+ ],
+ "relations": [
+  {
+   "edges": [],
+   "relation": "criterion.milestone"
+  },
+  {
+   "edges": [
+    [
+     "TR-0002",
+     "P-0001"
+    ]
+   ],
+   "relation": "test_result.procedure"
+  }
+ ]
+}

@@ -1,25 +1,37 @@
 {
- "scenario": "__fixtures__",
+ "scenario": "cycles-self-loop",
  "collections": [
   "tasks"
  ],
  "libraryIssues": [],
  "types": [
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
+     "extensionLines": {
+      "trace": 8
+     },
+     "extensions": {
+      "trace": "depends"
+     },
      "label": "depends",
      "name": "depends",
      "of": [
       "task"
      ],
      "required": false,
+     "symmetric": false,
      "trace": "depends",
      "type": "refs"
     }

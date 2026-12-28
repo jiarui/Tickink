@@ -1,16 +1,21 @@
 {
- "scenario": "__fixtures__",
+ "scenario": "dropped",
  "collections": [
   "tasks"
  ],
  "libraryIssues": [],
  "types": [
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
@@ -20,6 +25,18 @@
      "dropped": [
       "doing"
      ],
+     "extensionLines": {
+      "done": 8,
+      "dropped": 9
+     },
+     "extensions": {
+      "done": [
+       "done"
+      ],
+      "dropped": [
+       "doing"
+      ]
+     },
      "label": "state",
      "labels": {
       "doing": "doing",
@@ -29,6 +46,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "todo",
@@ -37,12 +55,26 @@
      ]
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "reviewer",
      "name": "reviewer",
      "required": false,
+     "symmetric": false,
      "type": "strings"
     },
     {
+     "extensionLines": {
+      "independent": 16,
+      "trace": 15
+     },
+     "extensions": {
+      "independent": {
+       "by": "reviewer",
+       "from": "reviewer"
+      },
+      "trace": "depends"
+     },
      "independent": {
       "by": "reviewer",
       "from": "reviewer"
@@ -53,6 +85,7 @@
       "task"
      ],
      "required": false,
+     "symmetric": false,
      "trace": "depends",
      "type": "refs"
     }

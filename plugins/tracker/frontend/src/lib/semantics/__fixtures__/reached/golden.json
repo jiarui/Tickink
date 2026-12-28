@@ -1,5 +1,5 @@
 {
- "scenario": "__fixtures__",
+ "scenario": "reached",
  "collections": [
   "criteria",
   "milestones",
@@ -8,26 +8,37 @@
  "libraryIssues": [],
  "types": [
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "condition",
      "name": "condition",
      "required": false,
+     "symmetric": false,
      "type": "judgment"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "milestone",
      "name": "milestone",
      "of": [
       "milestone"
      ],
      "required": false,
+     "symmetric": false,
      "type": "ref"
     }
    ],
@@ -37,11 +48,16 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
@@ -51,6 +67,18 @@
      "dropped": [
       "cancelled"
      ],
+     "extensionLines": {
+      "done": 8,
+      "dropped": 9
+     },
+     "extensions": {
+      "done": [
+       "reached"
+      ],
+      "dropped": [
+       "cancelled"
+      ]
+     },
      "label": "state",
      "labels": {
       "cancelled": "cancelled",
@@ -60,6 +88,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "planned",
@@ -74,17 +103,30 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
      "done": [
       "done"
      ],
+     "extensionLines": {
+      "done": 8
+     },
+     "extensions": {
+      "done": [
+       "done"
+      ]
+     },
      "label": "state",
      "labels": {
       "done": "done",
@@ -93,6 +135,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "todo",
@@ -100,12 +143,15 @@
      ]
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "milestone",
      "name": "milestone",
      "of": [
       "milestone"
      ],
      "required": false,
+     "symmetric": false,
      "type": "ref"
     }
    ],

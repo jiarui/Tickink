@@ -26,6 +26,21 @@ bool isYaml11Literal(std::string_view text) {
                        [&](std::string_view word) { return asciiEqualIgnoreCase(text, word); });
 }
 
+// 字段定义里引擎要解释的键。其余的键界面要原样拿到，进 extensions 透传。
+bool isFieldCoreKey(std::string_view name) {
+    static const std::string_view keys[] = {"type", "required", "default", "values",
+                                            "labels", "label", "of", "managed", "symmetric"};
+    return std::any_of(std::begin(keys), std::end(keys),
+                       [&](std::string_view key) { return name == key; });
+}
+
+// 类型一级引擎要解释的键。其余的一级键同样进 extensions 透传。
+bool isTypeCoreKey(std::string_view name) {
+    static const std::string_view keys[] = {"label", "sections", "attachments", "bodyTemplate", "fields"};
+    return std::any_of(std::begin(keys), std::end(keys),
+                       [&](std::string_view key) { return name == key; });
+}
+
 // 本地化文本：要么是一个字符串，要么是“语言 → 文本”的表。
 std::optional<LocalizedText> readLocalized(const ConfigValue& value, std::string_view file,
                                            std::string_view code, std::vector<Issue>& issues,
@@ -373,6 +388,30 @@ void parseField(TypeDef& type, const std::string& name, const ConfigValue& def,
                                  .with("field", name));
         }
     }
+
+    // 对称声明和 trace 一个待遇：只写在引用字段上，写错了只是警告、按 false 处理，字段照常可用。字段的类型
+    // 自己没读出来时不再报：那个错误已经报过一遍。
+    if (const ConfigValue* value = def.find("symmetric"); value && !value->isNullish() && typeKnown) {
+        const bool reference = out.type == FieldType::Ref || out.type == FieldType::Refs;
+        const std::optional<bool> parsed = value->isScalar() ? parseBoolean(value->text) : std::nullopt;
+        if (parsed && reference) {
+            out.symmetric = *parsed;
+        } else {
+            issues.push_back(Issue::warning(issue_code::kTypeFieldSymmetricInvalid, file, Issue::toLine(value->line),
+                                            reference ? "'symmetric' must be true or false"
+                                                      : "'symmetric' is only meaningful on ref and refs fields")
+                                 .with("field", name));
+        }
+    }
+
+    // 引擎不解释的键原样透传给界面，行号跟着记下来：语义上的问题要报得出具体的那一行。trace、done 这些已有的
+    // 声明照旧解析，同时也放一份进来，过渡期两处都有；键后没写值的读成 null。重复的键和 find 一样取第一个。
+    out.extensions = FieldValue::makeMapping({});
+    for (const auto& entry : def.mapping) {
+        if (isFieldCoreKey(entry.first) || out.extensionLines.count(entry.first) > 0) continue;
+        out.extensions.mapping.emplace_back(entry.first, fieldValueOf(entry.second));
+        out.extensionLines[entry.first] = Issue::toLine(entry.second.line);
+    }
 }
 
 }  // namespace
@@ -528,6 +567,14 @@ TypeDef loadType(std::string_view name, std::string_view text, std::string_view 
                                           "'fields' must be a mapping")
                                  );
         }
+    }
+
+    // 一级键里引擎不解释的原样透传（semantics 这类声明界面从它读），行号跟着记下来。重复的键和 find 一样取第一个。
+    type.extensions = FieldValue::makeMapping({});
+    for (const auto& entry : root.mapping) {
+        if (isTypeCoreKey(entry.first) || type.extensionLines.count(entry.first) > 0) continue;
+        type.extensions.mapping.emplace_back(entry.first, fieldValueOf(entry.second));
+        type.extensionLines[entry.first] = Issue::toLine(entry.second.line);
     }
 
     deriveLifecycle(type, root, issues);

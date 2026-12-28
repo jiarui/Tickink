@@ -1,0 +1,1063 @@
+{
+ "scenario": "anchor-scope-where-planned",
+ "types": [
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "done": [
+      "old"
+     ],
+     "dropped": [
+      "voided"
+     ],
+     "extensionLines": {
+      "done": 9,
+      "dropped": 10
+     },
+     "extensions": {
+      "done": [
+       "old"
+      ],
+      "dropped": [
+       "voided"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "new": "new",
+      "old": "old",
+      "voided": "voided"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "new",
+      "old",
+      "voided"
+     ]
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "level",
+     "labels": {
+      "a": "a",
+      "b": "b"
+     },
+     "name": "level",
+     "required": false,
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "a",
+      "b"
+     ]
+    }
+   ],
+   "issues": [],
+   "label": "component",
+   "name": "component",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "extensionLines": {
+      "judgment": 8
+     },
+     "extensions": {
+      "judgment": true
+     },
+     "label": "condition",
+     "name": "condition",
+     "required": false,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "milestone",
+     "name": "milestone",
+     "of": [
+      "milestone"
+     ],
+     "required": false,
+     "symmetric": false,
+     "type": "ref"
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "level",
+     "labels": {
+      "a": "a",
+      "b": "b"
+     },
+     "name": "level",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "project",
+     "name": "project",
+     "of": [
+      "project"
+     ],
+     "required": false,
+     "symmetric": false,
+     "type": "ref"
+    }
+   ],
+   "issues": [],
+   "label": "criterion",
+   "name": "criterion",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "state",
+     "labels": {
+      "cancelled": "cancelled",
+      "planned": "planned",
+      "reached": "reached"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "planned",
+      "reached",
+      "cancelled"
+     ]
+    }
+   ],
+   "issues": [],
+   "label": "milestone",
+   "name": "milestone",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    }
+   ],
+   "issues": [],
+   "label": "project",
+   "name": "project",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "done": [
+      "done"
+     ],
+     "dropped": [
+      "voided"
+     ],
+     "extensionLines": {
+      "done": 9,
+      "dropped": 10
+     },
+     "extensions": {
+      "done": [
+       "done"
+      ],
+      "dropped": [
+       "voided"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "done": "done",
+      "todo": "todo",
+      "voided": "voided"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "todo",
+      "done",
+      "voided"
+     ]
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "milestone",
+     "name": "milestone",
+     "of": [
+      "milestone"
+     ],
+     "required": false,
+     "symmetric": false,
+     "type": "refs"
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "project",
+     "name": "project",
+     "of": [
+      "task"
+     ],
+     "required": false,
+     "symmetric": false,
+     "type": "ref"
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "level",
+     "labels": {
+      "u": "u",
+      "v": "v"
+     },
+     "name": "level",
+     "required": false,
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "u",
+      "v"
+     ]
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "depends",
+     "name": "depends",
+     "of": [
+      "task"
+     ],
+     "required": false,
+     "symmetric": false,
+     "type": "refs"
+    }
+   ],
+   "issues": [],
+   "label": "task",
+   "name": "task",
+   "valid": true
+  }
+ ],
+ "docs": [
+  {
+   "collection": "components",
+   "fieldLines": {
+    "level": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "level": "a",
+    "state": "old",
+    "title": "C-0001"
+   },
+   "id": "C-0001",
+   "number": "C-0001",
+   "path": "components/C-0001.md",
+   "type": "component"
+  },
+  {
+   "collection": "components",
+   "fieldLines": {
+    "level": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "level": "b",
+    "state": "new",
+    "title": "C-0002"
+   },
+   "id": "C-0002",
+   "number": "C-0002",
+   "path": "components/C-0002.md",
+   "type": "component"
+  },
+  {
+   "collection": "components",
+   "fieldLines": {
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "level": null,
+    "state": "new",
+    "title": "C-0003"
+   },
+   "id": "C-0003",
+   "number": "C-0003",
+   "path": "components/C-0003.md",
+   "type": "component"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "milestone": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all task of milestone state in done",
+    "level": null,
+    "milestone": "MS-0001",
+    "project": null,
+    "title": "CRT-0001"
+   },
+   "id": "CRT-0001",
+   "number": "CRT-0001",
+   "path": "criteria/CRT-0001.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "milestone": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all task of milestone state in done",
+    "level": null,
+    "milestone": "MS-0002",
+    "project": null,
+    "title": "CRT-0002"
+   },
+   "id": "CRT-0002",
+   "number": "CRT-0002",
+   "path": "criteria/CRT-0002.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "milestone": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all task state in done",
+    "level": null,
+    "milestone": "MS-0001",
+    "project": null,
+    "title": "CRT-0003"
+   },
+   "id": "CRT-0003",
+   "number": "CRT-0003",
+   "path": "criteria/CRT-0003.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "milestone": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all task of milestone state in done",
+    "level": null,
+    "milestone": "MS-0003",
+    "project": null,
+    "title": "CRT-0004"
+   },
+   "id": "CRT-0004",
+   "number": "CRT-0004",
+   "path": "criteria/CRT-0004.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all task of milestone state in done",
+    "level": null,
+    "milestone": null,
+    "project": null,
+    "title": "CRT-0005"
+   },
+   "id": "CRT-0005",
+   "number": "CRT-0005",
+   "path": "criteria/CRT-0005.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "milestone": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all task of milestone state in done",
+    "level": null,
+    "milestone": "MS-9999",
+    "project": null,
+    "title": "CRT-0006"
+   },
+   "id": "CRT-0006",
+   "number": "CRT-0006",
+   "path": "criteria/CRT-0006.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "level": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all component of level state in old",
+    "level": "a",
+    "milestone": null,
+    "project": null,
+    "title": "CRT-0007"
+   },
+   "id": "CRT-0007",
+   "number": "CRT-0007",
+   "path": "criteria/CRT-0007.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "level": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all component of level state in old",
+    "level": "b",
+    "milestone": null,
+    "project": null,
+    "title": "CRT-0008"
+   },
+   "id": "CRT-0008",
+   "number": "CRT-0008",
+   "path": "criteria/CRT-0008.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all task of title state in done",
+    "level": null,
+    "milestone": null,
+    "project": null,
+    "title": "CRT-0009"
+   },
+   "id": "CRT-0009",
+   "number": "CRT-0009",
+   "path": "criteria/CRT-0009.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "milestone": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all component of milestone state in old",
+    "level": null,
+    "milestone": "MS-0001",
+    "project": null,
+    "title": "CRT-0010"
+   },
+   "id": "CRT-0010",
+   "number": "CRT-0010",
+   "path": "criteria/CRT-0010.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "project": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all task of project state in done",
+    "level": null,
+    "milestone": null,
+    "project": "PRJ-0001",
+    "title": "CRT-0011"
+   },
+   "id": "CRT-0011",
+   "number": "CRT-0011",
+   "path": "criteria/CRT-0011.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "level": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all task of level state in done",
+    "level": "a",
+    "milestone": null,
+    "project": null,
+    "title": "CRT-0012"
+   },
+   "id": "CRT-0012",
+   "number": "CRT-0012",
+   "path": "criteria/CRT-0012.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "milestone": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "any task of milestone state in done",
+    "level": null,
+    "milestone": "MS-0001",
+    "project": null,
+    "title": "CRT-0013"
+   },
+   "id": "CRT-0013",
+   "number": "CRT-0013",
+   "path": "criteria/CRT-0013.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "milestone": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "any task of milestone state in done",
+    "level": null,
+    "milestone": "MS-0003",
+    "project": null,
+    "title": "CRT-0014"
+   },
+   "id": "CRT-0014",
+   "number": "CRT-0014",
+   "path": "criteria/CRT-0014.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "milestone": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all task of milestone has milestone where state in planned",
+    "level": null,
+    "milestone": "MS-0001",
+    "project": null,
+    "title": "CRT-0015"
+   },
+   "id": "CRT-0015",
+   "number": "CRT-0015",
+   "path": "criteria/CRT-0015.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "milestone": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all task of milestone has task.depends where state in todo",
+    "level": null,
+    "milestone": "MS-0001",
+    "project": null,
+    "title": "CRT-0016"
+   },
+   "id": "CRT-0016",
+   "number": "CRT-0016",
+   "path": "criteria/CRT-0016.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "milestone": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all task of milestone if state in done",
+    "level": null,
+    "milestone": "MS-0003",
+    "project": null,
+    "title": "CRT-0017"
+   },
+   "id": "CRT-0017",
+   "number": "CRT-0017",
+   "path": "criteria/CRT-0017.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "milestone": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "any task of milestone if state in done",
+    "level": null,
+    "milestone": "MS-0003",
+    "project": null,
+    "title": "CRT-0018"
+   },
+   "id": "CRT-0018",
+   "number": "CRT-0018",
+   "path": "criteria/CRT-0018.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "milestone": 5,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all task of milestone has milestone where state in planned",
+    "level": null,
+    "milestone": "MS-0002",
+    "project": null,
+    "title": "CRT-0019"
+   },
+   "id": "CRT-0019",
+   "number": "CRT-0019",
+   "path": "criteria/CRT-0019.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "milestones",
+   "fieldLines": {
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "state": "planned",
+    "title": "MS-0001"
+   },
+   "id": "MS-0001",
+   "number": "MS-0001",
+   "path": "milestones/MS-0001.md",
+   "type": "milestone"
+  },
+  {
+   "collection": "milestones",
+   "fieldLines": {
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "state": "planned",
+    "title": "MS-0002"
+   },
+   "id": "MS-0002",
+   "number": "MS-0002",
+   "path": "milestones/MS-0002.md",
+   "type": "milestone"
+  },
+  {
+   "collection": "milestones",
+   "fieldLines": {
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "state": "planned",
+    "title": "MS-0003"
+   },
+   "id": "MS-0003",
+   "number": "MS-0003",
+   "path": "milestones/MS-0003.md",
+   "type": "milestone"
+  },
+  {
+   "collection": "projects",
+   "fieldLines": {
+    "title": 3
+   },
+   "fields": {
+    "title": "PRJ-0001"
+   },
+   "id": "PRJ-0001",
+   "number": "PRJ-0001",
+   "path": "projects/PRJ-0001.md",
+   "type": "project"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "milestone": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": null,
+    "level": null,
+    "milestone": [
+     "MS-0001"
+    ],
+    "project": null,
+    "state": "todo",
+    "title": "T-0001"
+   },
+   "id": "T-0001",
+   "number": "T-0001",
+   "path": "tasks/T-0001.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "milestone": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": null,
+    "level": null,
+    "milestone": [
+     "MS-0001"
+    ],
+    "project": null,
+    "state": "done",
+    "title": "T-0002"
+   },
+   "id": "T-0002",
+   "number": "T-0002",
+   "path": "tasks/T-0002.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "milestone": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": null,
+    "level": null,
+    "milestone": [
+     "MS-0002"
+    ],
+    "project": null,
+    "state": "done",
+    "title": "T-0003"
+   },
+   "id": "T-0003",
+   "number": "T-0003",
+   "path": "tasks/T-0003.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "milestone": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": null,
+    "level": null,
+    "milestone": [
+     "MS-0003"
+    ],
+    "project": null,
+    "state": "voided",
+    "title": "T-0004"
+   },
+   "id": "T-0004",
+   "number": "T-0004",
+   "path": "tasks/T-0004.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "milestone": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": null,
+    "level": null,
+    "milestone": [
+     "MS-0002",
+     "MS-0003"
+    ],
+    "project": null,
+    "state": "done",
+    "title": "T-0005"
+   },
+   "id": "T-0005",
+   "number": "T-0005",
+   "path": "tasks/T-0005.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "title": 3
+   },
+   "fields": {
+    "depends": null,
+    "level": null,
+    "milestone": null,
+    "project": null,
+    "state": null,
+    "title": "T-0007"
+   },
+   "id": "T-0007",
+   "number": "T-0007",
+   "path": "tasks/T-0007.md",
+   "type": "task"
+  },
+  {
+   "collection": "tasks",
+   "fieldLines": {
+    "depends": 5,
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "depends": [
+     "T-0002"
+    ],
+    "level": null,
+    "milestone": null,
+    "project": null,
+    "state": "voided",
+    "title": "T-0008"
+   },
+   "id": "T-0008",
+   "number": "T-0008",
+   "path": "tasks/T-0008.md",
+   "type": "task"
+  }
+ ],
+ "relations": [
+  {
+   "edges": [
+    [
+     "CRT-0001",
+     "MS-0001"
+    ],
+    [
+     "CRT-0002",
+     "MS-0002"
+    ],
+    [
+     "CRT-0003",
+     "MS-0001"
+    ],
+    [
+     "CRT-0004",
+     "MS-0003"
+    ],
+    [
+     "CRT-0010",
+     "MS-0001"
+    ],
+    [
+     "CRT-0013",
+     "MS-0001"
+    ],
+    [
+     "CRT-0014",
+     "MS-0003"
+    ],
+    [
+     "CRT-0015",
+     "MS-0001"
+    ],
+    [
+     "CRT-0016",
+     "MS-0001"
+    ],
+    [
+     "CRT-0017",
+     "MS-0003"
+    ],
+    [
+     "CRT-0018",
+     "MS-0003"
+    ],
+    [
+     "CRT-0019",
+     "MS-0002"
+    ]
+   ],
+   "relation": "criterion.milestone"
+  },
+  {
+   "edges": [
+    [
+     "CRT-0011",
+     "PRJ-0001"
+    ]
+   ],
+   "relation": "criterion.project"
+  },
+  {
+   "edges": [
+    [
+     "T-0001",
+     "MS-0001"
+    ],
+    [
+     "T-0002",
+     "MS-0001"
+    ],
+    [
+     "T-0003",
+     "MS-0002"
+    ],
+    [
+     "T-0004",
+     "MS-0003"
+    ],
+    [
+     "T-0005",
+     "MS-0002"
+    ],
+    [
+     "T-0005",
+     "MS-0003"
+    ]
+   ],
+   "relation": "task.milestone"
+  },
+  {
+   "edges": [],
+   "relation": "task.project"
+  },
+  {
+   "edges": [
+    [
+     "T-0008",
+     "T-0002"
+    ]
+   ],
+   "relation": "task.depends"
+  }
+ ]
+}

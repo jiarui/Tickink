@@ -1,5 +1,5 @@
 {
- "scenario": "__fixtures__",
+ "scenario": "anchor-scope-where-planned",
  "collections": [
   "components",
   "criteria",
@@ -10,11 +10,16 @@
  "libraryIssues": [],
  "types": [
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
@@ -24,6 +29,18 @@
      "dropped": [
       "voided"
      ],
+     "extensionLines": {
+      "done": 8,
+      "dropped": 9
+     },
+     "extensions": {
+      "done": [
+       "old"
+      ],
+      "dropped": [
+       "voided"
+      ]
+     },
      "label": "state",
      "labels": {
       "new": "new",
@@ -33,6 +50,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "new",
@@ -41,6 +59,8 @@
      ]
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "level",
      "labels": {
       "a": "a",
@@ -48,6 +68,7 @@
      },
      "name": "level",
      "required": false,
+     "symmetric": false,
      "type": "enum",
      "values": [
       "a",
@@ -61,29 +82,42 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "condition",
      "name": "condition",
      "required": false,
+     "symmetric": false,
      "type": "judgment"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "milestone",
      "name": "milestone",
      "of": [
       "milestone"
      ],
      "required": false,
+     "symmetric": false,
      "type": "ref"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "level",
      "labels": {
       "a": "a",
@@ -92,6 +126,7 @@
      "name": "level",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "a",
@@ -99,12 +134,15 @@
      ]
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "project",
      "name": "project",
      "of": [
       "project"
      ],
      "required": false,
+     "symmetric": false,
      "type": "ref"
     }
    ],
@@ -114,14 +152,21 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "state",
      "labels": {
       "cancelled": "cancelled",
@@ -131,6 +176,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "planned",
@@ -145,11 +191,16 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     }
    ],
@@ -159,11 +210,16 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
@@ -173,6 +229,18 @@
      "dropped": [
       "voided"
      ],
+     "extensionLines": {
+      "done": 8,
+      "dropped": 9
+     },
+     "extensions": {
+      "done": [
+       "done"
+      ],
+      "dropped": [
+       "voided"
+      ]
+     },
      "label": "state",
      "labels": {
       "done": "done",
@@ -182,6 +250,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "todo",
@@ -190,24 +259,32 @@
      ]
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "milestone",
      "name": "milestone",
      "of": [
       "milestone"
      ],
      "required": false,
+     "symmetric": false,
      "type": "refs"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "project",
      "name": "project",
      "of": [
       "task"
      ],
      "required": false,
+     "symmetric": false,
      "type": "ref"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "level",
      "labels": {
       "u": "u",
@@ -215,6 +292,7 @@
      },
      "name": "level",
      "required": false,
+     "symmetric": false,
      "type": "enum",
      "values": [
       "u",
@@ -222,12 +300,15 @@
      ]
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "depends",
      "name": "depends",
      "of": [
       "task"
      ],
      "required": false,
+     "symmetric": false,
      "type": "refs"
     }
    ],

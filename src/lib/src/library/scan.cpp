@@ -15,6 +15,7 @@
 #include "tickink/model/utf8.hpp"
 #include "tickink/platform/file.hpp"
 #include "tickink/platform/path.hpp"
+#include "tickink/render/render.hpp"
 
 namespace tickink {
 
@@ -24,14 +25,16 @@ constexpr auto kRescanInterval = std::chrono::seconds(2);
 // 修改时间可能被同步工具截断到秒。这个窗口内改过的文件，下次扫描要读内容比对。
 constexpr auto kRecentWindow = std::chrono::seconds(2);
 
-// 文件级缓存：只存“只取决于这个文件内容”的解析结果。
+// 文件级缓存：只存“只取决于文件内容（文档另加所在集合的渲染开关）”的解析结果。
 // 和别的文件有关的校验（引用的类型、编号是否重复）在给文档建索引条目时做，不缓存在这里。
 struct CachedFile {
     platform::FileStat stat;
     std::uint64_t rev = 0;
     bool recent = false;  // 上次扫描时修改时间还在窗口内，下次要比对内容
     std::shared_ptr<const frontmatter::Parsed> parsed;
-    std::vector<std::string> bodyRefs;
+    // 正文链接取决于内容和提取时的 rawHtml：两者都没变重扫才不重跑 md4c，rawHtml 变了链接要按新开关重抽。
+    bool rawHtml = false;
+    std::vector<std::string> bodyLinks;
     std::optional<TypeDef> type;
     std::optional<CollectionConfig> collection;
     std::string tombstoneHash;  // 墓碑文件的 rev= 后面的哈希；内容不对时为空，但文件仍然占着这个身份
@@ -86,13 +89,15 @@ std::string readText(const ScanContext& ctx, const std::string& rel, std::error_
     return bytes;
 }
 
-// 文件没变：把旧条目挪进新缓存并返回它。变了，或者没见过，返回空。
-CachedFile* reuse(ScanContext& ctx, const std::string& rel, const platform::FileStat& stat) {
+// 文件没变、提取用的渲染开关也没变：把旧条目挪进新缓存并返回它。变了，或者没见过，返回空。
+CachedFile* reuse(ScanContext& ctx, const std::string& rel, const platform::FileStat& stat,
+                  std::optional<bool> rawHtml = std::nullopt) {
     const auto it = ctx.previous.find(rel);
     if (it == ctx.previous.end()) return nullptr;
 
     CachedFile& old = it->second;
-    bool same = old.stat.size == stat.size && old.stat.modified == stat.modified;
+    bool same = old.stat.size == stat.size && old.stat.modified == stat.modified &&
+                (!rawHtml.has_value() || old.rawHtml == *rawHtml);
     if (same && old.recent) {
         // 两次改动落在同一个修改时间戳里时，靠内容哈希分出来。
         std::string bytes;
@@ -126,8 +131,10 @@ platform::FileStat statOf(const std::filesystem::directory_entry& entry, std::er
     return stat;
 }
 
-CachedFile parseDocument(const ScanContext& ctx, const std::string& rel) {
+// rawHtml 是所在集合的渲染选项：抽链接和渲染必须用同一组解析开关，抽出来的才是预览里能点开的那些。
+CachedFile parseDocument(const ScanContext& ctx, const std::string& rel, bool rawHtml) {
     CachedFile file;
+    file.rawHtml = rawHtml;
     auto parsed = std::make_shared<frontmatter::Parsed>();
     std::error_code ec;
     const std::string bytes = readText(ctx, rel, ec);
@@ -137,7 +144,7 @@ CachedFile parseDocument(const ScanContext& ctx, const std::string& rel) {
         file.rev = hashContent(bytes);
         *parsed = frontmatter::parseFrontmatter(bytes, rel);
         if (parsed->split.ok) {
-            file.bodyRefs = documentNumberLinks(std::string_view(bytes).substr(parsed->split.bodyStart));
+            file.bodyLinks = render::extractMarkdownLinks(std::string_view(bytes).substr(parsed->split.bodyStart), rawHtml);
         }
     }
     file.parsed = std::move(parsed);
@@ -329,9 +336,11 @@ void walk(ScanContext& ctx, const std::filesystem::path& dir, const std::string&
 
         const std::string rel = joinRel(relDir, name);
         const platform::FileStat stat = statOf(entry, entryEc);
-        CachedFile* file = reuse(ctx, rel, stat);
+        // 走到这里一定在某个集合里，它的配置在读这个目录的文档之前就读好了。
+        const bool rawHtml = ctx.collected.configs[*here].rawHtml;
+        CachedFile* file = reuse(ctx, rel, stat, rawHtml);
         if (file == nullptr) {
-            remember(ctx, rel, stat, parseDocument(ctx, rel));
+            remember(ctx, rel, stat, parseDocument(ctx, rel, rawHtml));
             file = &ctx.next[rel];
             ctx.modified.push_back(ctx.docs.size());
         }
@@ -341,7 +350,7 @@ void walk(ScanContext& ctx, const std::filesystem::path& dir, const std::string&
         doc.collection = *here;
         doc.rev = file->rev;
         doc.parsed = file->parsed;
-        doc.bodyRefs = file->bodyRefs;
+        doc.bodyLinks = file->bodyLinks;
         ctx.docs.push_back(std::move(doc));
     }
 }
@@ -498,8 +507,10 @@ bool Library::applyWritten(const DocumentData& old, std::string_view text,
     pending.collection = old.collection;
     pending.rev = hashContent(text);
     pending.parsed = std::move(parsed);
+    const CollectionDef* collection = state->collection(old.collection);
+    const bool rawHtml = collection != nullptr && collection->rawHtml;
     if (pending.parsed->split.ok) {
-        pending.bodyRefs = documentNumberLinks(text.substr(pending.parsed->split.bodyStart));
+        pending.bodyLinks = render::extractMarkdownLinks(text.substr(pending.parsed->split.bodyStart), rawHtml);
     }
     std::shared_ptr<const DocumentData> doc = buildDocument(*state->skeleton, pending);
     // 换进原来的位置。比较键只取决于文件名和配置，这次保存都没动它们，这里只是核对。
@@ -511,11 +522,14 @@ bool Library::applyWritten(const DocumentData& old, std::string_view text,
         std::lock_guard<std::mutex> lock(mutex_);
         state_ = next;
     }
+    // 缓存条目也要带上正文链接：下一次重扫文件没变时沿用这个条目，图上的正文链接边才不会在保存之后消失。
     CachedFile entry;
     entry.stat = stat;
     entry.rev = pending.rev;
     entry.recent = isRecent(std::filesystem::file_time_type::clock::now(), stat.modified);
     entry.parsed = doc->frontmatter;
+    entry.rawHtml = rawHtml;
+    entry.bodyLinks = doc->bodyLinks;
     cache_->files[old.path] = std::move(entry);
     return true;
 }

@@ -1,12 +1,12 @@
 #include "tickink/library/library.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <optional>
 #include <system_error>
 #include <utility>
 
 #include "tickink/library/judgment.hpp"
+#include "tickink/library/links.hpp"
 #include "tickink/library/paths.hpp"
 #include "tickink/library/trace.hpp"
 #include "tickink/library/validate.hpp"
@@ -16,114 +16,6 @@
 #include "tickink/platform/path.hpp"
 
 namespace tickink {
-
-namespace {
-
-std::string_view parentDir(std::string_view path) {
-    const std::size_t slash = path.rfind('/');
-    return slash == std::string_view::npos ? std::string_view() : path.substr(0, slash);
-}
-
-// 带协议的地址，以及 //host/path 这种协议相对的写法。
-bool hasScheme(std::string_view target) {
-    if (target.size() >= 2 && target[0] == '/' && target[1] == '/') return true;
-    if (target.empty()) return false;
-    const auto alpha = [](char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; };
-    if (!alpha(target.front())) return false;
-    std::size_t i = 0;
-    while (i < target.size() && (std::isalnum(static_cast<unsigned char>(target[i])) != 0 || target[i] == '+' ||
-                                 target[i] == '-' || target[i] == '.')) {
-        ++i;
-    }
-    return i < target.size() && target[i] == ':';
-}
-
-std::string percentEncodePath(std::string_view path) {
-    static const char* kHex = "0123456789ABCDEF";
-    std::string out;
-    out.reserve(path.size());
-    for (const char ch : path) {
-        const auto c = static_cast<unsigned char>(ch);
-        const bool safe = std::isalnum(c) != 0 || c == '-' || c == '.' || c == '_' || c == '~' || c == '/';
-        if (safe) {
-            out.push_back(ch);
-        } else {
-            out.push_back('%');
-            out.push_back(kHex[c >> 4]);
-            out.push_back(kHex[c & 15]);
-        }
-    }
-    return out;
-}
-
-// 全库的附件目录见 validate.cpp 的 allAttachmentDirectories。
-
-// 解析正文里的链接目标。判断一个目标是不是内部文档、是不是附件目录下的文件，都要全库索引。
-render::LinkTarget resolveTarget(const LibraryState& state, const DocumentData& doc, std::string_view target,
-                                 std::vector<RenderWarning>& warnings) {
-    const std::size_t cut = target.find_first_of("#?");
-    const std::string_view written = cut == std::string_view::npos ? target : target.substr(0, cut);
-    const std::string_view suffix = cut == std::string_view::npos ? std::string_view() : target.substr(cut);
-
-    render::LinkTarget out;
-
-    const auto unavailable = [&] {
-        out.kind = render::LinkTarget::Kind::Unavailable;
-        out.href = std::string(target);
-        warnings.push_back(RenderWarning{std::string(issue_code::kLinkUnavailable), std::string(target)});
-        return out;
-    };
-
-    // 1. 带协议的，当作绝对地址。
-    if (hasScheme(target)) {
-        out.href = std::string(target);
-        return out;
-    }
-
-    // 地址里的百分号编码先还原：%20 是空格在地址里的写法，解析文件名之前要变回去。
-    // 解不出合法 UTF-8 的地址指向不了一个文件，按不可用处理。
-    const std::optional<std::string> decoded = percentDecode(written);
-    if (!decoded) return unavailable();
-    const std::string_view path = *decoded;
-
-    const auto document = [&](std::string id) {
-        out.kind = render::LinkTarget::Kind::Document;
-        out.docId = std::move(id);
-        out.href = std::string(target);
-        if (!suffix.empty() && suffix.front() == '#') out.anchor = std::string(suffix.substr(1));
-        return out;
-    };
-
-    // 2. 形如“编号.md”，而且这个编号在全库唯一地指着一篇活文档。这一步按身份键找，不管文档在哪个集合。
-    // 扩展名不分大小写，和扫描认文档是同一条规则；墓碑、撞号都不算找到，落到后面的路径解析。
-    if (path.find('/') == std::string_view::npos) {
-        if (const std::optional<std::string_view> number = documentStem(path)) {
-            const RefResolution resolved = resolveRef(*state.skeleton, *number, {});
-            if (resolved.state == RefState::Valid && resolved.doc < state.docs.size()) {
-                return document(state.docs[resolved.doc]->id);
-            }
-        }
-    }
-
-    // 3 和 4. 以 / 开头的相对知识库根，其余相对当前文件所在目录。走出知识库的直接算不可用。
-    std::string resolved;
-    if (!resolveRelative(parentDir(doc.path), path, resolved)) return unavailable();
-
-    for (const std::string& dir : attachmentDirectories(state, doc)) {
-        if (isUnderDirectory(resolved, dir)) {
-            out.kind = render::LinkTarget::Kind::Attachment;
-            out.href = "/raw/" + percentEncodePath(resolved) + std::string(suffix);
-            return out;
-        }
-    }
-
-    const auto byPath = state.skeleton->byPath.find(resolved);
-    if (byPath != state.skeleton->byPath.end()) return document(state.docs[byPath->second]->id);
-
-    return unavailable();
-}
-
-}  // namespace
 
 std::uint64_t hashContent(std::string_view text) {
     // FNV-1a。只用来发现改动，不是加密用途。
@@ -228,21 +120,46 @@ Rendered Library::render(const DocId& id, const std::optional<std::string>& mark
     if (!isValidUtf8(text)) throwError(errors::kEncodingError, "markdown is not valid UTF-8");
 
     Rendered out;
+    // 解析只认事实；解析不到的在这里才变成附在响应上的警告。图上建边用的是同一个解析，两边不会对不上。
     render::LinkResolver resolve = [&](std::string_view target) {
-        return resolveTarget(*state, doc, target, out.warnings);
+        const LinkResolution found = resolveLink(*state, doc, target);
+        render::LinkTarget link;
+        link.kind = found.kind;
+        link.href = found.href;
+        link.docId = found.docId;
+        link.anchor = found.anchor;
+        if (found.kind == render::LinkTarget::Kind::Unavailable) {
+            out.warnings.push_back(RenderWarning{std::string(issue_code::kLinkUnavailable), std::string(target)});
+        }
+        return link;
     };
     const CollectionDef* collection = state->collection(doc.collection);
     out.html = render::renderMarkdown(text, collection != nullptr && collection->rawHtml, resolve);
     return out;
 }
 
-std::vector<std::shared_ptr<const DocSummary>> Library::backlinks(const DocId& id) {
-    // 第一版返回空数组，为笔记呈现的双链面板预留。
-    const std::shared_ptr<const LibraryState> state = fresh(false);
-    if (state->skeleton->byId.count(id) == 0) {
+std::vector<std::shared_ptr<const DocSummary>> Library::backlinks(const DocId& id, bool refresh) {
+    const std::shared_ptr<const LibraryState> state = fresh(refresh);
+    const auto it = state->skeleton->byId.find(id);
+    if (it == state->skeleton->byId.end()) {
         throwError(errors::kDocNotFound, "document does not exist: " + id, {{"id", id}});
     }
-    return {};
+    // 谁从正文链到这一篇，要看全库的正文：图按快照缓存，同一份快照只建一遍；来源不限类型和集合。
+    const std::shared_ptr<const LinkGraph> links = linksCache_.get(state);
+    std::vector<std::shared_ptr<const DocSummary>> out;
+    const auto sources = links->incoming.find(it->second);
+    if (sources == links->incoming.end()) return out;
+    // 图里的入向按快照顺序存；接口对外按 sortKey（前缀加补零序号）排，跨集合的来源也按编号先后列。
+    std::vector<std::size_t> ordered = sources->second;
+    std::sort(ordered.begin(), ordered.end(), [&](std::size_t a, std::size_t b) {
+        return state->docs[a]->sortKey < state->docs[b]->sortKey;
+    });
+    out.reserve(ordered.size());
+    for (const std::size_t i : ordered) {
+        const DocumentData& source = *state->docs[i];
+        out.push_back(summarizeDocument(source, state->type(source.typeName)));
+    }
+    return out;
 }
 
 std::filesystem::path Library::attachmentPath(const std::string& requested) {
@@ -283,20 +200,21 @@ std::filesystem::path Library::attachmentPath(const std::string& requested) {
     throwError(errors::kPathInvalid, "attachment resolves outside the attachment directories", {{"path", requested}});
 }
 
+// 追溯的三个入口都把正文链接图的缓存交给 TraceService：同一份快照上的请求共用一份图，用到时才建。
 std::vector<NodeTrace> Library::traces(const TraceRequest& request, bool refresh) {
     const std::shared_ptr<const LibraryState> state = fresh(refresh);
-    return TraceService(state).traces(request);
+    return TraceService(state, &linksCache_).traces(request);
 }
 
 DocumentTrace Library::trace(const DocId& id, int pageSize, bool refresh, TraceGrouping grouping) {
     const std::shared_ptr<const LibraryState> state = fresh(refresh);
-    return TraceService(state).trace(id, pageSize, grouping);
+    return TraceService(state, &linksCache_).trace(id, pageSize, grouping);
 }
 
 RelationTrace Library::relation(const std::string& typeName, const std::string& fieldName,
-                                const std::optional<std::string>& by, bool withCycles, bool refresh) {
+                                const std::optional<std::string>& by, bool withCycles, bool refresh, bool missingOnly) {
     const std::shared_ptr<const LibraryState> state = fresh(refresh);
-    return TraceService(state).relation(typeName, fieldName, by, withCycles);
+    return TraceService(state, &linksCache_).relation(typeName, fieldName, by, withCycles, missingOnly);
 }
 
 std::vector<TraceRow> Library::traceRows(const std::vector<DocId>& ids, const std::optional<std::string>& by,

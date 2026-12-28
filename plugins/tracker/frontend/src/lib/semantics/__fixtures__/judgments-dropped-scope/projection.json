@@ -1,0 +1,760 @@
+{
+ "scenario": "judgments-dropped-scope",
+ "types": [
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "extensionLines": {
+      "judgment": 8
+     },
+     "extensions": {
+      "judgment": true
+     },
+     "label": "condition",
+     "name": "condition",
+     "required": false,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "condition2",
+     "name": "condition2",
+     "required": false,
+     "symmetric": false,
+     "type": "string"
+    }
+   ],
+   "issues": [],
+   "label": "criterion",
+   "name": "criterion",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "done": [
+      "old"
+     ],
+     "dropped": [
+      "voided"
+     ],
+     "extensionLines": {
+      "done": 9,
+      "dropped": 10
+     },
+     "extensions": {
+      "done": [
+       "old"
+      ],
+      "dropped": [
+       "voided"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "new": "new",
+      "old": "old",
+      "voided": "voided"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "new",
+      "old",
+      "voided"
+     ]
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "owner",
+     "name": "owner",
+     "of": [
+      "person"
+     ],
+     "required": false,
+     "symmetric": false,
+     "type": "ref"
+    }
+   ],
+   "issues": [],
+   "label": "item",
+   "name": "item",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    }
+   ],
+   "issues": [],
+   "label": "note",
+   "name": "note",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "role",
+     "labels": {
+      "admin": "admin",
+      "member": "member"
+     },
+     "name": "role",
+     "required": false,
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "admin",
+      "member"
+     ]
+    },
+    {
+     "dropped": [
+      "left"
+     ],
+     "extensionLines": {
+      "dropped": 12
+     },
+     "extensions": {
+      "dropped": [
+       "left"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "active": "active",
+      "left": "left"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "active",
+      "left"
+     ]
+    }
+   ],
+   "issues": [],
+   "label": "person",
+   "name": "person",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "dropped": [
+      "voided"
+     ],
+     "extensionLines": {
+      "dropped": 9
+     },
+     "extensions": {
+      "dropped": [
+       "voided"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "closed": "closed",
+      "open": "open",
+      "voided": "voided"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "open",
+      "closed",
+      "voided"
+     ]
+    },
+    {
+     "extensionLines": {
+      "trace": 13
+     },
+     "extensions": {
+      "trace": "derive"
+     },
+     "label": "items",
+     "name": "items",
+     "of": [
+      "item",
+      "note"
+     ],
+     "required": false,
+     "symmetric": false,
+     "trace": "derive",
+     "type": "refs"
+    }
+   ],
+   "issues": [],
+   "label": "report",
+   "name": "report",
+   "valid": true
+  },
+  {
+   "extensionLines": {
+    "semantics": 1
+   },
+   "extensions": {
+    "semantics": "trace/v1"
+   },
+   "fields": [
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "symmetric": false,
+     "type": "string"
+    },
+    {
+     "dropped": [
+      "voided"
+     ],
+     "extensionLines": {
+      "dropped": 9
+     },
+     "extensions": {
+      "dropped": [
+       "voided"
+      ]
+     },
+     "label": "state",
+     "labels": {
+      "closed": "closed",
+      "open": "open",
+      "voided": "voided"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "symmetric": false,
+     "type": "enum",
+     "values": [
+      "open",
+      "closed",
+      "voided"
+     ]
+    },
+    {
+     "extensionLines": {},
+     "extensions": {},
+     "label": "reviewed",
+     "name": "reviewed",
+     "of": [
+      "item"
+     ],
+     "required": false,
+     "symmetric": false,
+     "type": "ref"
+    }
+   ],
+   "issues": [],
+   "label": "review",
+   "name": "review",
+   "valid": true
+  }
+ ],
+ "docs": [
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all item state in old",
+    "condition2": null,
+    "title": "CRT-0001"
+   },
+   "id": "CRT-0001",
+   "number": "CRT-0001",
+   "path": "criteria/CRT-0001.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "any item state in old",
+    "condition2": null,
+    "title": "CRT-0002"
+   },
+   "id": "CRT-0002",
+   "number": "CRT-0002",
+   "path": "criteria/CRT-0002.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all item if state in old",
+    "condition2": null,
+    "title": "CRT-0003"
+   },
+   "id": "CRT-0003",
+   "number": "CRT-0003",
+   "path": "criteria/CRT-0003.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all item has owner",
+    "condition2": null,
+    "title": "CRT-0004"
+   },
+   "id": "CRT-0004",
+   "number": "CRT-0004",
+   "path": "criteria/CRT-0004.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all item has owner where role in admin",
+    "condition2": null,
+    "title": "CRT-0005"
+   },
+   "id": "CRT-0005",
+   "number": "CRT-0005",
+   "path": "criteria/CRT-0005.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all item has review.reviewed",
+    "condition2": null,
+    "title": "CRT-0006"
+   },
+   "id": "CRT-0006",
+   "number": "CRT-0006",
+   "path": "criteria/CRT-0006.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all item has review.reviewed where state in closed",
+    "condition2": null,
+    "title": "CRT-0007"
+   },
+   "id": "CRT-0007",
+   "number": "CRT-0007",
+   "path": "criteria/CRT-0007.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all item has report.items",
+    "condition2": null,
+    "title": "CRT-0008"
+   },
+   "id": "CRT-0008",
+   "number": "CRT-0008",
+   "path": "criteria/CRT-0008.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "any item has owner",
+    "condition2": null,
+    "title": "CRT-0009"
+   },
+   "id": "CRT-0009",
+   "number": "CRT-0009",
+   "path": "criteria/CRT-0009.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "any item if has owner",
+    "condition2": null,
+    "title": "CRT-0010"
+   },
+   "id": "CRT-0010",
+   "number": "CRT-0010",
+   "path": "criteria/CRT-0010.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all note has review.reviewed",
+    "condition2": null,
+    "title": "CRT-0011"
+   },
+   "id": "CRT-0011",
+   "number": "CRT-0011",
+   "path": "criteria/CRT-0011.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all item state in nosuch",
+    "condition2": null,
+    "title": "CRT-0012"
+   },
+   "id": "CRT-0012",
+   "number": "CRT-0012",
+   "path": "criteria/CRT-0012.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all item title in old",
+    "condition2": null,
+    "title": "CRT-0013"
+   },
+   "id": "CRT-0013",
+   "number": "CRT-0013",
+   "path": "criteria/CRT-0013.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all nosuchtype state in old",
+    "condition2": null,
+    "title": "CRT-0014"
+   },
+   "id": "CRT-0014",
+   "number": "CRT-0014",
+   "path": "criteria/CRT-0014.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all item has owner where role in nosuch",
+    "condition2": null,
+    "title": "CRT-0015"
+   },
+   "id": "CRT-0015",
+   "number": "CRT-0015",
+   "path": "criteria/CRT-0015.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all item has owner where title in old",
+    "condition2": null,
+    "title": "CRT-0016"
+   },
+   "id": "CRT-0016",
+   "number": "CRT-0016",
+   "path": "criteria/CRT-0016.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all item has nosuch.field",
+    "condition2": null,
+    "title": "CRT-0017"
+   },
+   "id": "CRT-0017",
+   "number": "CRT-0017",
+   "path": "criteria/CRT-0017.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "all item has report.items where state in nosuch",
+    "condition2": null,
+    "title": "CRT-0018"
+   },
+   "id": "CRT-0018",
+   "number": "CRT-0018",
+   "path": "criteria/CRT-0018.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "any item has owner where role in admin",
+    "condition2": null,
+    "title": "CRT-0019"
+   },
+   "id": "CRT-0019",
+   "number": "CRT-0019",
+   "path": "criteria/CRT-0019.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "title": 3
+   },
+   "fields": {
+    "condition": null,
+    "condition2": null,
+    "title": "CRT-0021"
+   },
+   "id": "CRT-0021",
+   "number": "CRT-0021",
+   "path": "criteria/CRT-0021.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "foo bar",
+    "condition2": null,
+    "title": "CRT-0022"
+   },
+   "id": "CRT-0022",
+   "number": "CRT-0022",
+   "path": "criteria/CRT-0022.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": "undone item",
+    "condition2": null,
+    "title": "CRT-0023"
+   },
+   "id": "CRT-0023",
+   "number": "CRT-0023",
+   "path": "criteria/CRT-0023.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "criteria",
+   "fieldLines": {
+    "condition2": 4,
+    "title": 3
+   },
+   "fields": {
+    "condition": null,
+    "condition2": "all item state in old",
+    "title": "CRT-0024"
+   },
+   "id": "CRT-0024",
+   "number": "CRT-0024",
+   "path": "criteria/CRT-0024.md",
+   "type": "criterion"
+  },
+  {
+   "collection": "items",
+   "fieldLines": {
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "owner": null,
+    "state": "voided",
+    "title": "I-0001"
+   },
+   "id": "I-0001",
+   "number": "I-0001",
+   "path": "items/I-0001.md",
+   "type": "item"
+  },
+  {
+   "collection": "items",
+   "fieldLines": {
+    "state": 4,
+    "title": 3
+   },
+   "fields": {
+    "owner": null,
+    "state": "voided",
+    "title": "I-0002"
+   },
+   "id": "I-0002",
+   "number": "I-0002",
+   "path": "items/I-0002.md",
+   "type": "item"
+  }
+ ],
+ "relations": [
+  {
+   "edges": [],
+   "relation": "item.owner"
+  },
+  {
+   "edges": [],
+   "relation": "report.items"
+  },
+  {
+   "edges": [],
+   "relation": "review.reviewed"
+  }
+ ]
+}

@@ -28,6 +28,10 @@ export type JudgmentProblem = 'target' | 'values' | 'relation' | 'scope';
 // （问题报告指出需求的缺陷）。
 export type TraceKind = 'derive' | 'depends' | 'related' | 'affects';
 
+// 扩展键的值：YAML 原样透传过来的值，标量、列表或者映射（比如 independent 的 { by, from }，还能再嵌套）。
+// 引擎不解释，原样透传。
+export type ExtensionValue = string | number | boolean | null | ExtensionValue[] | { [key: string]: ExtensionValue };
+
 export interface FieldDef {
   name: string;
   type: FieldType;
@@ -63,6 +67,14 @@ export interface FieldDef {
   // ref / refs 上：持有方的 by 字段和被指向方的 from 字段不该有一样的值（评审人不该是作者）。
   // 引擎分不出两个人是不是同一个人，只在追溯里数重合的篇数，提醒人来看。
   independent?: { by: string; from: string };
+  // ref / refs 上：这条关系不分上下游，两边互相看得见。接口恒下发，false 就是没写或者写错了；
+  // 前端自己拼草稿时还没有这几项，所以类型上可选，读的时候用 ?.（同 done、trace）。
+  symmetric?: boolean;
+  // 类型文件里引擎不解释、原样透传的键（trace、done、ask 这些已有的声明也在内，过渡期两处都有）。
+  // 值是干净的 YAML 值，映射的值可能是对象；接口恒下发，空时是 {}。
+  extensions?: Record<string, ExtensionValue>;
+  // extensions 里每个键在类型文件里的行号（从 1 数）：语义报问题时落到那一行。接口恒下发，空时是 {}。
+  extensionLines?: Record<string, number>;
 }
 
 export interface TypeDef {
@@ -75,6 +87,10 @@ export interface TypeDef {
   bodyTemplate?: string;
   // 类型声明的小节（二级标题）：编辑器里各有一栏，写了内容才写进文件。
   sections?: string[];
+  // 类型文件里引擎不解释的一级键（semantics 这类声明），原样透传；行号同字段上的 extensionLines。
+  // 接口恒下发，空时是 {}；草稿里的 TypeDef 可能还没有，读的时候用 ?.。
+  extensions?: Record<string, ExtensionValue>;
+  extensionLines?: Record<string, number>;
 }
 
 export interface FolderInfo {
@@ -259,9 +275,10 @@ export interface TraceGroup {
   // 这一篇之内唯一。
   key: string;
   side: TraceSide;
-  // 关系由引用字段表达，还是由文件夹里的层级表达（上级、子项）。
-  kind: 'field' | 'parent' | 'children';
-  // 关系写在哪个类型的哪个字段上；上级和子项的字段是空串。
+  // 关系由引用字段表达，由文件夹里的层级表达（上级、子项），还是由正文里的 Markdown 链接表达（正文链接、正文引用）。
+  kind: 'field' | 'parent' | 'children' | 'links';
+  // 关系写在哪个类型的哪个字段上；上级和子项的字段是空串。正文链接没有字段，也是空串：上游那一组列的是这一篇
+  // 链出去的，holderType 是这一篇自己的类型；下游那一组列的是链到这一篇的，类型混杂，holderType 是空串。
   holderType: string;
   field: string;
   // 列的文档的类型：分布、进展、阻塞看它。引用字段的 of 可以写好几个类型，所以是一个列表；不止一个时列的文档
@@ -284,6 +301,7 @@ export interface TraceGroup {
   // 引用指向的编号找不到：断链、指向别的类型的文档、缺上级。
   missing: string[];
   // 和 missing 一一对应的原因：deleted、typeMismatch、ambiguous、notFound、malformed；类型不符时带目标句柄。
+  // 正文链接的断链也是这一项：原样是写下的地址，原因只有 deleted、ambiguous、notFound，target 是空串。
   missingInfo?: { ref: string; reason: string; target: string }[];
   // trace: depends 的上游：这一篇在环上时才有。
   cycle?: TraceCycle;
@@ -324,16 +342,18 @@ export interface NodeTrace {
 // 面板读前者，追溯视图读后者；规则只有引擎里的一份。
 export type TraceGrouping = 'collection' | 'relation';
 
-// 整条关系（GET /api/trace）：谁指向谁。
+// 整条关系（GET /api/trace）：谁指向谁。relation 的 field 写引用字段名，或者 @children（文件夹里的层级），
+// 或者 @links（正文链接，relation 写“<类型>.@links”：只列这一类文档链出去的）。
 export interface RelationTrace {
   relation: {
     type: string;
     field: string;
-    // refs 是列表，ref 是单个。
+    // refs 是列表，ref 是单个。@children 和 @links 也是 true。
     list: boolean;
     // 指向哪个类型：写了 of 是它，没写是它自己的类型。
-    // 指向哪些类型：写了 of 是它们，没写是关系自己的类型。
+    // 指向哪些类型：写了 of 是它们，没写是关系自己的类型。@links 链到谁不定类型，是空的。
     targetTypes: string[];
+    // 引用字段上写了才有；@children 和 @links 没有这一项，它们不下判断。
     trace?: TraceKind;
   };
   // 按被指向的文档分组、排序。
@@ -350,7 +370,8 @@ export interface RelationTrace {
   // 被指向的类型里没有任何未作废文档沿这条关系指向的，按编号排。覆盖只有这一个意思，不看 trace：
   // 矩阵顶上的数、筛选和导出都读它，界面只在 trace: derive 的关系上把它叫“未覆盖”。文件夹里的层级是空的。
   unreferenced: string[];
-  // 指向不存在编号的引用。
+  // 指向不存在编号的引用。@children 没有这一项里的内容，@links 的是链不出去的正文地址（reason 只有
+  // deleted、ambiguous、notFound，target 是空串）。
   missing: { id: string; ref: string; reason?: string; target?: string }[];
   // 只在 depends 关系、带了 cycles=1 时有。
   cycles: TraceCycle[];

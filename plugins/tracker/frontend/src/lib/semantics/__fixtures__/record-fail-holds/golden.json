@@ -1,5 +1,5 @@
 {
- "scenario": "__fixtures__",
+ "scenario": "record-fail-holds",
  "collections": [
   "criteria",
   "milestones",
@@ -9,17 +9,30 @@
  "libraryIssues": [],
  "types": [
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
      "dropped": [
       "retired"
      ],
+     "extensionLines": {
+      "dropped": 8
+     },
+     "extensions": {
+      "dropped": [
+       "retired"
+      ]
+     },
      "label": "state",
      "labels": {
       "active": "active",
@@ -28,6 +41,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "active",
@@ -35,18 +49,24 @@
      ]
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "condition",
      "name": "condition",
      "required": false,
+     "symmetric": false,
      "type": "judgment"
     },
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "milestone",
      "name": "milestone",
      "of": [
       "milestone"
      ],
      "required": false,
+     "symmetric": false,
      "type": "ref"
     }
    ],
@@ -56,11 +76,16 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
@@ -70,6 +95,18 @@
      "dropped": [
       "cancelled"
      ],
+     "extensionLines": {
+      "done": 8,
+      "dropped": 9
+     },
+     "extensions": {
+      "done": [
+       "reached"
+      ],
+      "dropped": [
+       "cancelled"
+      ]
+     },
      "label": "state",
      "labels": {
       "cancelled": "cancelled",
@@ -79,6 +116,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "planned",
@@ -93,11 +131,16 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     }
    ],
@@ -107,11 +150,16 @@
    "valid": true
   },
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
@@ -119,6 +167,15 @@
       "superseded",
       "withdrawn"
      ],
+     "extensionLines": {
+      "dropped": 8
+     },
+     "extensions": {
+      "dropped": [
+       "superseded",
+       "withdrawn"
+      ]
+     },
      "label": "state",
      "labels": {
       "active": "active",
@@ -128,6 +185,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "active",
@@ -139,6 +197,14 @@
      "done": [
       "pass"
      ],
+     "extensionLines": {
+      "done": 12
+     },
+     "extensions": {
+      "done": [
+       "pass"
+      ]
+     },
      "label": "verdict",
      "labels": {
       "fail": "fail",
@@ -146,6 +212,7 @@
      },
      "name": "verdict",
      "required": false,
+     "symmetric": false,
      "type": "enum",
      "values": [
       "pass",
@@ -153,12 +220,19 @@
      ]
     },
     {
+     "extensionLines": {
+      "trace": 16
+     },
+     "extensions": {
+      "trace": "derive"
+     },
      "label": "procedure",
      "name": "procedure",
      "of": [
       "procedure"
      ],
      "required": false,
+     "symmetric": false,
      "trace": "derive",
      "type": "ref"
     }

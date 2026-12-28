@@ -1,16 +1,21 @@
 {
- "scenario": "__fixtures__",
+ "scenario": "cycles-dropped-off",
  "collections": [
   "tasks"
  ],
  "libraryIssues": [],
  "types": [
   {
+   "extensionLines": {},
+   "extensions": {},
    "fields": [
     {
+     "extensionLines": {},
+     "extensions": {},
      "label": "title",
      "name": "title",
      "required": true,
+     "symmetric": false,
      "type": "string"
     },
     {
@@ -20,6 +25,18 @@
      "dropped": [
       "doing"
      ],
+     "extensionLines": {
+      "done": 8,
+      "dropped": 9
+     },
+     "extensions": {
+      "done": [
+       "done"
+      ],
+      "dropped": [
+       "doing"
+      ]
+     },
      "label": "state",
      "labels": {
       "doing": "doing",
@@ -29,6 +46,7 @@
      "name": "state",
      "required": false,
      "role": "lifecycle",
+     "symmetric": false,
      "type": "enum",
      "values": [
       "todo",
@@ -37,12 +55,19 @@
      ]
     },
     {
+     "extensionLines": {
+      "trace": 13
+     },
+     "extensions": {
+      "trace": "depends"
+     },
      "label": "depends",
      "name": "depends",
      "of": [
       "task"
      ],
      "required": false,
+     "symmetric": false,
      "trace": "depends",
      "type": "refs"
     }
