@@ -1,0 +1,8 @@
+{
+  "source": "tests/test_trace.cpp:2074",
+  "covers": [
+    "criterion 类型的 condition 和 condition2 都是判断字段：类型上告警 TYPE_FIELD_JUDGMENT_MULTIPLE，整类不下判断，不取第一个。",
+    "CRT-0001（写在 condition 上）和 CRT-0002（写在 condition2 上）的行都没有 judgment——fail closed，两边都不求值。",
+    "item/person 类型和空集合只为让 all item state in old 在类型上成立；原测试前半段的 /api/judgments 下拉候选（含 team/TM-0001 的断链引用）与求值无关，没有搬进来。"
+  ]
+}

@@ -1,0 +1,13 @@
+semantics: trace/v1
+fields:
+  title:
+    type: string
+    required: true
+  state:
+    type: enum
+    values: [open, closed, voided]
+    dropped: [voided]
+  items:
+    type: refs
+    of: [item, note]
+    trace: derive

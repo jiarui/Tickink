@@ -1,0 +1,9 @@
+{
+  "source": "tests/test_trace.cpp:1946",
+  "covers": [
+    "CRT-0003：句子里的 test_result.result 字段不存在 → problem 是 target，met 空。",
+    "CRT-0004：取值 nosuch 不在 verdict 的取值表里 → problem 是 values。",
+    "CRT-0005：active,nosuch 有一个取值不在 state 的取值表里，整句就对不上 → problem 也是 values。",
+    "三篇的行都还带 judgment 对象（judged 有值），met 空且带 problem——句子对不上是判不了，不是没有判断。"
+  ]
+}

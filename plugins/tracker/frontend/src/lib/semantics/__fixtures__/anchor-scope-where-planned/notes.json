@@ -1,0 +1,7 @@
+{
+  "source": "tests/test_trace.cpp:2169",
+  "covers": [
+    "MS-0002 改成 planned：CRT-0019（all task of milestone has milestone where state in planned）true——范围里的 T-0003、T-0005 指的里程碑都在 planned。",
+    "CRT-0015（同一形状挂在一直是 planned 的 MS-0001 上）保持 true。"
+  ]
+}

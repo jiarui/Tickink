@@ -1,0 +1,4277 @@
+{
+ "scenario": "__fixtures__",
+ "collections": [
+  "criteria",
+  "items",
+  "notes",
+  "persons",
+  "reports",
+  "reviews"
+ ],
+ "libraryIssues": [],
+ "types": [
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "label": "condition",
+     "name": "condition",
+     "required": false,
+     "type": "judgment"
+    },
+    {
+     "label": "condition2",
+     "name": "condition2",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "issues": [],
+   "label": "criterion",
+   "name": "criterion",
+   "valid": true
+  },
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "done": [
+      "old"
+     ],
+     "dropped": [
+      "voided"
+     ],
+     "label": "state",
+     "labels": {
+      "new": "new",
+      "old": "old",
+      "voided": "voided"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "type": "enum",
+     "values": [
+      "new",
+      "old",
+      "voided"
+     ]
+    },
+    {
+     "label": "owner",
+     "name": "owner",
+     "of": [
+      "person"
+     ],
+     "required": false,
+     "type": "ref"
+    }
+   ],
+   "issues": [],
+   "label": "item",
+   "name": "item",
+   "valid": true
+  },
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "issues": [],
+   "label": "note",
+   "name": "note",
+   "valid": true
+  },
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "label": "role",
+     "labels": {
+      "admin": "admin",
+      "member": "member"
+     },
+     "name": "role",
+     "required": false,
+     "type": "enum",
+     "values": [
+      "admin",
+      "member"
+     ]
+    },
+    {
+     "dropped": [
+      "left"
+     ],
+     "label": "state",
+     "labels": {
+      "active": "active",
+      "left": "left"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "type": "enum",
+     "values": [
+      "active",
+      "left"
+     ]
+    }
+   ],
+   "issues": [],
+   "label": "person",
+   "name": "person",
+   "valid": true
+  },
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "dropped": [
+      "voided"
+     ],
+     "label": "state",
+     "labels": {
+      "closed": "closed",
+      "open": "open",
+      "voided": "voided"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "type": "enum",
+     "values": [
+      "open",
+      "closed",
+      "voided"
+     ]
+    },
+    {
+     "label": "items",
+     "name": "items",
+     "of": [
+      "item",
+      "note"
+     ],
+     "required": false,
+     "trace": "derive",
+     "type": "refs"
+    }
+   ],
+   "issues": [],
+   "label": "report",
+   "name": "report",
+   "valid": true
+  },
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "dropped": [
+      "voided"
+     ],
+     "label": "state",
+     "labels": {
+      "closed": "closed",
+      "open": "open",
+      "voided": "voided"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "type": "enum",
+     "values": [
+      "open",
+      "closed",
+      "voided"
+     ]
+    },
+    {
+     "label": "reviewed",
+     "name": "reviewed",
+     "of": [
+      "item"
+     ],
+     "required": false,
+     "type": "ref"
+    }
+   ],
+   "issues": [],
+   "label": "review",
+   "name": "review",
+   "valid": true
+  }
+ ],
+ "docs": {
+  "CRT-0001": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0001",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "all item state in old",
+    "title": "CRT-0001"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0001",
+   "issues": [],
+   "judgment": {
+    "hit": 2,
+    "met": true,
+    "total": 2
+   },
+   "number": "CRT-0001",
+   "parentNumber": "",
+   "path": "criteria/CRT-0001.md",
+   "tags": [],
+   "title": "CRT-0001",
+   "type": "criterion"
+  },
+  "CRT-0002": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0002",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "any item state in old",
+    "title": "CRT-0002"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0002",
+   "issues": [],
+   "judgment": {
+    "hit": 2,
+    "met": true,
+    "total": 2
+   },
+   "number": "CRT-0002",
+   "parentNumber": "",
+   "path": "criteria/CRT-0002.md",
+   "tags": [],
+   "title": "CRT-0002",
+   "type": "criterion"
+  },
+  "CRT-0003": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0003",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "all item if state in old",
+    "title": "CRT-0003"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0003",
+   "issues": [],
+   "judgment": {
+    "hit": 2,
+    "met": true,
+    "total": 2
+   },
+   "number": "CRT-0003",
+   "parentNumber": "",
+   "path": "criteria/CRT-0003.md",
+   "tags": [],
+   "title": "CRT-0003",
+   "type": "criterion"
+  },
+  "CRT-0004": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0004",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "all item has owner",
+    "title": "CRT-0004"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0004",
+   "issues": [],
+   "judgment": {
+    "hit": 1,
+    "met": false,
+    "total": 2
+   },
+   "number": "CRT-0004",
+   "parentNumber": "",
+   "path": "criteria/CRT-0004.md",
+   "tags": [],
+   "title": "CRT-0004",
+   "type": "criterion"
+  },
+  "CRT-0005": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0005",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "all item has owner where role in admin",
+    "title": "CRT-0005"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0005",
+   "issues": [],
+   "judgment": {
+    "hit": 1,
+    "met": false,
+    "total": 2
+   },
+   "number": "CRT-0005",
+   "parentNumber": "",
+   "path": "criteria/CRT-0005.md",
+   "tags": [],
+   "title": "CRT-0005",
+   "type": "criterion"
+  },
+  "CRT-0006": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0006",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "all item has review.reviewed",
+    "title": "CRT-0006"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0006",
+   "issues": [],
+   "judgment": {
+    "hit": 1,
+    "met": false,
+    "total": 2
+   },
+   "number": "CRT-0006",
+   "parentNumber": "",
+   "path": "criteria/CRT-0006.md",
+   "tags": [],
+   "title": "CRT-0006",
+   "type": "criterion"
+  },
+  "CRT-0007": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0007",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "all item has review.reviewed where state in closed",
+    "title": "CRT-0007"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0007",
+   "issues": [],
+   "judgment": {
+    "hit": 1,
+    "met": false,
+    "total": 2
+   },
+   "number": "CRT-0007",
+   "parentNumber": "",
+   "path": "criteria/CRT-0007.md",
+   "tags": [],
+   "title": "CRT-0007",
+   "type": "criterion"
+  },
+  "CRT-0008": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0008",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "all item has report.items",
+    "title": "CRT-0008"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0008",
+   "issues": [],
+   "judgment": {
+    "hit": 1,
+    "met": false,
+    "total": 2
+   },
+   "number": "CRT-0008",
+   "parentNumber": "",
+   "path": "criteria/CRT-0008.md",
+   "tags": [],
+   "title": "CRT-0008",
+   "type": "criterion"
+  },
+  "CRT-0009": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0009",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "any item has owner",
+    "title": "CRT-0009"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0009",
+   "issues": [],
+   "judgment": {
+    "hit": 1,
+    "met": true,
+    "total": 2
+   },
+   "number": "CRT-0009",
+   "parentNumber": "",
+   "path": "criteria/CRT-0009.md",
+   "tags": [],
+   "title": "CRT-0009",
+   "type": "criterion"
+  },
+  "CRT-0010": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0010",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "any item if has owner",
+    "title": "CRT-0010"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0010",
+   "issues": [],
+   "judgment": {
+    "hit": 1,
+    "met": true,
+    "total": 2
+   },
+   "number": "CRT-0010",
+   "parentNumber": "",
+   "path": "criteria/CRT-0010.md",
+   "tags": [],
+   "title": "CRT-0010",
+   "type": "criterion"
+  },
+  "CRT-0011": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0011",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "all note has review.reviewed",
+    "title": "CRT-0011"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0011",
+   "issues": [
+    {
+     "code": "DOC_CONDITION_INVALID",
+     "detail": "judgment names a reference that does not point at the type it judges: review.reviewed",
+     "file": "criteria/CRT-0011.md",
+     "line": 4,
+     "params": {
+      "field": "condition",
+      "name": "review.reviewed",
+      "reason": "relation",
+      "value": "all note has review.reviewed"
+     },
+     "severity": "warning"
+    }
+   ],
+   "judgment": {
+    "hit": 0,
+    "met": null,
+    "problem": "relation",
+    "total": 0
+   },
+   "number": "CRT-0011",
+   "parentNumber": "",
+   "path": "criteria/CRT-0011.md",
+   "tags": [],
+   "title": "CRT-0011",
+   "type": "criterion"
+  },
+  "CRT-0012": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0012",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "all item state in nosuch",
+    "title": "CRT-0012"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0012",
+   "issues": [
+    {
+     "code": "DOC_CONDITION_INVALID",
+     "detail": "judgment names a value that is not in the enum: nosuch",
+     "file": "criteria/CRT-0012.md",
+     "line": 4,
+     "params": {
+      "field": "condition",
+      "name": "nosuch",
+      "reason": "values",
+      "value": "all item state in nosuch"
+     },
+     "severity": "warning"
+    }
+   ],
+   "judgment": {
+    "hit": 0,
+    "met": null,
+    "problem": "values",
+    "total": 0
+   },
+   "number": "CRT-0012",
+   "parentNumber": "",
+   "path": "criteria/CRT-0012.md",
+   "tags": [],
+   "title": "CRT-0012",
+   "type": "criterion"
+  },
+  "CRT-0013": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0013",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "all item title in old",
+    "title": "CRT-0013"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0013",
+   "issues": [
+    {
+     "code": "DOC_CONDITION_INVALID",
+     "detail": "judgment names a type or field that does not exist or has the wrong kind: title",
+     "file": "criteria/CRT-0013.md",
+     "line": 4,
+     "params": {
+      "field": "condition",
+      "name": "title",
+      "reason": "target",
+      "value": "all item title in old"
+     },
+     "severity": "warning"
+    }
+   ],
+   "judgment": {
+    "hit": 0,
+    "met": null,
+    "problem": "target",
+    "total": 0
+   },
+   "number": "CRT-0013",
+   "parentNumber": "",
+   "path": "criteria/CRT-0013.md",
+   "tags": [],
+   "title": "CRT-0013",
+   "type": "criterion"
+  },
+  "CRT-0014": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0014",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "all nosuchtype state in old",
+    "title": "CRT-0014"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0014",
+   "issues": [
+    {
+     "code": "DOC_CONDITION_INVALID",
+     "detail": "judgment names a type or field that does not exist or has the wrong kind: nosuchtype",
+     "file": "criteria/CRT-0014.md",
+     "line": 4,
+     "params": {
+      "field": "condition",
+      "name": "nosuchtype",
+      "reason": "target",
+      "value": "all nosuchtype state in old"
+     },
+     "severity": "warning"
+    }
+   ],
+   "judgment": {
+    "hit": 0,
+    "met": null,
+    "problem": "target",
+    "total": 0
+   },
+   "number": "CRT-0014",
+   "parentNumber": "",
+   "path": "criteria/CRT-0014.md",
+   "tags": [],
+   "title": "CRT-0014",
+   "type": "criterion"
+  },
+  "CRT-0015": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0015",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "all item has owner where role in nosuch",
+    "title": "CRT-0015"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0015",
+   "issues": [
+    {
+     "code": "DOC_CONDITION_INVALID",
+     "detail": "judgment names a value that is not in the enum: nosuch",
+     "file": "criteria/CRT-0015.md",
+     "line": 4,
+     "params": {
+      "field": "condition",
+      "name": "nosuch",
+      "reason": "values",
+      "value": "all item has owner where role in nosuch"
+     },
+     "severity": "warning"
+    }
+   ],
+   "judgment": {
+    "hit": 0,
+    "met": null,
+    "problem": "values",
+    "total": 0
+   },
+   "number": "CRT-0015",
+   "parentNumber": "",
+   "path": "criteria/CRT-0015.md",
+   "tags": [],
+   "title": "CRT-0015",
+   "type": "criterion"
+  },
+  "CRT-0016": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0016",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "all item has owner where title in old",
+    "title": "CRT-0016"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0016",
+   "issues": [
+    {
+     "code": "DOC_CONDITION_INVALID",
+     "detail": "judgment names a type or field that does not exist or has the wrong kind: title",
+     "file": "criteria/CRT-0016.md",
+     "line": 4,
+     "params": {
+      "field": "condition",
+      "name": "title",
+      "reason": "target",
+      "value": "all item has owner where title in old"
+     },
+     "severity": "warning"
+    }
+   ],
+   "judgment": {
+    "hit": 0,
+    "met": null,
+    "problem": "target",
+    "total": 0
+   },
+   "number": "CRT-0016",
+   "parentNumber": "",
+   "path": "criteria/CRT-0016.md",
+   "tags": [],
+   "title": "CRT-0016",
+   "type": "criterion"
+  },
+  "CRT-0017": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0017",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "all item has nosuch.field",
+    "title": "CRT-0017"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0017",
+   "issues": [
+    {
+     "code": "DOC_CONDITION_INVALID",
+     "detail": "judgment names a type or field that does not exist or has the wrong kind: nosuch.field",
+     "file": "criteria/CRT-0017.md",
+     "line": 4,
+     "params": {
+      "field": "condition",
+      "name": "nosuch.field",
+      "reason": "target",
+      "value": "all item has nosuch.field"
+     },
+     "severity": "warning"
+    }
+   ],
+   "judgment": {
+    "hit": 0,
+    "met": null,
+    "problem": "target",
+    "total": 0
+   },
+   "number": "CRT-0017",
+   "parentNumber": "",
+   "path": "criteria/CRT-0017.md",
+   "tags": [],
+   "title": "CRT-0017",
+   "type": "criterion"
+  },
+  "CRT-0018": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0018",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "all item has report.items where state in nosuch",
+    "title": "CRT-0018"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0018",
+   "issues": [
+    {
+     "code": "DOC_CONDITION_INVALID",
+     "detail": "judgment names a value that is not in the enum: nosuch",
+     "file": "criteria/CRT-0018.md",
+     "line": 4,
+     "params": {
+      "field": "condition",
+      "name": "nosuch",
+      "reason": "values",
+      "value": "all item has report.items where state in nosuch"
+     },
+     "severity": "warning"
+    }
+   ],
+   "judgment": {
+    "hit": 0,
+    "met": null,
+    "problem": "values",
+    "total": 0
+   },
+   "number": "CRT-0018",
+   "parentNumber": "",
+   "path": "criteria/CRT-0018.md",
+   "tags": [],
+   "title": "CRT-0018",
+   "type": "criterion"
+  },
+  "CRT-0019": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0019",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "any item has owner where role in admin",
+    "title": "CRT-0019"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0019",
+   "issues": [],
+   "judgment": {
+    "hit": 1,
+    "met": true,
+    "total": 2
+   },
+   "number": "CRT-0019",
+   "parentNumber": "",
+   "path": "criteria/CRT-0019.md",
+   "tags": [],
+   "title": "CRT-0019",
+   "type": "criterion"
+  },
+  "CRT-0021": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0021",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "title": "CRT-0021"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0021",
+   "issues": [],
+   "judgment": {
+    "hit": 0,
+    "met": null,
+    "total": 0
+   },
+   "number": "CRT-0021",
+   "parentNumber": "",
+   "path": "criteria/CRT-0021.md",
+   "tags": [],
+   "title": "CRT-0021",
+   "type": "criterion"
+  },
+  "CRT-0022": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0022",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "foo bar",
+    "title": "CRT-0022"
+   },
+   "folder": "",
+   "hasErrors": true,
+   "id": "CRT-0022",
+   "issues": [
+    {
+     "code": "DOC_FIELD_INVALID",
+     "detail": "value does not fit field type judgment",
+     "file": "criteria/CRT-0022.md",
+     "line": 4,
+     "params": {
+      "field": "condition",
+      "type": "judgment"
+     },
+     "severity": "error"
+    }
+   ],
+   "judgment": {
+    "hit": 0,
+    "met": null,
+    "total": 0
+   },
+   "number": "CRT-0022",
+   "parentNumber": "",
+   "path": "criteria/CRT-0022.md",
+   "tags": [],
+   "title": "CRT-0022",
+   "type": "criterion"
+  },
+  "CRT-0023": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0023",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "undone item",
+    "title": "CRT-0023"
+   },
+   "folder": "",
+   "hasErrors": true,
+   "id": "CRT-0023",
+   "issues": [
+    {
+     "code": "DOC_FIELD_INVALID",
+     "detail": "value does not fit field type judgment",
+     "file": "criteria/CRT-0023.md",
+     "line": 4,
+     "params": {
+      "field": "condition",
+      "type": "judgment"
+     },
+     "severity": "error"
+    }
+   ],
+   "judgment": {
+    "hit": 0,
+    "met": null,
+    "total": 0
+   },
+   "number": "CRT-0023",
+   "parentNumber": "",
+   "path": "criteria/CRT-0023.md",
+   "tags": [],
+   "title": "CRT-0023",
+   "type": "criterion"
+  },
+  "CRT-0024": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0024",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition2": "all item state in old",
+    "title": "CRT-0024"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0024",
+   "issues": [],
+   "judgment": {
+    "hit": 0,
+    "met": null,
+    "total": 0
+   },
+   "number": "CRT-0024",
+   "parentNumber": "",
+   "path": "criteria/CRT-0024.md",
+   "tags": [],
+   "title": "CRT-0024",
+   "type": "criterion"
+  },
+  "I-0001": {
+   "canHaveChildren": true,
+   "childFolder": "I-0001",
+   "collection": "items",
+   "editability": "editable",
+   "fields": {
+    "owner": "P-0002",
+    "state": "old",
+    "title": "I-0001"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "I-0001",
+   "issues": [],
+   "number": "I-0001",
+   "parentNumber": "",
+   "path": "items/I-0001.md",
+   "tags": [],
+   "title": "I-0001",
+   "type": "item"
+  },
+  "I-0002": {
+   "canHaveChildren": true,
+   "childFolder": "I-0002",
+   "collection": "items",
+   "editability": "editable",
+   "fields": {
+    "owner": "P-0001",
+    "state": "old",
+    "title": "I-0002"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "I-0002",
+   "issues": [],
+   "number": "I-0002",
+   "parentNumber": "",
+   "path": "items/I-0002.md",
+   "tags": [],
+   "title": "I-0002",
+   "type": "item"
+  },
+  "N-0001": {
+   "canHaveChildren": true,
+   "childFolder": "N-0001",
+   "collection": "notes",
+   "editability": "editable",
+   "fields": {
+    "title": "N-0001"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "N-0001",
+   "issues": [],
+   "number": "N-0001",
+   "parentNumber": "",
+   "path": "notes/N-0001.md",
+   "tags": [],
+   "title": "N-0001",
+   "type": "note"
+  },
+  "P-0001": {
+   "canHaveChildren": true,
+   "childFolder": "P-0001",
+   "collection": "persons",
+   "editability": "editable",
+   "fields": {
+    "role": "admin",
+    "title": "P-0001"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "P-0001",
+   "issues": [],
+   "number": "P-0001",
+   "parentNumber": "",
+   "path": "persons/P-0001.md",
+   "tags": [],
+   "title": "P-0001",
+   "type": "person"
+  },
+  "P-0002": {
+   "canHaveChildren": true,
+   "childFolder": "P-0002",
+   "collection": "persons",
+   "editability": "editable",
+   "fields": {
+    "role": "admin",
+    "state": "left",
+    "title": "P-0002"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "P-0002",
+   "issues": [],
+   "number": "P-0002",
+   "parentNumber": "",
+   "path": "persons/P-0002.md",
+   "tags": [],
+   "title": "P-0002",
+   "type": "person"
+  },
+  "R-0001": {
+   "canHaveChildren": true,
+   "childFolder": "R-0001",
+   "collection": "reports",
+   "editability": "editable",
+   "fields": {
+    "items": [
+     "I-0001",
+     "N-0001"
+    ],
+    "title": "R-0001"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "R-0001",
+   "issues": [],
+   "number": "R-0001",
+   "parentNumber": "",
+   "path": "reports/R-0001.md",
+   "tags": [],
+   "title": "R-0001",
+   "type": "report"
+  },
+  "R-0002": {
+   "canHaveChildren": true,
+   "childFolder": "R-0002",
+   "collection": "reports",
+   "editability": "editable",
+   "fields": {
+    "items": [
+     "I-0002"
+    ],
+    "state": "voided",
+    "title": "R-0002"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "R-0002",
+   "issues": [],
+   "number": "R-0002",
+   "parentNumber": "",
+   "path": "reports/R-0002.md",
+   "tags": [],
+   "title": "R-0002",
+   "type": "report"
+  },
+  "RV-0001": {
+   "canHaveChildren": true,
+   "childFolder": "RV-0001",
+   "collection": "reviews",
+   "editability": "editable",
+   "fields": {
+    "reviewed": "I-0001",
+    "state": "closed",
+    "title": "RV-0001"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "RV-0001",
+   "issues": [],
+   "number": "RV-0001",
+   "parentNumber": "",
+   "path": "reviews/RV-0001.md",
+   "tags": [],
+   "title": "RV-0001",
+   "type": "review"
+  },
+  "RV-0002": {
+   "canHaveChildren": true,
+   "childFolder": "RV-0002",
+   "collection": "reviews",
+   "editability": "editable",
+   "fields": {
+    "reviewed": "I-0002",
+    "state": "voided",
+    "title": "RV-0002"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "RV-0002",
+   "issues": [],
+   "number": "RV-0002",
+   "parentNumber": "",
+   "path": "reviews/RV-0002.md",
+   "tags": [],
+   "title": "RV-0002",
+   "type": "review"
+  },
+  "RV-0003": {
+   "canHaveChildren": true,
+   "childFolder": "RV-0003",
+   "collection": "reviews",
+   "editability": "editable",
+   "fields": {
+    "reviewed": "I-0002",
+    "state": "voided",
+    "title": "RV-0003"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "RV-0003",
+   "issues": [],
+   "number": "RV-0003",
+   "parentNumber": "",
+   "path": "reviews/RV-0003.md",
+   "tags": [],
+   "title": "RV-0003",
+   "type": "review"
+  },
+  "RV-0004": {
+   "canHaveChildren": true,
+   "childFolder": "RV-0004",
+   "collection": "reviews",
+   "editability": "editable",
+   "fields": {
+    "reviewed": "I-9999",
+    "title": "RV-0004"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "RV-0004",
+   "issues": [
+    {
+     "code": "DOC_REF_NOT_FOUND",
+     "detail": "referenced document does not exist: I-9999",
+     "file": "reviews/RV-0004.md",
+     "line": 4,
+     "params": {
+      "field": "reviewed",
+      "ref": "I-9999"
+     },
+     "severity": "warning"
+    }
+   ],
+   "number": "RV-0004",
+   "parentNumber": "",
+   "path": "reviews/RV-0004.md",
+   "tags": [],
+   "title": "RV-0004",
+   "type": "review"
+  }
+ },
+ "relations": {
+  "criterion.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "criterion"
+    ],
+    "type": "criterion"
+   },
+   "unreferenced": [],
+   "unset": []
+  },
+  "item.owner": {
+   "cycles": [],
+   "groups": [
+    {
+     "distribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "new"
+       },
+       {
+        "count": 1,
+        "value": "old"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "holders": [
+      "I-0002"
+     ],
+     "id": "P-0001",
+     "total": 1
+    },
+    {
+     "distribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "new"
+       },
+       {
+        "count": 1,
+        "value": "old"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "holders": [
+      "I-0001"
+     ],
+     "id": "P-0002",
+     "total": 1
+    }
+   ],
+   "missing": [],
+   "relation": {
+    "field": "owner",
+    "list": false,
+    "targetTypes": [
+     "person"
+    ],
+    "type": "item"
+   },
+   "unreferenced": [],
+   "unset": []
+  },
+  "item.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "item"
+    ],
+    "type": "item"
+   },
+   "unreferenced": [],
+   "unset": []
+  },
+  "note.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "note"
+    ],
+    "type": "note"
+   },
+   "unreferenced": [],
+   "unset": []
+  },
+  "person.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "person"
+    ],
+    "type": "person"
+   },
+   "unreferenced": [],
+   "unset": []
+  },
+  "report.items": {
+   "cycles": [],
+   "groups": [
+    {
+     "distribution": {
+      "field": "state",
+      "unset": 1,
+      "values": [
+       {
+        "count": 0,
+        "value": "open"
+       },
+       {
+        "count": 0,
+        "value": "closed"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "holders": [
+      "R-0001"
+     ],
+     "id": "I-0001",
+     "total": 1
+    },
+    {
+     "distribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "open"
+       },
+       {
+        "count": 0,
+        "value": "closed"
+       },
+       {
+        "count": 1,
+        "value": "voided"
+       }
+      ]
+     },
+     "holders": [
+      "R-0002"
+     ],
+     "id": "I-0002",
+     "total": 1
+    },
+    {
+     "distribution": {
+      "field": "state",
+      "unset": 1,
+      "values": [
+       {
+        "count": 0,
+        "value": "open"
+       },
+       {
+        "count": 0,
+        "value": "closed"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "holders": [
+      "R-0001"
+     ],
+     "id": "N-0001",
+     "total": 1
+    }
+   ],
+   "missing": [],
+   "relation": {
+    "field": "items",
+    "list": true,
+    "targetTypes": [
+     "item",
+     "note"
+    ],
+    "trace": "derive",
+    "type": "report"
+   },
+   "unreferenced": [
+    "I-0002"
+   ],
+   "unset": []
+  },
+  "report.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "report"
+    ],
+    "type": "report"
+   },
+   "unreferenced": [],
+   "unset": []
+  },
+  "review.reviewed": {
+   "cycles": [],
+   "groups": [
+    {
+     "distribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "open"
+       },
+       {
+        "count": 1,
+        "value": "closed"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "holders": [
+      "RV-0001"
+     ],
+     "id": "I-0001",
+     "total": 1
+    },
+    {
+     "distribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "open"
+       },
+       {
+        "count": 0,
+        "value": "closed"
+       },
+       {
+        "count": 2,
+        "value": "voided"
+       }
+      ]
+     },
+     "holders": [
+      "RV-0002",
+      "RV-0003"
+     ],
+     "id": "I-0002",
+     "total": 2
+    }
+   ],
+   "missing": [
+    {
+     "id": "RV-0004",
+     "reason": "notFound",
+     "ref": "I-9999",
+     "target": ""
+    }
+   ],
+   "relation": {
+    "field": "reviewed",
+    "list": false,
+    "targetTypes": [
+     "item"
+    ],
+    "type": "review"
+   },
+   "unreferenced": [
+    "I-0002"
+   ],
+   "unset": []
+  },
+  "review.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "review"
+    ],
+    "type": "review"
+   },
+   "unreferenced": [],
+   "unset": []
+  }
+ },
+ "export": {
+  "item.owner": {
+   "markdown": "# item.owner\n\n- Relation: item.owner (directed)\n\n| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n| link | P-0001 | P-0001 | I-0002 | old |  |\n| link | P-0002 | P-0002 | I-0001 | old |  |\n",
+   "csv": "﻿kind,id,title,other,state,met\r\nlink,P-0001,P-0001,I-0002,old,\r\nlink,P-0002,P-0002,I-0001,old,\r\n"
+  },
+  "report.items": {
+   "markdown": "# report.items\n\n- Relation: report.items (derive)\n\n| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n| link | I-0001 | I-0001 | R-0001 |  |  |\n| link | I-0002 | I-0002 | R-0002 | voided |  |\n| link | N-0001 | N-0001 | R-0001 |  |  |\n| unreferenced | I-0002 | I-0002 |  |  |  |\n",
+   "csv": "﻿kind,id,title,other,state,met\r\nlink,I-0001,I-0001,R-0001,,\r\nlink,I-0002,I-0002,R-0002,voided,\r\nlink,N-0001,N-0001,R-0001,,\r\nunreferenced,I-0002,I-0002,,,\r\n"
+  },
+  "review.reviewed": {
+   "markdown": "# review.reviewed\n\n- Relation: review.reviewed (directed)\n\n| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n| link | I-0001 | I-0001 | RV-0001 | closed |  |\n| link | I-0002 | I-0002 | RV-0002 | voided |  |\n| link | I-0002 | I-0002 | RV-0003 | voided |  |\n| unreferenced | I-0002 | I-0002 |  |  |  |\n| missing | RV-0004 | RV-0004 | I-9999 |  |  |\n",
+   "csv": "﻿kind,id,title,other,state,met\r\nlink,I-0001,I-0001,RV-0001,closed,\r\nlink,I-0002,I-0002,RV-0002,voided,\r\nlink,I-0002,I-0002,RV-0003,voided,\r\nunreferenced,I-0002,I-0002,,,\r\nmissing,RV-0004,RV-0004,I-9999,,\r\n"
+  }
+ },
+ "trace": {
+  "CRT-0001": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0002": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0003": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0004": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0005": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0006": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0007": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0008": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0009": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0010": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0011": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0012": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0013": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0014": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0015": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0016": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0017": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0018": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0019": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0021": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0022": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0023": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0024": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "I-0001": {
+   "groups": [
+    {
+     "collections": [
+      "persons"
+     ],
+     "field": "owner",
+     "holderType": "item",
+     "ids": [
+      "P-0002"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "P-0002",
+       "collection": "persons",
+       "dropped": true,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "P-0002",
+       "lifecycle": "left",
+       "number": "P-0002",
+       "title": "P-0002",
+       "type": "person"
+      }
+     ],
+     "key": "up:owner",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "active"
+       },
+       {
+        "count": 1,
+        "value": "left"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "person"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "items",
+     "holderType": "report",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reports",
+       "field": "items",
+       "type": "report"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "R-0001",
+       "collection": "reports",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "R-0001",
+       "lifecycle": "",
+       "number": "R-0001",
+       "title": "R-0001",
+       "type": "report"
+      }
+     ],
+     "key": "down:reports:items",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 1,
+      "values": [
+       {
+        "count": 0,
+        "value": "open"
+       },
+       {
+        "count": 0,
+        "value": "closed"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "report"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "reviewed",
+     "holderType": "review",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reviews",
+       "field": "reviewed",
+       "type": "review"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "RV-0001",
+       "collection": "reviews",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "RV-0001",
+       "lifecycle": "closed",
+       "number": "RV-0001",
+       "title": "RV-0001",
+       "type": "review"
+      }
+     ],
+     "key": "down:reviews:reviewed",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "open"
+       },
+       {
+        "count": 1,
+        "value": "closed"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "review"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "item",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "items",
+       "field": "",
+       "type": "item"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "new"
+       },
+       {
+        "count": 0,
+        "value": "old"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "item"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "I-0002": {
+   "groups": [
+    {
+     "collections": [
+      "persons"
+     ],
+     "field": "owner",
+     "holderType": "item",
+     "ids": [
+      "P-0001"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "P-0001",
+       "collection": "persons",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "P-0001",
+       "lifecycle": "",
+       "number": "P-0001",
+       "title": "P-0001",
+       "type": "person"
+      }
+     ],
+     "key": "up:owner",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 1,
+      "values": [
+       {
+        "count": 0,
+        "value": "active"
+       },
+       {
+        "count": 0,
+        "value": "left"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "person"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "items",
+     "holderType": "report",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reports",
+       "field": "items",
+       "type": "report"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "R-0002",
+       "collection": "reports",
+       "dropped": true,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "R-0002",
+       "lifecycle": "voided",
+       "number": "R-0002",
+       "title": "R-0002",
+       "type": "report"
+      }
+     ],
+     "key": "down:reports:items",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "open"
+       },
+       {
+        "count": 0,
+        "value": "closed"
+       },
+       {
+        "count": 1,
+        "value": "voided"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "report"
+     ],
+     "total": 1,
+     "uncovered": true,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "reviewed",
+     "holderType": "review",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reviews",
+       "field": "reviewed",
+       "type": "review"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "RV-0002",
+       "collection": "reviews",
+       "dropped": true,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "RV-0002",
+       "lifecycle": "voided",
+       "number": "RV-0002",
+       "title": "RV-0002",
+       "type": "review"
+      },
+      {
+       "canHaveChildren": true,
+       "childFolder": "RV-0003",
+       "collection": "reviews",
+       "dropped": true,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "RV-0003",
+       "lifecycle": "voided",
+       "number": "RV-0003",
+       "title": "RV-0003",
+       "type": "review"
+      }
+     ],
+     "key": "down:reviews:reviewed",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "open"
+       },
+       {
+        "count": 0,
+        "value": "closed"
+       },
+       {
+        "count": 2,
+        "value": "voided"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "review"
+     ],
+     "total": 2,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "item",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "items",
+       "field": "",
+       "type": "item"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "new"
+       },
+       {
+        "count": 0,
+        "value": "old"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "item"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "N-0001": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "items",
+     "holderType": "report",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reports",
+       "field": "items",
+       "type": "report"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "R-0001",
+       "collection": "reports",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "R-0001",
+       "lifecycle": "",
+       "number": "R-0001",
+       "title": "R-0001",
+       "type": "report"
+      }
+     ],
+     "key": "down:reports:items",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 1,
+      "values": [
+       {
+        "count": 0,
+        "value": "open"
+       },
+       {
+        "count": 0,
+        "value": "closed"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "report"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "note",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "notes",
+       "field": "",
+       "type": "note"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "note"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "P-0001": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "owner",
+     "holderType": "item",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "items",
+       "field": "owner",
+       "type": "item"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "I-0002",
+       "collection": "items",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "I-0002",
+       "lifecycle": "old",
+       "number": "I-0002",
+       "title": "I-0002",
+       "type": "item"
+      }
+     ],
+     "key": "down:items:owner",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "new"
+       },
+       {
+        "count": 1,
+        "value": "old"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 1,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "downstream",
+     "targetTypes": [
+      "item"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "person",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "persons",
+       "field": "",
+       "type": "person"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "active"
+       },
+       {
+        "count": 0,
+        "value": "left"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "person"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "P-0002": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "owner",
+     "holderType": "item",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "items",
+       "field": "owner",
+       "type": "item"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "I-0001",
+       "collection": "items",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "I-0001",
+       "lifecycle": "old",
+       "number": "I-0001",
+       "title": "I-0001",
+       "type": "item"
+      }
+     ],
+     "key": "down:items:owner",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "new"
+       },
+       {
+        "count": 1,
+        "value": "old"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "item"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "person",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "persons",
+       "field": "",
+       "type": "person"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "active"
+       },
+       {
+        "count": 0,
+        "value": "left"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "person"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "R-0001": {
+   "groups": [
+    {
+     "collections": [
+      "items",
+      "notes"
+     ],
+     "field": "items",
+     "holderType": "report",
+     "ids": [
+      "I-0001",
+      "N-0001"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "I-0001",
+       "collection": "items",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "I-0001",
+       "lifecycle": "old",
+       "number": "I-0001",
+       "title": "I-0001",
+       "type": "item"
+      },
+      {
+       "canHaveChildren": true,
+       "childFolder": "N-0001",
+       "collection": "notes",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "N-0001",
+       "lifecycle": "",
+       "number": "N-0001",
+       "title": "N-0001",
+       "type": "note"
+      }
+     ],
+     "key": "up:items",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 2,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "item",
+      "note"
+     ],
+     "total": 2,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "report",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reports",
+       "field": "",
+       "type": "report"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "open"
+       },
+       {
+        "count": 0,
+        "value": "closed"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "report"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "R-0002": {
+   "groups": [
+    {
+     "collections": [
+      "items",
+      "notes"
+     ],
+     "field": "items",
+     "holderType": "report",
+     "ids": [
+      "I-0002"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "I-0002",
+       "collection": "items",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "I-0002",
+       "lifecycle": "old",
+       "number": "I-0002",
+       "title": "I-0002",
+       "type": "item"
+      }
+     ],
+     "key": "up:items",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "item",
+      "note"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "report",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reports",
+       "field": "",
+       "type": "report"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "open"
+       },
+       {
+        "count": 0,
+        "value": "closed"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "report"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "RV-0001": {
+   "groups": [
+    {
+     "collections": [
+      "items"
+     ],
+     "field": "reviewed",
+     "holderType": "review",
+     "ids": [
+      "I-0001"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "I-0001",
+       "collection": "items",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "I-0001",
+       "lifecycle": "old",
+       "number": "I-0001",
+       "title": "I-0001",
+       "type": "item"
+      }
+     ],
+     "key": "up:reviewed",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "new"
+       },
+       {
+        "count": 1,
+        "value": "old"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 1,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "upstream",
+     "targetTypes": [
+      "item"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "review",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reviews",
+       "field": "",
+       "type": "review"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "open"
+       },
+       {
+        "count": 0,
+        "value": "closed"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "review"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "RV-0002": {
+   "groups": [
+    {
+     "collections": [
+      "items"
+     ],
+     "field": "reviewed",
+     "holderType": "review",
+     "ids": [
+      "I-0002"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "I-0002",
+       "collection": "items",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "I-0002",
+       "lifecycle": "old",
+       "number": "I-0002",
+       "title": "I-0002",
+       "type": "item"
+      }
+     ],
+     "key": "up:reviewed",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "new"
+       },
+       {
+        "count": 1,
+        "value": "old"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "item"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "review",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reviews",
+       "field": "",
+       "type": "review"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "open"
+       },
+       {
+        "count": 0,
+        "value": "closed"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "review"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "RV-0003": {
+   "groups": [
+    {
+     "collections": [
+      "items"
+     ],
+     "field": "reviewed",
+     "holderType": "review",
+     "ids": [
+      "I-0002"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "I-0002",
+       "collection": "items",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "I-0002",
+       "lifecycle": "old",
+       "number": "I-0002",
+       "title": "I-0002",
+       "type": "item"
+      }
+     ],
+     "key": "up:reviewed",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "new"
+       },
+       {
+        "count": 1,
+        "value": "old"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "item"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "review",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reviews",
+       "field": "",
+       "type": "review"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "open"
+       },
+       {
+        "count": 0,
+        "value": "closed"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "review"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "RV-0004": {
+   "groups": [
+    {
+     "collections": [
+      "items"
+     ],
+     "field": "reviewed",
+     "holderType": "review",
+     "ids": [
+      "I-9999"
+     ],
+     "inbound": [],
+     "items": [],
+     "key": "up:reviewed",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "new"
+       },
+       {
+        "count": 0,
+        "value": "old"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "missing": [
+      "I-9999"
+     ],
+     "missingInfo": [
+      {
+       "reason": "notFound",
+       "ref": "I-9999",
+       "target": ""
+      }
+     ],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "item"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "review",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reviews",
+       "field": "",
+       "type": "review"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "open"
+       },
+       {
+        "count": 0,
+        "value": "closed"
+       },
+       {
+        "count": 0,
+        "value": "voided"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "review"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  }
+ },
+ "rows": [
+  {
+   "items": [
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0001",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0001",
+     "judgment": {
+      "hit": 2,
+      "met": true,
+      "total": 2
+     },
+     "lifecycle": "",
+     "number": "CRT-0001",
+     "title": "CRT-0001",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0002",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0002",
+     "judgment": {
+      "hit": 2,
+      "met": true,
+      "total": 2
+     },
+     "lifecycle": "",
+     "number": "CRT-0002",
+     "title": "CRT-0002",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0003",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0003",
+     "judgment": {
+      "hit": 2,
+      "met": true,
+      "total": 2
+     },
+     "lifecycle": "",
+     "number": "CRT-0003",
+     "title": "CRT-0003",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0004",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0004",
+     "judgment": {
+      "hit": 1,
+      "met": false,
+      "total": 2
+     },
+     "lifecycle": "",
+     "number": "CRT-0004",
+     "title": "CRT-0004",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0005",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0005",
+     "judgment": {
+      "hit": 1,
+      "met": false,
+      "total": 2
+     },
+     "lifecycle": "",
+     "number": "CRT-0005",
+     "title": "CRT-0005",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0006",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0006",
+     "judgment": {
+      "hit": 1,
+      "met": false,
+      "total": 2
+     },
+     "lifecycle": "",
+     "number": "CRT-0006",
+     "title": "CRT-0006",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0007",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0007",
+     "judgment": {
+      "hit": 1,
+      "met": false,
+      "total": 2
+     },
+     "lifecycle": "",
+     "number": "CRT-0007",
+     "title": "CRT-0007",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0008",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0008",
+     "judgment": {
+      "hit": 1,
+      "met": false,
+      "total": 2
+     },
+     "lifecycle": "",
+     "number": "CRT-0008",
+     "title": "CRT-0008",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0009",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0009",
+     "judgment": {
+      "hit": 1,
+      "met": true,
+      "total": 2
+     },
+     "lifecycle": "",
+     "number": "CRT-0009",
+     "title": "CRT-0009",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0010",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0010",
+     "judgment": {
+      "hit": 1,
+      "met": true,
+      "total": 2
+     },
+     "lifecycle": "",
+     "number": "CRT-0010",
+     "title": "CRT-0010",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0011",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0011",
+     "judgment": {
+      "hit": 0,
+      "met": null,
+      "problem": "relation",
+      "total": 0
+     },
+     "lifecycle": "",
+     "number": "CRT-0011",
+     "title": "CRT-0011",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0012",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0012",
+     "judgment": {
+      "hit": 0,
+      "met": null,
+      "problem": "values",
+      "total": 0
+     },
+     "lifecycle": "",
+     "number": "CRT-0012",
+     "title": "CRT-0012",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0013",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0013",
+     "judgment": {
+      "hit": 0,
+      "met": null,
+      "problem": "target",
+      "total": 0
+     },
+     "lifecycle": "",
+     "number": "CRT-0013",
+     "title": "CRT-0013",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0014",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0014",
+     "judgment": {
+      "hit": 0,
+      "met": null,
+      "problem": "target",
+      "total": 0
+     },
+     "lifecycle": "",
+     "number": "CRT-0014",
+     "title": "CRT-0014",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0015",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0015",
+     "judgment": {
+      "hit": 0,
+      "met": null,
+      "problem": "values",
+      "total": 0
+     },
+     "lifecycle": "",
+     "number": "CRT-0015",
+     "title": "CRT-0015",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0016",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0016",
+     "judgment": {
+      "hit": 0,
+      "met": null,
+      "problem": "target",
+      "total": 0
+     },
+     "lifecycle": "",
+     "number": "CRT-0016",
+     "title": "CRT-0016",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0017",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0017",
+     "judgment": {
+      "hit": 0,
+      "met": null,
+      "problem": "target",
+      "total": 0
+     },
+     "lifecycle": "",
+     "number": "CRT-0017",
+     "title": "CRT-0017",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0018",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0018",
+     "judgment": {
+      "hit": 0,
+      "met": null,
+      "problem": "values",
+      "total": 0
+     },
+     "lifecycle": "",
+     "number": "CRT-0018",
+     "title": "CRT-0018",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0019",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0019",
+     "judgment": {
+      "hit": 1,
+      "met": true,
+      "total": 2
+     },
+     "lifecycle": "",
+     "number": "CRT-0019",
+     "title": "CRT-0019",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0021",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0021",
+     "judgment": {
+      "hit": 0,
+      "met": null,
+      "total": 0
+     },
+     "lifecycle": "",
+     "number": "CRT-0021",
+     "title": "CRT-0021",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0022",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": true,
+     "id": "CRT-0022",
+     "judgment": {
+      "hit": 0,
+      "met": null,
+      "total": 0
+     },
+     "lifecycle": "",
+     "number": "CRT-0022",
+     "title": "CRT-0022",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0023",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": true,
+     "id": "CRT-0023",
+     "judgment": {
+      "hit": 0,
+      "met": null,
+      "total": 0
+     },
+     "lifecycle": "",
+     "number": "CRT-0023",
+     "title": "CRT-0023",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0024",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0024",
+     "judgment": {
+      "hit": 0,
+      "met": null,
+      "total": 0
+     },
+     "lifecycle": "",
+     "number": "CRT-0024",
+     "title": "CRT-0024",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "I-0001",
+     "collection": "items",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "I-0001",
+     "lifecycle": "old",
+     "number": "I-0001",
+     "title": "I-0001",
+     "type": "item"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "I-0002",
+     "collection": "items",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "I-0002",
+     "lifecycle": "old",
+     "number": "I-0002",
+     "title": "I-0002",
+     "type": "item"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "N-0001",
+     "collection": "notes",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "N-0001",
+     "lifecycle": "",
+     "number": "N-0001",
+     "title": "N-0001",
+     "type": "note"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "P-0001",
+     "collection": "persons",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "P-0001",
+     "lifecycle": "",
+     "number": "P-0001",
+     "title": "P-0001",
+     "type": "person"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "P-0002",
+     "collection": "persons",
+     "dropped": true,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "P-0002",
+     "lifecycle": "left",
+     "number": "P-0002",
+     "title": "P-0002",
+     "type": "person"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "R-0001",
+     "collection": "reports",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "R-0001",
+     "lifecycle": "",
+     "number": "R-0001",
+     "title": "R-0001",
+     "type": "report"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "R-0002",
+     "collection": "reports",
+     "dropped": true,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "R-0002",
+     "lifecycle": "voided",
+     "number": "R-0002",
+     "title": "R-0002",
+     "type": "report"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "RV-0001",
+     "collection": "reviews",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "RV-0001",
+     "lifecycle": "closed",
+     "number": "RV-0001",
+     "title": "RV-0001",
+     "type": "review"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "RV-0002",
+     "collection": "reviews",
+     "dropped": true,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "RV-0002",
+     "lifecycle": "voided",
+     "number": "RV-0002",
+     "title": "RV-0002",
+     "type": "review"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "RV-0003",
+     "collection": "reviews",
+     "dropped": true,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "RV-0003",
+     "lifecycle": "voided",
+     "number": "RV-0003",
+     "title": "RV-0003",
+     "type": "review"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "RV-0004",
+     "collection": "reviews",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "RV-0004",
+     "lifecycle": "",
+     "number": "RV-0004",
+     "title": "RV-0004",
+     "type": "review"
+    }
+   ]
+  }
+ ]
+}

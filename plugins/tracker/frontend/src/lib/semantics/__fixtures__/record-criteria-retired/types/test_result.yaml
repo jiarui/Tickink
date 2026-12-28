@@ -1,0 +1,17 @@
+semantics: trace/v1
+fields:
+  title:
+    type: string
+    required: true
+  state:
+    type: enum
+    values: [active, superseded, withdrawn]
+    dropped: [superseded, withdrawn]
+  verdict:
+    type: enum
+    values: [pass, fail]
+    done: [pass]
+  procedure:
+    type: ref
+    of: procedure
+    trace: derive

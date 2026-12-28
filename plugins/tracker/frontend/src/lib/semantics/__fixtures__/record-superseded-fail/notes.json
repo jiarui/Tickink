@@ -1,0 +1,7 @@
+{
+  "source": "tests/test_trace.cpp:1946",
+  "covers": [
+    "TR-0001 标成 superseded：退出有效集合（dropped），CRT-0001 变成 met true——旧的失败结论仍留在文件里，但作废的记录不参与判断。",
+    "TR-0001 的行 lifecycle 是 superseded、dropped 为真；TR-0002（active pass）照常算通过。"
+  ]
+}

@@ -1,0 +1,12 @@
+semantics: trace/v1
+fields:
+  title:
+    type: string
+    required: true
+  state:
+    type: enum
+    values: [todo, done]
+    done: [done]
+  milestone:
+    type: ref
+    of: milestone

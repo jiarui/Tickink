@@ -1,0 +1,11 @@
+{
+  "source": "tests/test_trace.cpp:2169",
+  "covers": [
+    "范围里一篇任务/组件都没有：all 的 CRT-0001/0002/0003/0004/0007/0008 全是判不了（met 空）——空范围不说满足。",
+    "any 的 CRT-0013/0014 在空范围里是不满足（false）。",
+    "写了 if 的 CRT-0017（all）/CRT-0018（any）空范围算满足（true）——if 说的是“一篇都没有算满足”。",
+    "CRT-0005 没写锚点值、CRT-0006 的 milestone 指到不存在的 MS-9999：都判不了且不带 problem，也不退回全库；CRT-0006 只有它自己的引用问题（kDocRefNotFound），不算判断对不上。",
+    "锚点在类型层面就对不上、永远判不了且 problem 是 scope：CRT-0009（锚点 title 不是引用/枚举字段）、CRT-0010（component 上没有 milestone 字段）、CRT-0011（task.project 指向 task，和 project 对不上）、CRT-0012（task.level 取值 u/v 和准则的 a/b 对不上）。",
+    "has 形状的 CRT-0015/0016/0019 此刻范围也是空的，同样是判不了。"
+  ]
+}

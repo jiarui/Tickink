@@ -1,0 +1,6 @@
+{
+  "source": "tests/test_trace.cpp:2169",
+  "covers": [
+    "枚举的锚点按取值比：CRT-0007（level a）true——C-0001 是 old；CRT-0008（level b）false、total 1——没写 level 的 C-0003 不在任何范围。"
+  ]
+}

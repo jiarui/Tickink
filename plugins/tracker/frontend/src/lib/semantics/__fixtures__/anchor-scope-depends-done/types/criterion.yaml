@@ -1,0 +1,17 @@
+semantics: trace/v1
+fields:
+  title:
+    type: string
+    required: true
+  condition:
+    type: string
+    judgment: true
+  milestone:
+    type: ref
+    of: milestone
+  level:
+    type: enum
+    values: [a, b]
+  project:
+    type: ref
+    of: project

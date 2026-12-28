@@ -1,0 +1,12 @@
+semantics: trace/v1
+fields:
+  title:
+    type: string
+    required: true
+  role:
+    type: enum
+    values: [admin, member]
+  state:
+    type: enum
+    values: [active, left]
+    dropped: [left]

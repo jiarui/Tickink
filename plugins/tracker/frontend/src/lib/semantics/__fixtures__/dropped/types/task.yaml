@@ -1,0 +1,19 @@
+semantics: trace/v1
+fields:
+  title:
+    type: string
+    required: true
+  state:
+    type: enum
+    values: [todo, doing, done]
+    done: [done]
+    dropped: [doing]
+  reviewer:
+    type: strings
+  depends:
+    type: refs
+    of: task
+    trace: depends
+    independent:
+      by: reviewer
+      from: reviewer

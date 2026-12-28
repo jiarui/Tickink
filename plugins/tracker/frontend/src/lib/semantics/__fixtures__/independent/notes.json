@@ -1,0 +1,10 @@
+{
+  "source": "tests/test_trace.cpp:532",
+  "covers": [
+    "independent: { by: reviewer, from: author }，持有方那一头：列出的每一篇拿它的 author 和这一篇的 reviewer 比，overlap 数有共同取值的篇数。R-0001 overlap==1（I-0001 的 alice 也是评审人；I-0002 的 bob 不是；I-0009 找不到不算）；R-0002 overlap==1（dave 在 I-0003 的作者里）；R-0003 没有评审人，overlap==0。",
+    "被指向的那一头反过来：指向这一篇的每篇，拿它的 reviewer 和这一篇的 author 比。I-0001 overlap==1（R-0001 有 alice、R-0003 没有）；I-0003 overlap==1；I-0002 overlap==0；I-0004 没有作者，overlap==0。",
+    "字符串列表逐项比，单个标量也算一项（I-0002 的 author: bob）。",
+    "没写 independent 声明的字段（mentioned）不下判断：两个方向都没有 overlap 这一项。",
+    "静态夹具只保留合法声明；原测试最后把 review.yaml 改成 by: nobody（不是字段）再断言当作没写——那一步要改类型文件，夹具摆不出来。"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "source": "docs/proposals/minimal_model.md:494",
+  "covers": [
+    "四个类型全部声明 semantics: trace/v1，互相之间的 trace 关系和判断才生效：task（state 枚举 todo/doing/done 配 done: [done]；requirement ref 指向 requirement 配 trace: derive；milestone ref 指向 milestone；depends refs 指向 task 配 trace: depends）、requirement（state 枚举 draft/reviewing/accepted/released/rejected 配 done: [released] 和 dropped: [rejected]）、milestone 只有 title、criterion（state 枚举 active/retired 配 dropped: [retired]；condition 是判断字段；milestone ref 必填）",
+    "原始图七条字段边：task.requirement 是 T-0001→REQ-001、T-0002→REQ-001；task.milestone 是 T-0001→MS-001、T-0002→MS-001；task.depends 是 T-0002→T-0001、T-0003→T-0002；criterion.milestone 是 CRT-001→MS-001",
+    "正文边只有一条 @links：T-0003→REQ-001；REQ-001 正文里的 [见下文](#验收) 是纯页内锚点，不产边；行内代码里的 [示例](T-0099.md) 被 md4c 忽略，既不产边也不钉住 T-0099",
+    "REQ-001 的任务进展 1/2：只算 task.requirement 指着它的 T-0001（done）和 T-0002（doing）；T-0003 正文链到 REQ-001 不会把进展变成 1/3",
+    "REQ-001 的正文引用组 1 篇：T-0003，来自引擎的 down:@links 组，不经 trace/v1 加工，只列文档行",
+    "T-0003 阻塞：task.depends 的 trace: depends 配 task.state 的 done，上游 T-0002 还是 doing",
+    "依赖成环：无，排除 dropped 后 TS 在 task.depends 原始边上跑迭代 SCC，T-0001←T-0002←T-0003 不成环",
+    "T-0003 无来源：requirement 字段没填（原始字段为空，不是写了断链）且未作废，进无来源编号集，不传给引擎的 unset 条件",
+    "CRT-001 不满足（met 为 false）：判断句 all task of milestone state in done 按锚点 milestone=MS-001 分桶，查 2 篇（T-0001、T-0002），满足 1 篇（T-0001 done，T-0002 doing）",
+    "MS-001 没到：指着它的准则里 CRT-001 不满足（被 trace/v1 的判断字段加引用字段指着它的准则评出来）",
+    "筛选 unreached.criterion.milestone=1 在里程碑列表算出的编号集是 [MS-001]；把 T-0002 的 state 改成 done 后全部翻转：进展 2/2、CRT-001 满足、MS-001 到了（编号集为空数组）、T-0003 不再阻塞"
+  ]
+}

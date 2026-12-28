@@ -1,0 +1,7 @@
+{
+  "source": "tests/test_trace.cpp:1946",
+  "covers": [
+    "CRT-0001 也退役：MS-0001 组 total 2、nonDropped 0、judged 0,0,0——准则自己的生命周期生效，作废的准则不进 judged 计数。",
+    "relation criterion→milestone 的 unmet 是空表——退役的准则留档，不进 unmet 名单。"
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "source": "tests/test_trace.cpp:328",
+  "covers": [
+    "trace: affects 的持有方那一头和不写 trace 的有向引用一样：PR-0001 的追溯里是上游组 up:items，ids [REQ-0001, REQ-0009]、missing [REQ-0009]、items [REQ-0001]；组键只有 up:items 和 down:@children。",
+    "被指向的那一头是下游组：REQ-0001 的追溯里 down:reports:items 列出指向它的报告，total==2，分布按报告类型的第一个枚举字段 state：open=1, closed=1, unset=0。",
+    "整条关系照常给出、标记跟着走：relation(report, items) 的 trace 是 affects，一组，holders [PR-0001, PR-0002]；这种关系不找环，cycles 为空。"
+  ]
+}

@@ -1,0 +1,13 @@
+semantics: trace/v1
+fields:
+  title:
+    type: string
+    required: true
+  state:
+    type: enum
+    values: [new, old, voided]
+    done: [old]
+    dropped: [voided]
+  owner:
+    type: ref
+    of: person

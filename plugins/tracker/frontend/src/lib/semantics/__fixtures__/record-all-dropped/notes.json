@@ -1,0 +1,8 @@
+{
+  "source": "tests/test_trace.cpp:1946",
+  "covers": [
+    "三篇 test_result 全部作废（superseded×2、withdrawn）：范围里一篇有效的都没有 → CRT-0001 met 空（未判），不是满足。",
+    "test_result→procedure 关系的 unreferenced 是 P-0001——指过来的记录全作废了，等于没有被指向。",
+    "MS-0001 的准则组：CRT-0001 未判、CRT-0002（retired）作废不计数 → total 2、nonDropped 1、judged 0,0,1。"
+  ]
+}

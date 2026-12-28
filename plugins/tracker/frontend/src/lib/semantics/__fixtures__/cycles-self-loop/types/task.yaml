@@ -1,0 +1,9 @@
+semantics: trace/v1
+fields:
+  title:
+    type: string
+    required: true
+  depends:
+    type: refs
+    of: task
+    trace: depends

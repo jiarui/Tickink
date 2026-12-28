@@ -1,0 +1,979 @@
+{
+ "scenario": "__fixtures__",
+ "collections": [
+  "requirements",
+  "tasks"
+ ],
+ "libraryIssues": [],
+ "types": [
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "done": [
+      "released"
+     ],
+     "label": "state",
+     "labels": {
+      "draft": "draft",
+      "released": "released"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "type": "enum",
+     "values": [
+      "draft",
+      "released"
+     ]
+    },
+    {
+     "label": "tasks",
+     "name": "tasks",
+     "of": [
+      "task"
+     ],
+     "required": false,
+     "trace": "related",
+     "type": "refs"
+    }
+   ],
+   "issues": [],
+   "label": "requirement",
+   "name": "requirement",
+   "valid": true
+  },
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "done": [
+      "done"
+     ],
+     "label": "state",
+     "labels": {
+      "doing": "doing",
+      "done": "done",
+      "todo": "todo"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "type": "enum",
+     "values": [
+      "todo",
+      "doing",
+      "done"
+     ]
+    },
+    {
+     "label": "depends",
+     "name": "depends",
+     "of": [
+      "requirement"
+     ],
+     "required": false,
+     "trace": "depends",
+     "type": "refs"
+    }
+   ],
+   "issues": [],
+   "label": "task",
+   "name": "task",
+   "valid": true
+  }
+ ],
+ "docs": {
+  "~requirements/R-0001.md": {
+   "canHaveChildren": false,
+   "childFolder": "",
+   "collection": "requirements",
+   "editability": "editable",
+   "fields": {
+    "state": "draft",
+    "tasks": [
+     "T-0002"
+    ],
+    "title": "R-0001"
+   },
+   "folder": "",
+   "hasErrors": true,
+   "id": "~requirements/R-0001.md",
+   "issues": [
+    {
+     "code": "DOC_PREFIX_MISMATCH",
+     "detail": "the prefix in the file name is not one of the collection's",
+     "file": "requirements/R-0001.md",
+     "line": 0,
+     "params": {
+      "actual": "R",
+      "expected": "REQ"
+     },
+     "severity": "error"
+    }
+   ],
+   "number": "",
+   "parentNumber": "",
+   "path": "requirements/R-0001.md",
+   "tags": [],
+   "title": "R-0001",
+   "type": "requirement"
+  },
+  "~requirements/R-0002.md": {
+   "canHaveChildren": false,
+   "childFolder": "",
+   "collection": "requirements",
+   "editability": "editable",
+   "fields": {
+    "state": "draft",
+    "tasks": [
+     "T-0001"
+    ],
+    "title": "R-0002"
+   },
+   "folder": "",
+   "hasErrors": true,
+   "id": "~requirements/R-0002.md",
+   "issues": [
+    {
+     "code": "DOC_PREFIX_MISMATCH",
+     "detail": "the prefix in the file name is not one of the collection's",
+     "file": "requirements/R-0002.md",
+     "line": 0,
+     "params": {
+      "actual": "R",
+      "expected": "REQ"
+     },
+     "severity": "error"
+    }
+   ],
+   "number": "",
+   "parentNumber": "",
+   "path": "requirements/R-0002.md",
+   "tags": [],
+   "title": "R-0002",
+   "type": "requirement"
+  },
+  "T-0001": {
+   "canHaveChildren": true,
+   "childFolder": "T-0001",
+   "collection": "tasks",
+   "editability": "editable",
+   "fields": {
+    "depends": [
+     "R-0001"
+    ],
+    "state": "todo",
+    "title": "T-0001"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "T-0001",
+   "issues": [
+    {
+     "code": "DOC_REF_NOT_FOUND",
+     "detail": "referenced document does not exist: R-0001",
+     "file": "tasks/T-0001.md",
+     "line": 5,
+     "params": {
+      "field": "depends",
+      "ref": "R-0001"
+     },
+     "severity": "warning"
+    }
+   ],
+   "number": "T-0001",
+   "parentNumber": "",
+   "path": "tasks/T-0001.md",
+   "tags": [],
+   "title": "T-0001",
+   "type": "task"
+  },
+  "T-0002": {
+   "canHaveChildren": true,
+   "childFolder": "T-0002",
+   "collection": "tasks",
+   "editability": "editable",
+   "fields": {
+    "depends": [
+     "R-0002"
+    ],
+    "state": "todo",
+    "title": "T-0002"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "T-0002",
+   "issues": [
+    {
+     "code": "DOC_REF_NOT_FOUND",
+     "detail": "referenced document does not exist: R-0002",
+     "file": "tasks/T-0002.md",
+     "line": 5,
+     "params": {
+      "field": "depends",
+      "ref": "R-0002"
+     },
+     "severity": "warning"
+    }
+   ],
+   "number": "T-0002",
+   "parentNumber": "",
+   "path": "tasks/T-0002.md",
+   "tags": [],
+   "title": "T-0002",
+   "type": "task"
+  }
+ },
+ "relations": {
+  "requirement.tasks": {
+   "cycles": [],
+   "groups": [
+    {
+     "distribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 1,
+        "value": "draft"
+       },
+       {
+        "count": 0,
+        "value": "released"
+       }
+      ]
+     },
+     "holders": [
+      "~requirements/R-0002.md"
+     ],
+     "id": "T-0001",
+     "total": 1
+    },
+    {
+     "distribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 1,
+        "value": "draft"
+       },
+       {
+        "count": 0,
+        "value": "released"
+       }
+      ]
+     },
+     "holders": [
+      "~requirements/R-0001.md"
+     ],
+     "id": "T-0002",
+     "total": 1
+    }
+   ],
+   "missing": [],
+   "relation": {
+    "field": "tasks",
+    "list": true,
+    "targetTypes": [
+     "task"
+    ],
+    "trace": "related",
+    "type": "requirement"
+   },
+   "unreferenced": [],
+   "unset": []
+  },
+  "requirement.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "requirement"
+    ],
+    "type": "requirement"
+   },
+   "unreferenced": [],
+   "unset": []
+  },
+  "task.depends": {
+   "cycles": [],
+   "groups": [],
+   "missing": [
+    {
+     "id": "T-0001",
+     "reason": "notFound",
+     "ref": "R-0001",
+     "target": ""
+    },
+    {
+     "id": "T-0002",
+     "reason": "notFound",
+     "ref": "R-0002",
+     "target": ""
+    }
+   ],
+   "relation": {
+    "field": "depends",
+    "list": true,
+    "targetTypes": [
+     "requirement"
+    ],
+    "trace": "depends",
+    "type": "task"
+   },
+   "unreferenced": [
+    "~requirements/R-0001.md",
+    "~requirements/R-0002.md"
+   ],
+   "unset": []
+  },
+  "task.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "task"
+    ],
+    "type": "task"
+   },
+   "unreferenced": [],
+   "unset": []
+  }
+ },
+ "export": {
+  "requirement.tasks": {
+   "markdown": "# requirement.tasks\n\n- Relation: requirement.tasks (related)\n\n| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n| link | T-0001 | T-0001 | ~requirements/R-0002.md | draft |  |\n| link | T-0002 | T-0002 | ~requirements/R-0001.md | draft |  |\n",
+   "csv": "﻿kind,id,title,other,state,met\r\nlink,T-0001,T-0001,~requirements/R-0002.md,draft,\r\nlink,T-0002,T-0002,~requirements/R-0001.md,draft,\r\n"
+  },
+  "task.depends": {
+   "markdown": "# task.depends\n\n- Relation: task.depends (depends)\n\n| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n| unreferenced | ~requirements/R-0001.md | R-0001 |  |  |  |\n| unreferenced | ~requirements/R-0002.md | R-0002 |  |  |  |\n| missing | T-0001 | T-0001 | R-0001 | todo |  |\n| missing | T-0002 | T-0002 | R-0002 | todo |  |\n",
+   "csv": "﻿kind,id,title,other,state,met\r\nunreferenced,~requirements/R-0001.md,R-0001,,,\r\nunreferenced,~requirements/R-0002.md,R-0002,,,\r\nmissing,T-0001,T-0001,R-0001,todo,\r\nmissing,T-0002,T-0002,R-0002,todo,\r\n"
+  }
+ },
+ "trace": {
+  "~requirements/R-0001.md": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "depends",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "depends",
+       "type": "task"
+      }
+     ],
+     "items": [],
+     "key": "down:tasks:depends",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 0,
+        "value": "doing"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [
+      "tasks"
+     ],
+     "field": "tasks",
+     "holderType": "requirement",
+     "ids": [
+      "T-0002"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "T-0002",
+       "collection": "tasks",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "T-0002",
+       "lifecycle": "todo",
+       "number": "T-0002",
+       "title": "T-0002",
+       "type": "task"
+      }
+     ],
+     "key": "rel:tasks",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 1,
+        "value": "todo"
+       },
+       {
+        "count": 0,
+        "value": "doing"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 0,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "related",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "~requirements/R-0002.md": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "depends",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "depends",
+       "type": "task"
+      }
+     ],
+     "items": [],
+     "key": "down:tasks:depends",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 0,
+        "value": "doing"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [
+      "tasks"
+     ],
+     "field": "tasks",
+     "holderType": "requirement",
+     "ids": [
+      "T-0001"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "T-0001",
+       "collection": "tasks",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "T-0001",
+       "lifecycle": "todo",
+       "number": "T-0001",
+       "title": "T-0001",
+       "type": "task"
+      }
+     ],
+     "key": "rel:tasks",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 1,
+        "value": "todo"
+       },
+       {
+        "count": 0,
+        "value": "doing"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 0,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "related",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "T-0001": {
+   "groups": [
+    {
+     "blocked": 0,
+     "collections": [
+      "requirements"
+     ],
+     "field": "depends",
+     "holderType": "task",
+     "ids": [
+      "R-0001"
+     ],
+     "inbound": [],
+     "items": [],
+     "key": "up:depends",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "draft"
+       },
+       {
+        "count": 0,
+        "value": "released"
+       }
+      ]
+     },
+     "missing": [
+      "R-0001"
+     ],
+     "missingInfo": [
+      {
+       "reason": "notFound",
+       "ref": "R-0001",
+       "target": ""
+      }
+     ],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "requirement"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "",
+       "type": "task"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 0,
+        "value": "doing"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "tasks",
+     "holderType": "requirement",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "requirements",
+       "field": "tasks",
+       "type": "requirement"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": false,
+       "childFolder": "",
+       "collection": "requirements",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": true,
+       "id": "~requirements/R-0002.md",
+       "lifecycle": "draft",
+       "number": "",
+       "title": "R-0002",
+       "type": "requirement"
+      }
+     ],
+     "key": "rel:requirements:tasks",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 1,
+        "value": "draft"
+       },
+       {
+        "count": 0,
+        "value": "released"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 0,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "related",
+     "targetTypes": [
+      "requirement"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "T-0002": {
+   "groups": [
+    {
+     "blocked": 0,
+     "collections": [
+      "requirements"
+     ],
+     "field": "depends",
+     "holderType": "task",
+     "ids": [
+      "R-0002"
+     ],
+     "inbound": [],
+     "items": [],
+     "key": "up:depends",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "draft"
+       },
+       {
+        "count": 0,
+        "value": "released"
+       }
+      ]
+     },
+     "missing": [
+      "R-0002"
+     ],
+     "missingInfo": [
+      {
+       "reason": "notFound",
+       "ref": "R-0002",
+       "target": ""
+      }
+     ],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "requirement"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "",
+       "type": "task"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 0,
+        "value": "doing"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "tasks",
+     "holderType": "requirement",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "requirements",
+       "field": "tasks",
+       "type": "requirement"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": false,
+       "childFolder": "",
+       "collection": "requirements",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": true,
+       "id": "~requirements/R-0001.md",
+       "lifecycle": "draft",
+       "number": "",
+       "title": "R-0001",
+       "type": "requirement"
+      }
+     ],
+     "key": "rel:requirements:tasks",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 1,
+        "value": "draft"
+       },
+       {
+        "count": 0,
+        "value": "released"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 0,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "related",
+     "targetTypes": [
+      "requirement"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  }
+ },
+ "rows": [
+  {
+   "items": [
+    {
+     "canHaveChildren": false,
+     "childFolder": "",
+     "collection": "requirements",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": true,
+     "id": "~requirements/R-0001.md",
+     "lifecycle": "draft",
+     "number": "",
+     "title": "R-0001",
+     "type": "requirement"
+    },
+    {
+     "canHaveChildren": false,
+     "childFolder": "",
+     "collection": "requirements",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": true,
+     "id": "~requirements/R-0002.md",
+     "lifecycle": "draft",
+     "number": "",
+     "title": "R-0002",
+     "type": "requirement"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "T-0001",
+     "collection": "tasks",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "T-0001",
+     "lifecycle": "todo",
+     "number": "T-0001",
+     "title": "T-0001",
+     "type": "task"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "T-0002",
+     "collection": "tasks",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "T-0002",
+     "lifecycle": "todo",
+     "number": "T-0002",
+     "title": "T-0002",
+     "type": "task"
+    }
+   ]
+  }
+ ]
+}

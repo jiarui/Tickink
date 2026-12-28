@@ -1,0 +1,8 @@
+{
+  "source": "tests/test_trace.cpp:921",
+  "covers": [
+    "一篇 depends 写自己的编号就是一篇的环：relation(task, depends, 要环) 恰好一条，path T-0007 -> T-0007、members [T-0007]；单篇 T-0007 的 up:depends 带同一个环。",
+    "指着自环那篇的 T-0008 不在环上：它的 up:depends 没有 cycle；没写 depends 的 T-0009 不参与。",
+    "单独钉住“自引用即环”这条最小规则（原形在 test_trace.cpp:921 的 T-0007、T-0040）。"
+  ]
+}

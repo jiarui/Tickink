@@ -1,0 +1,13 @@
+{
+  "source": "tests/test_trace.cpp:1788",
+  "covers": [
+    "MS-0004：唯一的 CRT-0005 满足（TSK-0004 done）→ 组上和行上都是 true,1,1,0——至少一条准则指着它且全部满足才算到了。",
+    "MS-0001：CRT-0001（all）不满足、CRT-0002（any）满足 → false,2,1,0——有一篇不满足就没到。",
+    "MS-0002：CRT-0003 范围里一篇任务都没有 → 判不了 → false,1,0,1——文件里写的 state: reached 引擎不认，到了没到只看准则。",
+    "MS-0005：一条准则都没有 → false,0,0,0。",
+    "MS-0003（state: cancelled，作废）：CRT-0004 满足（组 judged 1,0,0），但作废的目标不下到了没到的判断 → 组上和行上都是 none。",
+    "行上：里程碑带 reached（MS-0001 false,2,1,0、MS-0002 false,1,0,1、MS-0004 true,1,1,0、MS-0003 none、MS-0005 false,0,0,0）；准则 CRT-0005 不带 reached，但它自己的行 judgment 是 true。",
+    "整条关系 criterion→milestone：unreached 是 MS-0001、MS-0002、MS-0005（到了的 MS-0004 和作废的 MS-0003 不在）；unmet 只有 CRT-0001——判不了的 CRT-0003 不算不满足。",
+    "原测试还断言列表页每行的 judgment/reached、unreached/unmet 筛选条件、facets 总数和单篇摘要不带这两样——那些是查询入口的行为，静态夹具摆不出来。"
+  ]
+}

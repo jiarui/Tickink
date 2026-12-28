@@ -1,0 +1,6 @@
+{
+  "source": "tests/test_trace.cpp:2169",
+  "covers": [
+    "T-0008 改成 todo 后 CRT-0016 变 true——依赖者可以不在锚点范围里（T-0007/T-0008 没写 milestone，照样算指过来）。"
+  ]
+}

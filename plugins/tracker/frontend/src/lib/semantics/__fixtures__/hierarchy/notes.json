@@ -1,0 +1,13 @@
+{
+  "source": "tests/test_trace.cpp:589",
+  "covers": [
+    "合并自三个层级用例（test_trace.cpp:589、:808、:1218）。上级关系：文档所在的文件夹以某篇的编号命名时那篇是上级；T-0002（tasks/T-0001/）的 up:@parent 是一组——kind Parent、field 空、ids [T-0001]、collections [tasks]、total==1——排在字段的上游组之后、下游之前。",
+    "缺上级：文件夹名是编号但那篇不在——T-0003（tasks/T-0042/）和 T-0007（tasks/backlog/T-0042/）的 up:@parent total==0、items 空、missing [T-0042]；普通分组文件夹（backlog 直下）里的 T-0004 根本没有 up:@parent 组。",
+    "文件名不是编号的是路径型 id（~tasks/T-0001/misc.md）：有上级（T-0001），没有子项那一组（组键里没有 down:@children）。",
+    "子项组 down:@children 只含这一层，分组文件夹里的同名文件夹也算：T-0001 的子项是 T-0002（folder T-0001）、T-0006（folder backlog/T-0001）和路径型 ~tasks/T-0001/misc.md（folder T-0001，带错误 hasErrors、可展开）。",
+    "整条 @children 关系按上级排组：A-0001 组 holders [A-0002] 在 T-0001 组之前；T-0001 组 holders [T-0002, T-0006, ~tasks/T-0001/misc.md]（子项按编号排，路径型在后）。",
+    "层级不下判断：relation 的 unset 和 unreferenced 都空；缺上级进 missing，ref 是文件夹的名字（T-0003→T-0042、T-0007→T-0042）。",
+    "by 指定枚举字段时子项按它分布，口径同字段的关系：T-0001 组 done=1、unset=2（T-0002 done；T-0006、misc 没写）；A-0001 组 unset=1。",
+    "同一类型的两个集合各算各的层级（archive 的 A-0001/A-0002）；没有任何引用字段的类型（leaf）照样有这条关系：L-0001 的单篇追溯只有 down:@children（子项 ~leaves/L-0001/misc.md 不可展开），~leaves/L-0001/misc.md 只有 up:@parent（L-0001 可展开）。"
+  ]
+}

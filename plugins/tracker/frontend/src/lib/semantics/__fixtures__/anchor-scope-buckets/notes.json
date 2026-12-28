@@ -1,0 +1,10 @@
+{
+  "source": "tests/test_trace.cpp:2169",
+  "covers": [
+    "同一句话（all task of milestone state in done）挂两个锚点各算各的：CRT-0001（MS-0001）false，total 2、hit 1（T-0001 没做完）；CRT-0002（MS-0002）true，total 1——求值按锚点分桶，不拿第一个的结果给第二个。",
+    "不限范围的 CRT-0003 看全库：T-0001 没做完就是不满足（false），别的里程碑下的任务也算数。",
+    "any 认范围：CRT-0013（MS-0001）有 T-0002 done → true。",
+    "has <字段> where 认范围：CRT-0015（has milestone where state in planned，MS-0001）true——范围里的 T-0001、T-0002 指的 MS-0001 都是 planned。",
+    "has <类型>.<字段> where 认范围：CRT-0016（has task.depends where state in todo，MS-0001）false——还没有谁依赖范围里的任务。"
+  ]
+}

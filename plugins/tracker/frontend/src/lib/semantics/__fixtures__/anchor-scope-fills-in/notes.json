@@ -1,0 +1,6 @@
+{
+  "source": "tests/test_trace.cpp:2169",
+  "covers": [
+    "MS-0003 范围里有了东西（T-0004 todo）：CRT-0004（all）false、CRT-0014（any）false——在范围里但没做完，两边都不满足。"
+  ]
+}

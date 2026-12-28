@@ -1,0 +1,22 @@
+semantics: trace/v1
+fields:
+  title:
+    type: string
+    required: true
+  state:
+    type: enum
+    values: [todo, done, voided]
+    done: [done]
+    dropped: [voided]
+  milestone:
+    type: refs
+    of: milestone
+  project:
+    type: ref
+    of: task
+  level:
+    type: enum
+    values: [u, v]
+  depends:
+    type: refs
+    of: task

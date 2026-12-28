@@ -1,0 +1,2673 @@
+{
+ "scenario": "__fixtures__",
+ "collections": [
+  "criteria",
+  "milestones",
+  "tasks"
+ ],
+ "libraryIssues": [],
+ "types": [
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "label": "condition",
+     "name": "condition",
+     "required": false,
+     "type": "judgment"
+    },
+    {
+     "label": "milestone",
+     "name": "milestone",
+     "of": [
+      "milestone"
+     ],
+     "required": false,
+     "type": "ref"
+    }
+   ],
+   "issues": [],
+   "label": "criterion",
+   "name": "criterion",
+   "valid": true
+  },
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "done": [
+      "reached"
+     ],
+     "dropped": [
+      "cancelled"
+     ],
+     "label": "state",
+     "labels": {
+      "cancelled": "cancelled",
+      "planned": "planned",
+      "reached": "reached"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "type": "enum",
+     "values": [
+      "planned",
+      "reached",
+      "cancelled"
+     ]
+    }
+   ],
+   "issues": [],
+   "label": "milestone",
+   "name": "milestone",
+   "valid": true
+  },
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "done": [
+      "done"
+     ],
+     "label": "state",
+     "labels": {
+      "done": "done",
+      "todo": "todo"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "type": "enum",
+     "values": [
+      "todo",
+      "done"
+     ]
+    },
+    {
+     "label": "milestone",
+     "name": "milestone",
+     "of": [
+      "milestone"
+     ],
+     "required": false,
+     "type": "ref"
+    }
+   ],
+   "issues": [],
+   "label": "task",
+   "name": "task",
+   "valid": true
+  }
+ ],
+ "docs": {
+  "CRT-0001": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0001",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "all task of milestone state in done",
+    "milestone": "MS-0001",
+    "title": "CRT-0001"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0001",
+   "issues": [],
+   "judgment": {
+    "hit": 1,
+    "met": false,
+    "total": 2
+   },
+   "number": "CRT-0001",
+   "parentNumber": "",
+   "path": "criteria/CRT-0001.md",
+   "tags": [],
+   "title": "CRT-0001",
+   "type": "criterion"
+  },
+  "CRT-0002": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0002",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "any task of milestone state in done",
+    "milestone": "MS-0001",
+    "title": "CRT-0002"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0002",
+   "issues": [],
+   "judgment": {
+    "hit": 1,
+    "met": true,
+    "total": 2
+   },
+   "number": "CRT-0002",
+   "parentNumber": "",
+   "path": "criteria/CRT-0002.md",
+   "tags": [],
+   "title": "CRT-0002",
+   "type": "criterion"
+  },
+  "CRT-0003": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0003",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "all task of milestone state in done",
+    "milestone": "MS-0002",
+    "title": "CRT-0003"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0003",
+   "issues": [],
+   "judgment": {
+    "hit": 0,
+    "met": null,
+    "total": 0
+   },
+   "number": "CRT-0003",
+   "parentNumber": "",
+   "path": "criteria/CRT-0003.md",
+   "tags": [],
+   "title": "CRT-0003",
+   "type": "criterion"
+  },
+  "CRT-0004": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0004",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "all task of milestone state in done",
+    "milestone": "MS-0003",
+    "title": "CRT-0004"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0004",
+   "issues": [],
+   "judgment": {
+    "hit": 1,
+    "met": true,
+    "total": 1
+   },
+   "number": "CRT-0004",
+   "parentNumber": "",
+   "path": "criteria/CRT-0004.md",
+   "tags": [],
+   "title": "CRT-0004",
+   "type": "criterion"
+  },
+  "CRT-0005": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0005",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "all task of milestone state in done",
+    "milestone": "MS-0004",
+    "title": "CRT-0005"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0005",
+   "issues": [],
+   "judgment": {
+    "hit": 1,
+    "met": true,
+    "total": 1
+   },
+   "number": "CRT-0005",
+   "parentNumber": "",
+   "path": "criteria/CRT-0005.md",
+   "tags": [],
+   "title": "CRT-0005",
+   "type": "criterion"
+  },
+  "MS-0001": {
+   "canHaveChildren": true,
+   "childFolder": "MS-0001",
+   "collection": "milestones",
+   "editability": "editable",
+   "fields": {
+    "state": "planned",
+    "title": "MS-0001"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "MS-0001",
+   "issues": [],
+   "number": "MS-0001",
+   "parentNumber": "",
+   "path": "milestones/MS-0001.md",
+   "reached": {
+    "met": 1,
+    "reached": false,
+    "total": 2,
+    "unjudged": 0
+   },
+   "tags": [],
+   "title": "MS-0001",
+   "type": "milestone"
+  },
+  "MS-0002": {
+   "canHaveChildren": true,
+   "childFolder": "MS-0002",
+   "collection": "milestones",
+   "editability": "editable",
+   "fields": {
+    "state": "reached",
+    "title": "MS-0002"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "MS-0002",
+   "issues": [],
+   "number": "MS-0002",
+   "parentNumber": "",
+   "path": "milestones/MS-0002.md",
+   "reached": {
+    "met": 0,
+    "reached": false,
+    "total": 1,
+    "unjudged": 1
+   },
+   "tags": [],
+   "title": "MS-0002",
+   "type": "milestone"
+  },
+  "MS-0003": {
+   "canHaveChildren": true,
+   "childFolder": "MS-0003",
+   "collection": "milestones",
+   "editability": "editable",
+   "fields": {
+    "state": "cancelled",
+    "title": "MS-0003"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "MS-0003",
+   "issues": [],
+   "number": "MS-0003",
+   "parentNumber": "",
+   "path": "milestones/MS-0003.md",
+   "tags": [],
+   "title": "MS-0003",
+   "type": "milestone"
+  },
+  "MS-0004": {
+   "canHaveChildren": true,
+   "childFolder": "MS-0004",
+   "collection": "milestones",
+   "editability": "editable",
+   "fields": {
+    "state": "planned",
+    "title": "MS-0004"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "MS-0004",
+   "issues": [],
+   "number": "MS-0004",
+   "parentNumber": "",
+   "path": "milestones/MS-0004.md",
+   "reached": {
+    "met": 1,
+    "reached": true,
+    "total": 1,
+    "unjudged": 0
+   },
+   "tags": [],
+   "title": "MS-0004",
+   "type": "milestone"
+  },
+  "MS-0005": {
+   "canHaveChildren": true,
+   "childFolder": "MS-0005",
+   "collection": "milestones",
+   "editability": "editable",
+   "fields": {
+    "state": "planned",
+    "title": "MS-0005"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "MS-0005",
+   "issues": [],
+   "number": "MS-0005",
+   "parentNumber": "",
+   "path": "milestones/MS-0005.md",
+   "reached": {
+    "met": 0,
+    "reached": false,
+    "total": 0,
+    "unjudged": 0
+   },
+   "tags": [],
+   "title": "MS-0005",
+   "type": "milestone"
+  },
+  "TSK-0001": {
+   "canHaveChildren": true,
+   "childFolder": "TSK-0001",
+   "collection": "tasks",
+   "editability": "editable",
+   "fields": {
+    "milestone": "MS-0001",
+    "state": "todo",
+    "title": "TSK-0001"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "TSK-0001",
+   "issues": [],
+   "number": "TSK-0001",
+   "parentNumber": "",
+   "path": "tasks/TSK-0001.md",
+   "tags": [],
+   "title": "TSK-0001",
+   "type": "task"
+  },
+  "TSK-0002": {
+   "canHaveChildren": true,
+   "childFolder": "TSK-0002",
+   "collection": "tasks",
+   "editability": "editable",
+   "fields": {
+    "milestone": "MS-0001",
+    "state": "done",
+    "title": "TSK-0002"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "TSK-0002",
+   "issues": [],
+   "number": "TSK-0002",
+   "parentNumber": "",
+   "path": "tasks/TSK-0002.md",
+   "tags": [],
+   "title": "TSK-0002",
+   "type": "task"
+  },
+  "TSK-0003": {
+   "canHaveChildren": true,
+   "childFolder": "TSK-0003",
+   "collection": "tasks",
+   "editability": "editable",
+   "fields": {
+    "milestone": "MS-0003",
+    "state": "done",
+    "title": "TSK-0003"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "TSK-0003",
+   "issues": [],
+   "number": "TSK-0003",
+   "parentNumber": "",
+   "path": "tasks/TSK-0003.md",
+   "tags": [],
+   "title": "TSK-0003",
+   "type": "task"
+  },
+  "TSK-0004": {
+   "canHaveChildren": true,
+   "childFolder": "TSK-0004",
+   "collection": "tasks",
+   "editability": "editable",
+   "fields": {
+    "milestone": "MS-0004",
+    "state": "done",
+    "title": "TSK-0004"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "TSK-0004",
+   "issues": [],
+   "number": "TSK-0004",
+   "parentNumber": "",
+   "path": "tasks/TSK-0004.md",
+   "tags": [],
+   "title": "TSK-0004",
+   "type": "task"
+  }
+ },
+ "relations": {
+  "criterion.milestone": {
+   "cycles": [],
+   "groups": [
+    {
+     "holders": [
+      "CRT-0001",
+      "CRT-0002"
+     ],
+     "id": "MS-0001",
+     "total": 2
+    },
+    {
+     "holders": [
+      "CRT-0003"
+     ],
+     "id": "MS-0002",
+     "total": 1
+    },
+    {
+     "holders": [
+      "CRT-0004"
+     ],
+     "id": "MS-0003",
+     "total": 1
+    },
+    {
+     "holders": [
+      "CRT-0005"
+     ],
+     "id": "MS-0004",
+     "total": 1
+    }
+   ],
+   "missing": [],
+   "relation": {
+    "field": "milestone",
+    "list": false,
+    "targetTypes": [
+     "milestone"
+    ],
+    "type": "criterion"
+   },
+   "unmet": [
+    "CRT-0001"
+   ],
+   "unreached": [
+    "MS-0001",
+    "MS-0002",
+    "MS-0005"
+   ],
+   "unreferenced": [
+    "MS-0005"
+   ],
+   "unset": []
+  },
+  "criterion.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "criterion"
+    ],
+    "type": "criterion"
+   },
+   "unreferenced": [],
+   "unset": []
+  },
+  "milestone.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "milestone"
+    ],
+    "type": "milestone"
+   },
+   "unreferenced": [],
+   "unset": []
+  },
+  "task.milestone": {
+   "cycles": [],
+   "groups": [
+    {
+     "distribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 1,
+        "value": "todo"
+       },
+       {
+        "count": 1,
+        "value": "done"
+       }
+      ]
+     },
+     "holders": [
+      "TSK-0001",
+      "TSK-0002"
+     ],
+     "id": "MS-0001",
+     "total": 2
+    },
+    {
+     "distribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 1,
+        "value": "done"
+       }
+      ]
+     },
+     "holders": [
+      "TSK-0003"
+     ],
+     "id": "MS-0003",
+     "total": 1
+    },
+    {
+     "distribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 1,
+        "value": "done"
+       }
+      ]
+     },
+     "holders": [
+      "TSK-0004"
+     ],
+     "id": "MS-0004",
+     "total": 1
+    }
+   ],
+   "missing": [],
+   "relation": {
+    "field": "milestone",
+    "list": false,
+    "targetTypes": [
+     "milestone"
+    ],
+    "type": "task"
+   },
+   "unreferenced": [
+    "MS-0002",
+    "MS-0005"
+   ],
+   "unset": []
+  },
+  "task.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "task"
+    ],
+    "type": "task"
+   },
+   "unreferenced": [],
+   "unset": []
+  }
+ },
+ "export": {
+  "criterion.milestone": {
+   "markdown": "# criterion.milestone\n\n- Relation: criterion.milestone (directed)\n\n| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n| link | MS-0001 | MS-0001 | CRT-0001 |  | false |\n| link | MS-0001 | MS-0001 | CRT-0002 |  | true |\n| link | MS-0002 | MS-0002 | CRT-0003 |  | unjudged |\n| link | MS-0003 | MS-0003 | CRT-0004 |  | true |\n| link | MS-0004 | MS-0004 | CRT-0005 |  | true |\n| unreferenced | MS-0005 | MS-0005 |  |  |  |\n| unreached | MS-0001 | MS-0001 |  |  |  |\n| unreached | MS-0002 | MS-0002 |  |  |  |\n| unreached | MS-0005 | MS-0005 |  |  |  |\n",
+   "csv": "﻿kind,id,title,other,state,met\r\nlink,MS-0001,MS-0001,CRT-0001,,false\r\nlink,MS-0001,MS-0001,CRT-0002,,true\r\nlink,MS-0002,MS-0002,CRT-0003,,unjudged\r\nlink,MS-0003,MS-0003,CRT-0004,,true\r\nlink,MS-0004,MS-0004,CRT-0005,,true\r\nunreferenced,MS-0005,MS-0005,,,\r\nunreached,MS-0001,MS-0001,,,\r\nunreached,MS-0002,MS-0002,,,\r\nunreached,MS-0005,MS-0005,,,\r\n"
+  },
+  "task.milestone": {
+   "markdown": "# task.milestone\n\n- Relation: task.milestone (directed)\n\n| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n| link | MS-0001 | MS-0001 | TSK-0001 | todo |  |\n| link | MS-0001 | MS-0001 | TSK-0002 | done |  |\n| link | MS-0003 | MS-0003 | TSK-0003 | done |  |\n| link | MS-0004 | MS-0004 | TSK-0004 | done |  |\n| unreferenced | MS-0002 | MS-0002 |  |  |  |\n| unreferenced | MS-0005 | MS-0005 |  |  |  |\n",
+   "csv": "﻿kind,id,title,other,state,met\r\nlink,MS-0001,MS-0001,TSK-0001,todo,\r\nlink,MS-0001,MS-0001,TSK-0002,done,\r\nlink,MS-0003,MS-0003,TSK-0003,done,\r\nlink,MS-0004,MS-0004,TSK-0004,done,\r\nunreferenced,MS-0002,MS-0002,,,\r\nunreferenced,MS-0005,MS-0005,,,\r\n"
+  }
+ },
+ "trace": {
+  "CRT-0001": {
+   "groups": [
+    {
+     "collections": [
+      "milestones"
+     ],
+     "field": "milestone",
+     "holderType": "criterion",
+     "ids": [
+      "MS-0001"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "MS-0001",
+       "collection": "milestones",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "MS-0001",
+       "lifecycle": "planned",
+       "number": "MS-0001",
+       "reached": {
+        "met": 1,
+        "reached": false,
+        "total": 2,
+        "unjudged": 0
+       },
+       "title": "MS-0001",
+       "type": "milestone"
+      }
+     ],
+     "key": "up:milestone",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 1,
+        "value": "planned"
+       },
+       {
+        "count": 0,
+        "value": "reached"
+       },
+       {
+        "count": 0,
+        "value": "cancelled"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 0,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "upstream",
+     "targetTypes": [
+      "milestone"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0002": {
+   "groups": [
+    {
+     "collections": [
+      "milestones"
+     ],
+     "field": "milestone",
+     "holderType": "criterion",
+     "ids": [
+      "MS-0001"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "MS-0001",
+       "collection": "milestones",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "MS-0001",
+       "lifecycle": "planned",
+       "number": "MS-0001",
+       "reached": {
+        "met": 1,
+        "reached": false,
+        "total": 2,
+        "unjudged": 0
+       },
+       "title": "MS-0001",
+       "type": "milestone"
+      }
+     ],
+     "key": "up:milestone",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 1,
+        "value": "planned"
+       },
+       {
+        "count": 0,
+        "value": "reached"
+       },
+       {
+        "count": 0,
+        "value": "cancelled"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 0,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "upstream",
+     "targetTypes": [
+      "milestone"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0003": {
+   "groups": [
+    {
+     "collections": [
+      "milestones"
+     ],
+     "field": "milestone",
+     "holderType": "criterion",
+     "ids": [
+      "MS-0002"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "MS-0002",
+       "collection": "milestones",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "MS-0002",
+       "lifecycle": "reached",
+       "number": "MS-0002",
+       "reached": {
+        "met": 0,
+        "reached": false,
+        "total": 1,
+        "unjudged": 1
+       },
+       "title": "MS-0002",
+       "type": "milestone"
+      }
+     ],
+     "key": "up:milestone",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "planned"
+       },
+       {
+        "count": 1,
+        "value": "reached"
+       },
+       {
+        "count": 0,
+        "value": "cancelled"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 1,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "upstream",
+     "targetTypes": [
+      "milestone"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0004": {
+   "groups": [
+    {
+     "collections": [
+      "milestones"
+     ],
+     "field": "milestone",
+     "holderType": "criterion",
+     "ids": [
+      "MS-0003"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "MS-0003",
+       "collection": "milestones",
+       "dropped": true,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "MS-0003",
+       "lifecycle": "cancelled",
+       "number": "MS-0003",
+       "title": "MS-0003",
+       "type": "milestone"
+      }
+     ],
+     "key": "up:milestone",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "planned"
+       },
+       {
+        "count": 0,
+        "value": "reached"
+       },
+       {
+        "count": 1,
+        "value": "cancelled"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [
+      {
+       "done": 0,
+       "field": "state",
+       "total": 0
+      }
+     ],
+     "side": "upstream",
+     "targetTypes": [
+      "milestone"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0005": {
+   "groups": [
+    {
+     "collections": [
+      "milestones"
+     ],
+     "field": "milestone",
+     "holderType": "criterion",
+     "ids": [
+      "MS-0004"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "MS-0004",
+       "collection": "milestones",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "MS-0004",
+       "lifecycle": "planned",
+       "number": "MS-0004",
+       "reached": {
+        "met": 1,
+        "reached": true,
+        "total": 1,
+        "unjudged": 0
+       },
+       "title": "MS-0004",
+       "type": "milestone"
+      }
+     ],
+     "key": "up:milestone",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 1,
+        "value": "planned"
+       },
+       {
+        "count": 0,
+        "value": "reached"
+       },
+       {
+        "count": 0,
+        "value": "cancelled"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 0,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "upstream",
+     "targetTypes": [
+      "milestone"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "MS-0001": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "milestone",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "milestone",
+       "type": "criterion"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "CRT-0001",
+       "collection": "criteria",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "CRT-0001",
+       "judgment": {
+        "hit": 1,
+        "met": false,
+        "total": 2
+       },
+       "lifecycle": "",
+       "number": "CRT-0001",
+       "title": "CRT-0001",
+       "type": "criterion"
+      },
+      {
+       "canHaveChildren": true,
+       "childFolder": "CRT-0002",
+       "collection": "criteria",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "CRT-0002",
+       "judgment": {
+        "hit": 1,
+        "met": true,
+        "total": 2
+       },
+       "lifecycle": "",
+       "number": "CRT-0002",
+       "title": "CRT-0002",
+       "type": "criterion"
+      }
+     ],
+     "judged": {
+      "met": 1,
+      "unjudged": 0,
+      "unmet": 1
+     },
+     "key": "down:criteria:milestone",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 2,
+     "progress": [],
+     "reached": {
+      "met": 1,
+      "reached": false,
+      "total": 2,
+      "unjudged": 0
+     },
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 2,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "milestone",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "milestone",
+       "type": "task"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "TSK-0001",
+       "collection": "tasks",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "TSK-0001",
+       "lifecycle": "todo",
+       "number": "TSK-0001",
+       "title": "TSK-0001",
+       "type": "task"
+      },
+      {
+       "canHaveChildren": true,
+       "childFolder": "TSK-0002",
+       "collection": "tasks",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "TSK-0002",
+       "lifecycle": "done",
+       "number": "TSK-0002",
+       "title": "TSK-0002",
+       "type": "task"
+      }
+     ],
+     "key": "down:tasks:milestone",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 1,
+        "value": "todo"
+       },
+       {
+        "count": 1,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 2,
+     "progress": [
+      {
+       "done": 1,
+       "field": "state",
+       "total": 2
+      }
+     ],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 2,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "milestone",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "milestones",
+       "field": "",
+       "type": "milestone"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "planned"
+       },
+       {
+        "count": 0,
+        "value": "reached"
+       },
+       {
+        "count": 0,
+        "value": "cancelled"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "milestone"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "MS-0002": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "milestone",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "milestone",
+       "type": "criterion"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "CRT-0003",
+       "collection": "criteria",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "CRT-0003",
+       "judgment": {
+        "hit": 0,
+        "met": null,
+        "total": 0
+       },
+       "lifecycle": "",
+       "number": "CRT-0003",
+       "title": "CRT-0003",
+       "type": "criterion"
+      }
+     ],
+     "judged": {
+      "met": 0,
+      "unjudged": 1,
+      "unmet": 0
+     },
+     "key": "down:criteria:milestone",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [],
+     "reached": {
+      "met": 0,
+      "reached": false,
+      "total": 1,
+      "unjudged": 1
+     },
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "milestone",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "milestone",
+       "type": "task"
+      }
+     ],
+     "items": [],
+     "key": "down:tasks:milestone",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "milestone",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "milestones",
+       "field": "",
+       "type": "milestone"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "planned"
+       },
+       {
+        "count": 0,
+        "value": "reached"
+       },
+       {
+        "count": 0,
+        "value": "cancelled"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "milestone"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "MS-0003": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "milestone",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "milestone",
+       "type": "criterion"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "CRT-0004",
+       "collection": "criteria",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "CRT-0004",
+       "judgment": {
+        "hit": 1,
+        "met": true,
+        "total": 1
+       },
+       "lifecycle": "",
+       "number": "CRT-0004",
+       "title": "CRT-0004",
+       "type": "criterion"
+      }
+     ],
+     "judged": {
+      "met": 1,
+      "unjudged": 0,
+      "unmet": 0
+     },
+     "key": "down:criteria:milestone",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "milestone",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "milestone",
+       "type": "task"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "TSK-0003",
+       "collection": "tasks",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "TSK-0003",
+       "lifecycle": "done",
+       "number": "TSK-0003",
+       "title": "TSK-0003",
+       "type": "task"
+      }
+     ],
+     "key": "down:tasks:milestone",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 1,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "milestone",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "milestones",
+       "field": "",
+       "type": "milestone"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "planned"
+       },
+       {
+        "count": 0,
+        "value": "reached"
+       },
+       {
+        "count": 0,
+        "value": "cancelled"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "milestone"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "MS-0004": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "milestone",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "milestone",
+       "type": "criterion"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "CRT-0005",
+       "collection": "criteria",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "CRT-0005",
+       "judgment": {
+        "hit": 1,
+        "met": true,
+        "total": 1
+       },
+       "lifecycle": "",
+       "number": "CRT-0005",
+       "title": "CRT-0005",
+       "type": "criterion"
+      }
+     ],
+     "judged": {
+      "met": 1,
+      "unjudged": 0,
+      "unmet": 0
+     },
+     "key": "down:criteria:milestone",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [],
+     "reached": {
+      "met": 1,
+      "reached": true,
+      "total": 1,
+      "unjudged": 0
+     },
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "milestone",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "milestone",
+       "type": "task"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "TSK-0004",
+       "collection": "tasks",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "TSK-0004",
+       "lifecycle": "done",
+       "number": "TSK-0004",
+       "title": "TSK-0004",
+       "type": "task"
+      }
+     ],
+     "key": "down:tasks:milestone",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 1,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 1,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "milestone",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "milestones",
+       "field": "",
+       "type": "milestone"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "planned"
+       },
+       {
+        "count": 0,
+        "value": "reached"
+       },
+       {
+        "count": 0,
+        "value": "cancelled"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "milestone"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "MS-0005": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "milestone",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "milestone",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "judged": {
+      "met": 0,
+      "unjudged": 0,
+      "unmet": 0
+     },
+     "key": "down:criteria:milestone",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "reached": {
+      "met": 0,
+      "reached": false,
+      "total": 0,
+      "unjudged": 0
+     },
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "milestone",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "milestone",
+       "type": "task"
+      }
+     ],
+     "items": [],
+     "key": "down:tasks:milestone",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "milestone",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "milestones",
+       "field": "",
+       "type": "milestone"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "planned"
+       },
+       {
+        "count": 0,
+        "value": "reached"
+       },
+       {
+        "count": 0,
+        "value": "cancelled"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "milestone"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "TSK-0001": {
+   "groups": [
+    {
+     "collections": [
+      "milestones"
+     ],
+     "field": "milestone",
+     "holderType": "task",
+     "ids": [
+      "MS-0001"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "MS-0001",
+       "collection": "milestones",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "MS-0001",
+       "lifecycle": "planned",
+       "number": "MS-0001",
+       "reached": {
+        "met": 1,
+        "reached": false,
+        "total": 2,
+        "unjudged": 0
+       },
+       "title": "MS-0001",
+       "type": "milestone"
+      }
+     ],
+     "key": "up:milestone",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 1,
+        "value": "planned"
+       },
+       {
+        "count": 0,
+        "value": "reached"
+       },
+       {
+        "count": 0,
+        "value": "cancelled"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 0,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "upstream",
+     "targetTypes": [
+      "milestone"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "",
+       "type": "task"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "TSK-0002": {
+   "groups": [
+    {
+     "collections": [
+      "milestones"
+     ],
+     "field": "milestone",
+     "holderType": "task",
+     "ids": [
+      "MS-0001"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "MS-0001",
+       "collection": "milestones",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "MS-0001",
+       "lifecycle": "planned",
+       "number": "MS-0001",
+       "reached": {
+        "met": 1,
+        "reached": false,
+        "total": 2,
+        "unjudged": 0
+       },
+       "title": "MS-0001",
+       "type": "milestone"
+      }
+     ],
+     "key": "up:milestone",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 1,
+        "value": "planned"
+       },
+       {
+        "count": 0,
+        "value": "reached"
+       },
+       {
+        "count": 0,
+        "value": "cancelled"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 0,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "upstream",
+     "targetTypes": [
+      "milestone"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "",
+       "type": "task"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "TSK-0003": {
+   "groups": [
+    {
+     "collections": [
+      "milestones"
+     ],
+     "field": "milestone",
+     "holderType": "task",
+     "ids": [
+      "MS-0003"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "MS-0003",
+       "collection": "milestones",
+       "dropped": true,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "MS-0003",
+       "lifecycle": "cancelled",
+       "number": "MS-0003",
+       "title": "MS-0003",
+       "type": "milestone"
+      }
+     ],
+     "key": "up:milestone",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "planned"
+       },
+       {
+        "count": 0,
+        "value": "reached"
+       },
+       {
+        "count": 1,
+        "value": "cancelled"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [
+      {
+       "done": 0,
+       "field": "state",
+       "total": 0
+      }
+     ],
+     "side": "upstream",
+     "targetTypes": [
+      "milestone"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "",
+       "type": "task"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "TSK-0004": {
+   "groups": [
+    {
+     "collections": [
+      "milestones"
+     ],
+     "field": "milestone",
+     "holderType": "task",
+     "ids": [
+      "MS-0004"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "MS-0004",
+       "collection": "milestones",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "MS-0004",
+       "lifecycle": "planned",
+       "number": "MS-0004",
+       "reached": {
+        "met": 1,
+        "reached": true,
+        "total": 1,
+        "unjudged": 0
+       },
+       "title": "MS-0004",
+       "type": "milestone"
+      }
+     ],
+     "key": "up:milestone",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 1,
+        "value": "planned"
+       },
+       {
+        "count": 0,
+        "value": "reached"
+       },
+       {
+        "count": 0,
+        "value": "cancelled"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 0,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "upstream",
+     "targetTypes": [
+      "milestone"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "",
+       "type": "task"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  }
+ },
+ "rows": [
+  {
+   "items": [
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0001",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0001",
+     "judgment": {
+      "hit": 1,
+      "met": false,
+      "total": 2
+     },
+     "lifecycle": "",
+     "number": "CRT-0001",
+     "title": "CRT-0001",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0002",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0002",
+     "judgment": {
+      "hit": 1,
+      "met": true,
+      "total": 2
+     },
+     "lifecycle": "",
+     "number": "CRT-0002",
+     "title": "CRT-0002",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0003",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0003",
+     "judgment": {
+      "hit": 0,
+      "met": null,
+      "total": 0
+     },
+     "lifecycle": "",
+     "number": "CRT-0003",
+     "title": "CRT-0003",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0004",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0004",
+     "judgment": {
+      "hit": 1,
+      "met": true,
+      "total": 1
+     },
+     "lifecycle": "",
+     "number": "CRT-0004",
+     "title": "CRT-0004",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0005",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0005",
+     "judgment": {
+      "hit": 1,
+      "met": true,
+      "total": 1
+     },
+     "lifecycle": "",
+     "number": "CRT-0005",
+     "title": "CRT-0005",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "MS-0001",
+     "collection": "milestones",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "MS-0001",
+     "lifecycle": "planned",
+     "number": "MS-0001",
+     "reached": {
+      "met": 1,
+      "reached": false,
+      "total": 2,
+      "unjudged": 0
+     },
+     "title": "MS-0001",
+     "type": "milestone"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "MS-0002",
+     "collection": "milestones",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "MS-0002",
+     "lifecycle": "reached",
+     "number": "MS-0002",
+     "reached": {
+      "met": 0,
+      "reached": false,
+      "total": 1,
+      "unjudged": 1
+     },
+     "title": "MS-0002",
+     "type": "milestone"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "MS-0003",
+     "collection": "milestones",
+     "dropped": true,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "MS-0003",
+     "lifecycle": "cancelled",
+     "number": "MS-0003",
+     "title": "MS-0003",
+     "type": "milestone"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "MS-0004",
+     "collection": "milestones",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "MS-0004",
+     "lifecycle": "planned",
+     "number": "MS-0004",
+     "reached": {
+      "met": 1,
+      "reached": true,
+      "total": 1,
+      "unjudged": 0
+     },
+     "title": "MS-0004",
+     "type": "milestone"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "MS-0005",
+     "collection": "milestones",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "MS-0005",
+     "lifecycle": "planned",
+     "number": "MS-0005",
+     "reached": {
+      "met": 0,
+      "reached": false,
+      "total": 0,
+      "unjudged": 0
+     },
+     "title": "MS-0005",
+     "type": "milestone"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "TSK-0001",
+     "collection": "tasks",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "TSK-0001",
+     "lifecycle": "todo",
+     "number": "TSK-0001",
+     "title": "TSK-0001",
+     "type": "task"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "TSK-0002",
+     "collection": "tasks",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "TSK-0002",
+     "lifecycle": "done",
+     "number": "TSK-0002",
+     "title": "TSK-0002",
+     "type": "task"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "TSK-0003",
+     "collection": "tasks",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "TSK-0003",
+     "lifecycle": "done",
+     "number": "TSK-0003",
+     "title": "TSK-0003",
+     "type": "task"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "TSK-0004",
+     "collection": "tasks",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "TSK-0004",
+     "lifecycle": "done",
+     "number": "TSK-0004",
+     "title": "TSK-0004",
+     "type": "task"
+    }
+   ]
+  }
+ ]
+}

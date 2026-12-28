@@ -1,0 +1,11 @@
+{
+  "source": "tests/test_trace.cpp:2169",
+  "covers": [
+    "MS-0002 回到 reached：CRT-0019 变 false——has milestone where 跟着被指文档的当前取值走。",
+    "MS-0001 的准则组 judged 是 2,3,1：满足 CRT-0013、CRT-0015；不满足 CRT-0001、CRT-0003、CRT-0016；CRT-0010（锚点对不上）是那 1 个判不了的。",
+    "MS-0002 的组 judged 是 1,1,0：CRT-0002 true（total 2：T-0003、T-0005 都 done，任一项和锚点相等即在范围）、CRT-0019 false。",
+    "CRT-0004、CRT-0014 都是 true：MS-0003 的范围里剩 T-0005（done），作废的 T-0004 不算。",
+    "CRT-0016 false：T-0002 的依赖者只剩作废的 T-0008——作废的依赖者不算指过来。",
+    "整条关系 criterion→milestone 的 unmet 是 CRT-0001、CRT-0003、CRT-0008、CRT-0016、CRT-0019，按编号排。"
+  ]
+}

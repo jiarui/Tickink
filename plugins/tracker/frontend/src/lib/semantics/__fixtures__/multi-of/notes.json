@@ -1,0 +1,11 @@
+{
+  "source": "tests/test_trace.cpp:445",
+  "covers": [
+    "of 列了好几个类型（[item, note]）时在每一个里找目标：持有方一组 up:items，按字段里的顺序列出两个类型的文档 [I-0001, N-0001]，collections [items, notes]，missing [I-0009]。",
+    "类型混杂的组不下判断：up:items 没有生命周期分布；行上的生命周期按行自己文档的类型给——I-0001 是 new，N-0001 为空。",
+    "被指向的每个类型都看得到指向它的报告：I-0001 的 down:reports:items total==2、分布 open=1, closed=1, unset=0；N-0001 的 total==1。",
+    "整条关系把被指向的类型合在一起看：targetTypes [item, note]，unreferenced 按集合、编号排 [I-0002, N-0002]；组 I-0001 的 holders [R-0001, R-0002]、组 N-0001 的 holders [R-0001]；missing 两条——编号不存在的 I-0009 和类型对不上的 R-0001。",
+    "“没被指向”的筛选只在被指向类型的集合里合法：items 里查出 I-0002、notes 里查出 N-0002，在 reports 里查报 bad request。",
+    "引用了 of 之外的类型（R-0003 指向另一篇报告）：挂 DOC_REF_TYPE_MISMATCH 问题，detail 是 “referenced document is of type report, not one of: item, note”，参数 of 是 “item, note”。"
+  ]
+}

@@ -1,0 +1,14 @@
+semantics: trace/v1
+fields:
+  title:
+    type: string
+    required: true
+  task:
+    type: ref
+    of: task
+  blocking:
+    type: refs
+    of: task
+    symmetric: true
+  sibling:
+    type: ref

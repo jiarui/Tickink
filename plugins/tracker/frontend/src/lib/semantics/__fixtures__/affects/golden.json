@@ -1,0 +1,640 @@
+{
+ "scenario": "__fixtures__",
+ "collections": [
+  "reports",
+  "requirements"
+ ],
+ "libraryIssues": [],
+ "types": [
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "done": [
+      "closed"
+     ],
+     "label": "state",
+     "labels": {
+      "closed": "closed",
+      "open": "open"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "type": "enum",
+     "values": [
+      "open",
+      "closed"
+     ]
+    },
+    {
+     "label": "items",
+     "name": "items",
+     "of": [
+      "requirement"
+     ],
+     "required": false,
+     "trace": "affects",
+     "type": "refs"
+    }
+   ],
+   "issues": [],
+   "label": "report",
+   "name": "report",
+   "valid": true
+  },
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "done": [
+      "released"
+     ],
+     "label": "state",
+     "labels": {
+      "draft": "draft",
+      "released": "released"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "type": "enum",
+     "values": [
+      "draft",
+      "released"
+     ]
+    }
+   ],
+   "issues": [],
+   "label": "requirement",
+   "name": "requirement",
+   "valid": true
+  }
+ ],
+ "docs": {
+  "PR-0001": {
+   "canHaveChildren": true,
+   "childFolder": "PR-0001",
+   "collection": "reports",
+   "editability": "editable",
+   "fields": {
+    "items": [
+     "REQ-0001",
+     "REQ-0009"
+    ],
+    "state": "open",
+    "title": "PR-0001"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "PR-0001",
+   "issues": [
+    {
+     "code": "DOC_REF_NOT_FOUND",
+     "detail": "referenced document does not exist: REQ-0009",
+     "file": "reports/PR-0001.md",
+     "line": 5,
+     "params": {
+      "field": "items",
+      "ref": "REQ-0009"
+     },
+     "severity": "warning"
+    }
+   ],
+   "number": "PR-0001",
+   "parentNumber": "",
+   "path": "reports/PR-0001.md",
+   "tags": [],
+   "title": "PR-0001",
+   "type": "report"
+  },
+  "PR-0002": {
+   "canHaveChildren": true,
+   "childFolder": "PR-0002",
+   "collection": "reports",
+   "editability": "editable",
+   "fields": {
+    "items": [
+     "REQ-0001"
+    ],
+    "state": "closed",
+    "title": "PR-0002"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "PR-0002",
+   "issues": [],
+   "number": "PR-0002",
+   "parentNumber": "",
+   "path": "reports/PR-0002.md",
+   "tags": [],
+   "title": "PR-0002",
+   "type": "report"
+  },
+  "REQ-0001": {
+   "canHaveChildren": true,
+   "childFolder": "REQ-0001",
+   "collection": "requirements",
+   "editability": "editable",
+   "fields": {
+    "state": "draft",
+    "title": "REQ-0001"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "REQ-0001",
+   "issues": [],
+   "number": "REQ-0001",
+   "parentNumber": "",
+   "path": "requirements/REQ-0001.md",
+   "tags": [],
+   "title": "REQ-0001",
+   "type": "requirement"
+  }
+ },
+ "relations": {
+  "report.items": {
+   "cycles": [],
+   "groups": [
+    {
+     "distribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 1,
+        "value": "open"
+       },
+       {
+        "count": 1,
+        "value": "closed"
+       }
+      ]
+     },
+     "holders": [
+      "PR-0001",
+      "PR-0002"
+     ],
+     "id": "REQ-0001",
+     "total": 2
+    }
+   ],
+   "missing": [
+    {
+     "id": "PR-0001",
+     "reason": "notFound",
+     "ref": "REQ-0009",
+     "target": ""
+    }
+   ],
+   "relation": {
+    "field": "items",
+    "list": true,
+    "targetTypes": [
+     "requirement"
+    ],
+    "trace": "affects",
+    "type": "report"
+   },
+   "unreferenced": [],
+   "unset": []
+  },
+  "report.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "report"
+    ],
+    "type": "report"
+   },
+   "unreferenced": [],
+   "unset": []
+  },
+  "requirement.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "requirement"
+    ],
+    "type": "requirement"
+   },
+   "unreferenced": [],
+   "unset": []
+  }
+ },
+ "export": {
+  "report.items": {
+   "markdown": "# report.items\n\n- Relation: report.items (affects)\n\n| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n| link | REQ-0001 | REQ-0001 | PR-0001 | open |  |\n| link | REQ-0001 | REQ-0001 | PR-0002 | closed |  |\n| missing | PR-0001 | PR-0001 | REQ-0009 | open |  |\n",
+   "csv": "﻿kind,id,title,other,state,met\r\nlink,REQ-0001,REQ-0001,PR-0001,open,\r\nlink,REQ-0001,REQ-0001,PR-0002,closed,\r\nmissing,PR-0001,PR-0001,REQ-0009,open,\r\n"
+  }
+ },
+ "trace": {
+  "PR-0001": {
+   "groups": [
+    {
+     "collections": [
+      "requirements"
+     ],
+     "field": "items",
+     "holderType": "report",
+     "ids": [
+      "REQ-0001",
+      "REQ-0009"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "REQ-0001",
+       "collection": "requirements",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "REQ-0001",
+       "lifecycle": "draft",
+       "number": "REQ-0001",
+       "title": "REQ-0001",
+       "type": "requirement"
+      }
+     ],
+     "key": "up:items",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 1,
+        "value": "draft"
+       },
+       {
+        "count": 0,
+        "value": "released"
+       }
+      ]
+     },
+     "missing": [
+      "REQ-0009"
+     ],
+     "missingInfo": [
+      {
+       "reason": "notFound",
+       "ref": "REQ-0009",
+       "target": ""
+      }
+     ],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 0,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "upstream",
+     "targetTypes": [
+      "requirement"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "report",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reports",
+       "field": "",
+       "type": "report"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "open"
+       },
+       {
+        "count": 0,
+        "value": "closed"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "report"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "PR-0002": {
+   "groups": [
+    {
+     "collections": [
+      "requirements"
+     ],
+     "field": "items",
+     "holderType": "report",
+     "ids": [
+      "REQ-0001"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "REQ-0001",
+       "collection": "requirements",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "REQ-0001",
+       "lifecycle": "draft",
+       "number": "REQ-0001",
+       "title": "REQ-0001",
+       "type": "requirement"
+      }
+     ],
+     "key": "up:items",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 1,
+        "value": "draft"
+       },
+       {
+        "count": 0,
+        "value": "released"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 0,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "upstream",
+     "targetTypes": [
+      "requirement"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "report",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reports",
+       "field": "",
+       "type": "report"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "open"
+       },
+       {
+        "count": 0,
+        "value": "closed"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "report"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "REQ-0001": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "items",
+     "holderType": "report",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reports",
+       "field": "items",
+       "type": "report"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "PR-0001",
+       "collection": "reports",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "PR-0001",
+       "lifecycle": "open",
+       "number": "PR-0001",
+       "title": "PR-0001",
+       "type": "report"
+      },
+      {
+       "canHaveChildren": true,
+       "childFolder": "PR-0002",
+       "collection": "reports",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "PR-0002",
+       "lifecycle": "closed",
+       "number": "PR-0002",
+       "title": "PR-0002",
+       "type": "report"
+      }
+     ],
+     "key": "down:reports:items",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 1,
+        "value": "open"
+       },
+       {
+        "count": 1,
+        "value": "closed"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 2,
+     "pending": 1,
+     "progress": [
+      {
+       "done": 1,
+       "field": "state",
+       "total": 2
+      }
+     ],
+     "side": "downstream",
+     "targetTypes": [
+      "report"
+     ],
+     "total": 2,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "requirement",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "requirements",
+       "field": "",
+       "type": "requirement"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "draft"
+       },
+       {
+        "count": 0,
+        "value": "released"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "requirement"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  }
+ },
+ "rows": [
+  {
+   "items": [
+    {
+     "canHaveChildren": true,
+     "childFolder": "PR-0001",
+     "collection": "reports",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "PR-0001",
+     "lifecycle": "open",
+     "number": "PR-0001",
+     "title": "PR-0001",
+     "type": "report"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "PR-0002",
+     "collection": "reports",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "PR-0002",
+     "lifecycle": "closed",
+     "number": "PR-0002",
+     "title": "PR-0002",
+     "type": "report"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "REQ-0001",
+     "collection": "requirements",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "REQ-0001",
+     "lifecycle": "draft",
+     "number": "REQ-0001",
+     "title": "REQ-0001",
+     "type": "requirement"
+    }
+   ]
+  }
+ ]
+}

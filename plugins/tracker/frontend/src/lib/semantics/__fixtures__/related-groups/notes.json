@@ -1,0 +1,15 @@
+{
+  "source": "tests/test_trace.cpp:216",
+  "covers": [
+    "单篇追溯的组顺序：上游按字段的声明顺序（requirement、depends），下游按持有方类型名再按集合名（notes:task、archive:depends、tasks:depends），子项组 down:@children 在下游之后，相关组自己字段在前（rel:conflict、rel:linked）、只在对面写的在后（rel:notes:blocking）——整条键序是 up:requirement, up:depends, down:notes:task, down:archive:depends, down:tasks:depends, down:@children, rel:conflict, rel:linked, rel:notes:blocking。",
+    "找不到的编号单独报：T-0001 的 depends 写了 T-0009，进 up:depends 的 missing；ids 照写 [T-0002, T-0009]，但 T-0009 不占篇数（total==1，items 只有 T-0002）。",
+    "上游组行上带编号、标题、类型、集合、子文件夹、生命周期取值和 hasErrors；REQ-0001 自己有相关字段所以可展开（expandable）。",
+    "组带第一个枚举字段在整组文档上的分布，取值按声明顺序、没出现的计 0：up:requirement 是 draft=1, released=0, unset=0；up:depends 是 todo=0, doing=0, done=1, unset=0。",
+    "note 类型没有枚举字段：down:notes:task 没有分布，行上生命周期为空。",
+    "自指的相关（task.conflict，of 写 task 自己）两头读的是同一个字段：T-0001 与 T-0003 互相冲突只列一次——rel:conflict 的 ids [T-0003]、total==1，inbound 跨任务的两个集合（archive:task:conflict, tasks:task:conflict）。",
+    "两头都写了的相关（task.linked 与 requirement.tasks）并成一组 rel:linked：自己指向的 REQ-0001 在前、对面指向自己的 REQ-0002 在后，total==2，inbound 是 requirements:requirement:tasks。",
+    "只在对面写的相关（note.blocking）单独成组 rel:notes:blocking，读法和下游一样：没有 ids，列出 N-0002。",
+    "不写 trace 的普通引用（note.task）是下游组 down:notes:task，列出 N-0001，inbound 是 notes:note:task。",
+    "子项组列出同名文件夹里的 T-0005，folder 记 T-0001。"
+  ]
+}

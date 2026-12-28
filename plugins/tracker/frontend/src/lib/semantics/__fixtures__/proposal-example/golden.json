@@ -1,0 +1,1931 @@
+{
+ "scenario": "__fixtures__",
+ "collections": [
+  "criteria",
+  "milestones",
+  "requirements",
+  "tasks"
+ ],
+ "libraryIssues": [],
+ "types": [
+  {
+   "fields": [
+    {
+     "dropped": [
+      "retired"
+     ],
+     "label": "state",
+     "labels": {
+      "active": "active",
+      "retired": "retired"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "type": "enum",
+     "values": [
+      "active",
+      "retired"
+     ]
+    },
+    {
+     "label": "condition",
+     "name": "condition",
+     "required": false,
+     "type": "judgment"
+    },
+    {
+     "label": "milestone",
+     "name": "milestone",
+     "of": [
+      "milestone"
+     ],
+     "required": true,
+     "type": "ref"
+    }
+   ],
+   "issues": [],
+   "label": "criterion",
+   "name": "criterion",
+   "valid": true
+  },
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "issues": [],
+   "label": "milestone",
+   "name": "milestone",
+   "valid": true
+  },
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "done": [
+      "released"
+     ],
+     "dropped": [
+      "rejected"
+     ],
+     "label": "state",
+     "labels": {
+      "accepted": "accepted",
+      "draft": "draft",
+      "rejected": "rejected",
+      "released": "released",
+      "reviewing": "reviewing"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "type": "enum",
+     "values": [
+      "draft",
+      "reviewing",
+      "accepted",
+      "released",
+      "rejected"
+     ]
+    }
+   ],
+   "issues": [],
+   "label": "requirement",
+   "name": "requirement",
+   "valid": true
+  },
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "done": [
+      "done"
+     ],
+     "label": "state",
+     "labels": {
+      "doing": "doing",
+      "done": "done",
+      "todo": "todo"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "type": "enum",
+     "values": [
+      "todo",
+      "doing",
+      "done"
+     ]
+    },
+    {
+     "label": "requirement",
+     "name": "requirement",
+     "of": [
+      "requirement"
+     ],
+     "required": false,
+     "trace": "derive",
+     "type": "ref"
+    },
+    {
+     "label": "milestone",
+     "name": "milestone",
+     "of": [
+      "milestone"
+     ],
+     "required": false,
+     "type": "ref"
+    },
+    {
+     "label": "depends",
+     "name": "depends",
+     "of": [
+      "task"
+     ],
+     "required": false,
+     "trace": "depends",
+     "type": "refs"
+    }
+   ],
+   "issues": [],
+   "label": "task",
+   "name": "task",
+   "valid": true
+  }
+ ],
+ "docs": {
+  "CRT-001": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-001",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "all task of milestone state in done",
+    "milestone": "MS-001",
+    "title": "里程碑的任务都做完"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-001",
+   "issues": [
+    {
+     "code": "DOC_KEY_UNDECLARED",
+     "detail": "key is not declared by type 'criterion'",
+     "file": "criteria/CRT-001.md",
+     "line": 3,
+     "params": {
+      "key": "title"
+     },
+     "severity": "warning"
+    }
+   ],
+   "judgment": {
+    "hit": 1,
+    "met": false,
+    "total": 2
+   },
+   "number": "CRT-001",
+   "parentNumber": "",
+   "path": "criteria/CRT-001.md",
+   "tags": [],
+   "title": "里程碑的任务都做完",
+   "type": "criterion"
+  },
+  "MS-001": {
+   "canHaveChildren": true,
+   "childFolder": "MS-001",
+   "collection": "milestones",
+   "editability": "editable",
+   "fields": {
+    "title": "登录功能上线"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "MS-001",
+   "issues": [],
+   "number": "MS-001",
+   "parentNumber": "",
+   "path": "milestones/MS-001.md",
+   "reached": {
+    "met": 0,
+    "reached": false,
+    "total": 1,
+    "unjudged": 0
+   },
+   "tags": [],
+   "title": "登录功能上线",
+   "type": "milestone"
+  },
+  "REQ-001": {
+   "canHaveChildren": true,
+   "childFolder": "REQ-001",
+   "collection": "requirements",
+   "editability": "editable",
+   "fields": {
+    "state": "accepted",
+    "title": "用户登录"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "REQ-001",
+   "issues": [],
+   "number": "REQ-001",
+   "parentNumber": "",
+   "path": "requirements/REQ-001.md",
+   "tags": [],
+   "title": "用户登录",
+   "type": "requirement"
+  },
+  "T-0001": {
+   "canHaveChildren": true,
+   "childFolder": "T-0001",
+   "collection": "tasks",
+   "editability": "editable",
+   "fields": {
+    "milestone": "MS-001",
+    "requirement": "REQ-001",
+    "state": "done",
+    "title": "登录接口"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "T-0001",
+   "issues": [],
+   "number": "T-0001",
+   "parentNumber": "",
+   "path": "tasks/T-0001.md",
+   "tags": [],
+   "title": "登录接口",
+   "type": "task"
+  },
+  "T-0002": {
+   "canHaveChildren": true,
+   "childFolder": "T-0002",
+   "collection": "tasks",
+   "editability": "editable",
+   "fields": {
+    "depends": [
+     "T-0001"
+    ],
+    "milestone": "MS-001",
+    "requirement": "REQ-001",
+    "state": "doing",
+    "title": "登录页面"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "T-0002",
+   "issues": [],
+   "number": "T-0002",
+   "parentNumber": "",
+   "path": "tasks/T-0002.md",
+   "tags": [],
+   "title": "登录页面",
+   "type": "task"
+  },
+  "T-0003": {
+   "canHaveChildren": true,
+   "childFolder": "T-0003",
+   "collection": "tasks",
+   "editability": "editable",
+   "fields": {
+    "depends": [
+     "T-0002"
+    ],
+    "state": "todo",
+    "title": "对接单点登录"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "T-0003",
+   "issues": [],
+   "number": "T-0003",
+   "parentNumber": "",
+   "path": "tasks/T-0003.md",
+   "tags": [],
+   "title": "对接单点登录",
+   "type": "task"
+  }
+ },
+ "relations": {
+  "criterion.milestone": {
+   "cycles": [],
+   "groups": [
+    {
+     "distribution": {
+      "field": "state",
+      "unset": 1,
+      "values": [
+       {
+        "count": 0,
+        "value": "active"
+       },
+       {
+        "count": 0,
+        "value": "retired"
+       }
+      ]
+     },
+     "holders": [
+      "CRT-001"
+     ],
+     "id": "MS-001",
+     "total": 1
+    }
+   ],
+   "missing": [],
+   "relation": {
+    "field": "milestone",
+    "list": false,
+    "targetTypes": [
+     "milestone"
+    ],
+    "type": "criterion"
+   },
+   "unmet": [
+    "CRT-001"
+   ],
+   "unreached": [
+    "MS-001"
+   ],
+   "unreferenced": [],
+   "unset": []
+  },
+  "criterion.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "criterion"
+    ],
+    "type": "criterion"
+   },
+   "unreferenced": [],
+   "unset": []
+  },
+  "milestone.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "milestone"
+    ],
+    "type": "milestone"
+   },
+   "unreferenced": [],
+   "unset": []
+  },
+  "requirement.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "requirement"
+    ],
+    "type": "requirement"
+   },
+   "unreferenced": [],
+   "unset": []
+  },
+  "task.requirement": {
+   "cycles": [],
+   "groups": [
+    {
+     "distribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 1,
+        "value": "doing"
+       },
+       {
+        "count": 1,
+        "value": "done"
+       }
+      ]
+     },
+     "holders": [
+      "T-0001",
+      "T-0002"
+     ],
+     "id": "REQ-001",
+     "total": 2
+    }
+   ],
+   "missing": [],
+   "relation": {
+    "field": "requirement",
+    "list": false,
+    "targetTypes": [
+     "requirement"
+    ],
+    "trace": "derive",
+    "type": "task"
+   },
+   "unreferenced": [],
+   "unset": [
+    "T-0003"
+   ]
+  },
+  "task.milestone": {
+   "cycles": [],
+   "groups": [
+    {
+     "distribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 1,
+        "value": "doing"
+       },
+       {
+        "count": 1,
+        "value": "done"
+       }
+      ]
+     },
+     "holders": [
+      "T-0001",
+      "T-0002"
+     ],
+     "id": "MS-001",
+     "total": 2
+    }
+   ],
+   "missing": [],
+   "relation": {
+    "field": "milestone",
+    "list": false,
+    "targetTypes": [
+     "milestone"
+    ],
+    "type": "task"
+   },
+   "unreferenced": [],
+   "unset": [
+    "T-0003"
+   ]
+  },
+  "task.depends": {
+   "cycles": [],
+   "groups": [
+    {
+     "distribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 1,
+        "value": "doing"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "holders": [
+      "T-0002"
+     ],
+     "id": "T-0001",
+     "total": 1
+    },
+    {
+     "distribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 1,
+        "value": "todo"
+       },
+       {
+        "count": 0,
+        "value": "doing"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "holders": [
+      "T-0003"
+     ],
+     "id": "T-0002",
+     "total": 1
+    }
+   ],
+   "missing": [],
+   "relation": {
+    "field": "depends",
+    "list": true,
+    "targetTypes": [
+     "task"
+    ],
+    "trace": "depends",
+    "type": "task"
+   },
+   "unreferenced": [
+    "T-0003"
+   ],
+   "unset": [
+    "T-0001"
+   ]
+  },
+  "task.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "task"
+    ],
+    "type": "task"
+   },
+   "unreferenced": [],
+   "unset": []
+  }
+ },
+ "export": {
+  "criterion.milestone": {
+   "markdown": "# criterion.milestone\n\n- Relation: criterion.milestone (directed)\n\n| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n| link | MS-001 | 登录功能上线 | CRT-001 |  | false |\n| unreached | MS-001 | 登录功能上线 |  |  |  |\n",
+   "csv": "﻿kind,id,title,other,state,met\r\nlink,MS-001,登录功能上线,CRT-001,,false\r\nunreached,MS-001,登录功能上线,,,\r\n"
+  },
+  "task.requirement": {
+   "markdown": "# task.requirement\n\n- Relation: task.requirement (derive)\n\n| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n| link | REQ-001 | 用户登录 | T-0001 | done |  |\n| link | REQ-001 | 用户登录 | T-0002 | doing |  |\n| unset | T-0003 | 对接单点登录 |  | todo |  |\n",
+   "csv": "﻿kind,id,title,other,state,met\r\nlink,REQ-001,用户登录,T-0001,done,\r\nlink,REQ-001,用户登录,T-0002,doing,\r\nunset,T-0003,对接单点登录,,todo,\r\n"
+  },
+  "task.milestone": {
+   "markdown": "# task.milestone\n\n- Relation: task.milestone (directed)\n\n| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n| link | MS-001 | 登录功能上线 | T-0001 | done |  |\n| link | MS-001 | 登录功能上线 | T-0002 | doing |  |\n| unset | T-0003 | 对接单点登录 |  | todo |  |\n",
+   "csv": "﻿kind,id,title,other,state,met\r\nlink,MS-001,登录功能上线,T-0001,done,\r\nlink,MS-001,登录功能上线,T-0002,doing,\r\nunset,T-0003,对接单点登录,,todo,\r\n"
+  },
+  "task.depends": {
+   "markdown": "# task.depends\n\n- Relation: task.depends (depends)\n\n| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n| link | T-0001 | 登录接口 | T-0002 | doing |  |\n| link | T-0002 | 登录页面 | T-0003 | todo |  |\n| unreferenced | T-0003 | 对接单点登录 |  |  |  |\n| unset | T-0001 | 登录接口 |  | done |  |\n",
+   "csv": "﻿kind,id,title,other,state,met\r\nlink,T-0001,登录接口,T-0002,doing,\r\nlink,T-0002,登录页面,T-0003,todo,\r\nunreferenced,T-0003,对接单点登录,,,\r\nunset,T-0001,登录接口,,done,\r\n"
+  }
+ },
+ "trace": {
+  "CRT-001": {
+   "groups": [
+    {
+     "collections": [
+      "milestones"
+     ],
+     "field": "milestone",
+     "holderType": "criterion",
+     "ids": [
+      "MS-001"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "MS-001",
+       "collection": "milestones",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "MS-001",
+       "lifecycle": "",
+       "number": "MS-001",
+       "reached": {
+        "met": 0,
+        "reached": false,
+        "total": 1,
+        "unjudged": 0
+       },
+       "title": "登录功能上线",
+       "type": "milestone"
+      }
+     ],
+     "key": "up:milestone",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "milestone"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "active"
+       },
+       {
+        "count": 0,
+        "value": "retired"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "MS-001": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "milestone",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "milestone",
+       "type": "criterion"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "CRT-001",
+       "collection": "criteria",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "CRT-001",
+       "judgment": {
+        "hit": 1,
+        "met": false,
+        "total": 2
+       },
+       "lifecycle": "",
+       "number": "CRT-001",
+       "title": "里程碑的任务都做完",
+       "type": "criterion"
+      }
+     ],
+     "judged": {
+      "met": 0,
+      "unjudged": 0,
+      "unmet": 1
+     },
+     "key": "down:criteria:milestone",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 1,
+      "values": [
+       {
+        "count": 0,
+        "value": "active"
+       },
+       {
+        "count": 0,
+        "value": "retired"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [],
+     "reached": {
+      "met": 0,
+      "reached": false,
+      "total": 1,
+      "unjudged": 0
+     },
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "milestone",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "milestone",
+       "type": "task"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "T-0001",
+       "collection": "tasks",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "T-0001",
+       "lifecycle": "done",
+       "number": "T-0001",
+       "title": "登录接口",
+       "type": "task"
+      },
+      {
+       "canHaveChildren": true,
+       "childFolder": "T-0002",
+       "collection": "tasks",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "T-0002",
+       "lifecycle": "doing",
+       "number": "T-0002",
+       "title": "登录页面",
+       "type": "task"
+      }
+     ],
+     "key": "down:tasks:milestone",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 1,
+        "value": "doing"
+       },
+       {
+        "count": 1,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 2,
+     "progress": [
+      {
+       "done": 1,
+       "field": "state",
+       "total": 2
+      }
+     ],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 2,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "milestone",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "milestones",
+       "field": "",
+       "type": "milestone"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "milestone"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "REQ-001": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "requirement",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "requirement",
+       "type": "task"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "T-0001",
+       "collection": "tasks",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "T-0001",
+       "lifecycle": "done",
+       "number": "T-0001",
+       "title": "登录接口",
+       "type": "task"
+      },
+      {
+       "canHaveChildren": true,
+       "childFolder": "T-0002",
+       "collection": "tasks",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "T-0002",
+       "lifecycle": "doing",
+       "number": "T-0002",
+       "title": "登录页面",
+       "type": "task"
+      }
+     ],
+     "key": "down:tasks:requirement",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 1,
+        "value": "doing"
+       },
+       {
+        "count": 1,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 2,
+     "progress": [
+      {
+       "done": 1,
+       "field": "state",
+       "total": 2
+      }
+     ],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 2,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "requirement",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "requirements",
+       "field": "",
+       "type": "requirement"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "draft"
+       },
+       {
+        "count": 0,
+        "value": "reviewing"
+       },
+       {
+        "count": 0,
+        "value": "accepted"
+       },
+       {
+        "count": 0,
+        "value": "released"
+       },
+       {
+        "count": 0,
+        "value": "rejected"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "requirement"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "T-0001": {
+   "groups": [
+    {
+     "collections": [
+      "requirements"
+     ],
+     "field": "requirement",
+     "holderType": "task",
+     "ids": [
+      "REQ-001"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "REQ-001",
+       "collection": "requirements",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "REQ-001",
+       "lifecycle": "accepted",
+       "number": "REQ-001",
+       "title": "用户登录",
+       "type": "requirement"
+      }
+     ],
+     "key": "up:requirement",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "draft"
+       },
+       {
+        "count": 0,
+        "value": "reviewing"
+       },
+       {
+        "count": 1,
+        "value": "accepted"
+       },
+       {
+        "count": 0,
+        "value": "released"
+       },
+       {
+        "count": 0,
+        "value": "rejected"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 0,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "upstream",
+     "targetTypes": [
+      "requirement"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [
+      "milestones"
+     ],
+     "field": "milestone",
+     "holderType": "task",
+     "ids": [
+      "MS-001"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "MS-001",
+       "collection": "milestones",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "MS-001",
+       "lifecycle": "",
+       "number": "MS-001",
+       "reached": {
+        "met": 0,
+        "reached": false,
+        "total": 1,
+        "unjudged": 0
+       },
+       "title": "登录功能上线",
+       "type": "milestone"
+      }
+     ],
+     "key": "up:milestone",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "milestone"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "blocked": 0,
+     "collections": [
+      "tasks"
+     ],
+     "field": "depends",
+     "holderType": "task",
+     "ids": [],
+     "inbound": [],
+     "items": [],
+     "key": "up:depends",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 0,
+        "value": "doing"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "depends",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "depends",
+       "type": "task"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "T-0002",
+       "collection": "tasks",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "T-0002",
+       "lifecycle": "doing",
+       "number": "T-0002",
+       "title": "登录页面",
+       "type": "task"
+      }
+     ],
+     "key": "down:tasks:depends",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 1,
+        "value": "doing"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 0,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "",
+       "type": "task"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 0,
+        "value": "doing"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "T-0002": {
+   "groups": [
+    {
+     "collections": [
+      "requirements"
+     ],
+     "field": "requirement",
+     "holderType": "task",
+     "ids": [
+      "REQ-001"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "REQ-001",
+       "collection": "requirements",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "REQ-001",
+       "lifecycle": "accepted",
+       "number": "REQ-001",
+       "title": "用户登录",
+       "type": "requirement"
+      }
+     ],
+     "key": "up:requirement",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "draft"
+       },
+       {
+        "count": 0,
+        "value": "reviewing"
+       },
+       {
+        "count": 1,
+        "value": "accepted"
+       },
+       {
+        "count": 0,
+        "value": "released"
+       },
+       {
+        "count": 0,
+        "value": "rejected"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 0,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "upstream",
+     "targetTypes": [
+      "requirement"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [
+      "milestones"
+     ],
+     "field": "milestone",
+     "holderType": "task",
+     "ids": [
+      "MS-001"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "MS-001",
+       "collection": "milestones",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "MS-001",
+       "lifecycle": "",
+       "number": "MS-001",
+       "reached": {
+        "met": 0,
+        "reached": false,
+        "total": 1,
+        "unjudged": 0
+       },
+       "title": "登录功能上线",
+       "type": "milestone"
+      }
+     ],
+     "key": "up:milestone",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "milestone"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "blocked": 0,
+     "collections": [
+      "tasks"
+     ],
+     "field": "depends",
+     "holderType": "task",
+     "ids": [
+      "T-0001"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "T-0001",
+       "collection": "tasks",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "T-0001",
+       "lifecycle": "done",
+       "number": "T-0001",
+       "title": "登录接口",
+       "type": "task"
+      }
+     ],
+     "key": "up:depends",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 0,
+        "value": "doing"
+       },
+       {
+        "count": 1,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 1,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "upstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "depends",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "depends",
+       "type": "task"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "T-0003",
+       "collection": "tasks",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "T-0003",
+       "lifecycle": "todo",
+       "number": "T-0003",
+       "title": "对接单点登录",
+       "type": "task"
+      }
+     ],
+     "key": "down:tasks:depends",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 1,
+        "value": "todo"
+       },
+       {
+        "count": 0,
+        "value": "doing"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 0,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "",
+       "type": "task"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 0,
+        "value": "doing"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "T-0003": {
+   "groups": [
+    {
+     "collections": [
+      "requirements"
+     ],
+     "field": "requirement",
+     "holderType": "task",
+     "ids": [],
+     "inbound": [],
+     "items": [],
+     "key": "up:requirement",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "draft"
+       },
+       {
+        "count": 0,
+        "value": "reviewing"
+       },
+       {
+        "count": 0,
+        "value": "accepted"
+       },
+       {
+        "count": 0,
+        "value": "released"
+       },
+       {
+        "count": 0,
+        "value": "rejected"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "requirement"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": true
+    },
+    {
+     "collections": [
+      "milestones"
+     ],
+     "field": "milestone",
+     "holderType": "task",
+     "ids": [],
+     "inbound": [],
+     "items": [],
+     "key": "up:milestone",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "milestone"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "blocked": 1,
+     "collections": [
+      "tasks"
+     ],
+     "field": "depends",
+     "holderType": "task",
+     "ids": [
+      "T-0002"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "T-0002",
+       "collection": "tasks",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "T-0002",
+       "lifecycle": "doing",
+       "number": "T-0002",
+       "title": "登录页面",
+       "type": "task"
+      }
+     ],
+     "key": "up:depends",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 1,
+        "value": "doing"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [
+      {
+       "done": 0,
+       "field": "state",
+       "total": 1
+      }
+     ],
+     "side": "upstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "depends",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "depends",
+       "type": "task"
+      }
+     ],
+     "items": [],
+     "key": "down:tasks:depends",
+     "kind": "field",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 0,
+        "value": "doing"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "",
+       "type": "task"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": {
+      "field": "state",
+      "unset": 0,
+      "values": [
+       {
+        "count": 0,
+        "value": "todo"
+       },
+       {
+        "count": 0,
+        "value": "doing"
+       },
+       {
+        "count": 0,
+        "value": "done"
+       }
+      ]
+     },
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  }
+ },
+ "rows": [
+  {
+   "items": [
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-001",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-001",
+     "judgment": {
+      "hit": 1,
+      "met": false,
+      "total": 2
+     },
+     "lifecycle": "",
+     "number": "CRT-001",
+     "title": "里程碑的任务都做完",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "MS-001",
+     "collection": "milestones",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "MS-001",
+     "lifecycle": "",
+     "number": "MS-001",
+     "reached": {
+      "met": 0,
+      "reached": false,
+      "total": 1,
+      "unjudged": 0
+     },
+     "title": "登录功能上线",
+     "type": "milestone"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "REQ-001",
+     "collection": "requirements",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "REQ-001",
+     "lifecycle": "accepted",
+     "number": "REQ-001",
+     "title": "用户登录",
+     "type": "requirement"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "T-0001",
+     "collection": "tasks",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "T-0001",
+     "lifecycle": "done",
+     "number": "T-0001",
+     "title": "登录接口",
+     "type": "task"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "T-0002",
+     "collection": "tasks",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "T-0002",
+     "lifecycle": "doing",
+     "number": "T-0002",
+     "title": "登录页面",
+     "type": "task"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "T-0003",
+     "collection": "tasks",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "T-0003",
+     "lifecycle": "todo",
+     "number": "T-0003",
+     "title": "对接单点登录",
+     "type": "task"
+    }
+   ]
+  }
+ ]
+}

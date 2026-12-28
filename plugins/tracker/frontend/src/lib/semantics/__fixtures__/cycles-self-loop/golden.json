@@ -1,0 +1,535 @@
+{
+ "scenario": "__fixtures__",
+ "collections": [
+  "tasks"
+ ],
+ "libraryIssues": [],
+ "types": [
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "label": "depends",
+     "name": "depends",
+     "of": [
+      "task"
+     ],
+     "required": false,
+     "trace": "depends",
+     "type": "refs"
+    }
+   ],
+   "issues": [],
+   "label": "task",
+   "name": "task",
+   "valid": true
+  }
+ ],
+ "docs": {
+  "T-0007": {
+   "canHaveChildren": true,
+   "childFolder": "T-0007",
+   "collection": "tasks",
+   "editability": "editable",
+   "fields": {
+    "depends": [
+     "T-0007"
+    ],
+    "title": "T-0007"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "T-0007",
+   "issues": [],
+   "number": "T-0007",
+   "parentNumber": "",
+   "path": "tasks/T-0007.md",
+   "tags": [],
+   "title": "T-0007",
+   "type": "task"
+  },
+  "T-0008": {
+   "canHaveChildren": true,
+   "childFolder": "T-0008",
+   "collection": "tasks",
+   "editability": "editable",
+   "fields": {
+    "depends": [
+     "T-0007"
+    ],
+    "title": "T-0008"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "T-0008",
+   "issues": [],
+   "number": "T-0008",
+   "parentNumber": "",
+   "path": "tasks/T-0008.md",
+   "tags": [],
+   "title": "T-0008",
+   "type": "task"
+  },
+  "T-0009": {
+   "canHaveChildren": true,
+   "childFolder": "T-0009",
+   "collection": "tasks",
+   "editability": "editable",
+   "fields": {
+    "title": "T-0009"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "T-0009",
+   "issues": [],
+   "number": "T-0009",
+   "parentNumber": "",
+   "path": "tasks/T-0009.md",
+   "tags": [],
+   "title": "T-0009",
+   "type": "task"
+  }
+ },
+ "relations": {
+  "task.depends": {
+   "cycles": [
+    {
+     "members": [
+      "T-0007"
+     ],
+     "path": [
+      "T-0007",
+      "T-0007"
+     ]
+    }
+   ],
+   "groups": [
+    {
+     "holders": [
+      "T-0007",
+      "T-0008"
+     ],
+     "id": "T-0007",
+     "total": 2
+    }
+   ],
+   "missing": [],
+   "relation": {
+    "field": "depends",
+    "list": true,
+    "targetTypes": [
+     "task"
+    ],
+    "trace": "depends",
+    "type": "task"
+   },
+   "unreferenced": [
+    "T-0008",
+    "T-0009"
+   ],
+   "unset": [
+    "T-0009"
+   ]
+  },
+  "task.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "task"
+    ],
+    "type": "task"
+   },
+   "unreferenced": [],
+   "unset": []
+  }
+ },
+ "export": {
+  "task.depends": {
+   "markdown": "# task.depends\n\n- Relation: task.depends (depends)\n\n| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n| link | T-0007 | T-0007 | T-0007 |  |  |\n| link | T-0007 | T-0007 | T-0008 |  |  |\n| unreferenced | T-0008 | T-0008 |  |  |  |\n| unreferenced | T-0009 | T-0009 |  |  |  |\n| unset | T-0009 | T-0009 |  |  |  |\n",
+   "csv": "﻿kind,id,title,other,state,met\r\nlink,T-0007,T-0007,T-0007,,\r\nlink,T-0007,T-0007,T-0008,,\r\nunreferenced,T-0008,T-0008,,,\r\nunreferenced,T-0009,T-0009,,,\r\nunset,T-0009,T-0009,,,\r\n"
+  }
+ },
+ "trace": {
+  "T-0007": {
+   "groups": [
+    {
+     "collections": [
+      "tasks"
+     ],
+     "cycle": {
+      "members": [
+       "T-0007"
+      ],
+      "path": [
+       "T-0007",
+       "T-0007"
+      ]
+     },
+     "field": "depends",
+     "holderType": "task",
+     "ids": [
+      "T-0007"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "T-0007",
+       "collection": "tasks",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "T-0007",
+       "lifecycle": "",
+       "number": "T-0007",
+       "title": "T-0007",
+       "type": "task"
+      }
+     ],
+     "key": "up:depends",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "depends",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "depends",
+       "type": "task"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "T-0007",
+       "collection": "tasks",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "T-0007",
+       "lifecycle": "",
+       "number": "T-0007",
+       "title": "T-0007",
+       "type": "task"
+      },
+      {
+       "canHaveChildren": true,
+       "childFolder": "T-0008",
+       "collection": "tasks",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "T-0008",
+       "lifecycle": "",
+       "number": "T-0008",
+       "title": "T-0008",
+       "type": "task"
+      }
+     ],
+     "key": "down:tasks:depends",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 2,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 2,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "",
+       "type": "task"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "T-0008": {
+   "groups": [
+    {
+     "collections": [
+      "tasks"
+     ],
+     "field": "depends",
+     "holderType": "task",
+     "ids": [
+      "T-0007"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "T-0007",
+       "collection": "tasks",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "T-0007",
+       "lifecycle": "",
+       "number": "T-0007",
+       "title": "T-0007",
+       "type": "task"
+      }
+     ],
+     "key": "up:depends",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "depends",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "depends",
+       "type": "task"
+      }
+     ],
+     "items": [],
+     "key": "down:tasks:depends",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "",
+       "type": "task"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "T-0009": {
+   "groups": [
+    {
+     "collections": [
+      "tasks"
+     ],
+     "field": "depends",
+     "holderType": "task",
+     "ids": [],
+     "inbound": [],
+     "items": [],
+     "key": "up:depends",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "depends",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "depends",
+       "type": "task"
+      }
+     ],
+     "items": [],
+     "key": "down:tasks:depends",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "task",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "tasks",
+       "field": "",
+       "type": "task"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "task"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  }
+ },
+ "rows": [
+  {
+   "items": [
+    {
+     "canHaveChildren": true,
+     "childFolder": "T-0007",
+     "collection": "tasks",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "T-0007",
+     "lifecycle": "",
+     "number": "T-0007",
+     "title": "T-0007",
+     "type": "task"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "T-0008",
+     "collection": "tasks",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "T-0008",
+     "lifecycle": "",
+     "number": "T-0008",
+     "title": "T-0008",
+     "type": "task"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "T-0009",
+     "collection": "tasks",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "T-0009",
+     "lifecycle": "",
+     "number": "T-0009",
+     "title": "T-0009",
+     "type": "task"
+    }
+   ]
+  }
+ ]
+}

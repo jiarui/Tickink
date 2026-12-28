@@ -1,0 +1,8 @@
+{
+  "source": "tests/test_trace.cpp:1946",
+  "covers": [
+    "CRT-0001（all test_result verdict in pass）：TR-0001 还挂着有效的 fail → met false——一条有效失败就压住全部，TR-0002 的 pass 不掩盖它。",
+    "CRT-0002 state: retired：作废的准则留档在 MS-0001 的组里（total 2）但不进 judged 计数（nonDropped 1，judged 0,1,0）。",
+    "判断句读的是它点名字段的取值（verdict），生命周期（state）只在有效/作废上起作用，两个分布各留各的。"
+  ]
+}

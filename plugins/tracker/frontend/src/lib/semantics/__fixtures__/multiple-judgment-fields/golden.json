@@ -1,0 +1,339 @@
+{
+ "scenario": "__fixtures__",
+ "collections": [
+  "criteria",
+  "items",
+  "persons"
+ ],
+ "libraryIssues": [
+  {
+   "code": "TYPE_FIELD_JUDGMENT_MULTIPLE",
+   "detail": "a type may declare at most one judgment field",
+   "file": "types/criterion.yaml",
+   "line": 0,
+   "params": {
+    "type": "criterion"
+   },
+   "severity": "warning"
+  },
+  {
+   "code": "TYPE_FIELD_JUDGMENT_MULTIPLE",
+   "detail": "a type may declare at most one judgment field",
+   "file": "types/criterion.yaml",
+   "line": 0,
+   "params": {
+    "type": "criterion"
+   },
+   "severity": "warning"
+  }
+ ],
+ "types": [
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "label": "condition",
+     "name": "condition",
+     "required": false,
+     "type": "judgment"
+    },
+    {
+     "label": "condition2",
+     "name": "condition2",
+     "required": false,
+     "type": "judgment"
+    }
+   ],
+   "issues": [
+    {
+     "code": "TYPE_FIELD_JUDGMENT_MULTIPLE",
+     "detail": "a type may declare at most one judgment field",
+     "file": "types/criterion.yaml",
+     "line": 0,
+     "params": {
+      "type": "criterion"
+     },
+     "severity": "warning"
+    }
+   ],
+   "label": "criterion",
+   "name": "criterion",
+   "valid": true
+  },
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "done": [
+      "old"
+     ],
+     "dropped": [
+      "voided"
+     ],
+     "label": "state",
+     "labels": {
+      "new": "new",
+      "old": "old",
+      "voided": "voided"
+     },
+     "name": "state",
+     "required": false,
+     "role": "lifecycle",
+     "type": "enum",
+     "values": [
+      "new",
+      "old",
+      "voided"
+     ]
+    },
+    {
+     "label": "owner",
+     "name": "owner",
+     "of": [
+      "person"
+     ],
+     "required": false,
+     "type": "ref"
+    }
+   ],
+   "issues": [],
+   "label": "item",
+   "name": "item",
+   "valid": true
+  },
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "issues": [],
+   "label": "person",
+   "name": "person",
+   "valid": true
+  }
+ ],
+ "docs": {
+  "CRT-0001": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0001",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition": "all item state in old",
+    "title": "CRT-0001"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0001",
+   "issues": [],
+   "number": "CRT-0001",
+   "parentNumber": "",
+   "path": "criteria/CRT-0001.md",
+   "tags": [],
+   "title": "CRT-0001",
+   "type": "criterion"
+  },
+  "CRT-0002": {
+   "canHaveChildren": true,
+   "childFolder": "CRT-0002",
+   "collection": "criteria",
+   "editability": "editable",
+   "fields": {
+    "condition2": "all item state in old",
+    "title": "CRT-0002"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "CRT-0002",
+   "issues": [],
+   "number": "CRT-0002",
+   "parentNumber": "",
+   "path": "criteria/CRT-0002.md",
+   "tags": [],
+   "title": "CRT-0002",
+   "type": "criterion"
+  }
+ },
+ "relations": {
+  "criterion.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "criterion"
+    ],
+    "type": "criterion"
+   },
+   "unreferenced": [],
+   "unset": []
+  },
+  "item.owner": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "owner",
+    "list": false,
+    "targetTypes": [
+     "person"
+    ],
+    "type": "item"
+   },
+   "unreferenced": [],
+   "unset": []
+  },
+  "item.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "item"
+    ],
+    "type": "item"
+   },
+   "unreferenced": [],
+   "unset": []
+  },
+  "person.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "person"
+    ],
+    "type": "person"
+   },
+   "unreferenced": [],
+   "unset": []
+  }
+ },
+ "export": {
+  "item.owner": {
+   "markdown": "# item.owner\n\n- Relation: item.owner (directed)\n\n| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n",
+   "csv": "﻿kind,id,title,other,state,met\r\n"
+  }
+ },
+ "trace": {
+  "CRT-0001": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "CRT-0002": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "criterion",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "criteria",
+       "field": "",
+       "type": "criterion"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "criterion"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  }
+ },
+ "rows": [
+  {
+   "items": [
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0001",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0001",
+     "lifecycle": "",
+     "number": "CRT-0001",
+     "title": "CRT-0001",
+     "type": "criterion"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "CRT-0002",
+     "collection": "criteria",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "CRT-0002",
+     "lifecycle": "",
+     "number": "CRT-0002",
+     "title": "CRT-0002",
+     "type": "criterion"
+    }
+   ]
+  }
+ ]
+}

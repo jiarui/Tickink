@@ -1,0 +1,13 @@
+{
+  "source": "tests/test_trace.cpp:374",
+  "covers": [
+    "作废由枚举字段上的 dropped 声明决定（这里 state: doing 算作废）：作废的文档照列进各组，但不参与任何判断。",
+    "整条依赖关系：作废的目标不算被覆盖——T-0002、T-0006 只被作废的指着、T-0004 谁也没指，三篇都进 unreferenced（[T-0002, T-0004, T-0006]）；T-0003 自己作废，不在清单里。",
+    "作废的持有方不算“没设置”，但照实列在组里：unset 是 [T-0002, T-0004]（T-0003 作废不在）；组 T-0006 的 holders [T-0005]、组 T-0005 的 holders [T-0006]。",
+    "环上有一篇作废（T-0005 ↔ T-0006），环就散了：要环也不给，cycles 为空。",
+    "单篇 T-0006：up:depends 照列 T-0005，total==1 但 nonDropped==0，没有环。",
+    "单篇 T-0002：down:tasks:depends 照列 T-0001，nonDropped==0；分布照实数、作废的也在（todo=0, doing=1, done=0, unset=0）；独立性不拿作废的那篇比，overlap==0。",
+    "这一篇自己作废（T-0001）：独立性整个不下，up:depends 连 overlap 这一项都没有。",
+    "依赖字段带独立性声明 independent: { by: reviewer, from: reviewer }，比的是两头的 reviewer；空列表 depends: [] 也算没设置（T-0004 进 unset）。"
+  ]
+}

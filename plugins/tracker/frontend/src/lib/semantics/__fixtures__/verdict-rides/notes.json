@@ -1,0 +1,15 @@
+{
+  "source": "tests/test_trace.cpp:1654",
+  "covers": [
+    "MS-0001 的 down:criteria:milestone 组 judged 是 1,2,1：CRT-0002 满足、CRT-0001/CRT-0006 不满足、CRT-0003 没写判断句算未判；三个数只数不作废的（CRT-0005 作废，挂在 MS-0002 名下）。",
+    "行上的求值：CRT-0001 false（total 2、hit 1：全库两篇任务只有 TSK-0002 做完）、CRT-0002 true（any）、CRT-0003 unjudged、CRT-0006 false——CRT-0006 和 CRT-0001 是同一句话，同一个结果。",
+    "task 类型没有 judgment 字段：down:tasks:milestone 组上 judged 是 none、行上是 none，组上也没有到了没到。",
+    "到了没到挂在准则那一组上：MS-0001 是 false,4,1,1（四篇准则：满足 1、不满足 2、判不了 1，没到）。",
+    "准则自己（CRT-0001）的追溯：up:milestone 组没有求值，MS-0001 那一行没有判断，但带到了没到 false,4,1,1。",
+    "只要组头（pageSize 0）时 judged 还在、items 为空；批量 traces 取到的组和单篇 trace 的一样。",
+    "MS-0002：唯一指着的 CRT-0005 作废——组 total 1、nonDropped 0、judged 0,0,0；CRT-0005 自己的行照样带求值 false；组上的到了没到是 false,0,0,0（等于一条准则都没有）。",
+    "整条关系 criterion→milestone：unmet 是 CRT-0001、CRT-0004、CRT-0006（没设 milestone 的 CRT-0004 也在，作废的不在），unreached 是 MS-0001、MS-0002，都按编号排。",
+    "task→milestone 关系和 criterion→@children（文件夹层级）上没有 unmet/unreached——类型里没有 judgment 字段、层级不下判断。",
+    "traceRows 按编号取行：CRT-0002 true、TSK-0001 none、CRT-0003 unjudged；CRT 行和任务行不带 reached，MS-0001 的行带 false,4,1,1。"
+  ]
+}

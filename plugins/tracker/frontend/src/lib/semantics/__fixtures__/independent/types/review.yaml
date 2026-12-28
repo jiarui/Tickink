@@ -1,0 +1,16 @@
+semantics: trace/v1
+fields:
+  title:
+    type: string
+    required: true
+  reviewer:
+    type: strings
+  reviewed:
+    type: refs
+    of: item
+    independent:
+      by: reviewer
+      from: author
+  mentioned:
+    type: refs
+    of: item

@@ -1,0 +1,1205 @@
+{
+ "scenario": "__fixtures__",
+ "collections": [
+  "items",
+  "reviews"
+ ],
+ "libraryIssues": [],
+ "types": [
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "label": "author",
+     "name": "author",
+     "required": false,
+     "type": "strings"
+    },
+    {
+     "label": "size",
+     "name": "size",
+     "required": false,
+     "type": "number"
+    }
+   ],
+   "issues": [],
+   "label": "item",
+   "name": "item",
+   "valid": true
+  },
+  {
+   "fields": [
+    {
+     "label": "title",
+     "name": "title",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "label": "reviewer",
+     "name": "reviewer",
+     "required": false,
+     "type": "strings"
+    },
+    {
+     "independent": {
+      "by": "reviewer",
+      "from": "author"
+     },
+     "label": "reviewed",
+     "name": "reviewed",
+     "of": [
+      "item"
+     ],
+     "required": false,
+     "type": "refs"
+    },
+    {
+     "label": "mentioned",
+     "name": "mentioned",
+     "of": [
+      "item"
+     ],
+     "required": false,
+     "type": "refs"
+    }
+   ],
+   "issues": [],
+   "label": "review",
+   "name": "review",
+   "valid": true
+  }
+ ],
+ "docs": {
+  "I-0001": {
+   "canHaveChildren": true,
+   "childFolder": "I-0001",
+   "collection": "items",
+   "editability": "editable",
+   "fields": {
+    "author": [
+     "alice"
+    ],
+    "title": "I-0001"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "I-0001",
+   "issues": [],
+   "number": "I-0001",
+   "parentNumber": "",
+   "path": "items/I-0001.md",
+   "tags": [],
+   "title": "I-0001",
+   "type": "item"
+  },
+  "I-0002": {
+   "canHaveChildren": true,
+   "childFolder": "I-0002",
+   "collection": "items",
+   "editability": "editable",
+   "fields": {
+    "author": [
+     "bob"
+    ],
+    "title": "I-0002"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "I-0002",
+   "issues": [],
+   "number": "I-0002",
+   "parentNumber": "",
+   "path": "items/I-0002.md",
+   "tags": [],
+   "title": "I-0002",
+   "type": "item"
+  },
+  "I-0003": {
+   "canHaveChildren": true,
+   "childFolder": "I-0003",
+   "collection": "items",
+   "editability": "editable",
+   "fields": {
+    "author": [
+     "carol",
+     "dave"
+    ],
+    "title": "I-0003"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "I-0003",
+   "issues": [],
+   "number": "I-0003",
+   "parentNumber": "",
+   "path": "items/I-0003.md",
+   "tags": [],
+   "title": "I-0003",
+   "type": "item"
+  },
+  "I-0004": {
+   "canHaveChildren": true,
+   "childFolder": "I-0004",
+   "collection": "items",
+   "editability": "editable",
+   "fields": {
+    "title": "I-0004"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "I-0004",
+   "issues": [],
+   "number": "I-0004",
+   "parentNumber": "",
+   "path": "items/I-0004.md",
+   "tags": [],
+   "title": "I-0004",
+   "type": "item"
+  },
+  "R-0001": {
+   "canHaveChildren": true,
+   "childFolder": "R-0001",
+   "collection": "reviews",
+   "editability": "editable",
+   "fields": {
+    "reviewed": [
+     "I-0001",
+     "I-0002",
+     "I-0009"
+    ],
+    "reviewer": [
+     "alice",
+     "erin"
+    ],
+    "title": "R-0001"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "R-0001",
+   "issues": [
+    {
+     "code": "DOC_REF_NOT_FOUND",
+     "detail": "referenced document does not exist: I-0009",
+     "file": "reviews/R-0001.md",
+     "line": 5,
+     "params": {
+      "field": "reviewed",
+      "ref": "I-0009"
+     },
+     "severity": "warning"
+    }
+   ],
+   "number": "R-0001",
+   "parentNumber": "",
+   "path": "reviews/R-0001.md",
+   "tags": [],
+   "title": "R-0001",
+   "type": "review"
+  },
+  "R-0002": {
+   "canHaveChildren": true,
+   "childFolder": "R-0002",
+   "collection": "reviews",
+   "editability": "editable",
+   "fields": {
+    "reviewed": [
+     "I-0003"
+    ],
+    "reviewer": [
+     "dave"
+    ],
+    "title": "R-0002"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "R-0002",
+   "issues": [],
+   "number": "R-0002",
+   "parentNumber": "",
+   "path": "reviews/R-0002.md",
+   "tags": [],
+   "title": "R-0002",
+   "type": "review"
+  },
+  "R-0003": {
+   "canHaveChildren": true,
+   "childFolder": "R-0003",
+   "collection": "reviews",
+   "editability": "editable",
+   "fields": {
+    "reviewed": [
+     "I-0001"
+    ],
+    "title": "R-0003"
+   },
+   "folder": "",
+   "hasErrors": false,
+   "id": "R-0003",
+   "issues": [],
+   "number": "R-0003",
+   "parentNumber": "",
+   "path": "reviews/R-0003.md",
+   "tags": [],
+   "title": "R-0003",
+   "type": "review"
+  }
+ },
+ "relations": {
+  "item.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "item"
+    ],
+    "type": "item"
+   },
+   "unreferenced": [],
+   "unset": []
+  },
+  "review.reviewed": {
+   "cycles": [],
+   "groups": [
+    {
+     "holders": [
+      "R-0001",
+      "R-0003"
+     ],
+     "id": "I-0001",
+     "total": 2
+    },
+    {
+     "holders": [
+      "R-0001"
+     ],
+     "id": "I-0002",
+     "total": 1
+    },
+    {
+     "holders": [
+      "R-0002"
+     ],
+     "id": "I-0003",
+     "total": 1
+    }
+   ],
+   "missing": [
+    {
+     "id": "R-0001",
+     "reason": "notFound",
+     "ref": "I-0009",
+     "target": ""
+    }
+   ],
+   "relation": {
+    "field": "reviewed",
+    "list": true,
+    "targetTypes": [
+     "item"
+    ],
+    "type": "review"
+   },
+   "unreferenced": [
+    "I-0004"
+   ],
+   "unset": []
+  },
+  "review.mentioned": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "mentioned",
+    "list": true,
+    "targetTypes": [
+     "item"
+    ],
+    "type": "review"
+   },
+   "unreferenced": [
+    "I-0001",
+    "I-0002",
+    "I-0003",
+    "I-0004"
+   ],
+   "unset": [
+    "R-0001",
+    "R-0002",
+    "R-0003"
+   ]
+  },
+  "review.@children": {
+   "cycles": [],
+   "groups": [],
+   "missing": [],
+   "relation": {
+    "field": "@children",
+    "list": true,
+    "targetTypes": [
+     "review"
+    ],
+    "type": "review"
+   },
+   "unreferenced": [],
+   "unset": []
+  }
+ },
+ "export": {
+  "review.reviewed": {
+   "markdown": "# review.reviewed\n\n- Relation: review.reviewed (directed)\n\n| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n| link | I-0001 | I-0001 | R-0001 |  |  |\n| link | I-0001 | I-0001 | R-0003 |  |  |\n| link | I-0002 | I-0002 | R-0001 |  |  |\n| link | I-0003 | I-0003 | R-0002 |  |  |\n| unreferenced | I-0004 | I-0004 |  |  |  |\n| missing | R-0001 | R-0001 | I-0009 |  |  |\n",
+   "csv": "﻿kind,id,title,other,state,met\r\nlink,I-0001,I-0001,R-0001,,\r\nlink,I-0001,I-0001,R-0003,,\r\nlink,I-0002,I-0002,R-0001,,\r\nlink,I-0003,I-0003,R-0002,,\r\nunreferenced,I-0004,I-0004,,,\r\nmissing,R-0001,R-0001,I-0009,,\r\n"
+  },
+  "review.mentioned": {
+   "markdown": "# review.mentioned\n\n- Relation: review.mentioned (directed)\n\n| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n| unreferenced | I-0001 | I-0001 |  |  |  |\n| unreferenced | I-0002 | I-0002 |  |  |  |\n| unreferenced | I-0003 | I-0003 |  |  |  |\n| unreferenced | I-0004 | I-0004 |  |  |  |\n| unset | R-0001 | R-0001 |  |  |  |\n| unset | R-0002 | R-0002 |  |  |  |\n| unset | R-0003 | R-0003 |  |  |  |\n",
+   "csv": "﻿kind,id,title,other,state,met\r\nunreferenced,I-0001,I-0001,,,\r\nunreferenced,I-0002,I-0002,,,\r\nunreferenced,I-0003,I-0003,,,\r\nunreferenced,I-0004,I-0004,,,\r\nunset,R-0001,R-0001,,,\r\nunset,R-0002,R-0002,,,\r\nunset,R-0003,R-0003,,,\r\n"
+  }
+ },
+ "trace": {
+  "I-0001": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "reviewed",
+     "holderType": "review",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reviews",
+       "field": "reviewed",
+       "type": "review"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "R-0001",
+       "collection": "reviews",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "R-0001",
+       "lifecycle": "",
+       "number": "R-0001",
+       "title": "R-0001",
+       "type": "review"
+      },
+      {
+       "canHaveChildren": true,
+       "childFolder": "R-0003",
+       "collection": "reviews",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "R-0003",
+       "lifecycle": "",
+       "number": "R-0003",
+       "title": "R-0003",
+       "type": "review"
+      }
+     ],
+     "key": "down:reviews:reviewed",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 2,
+     "overlap": 1,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "review"
+     ],
+     "total": 2,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "mentioned",
+     "holderType": "review",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reviews",
+       "field": "mentioned",
+       "type": "review"
+      }
+     ],
+     "items": [],
+     "key": "down:reviews:mentioned",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "review"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "item",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "items",
+       "field": "",
+       "type": "item"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "item"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "I-0002": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "reviewed",
+     "holderType": "review",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reviews",
+       "field": "reviewed",
+       "type": "review"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "R-0001",
+       "collection": "reviews",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "R-0001",
+       "lifecycle": "",
+       "number": "R-0001",
+       "title": "R-0001",
+       "type": "review"
+      }
+     ],
+     "key": "down:reviews:reviewed",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "overlap": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "review"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "mentioned",
+     "holderType": "review",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reviews",
+       "field": "mentioned",
+       "type": "review"
+      }
+     ],
+     "items": [],
+     "key": "down:reviews:mentioned",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "review"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "item",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "items",
+       "field": "",
+       "type": "item"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "item"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "I-0003": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "reviewed",
+     "holderType": "review",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reviews",
+       "field": "reviewed",
+       "type": "review"
+      }
+     ],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "R-0002",
+       "collection": "reviews",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "R-0002",
+       "lifecycle": "",
+       "number": "R-0002",
+       "title": "R-0002",
+       "type": "review"
+      }
+     ],
+     "key": "down:reviews:reviewed",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "overlap": 1,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "review"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "mentioned",
+     "holderType": "review",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reviews",
+       "field": "mentioned",
+       "type": "review"
+      }
+     ],
+     "items": [],
+     "key": "down:reviews:mentioned",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "review"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "item",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "items",
+       "field": "",
+       "type": "item"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "item"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "I-0004": {
+   "groups": [
+    {
+     "collections": [],
+     "field": "reviewed",
+     "holderType": "review",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reviews",
+       "field": "reviewed",
+       "type": "review"
+      }
+     ],
+     "items": [],
+     "key": "down:reviews:reviewed",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "overlap": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "review"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "mentioned",
+     "holderType": "review",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reviews",
+       "field": "mentioned",
+       "type": "review"
+      }
+     ],
+     "items": [],
+     "key": "down:reviews:mentioned",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "review"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "item",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "items",
+       "field": "",
+       "type": "item"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "item"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "R-0001": {
+   "groups": [
+    {
+     "collections": [
+      "items"
+     ],
+     "field": "reviewed",
+     "holderType": "review",
+     "ids": [
+      "I-0001",
+      "I-0002",
+      "I-0009"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "I-0001",
+       "collection": "items",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "I-0001",
+       "lifecycle": "",
+       "number": "I-0001",
+       "title": "I-0001",
+       "type": "item"
+      },
+      {
+       "canHaveChildren": true,
+       "childFolder": "I-0002",
+       "collection": "items",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "I-0002",
+       "lifecycle": "",
+       "number": "I-0002",
+       "title": "I-0002",
+       "type": "item"
+      }
+     ],
+     "key": "up:reviewed",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [
+      "I-0009"
+     ],
+     "missingInfo": [
+      {
+       "reason": "notFound",
+       "ref": "I-0009",
+       "target": ""
+      }
+     ],
+     "nonDropped": 2,
+     "overlap": 1,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "item"
+     ],
+     "total": 2,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [
+      "items"
+     ],
+     "field": "mentioned",
+     "holderType": "review",
+     "ids": [],
+     "inbound": [],
+     "items": [],
+     "key": "up:mentioned",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "item"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "review",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reviews",
+       "field": "",
+       "type": "review"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "review"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "R-0002": {
+   "groups": [
+    {
+     "collections": [
+      "items"
+     ],
+     "field": "reviewed",
+     "holderType": "review",
+     "ids": [
+      "I-0003"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "I-0003",
+       "collection": "items",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "I-0003",
+       "lifecycle": "",
+       "number": "I-0003",
+       "title": "I-0003",
+       "type": "item"
+      }
+     ],
+     "key": "up:reviewed",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "overlap": 1,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "item"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [
+      "items"
+     ],
+     "field": "mentioned",
+     "holderType": "review",
+     "ids": [],
+     "inbound": [],
+     "items": [],
+     "key": "up:mentioned",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "item"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "review",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reviews",
+       "field": "",
+       "type": "review"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "review"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  },
+  "R-0003": {
+   "groups": [
+    {
+     "collections": [
+      "items"
+     ],
+     "field": "reviewed",
+     "holderType": "review",
+     "ids": [
+      "I-0001"
+     ],
+     "inbound": [],
+     "items": [
+      {
+       "canHaveChildren": true,
+       "childFolder": "I-0001",
+       "collection": "items",
+       "dropped": false,
+       "expandable": true,
+       "folder": "",
+       "hasErrors": false,
+       "id": "I-0001",
+       "lifecycle": "",
+       "number": "I-0001",
+       "title": "I-0001",
+       "type": "item"
+      }
+     ],
+     "key": "up:reviewed",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 1,
+     "overlap": 0,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "item"
+     ],
+     "total": 1,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [
+      "items"
+     ],
+     "field": "mentioned",
+     "holderType": "review",
+     "ids": [],
+     "inbound": [],
+     "items": [],
+     "key": "up:mentioned",
+     "kind": "field",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "upstream",
+     "targetTypes": [
+      "item"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    },
+    {
+     "collections": [],
+     "field": "",
+     "holderType": "review",
+     "ids": null,
+     "inbound": [
+      {
+       "collection": "reviews",
+       "field": "",
+       "type": "review"
+      }
+     ],
+     "items": [],
+     "key": "down:@children",
+     "kind": "children",
+     "lifecycleDistribution": null,
+     "missing": [],
+     "missingInfo": [],
+     "nonDropped": 0,
+     "progress": [],
+     "side": "downstream",
+     "targetTypes": [
+      "review"
+     ],
+     "total": 0,
+     "uncovered": false,
+     "unsourced": false
+    }
+   ]
+  }
+ },
+ "rows": [
+  {
+   "items": [
+    {
+     "canHaveChildren": true,
+     "childFolder": "I-0001",
+     "collection": "items",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "I-0001",
+     "lifecycle": "",
+     "number": "I-0001",
+     "title": "I-0001",
+     "type": "item"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "I-0002",
+     "collection": "items",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "I-0002",
+     "lifecycle": "",
+     "number": "I-0002",
+     "title": "I-0002",
+     "type": "item"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "I-0003",
+     "collection": "items",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "I-0003",
+     "lifecycle": "",
+     "number": "I-0003",
+     "title": "I-0003",
+     "type": "item"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "I-0004",
+     "collection": "items",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "I-0004",
+     "lifecycle": "",
+     "number": "I-0004",
+     "title": "I-0004",
+     "type": "item"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "R-0001",
+     "collection": "reviews",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "R-0001",
+     "lifecycle": "",
+     "number": "R-0001",
+     "title": "R-0001",
+     "type": "review"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "R-0002",
+     "collection": "reviews",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "R-0002",
+     "lifecycle": "",
+     "number": "R-0002",
+     "title": "R-0002",
+     "type": "review"
+    },
+    {
+     "canHaveChildren": true,
+     "childFolder": "R-0003",
+     "collection": "reviews",
+     "dropped": false,
+     "expandable": true,
+     "folder": "",
+     "hasErrors": false,
+     "id": "R-0003",
+     "lifecycle": "",
+     "number": "R-0003",
+     "title": "R-0003",
+     "type": "review"
+    }
+   ]
+  }
+ ]
+}

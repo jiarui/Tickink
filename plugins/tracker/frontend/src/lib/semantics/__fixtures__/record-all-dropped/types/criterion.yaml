@@ -1,0 +1,15 @@
+semantics: trace/v1
+fields:
+  title:
+    type: string
+    required: true
+  state:
+    type: enum
+    values: [active, retired]
+    dropped: [retired]
+  condition:
+    type: string
+    judgment: true
+  milestone:
+    type: ref
+    of: milestone
