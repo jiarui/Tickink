@@ -229,4 +229,50 @@ describe('the rows of the trace view', () => {
     const { rows } = viewRows(modelOf({ 'P-0001': full([paged]) }, undefined, ['P-0001']));
     expect(rows.at(-1)).toMatchObject({ kind: 'more', more: 1 });
   });
+
+  it('shows body link groups with ids null and keeps duplicate missing refs on distinct keys', () => {
+    const upLinks = group('up:@links', 'upstream', ['T-0002'], {
+      kind: 'links',
+      ids: null,
+      holderType: 'project',
+      field: '',
+      targetTypes: ['task'],
+      collections: [],
+      inbound: [],
+      missing: ['T-9999.md', 'T-9999.md'],
+      missingInfo: [
+        { ref: 'T-9999.md', reason: 'notFound', target: '' },
+        { ref: 'T-9999.md', reason: 'deleted', target: '' },
+      ],
+    });
+    const downLinks = group('down:@links', 'downstream', ['T-0003'], {
+      kind: 'links',
+      ids: null,
+      holderType: '',
+      field: '',
+      targetTypes: ['task'],
+      collections: [],
+      inbound: [],
+    });
+    const { rows } = viewRows(modelOf({ 'P-0001': full([upLinks, downLinks]) }, undefined, ['P-0001']));
+    expect(kindsOf(rows)).toEqual(['root', 'group', 'doc', 'missing', 'missing', 'group', 'doc']);
+    const missing = rows.filter((row) => row.kind === 'missing');
+    expect(missing.map((row) => row.id)).toEqual(['T-9999.md', 'T-9999.md']);
+    expect(missing[0].key).not.toBe(missing[1].key);
+    expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length);
+  });
+
+  it('hides an empty body links group so it cannot make a root expandable', () => {
+    const emptyLinks = group('up:@links', 'upstream', [], {
+      kind: 'links',
+      ids: null,
+      holderType: 'project',
+      field: '',
+      total: 0,
+    });
+    const { rows, wantedFull } = viewRows(modelOf({ 'P-0001': full([emptyLinks]) }, undefined, ['P-0001']));
+    expect(kindsOf(rows)).toEqual(['root']);
+    expect(rows[0]).toMatchObject({ kind: 'root', expandable: false, expanded: false });
+    expect(wantedFull).toEqual([]);
+  });
 });

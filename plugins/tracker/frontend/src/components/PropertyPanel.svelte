@@ -151,7 +151,7 @@
   // 下拉框的底部一项是它；候选值太多、画成了输入框加补全时，它是输入框旁边的一个按钮。两种控件都有。
   function quickTargetFor(field: FieldDef): QuickTarget | null {
     if (disabled || field.of === undefined) return null;
-    return quickCreateTarget(field, { collection, folder, type }, types, collections);
+    return quickCreateTarget(field, { collection, folder, type }, types, collections, i18n.lang);
   }
 
   // 新建的表单交回来的就是它问的那些字段（lib/refs/quickCreate.ts 的 QuickTarget.fields）。
@@ -217,6 +217,7 @@
 {#if quick !== null}
   <CreateDialog
     fields={quick.target.fields}
+    initial={quick.target.placeholders}
     title={messages.create.title(quick.target.type.label)}
     onClose={() => (quick = null)}
     onCreate={createQuick}

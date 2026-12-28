@@ -1,12 +1,16 @@
 <script lang="ts">
-  import type { LibraryInfo, Presentations, TypeDef } from '../lib/api/types';
-  import { fetchPresentations, fetchTypes } from '../lib/api/queries';
+  import { untrack } from 'svelte';
+  import type { Issue, LibraryInfo, Presentations, TypeDef } from '../lib/api/types';
+  import { fetchPresentations, fetchRelation, fetchTraceRows, fetchTypes } from '../lib/api/queries';
   import { isAbort } from '../lib/api/client';
   import Banner from '../components/Banner.svelte';
-  import { errorText, i18n, viewIssueText, type Lang } from '../lib/i18n/index.svelte';
+  import IssueList from '../components/IssueList.svelte';
+  import { errorText, i18n, type Lang } from '../lib/i18n/index.svelte';
   import { formatCount } from '../lib/format/format';
   import { buildOverview, type Overview } from '../lib/settings/overview';
-  import { collectionHref, homeHref } from '../lib/router/route';
+  import { collectDocumentIssues, hasErrorIssue, loadBodyLinkIssues, mergeConfigIssues, viewConfigIssuesOf } from '../lib/settings/issues';
+  import { documentIssues } from '../lib/settings/issues.svelte';
+  import { collectionHref, docHref, homeHref, withDoc } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
   import { flushActive } from '../lib/save/active';
   import { refresh } from '../lib/state/refresh.svelte';
@@ -59,6 +63,126 @@
   const overview = $derived<Overview | null>(
     library === null ? null : buildOverview(library, typeError ? null : types, presentationError ? null : presentations, i18n.lang),
   );
+
+  const viewIssues = $derived(
+    viewConfigIssuesOf(library, typeError ? null : types, presentationError ? null : presentations, i18n.lang),
+  );
+  const configIssues = $derived(mergeConfigIssues(library?.issues ?? [], viewIssues));
+  const docIssueData = $derived.by(() => {
+    const entries = collectDocumentIssues(documentIssues.docs);
+    const issues = entries.map((entry) => entry.issue);
+    const targets = new Map<Issue, { id: string; collection: string }>();
+    for (const entry of entries) targets.set(entry.issue, { id: entry.docId, collection: entry.collection });
+    return { issues, targets };
+  });
+
+  function openDocIssue(issue: Issue): void {
+    const target = docIssueData.targets.get(issue);
+    if (target === undefined) return;
+    void router.navigate(collectionHref(withDoc('?col=' + encodeURIComponent(target.collection), { id: target.id, anchor: '' })));
+  }
+
+  // 正文断链默认收起、不发请求；展开、点重新读取或加载后 refresh.token 变化时才查。
+  let linksOpen = $state(false);
+  let linksLoading = $state(false);
+  let linksItems = $state<Array<{ sourceId: string; ref: string; reason: string }>>([]);
+  let linksSources = $state<Record<string, { title: string; number: string; collection: string }>>({});
+  let linksErrors = $state<unknown[]>([]);
+  let linksLoadedToken = $state<number | null>(null);
+  let linksLoadingForToken = $state<number | null>(null);
+  let linksAbort: AbortController | null = null;
+  let linksSeq = 0;
+  let lastLinksRefresh = 0;
+
+  async function loadLinks(): Promise<void> {
+    const typeList = types;
+    if (typeList === null) return;
+    linksAbort?.abort();
+    const controller = new AbortController();
+    linksAbort = controller;
+    const seq = ++linksSeq;
+    const token = refresh.token;
+    // 同步先记下正在加载的 token，下面读写的状态变化不会再让下面的 $effect 重复触发同一轮。
+    linksLoadingForToken = token;
+    linksLoading = true;
+    const force = token !== lastLinksRefresh;
+    lastLinksRefresh = token;
+    const isCurrent = () => !controller.signal.aborted && seq === linksSeq;
+
+    try {
+      const result = await loadBodyLinkIssues({
+        types: typeList,
+        refresh: force,
+        fetchRelation,
+        signal: controller.signal,
+        isCurrent,
+      });
+      if (result.stale || !isCurrent()) return;
+      linksItems = result.items;
+      linksErrors = result.errors;
+      linksLoadedToken = token;
+
+      // 来源编号分批取编号/标题，接口一次最多 500 个；某批失败只让那批标题退回句柄，断链列表照常显示。
+      const ids = [...new Set(result.items.map((item) => item.sourceId))];
+      const sources: Record<string, { title: string; number: string; collection: string }> = {};
+      for (let start = 0; start < ids.length; start += 500) {
+        try {
+          const rows = await fetchTraceRows(ids.slice(start, start + 500), false, controller.signal);
+          for (const row of rows) {
+            sources[row.id] = { title: row.title, number: row.number, collection: row.collection };
+          }
+        } catch (problem) {
+          if (isAbort(problem) || !isCurrent()) return;
+        }
+        if (!isCurrent()) return;
+      }
+      linksSources = sources;
+    } catch (problem) {
+      if (!isAbort(problem) && isCurrent()) linksErrors = [...linksErrors, problem];
+    } finally {
+      if (seq === linksSeq) {
+        linksLoading = false;
+        linksLoadingForToken = null;
+      }
+    }
+  }
+
+  function toggleLinks(): void {
+    if (linksOpen) {
+      linksOpen = false;
+      linksAbort?.abort();
+    } else {
+      linksOpen = true;
+    }
+  }
+
+  // 展开且类型表已就绪才拉断链：类型还没回来时展开不先用空类型表扫一遍再误标已加载。
+  $effect(() => {
+    const token = refresh.token;
+    const typesReady = types !== null;
+    if (linksOpen && typesReady && linksLoadedToken !== token && linksLoadingForToken !== token) {
+      untrack(() => {
+        void loadLinks();
+      });
+    }
+  });
+
+  function linkReasonText(reason: string): string {
+    if (reason === 'deleted') return messages.doc.trace.linkDeleted;
+    if (reason === 'ambiguous') return messages.doc.trace.linkAmbiguous;
+    return messages.doc.trace.linkNotFound;
+  }
+
+  function openLinkSource(sourceId: string): void {
+    const source = linksSources[sourceId];
+    if (source !== undefined && source.collection !== '') {
+      void router.navigate(
+        collectionHref(withDoc('?col=' + encodeURIComponent(source.collection), { id: sourceId, anchor: '' })),
+      );
+    } else {
+      void router.navigate(docHref(sourceId));
+    }
+  }
 
   async function pickLanguage(event: Event): Promise<void> {
     const select = event.currentTarget as HTMLSelectElement;
@@ -142,7 +266,87 @@
         <dd>{formatCount(overview.collectionCount, i18n.lang)}</dd>
       </dl>
       <p class="muted">{messages.settings.library.layout}</p>
-      <button type="button" class="button ghost" onclick={() => refresh.bump()}>{messages.settings.library.reload}</button>
+      <button
+        type="button"
+        class="button ghost"
+        onclick={async () => {
+          if (await flushActive()) refresh.bump();
+        }}
+      >
+        {messages.settings.library.reload}
+      </button>
+    </section>
+
+    <section class="settings-block">
+      <h2>{messages.settings.issueSummary.title}</h2>
+
+      <h3>
+        {messages.settings.issueSummary.configTitle}
+        {#if hasErrorIssue(configIssues)}<span class="badge error">{messages.settings.issueSummary.hasErrors}</span>{/if}
+      </h3>
+      {#if typeError !== null || types === null}
+        <p class="muted">{messages.settings.viewProblems.typesUnavailable}</p>
+      {/if}
+      {#if configIssues.length === 0}
+        <p class="muted">{messages.settings.issueSummary.configEmpty}</p>
+      {/if}
+      <IssueList issues={configIssues} lang={i18n.lang} />
+
+      <h3>
+        {messages.settings.issueSummary.docsTitle}
+        {#if hasErrorIssue(docIssueData.issues)}<span class="badge error">{messages.settings.issueSummary.hasErrors}</span>{/if}
+      </h3>
+      {#if documentIssues.loading && documentIssues.docs.length === 0}
+        <p class="muted">{messages.list.loading}</p>
+      {:else if docIssueData.issues.length === 0}
+        <p class="muted">{messages.settings.issueSummary.docsEmpty}</p>
+      {/if}
+      <IssueList issues={docIssueData.issues} lang={i18n.lang} onSelect={openDocIssue} />
+      {#if documentIssues.error !== null}
+        <p class="muted">{errorText(documentIssues.error, i18n.lang)}</p>
+      {/if}
+
+      <h3>{messages.settings.issueSummary.linksTitle}</h3>
+      <p>
+        <button type="button" class="button ghost" onclick={toggleLinks}>
+          {linksOpen ? messages.settings.issueSummary.linksCollapse : messages.settings.issueSummary.linksCheck}
+        </button>
+      </p>
+      {#if linksOpen}
+        {#if linksLoadedToken === null && linksErrors.length === 0}
+          <p class="muted">{messages.list.loading}</p>
+        {:else}
+          {#if linksItems.length === 0 && linksErrors.length === 0}
+            <p class="muted">{messages.settings.issueSummary.linksEmpty}</p>
+          {:else if linksItems.length > 0}
+            <p class="muted">{messages.settings.issueSummary.linksHint}</p>
+            <p>{messages.settings.issueSummary.linksCount(linksItems.length)}</p>
+            <ul class="links-list">
+              {#each linksItems as item, index (item.sourceId + ':' + item.ref + ':' + index)}
+                {@const source = linksSources[item.sourceId]}
+                <li>
+                  <button type="button" class="link-issue" onclick={() => openLinkSource(item.sourceId)}>
+                    <span class="link-source">
+                      {#if source}{source.number === '' ? '' : source.number + ' '}{source.title}{:else}{item.sourceId}{/if}
+                    </span>
+                    <code>{item.ref}</code>
+                    <span class="muted">{linkReasonText(item.reason)}</span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          {#each linksErrors as problem, index (index)}
+            <p class="links-error">
+              <span>{errorText(problem, i18n.lang)}</span>
+              <button type="button" class="button ghost" onclick={() => void loadLinks()}>
+                {messages.settings.issueSummary.linksRetry}
+              </button>
+            </p>
+          {/each}
+          {#if linksLoading}<p class="muted">{messages.list.loading}</p>{/if}
+        {/if}
+      {/if}
     </section>
 
     <section class="settings-block">
@@ -223,24 +427,6 @@
           </table>
         </div>
       {/if}
-
-      <h3>{messages.settings.viewProblems.title}</h3>
-      {#if !overview.typesAvailable}
-        <p class="muted">{messages.settings.viewProblems.typesUnavailable}</p>
-      {:else if overview.problems.length === 0}
-        <p class="muted">{messages.settings.viewProblems.empty}</p>
-      {:else}
-        <ul class="issues">
-          {#each overview.problems as problem, index (problem.collection + ':' + problem.code + ':' + index)}
-            <li class="issue issue-warning">
-              <span class="issue-dot" aria-hidden="true"></span>
-              <span class="issue-text">
-                {messages.settings.viewProblems.item(problem.collection, viewIssueText(problem.code, problem.params, i18n.lang))}
-              </span>
-            </li>
-          {/each}
-        </ul>
-      {/if}
     </section>
 
     <section class="settings-block">
@@ -298,3 +484,41 @@
     </section>
   {/if}
 </section>
+
+<style>
+  .links-list {
+    list-style: none;
+    margin: 6px 0 10px;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .link-issue {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+    width: 100%;
+    padding: 4px 6px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .link-issue:hover {
+    background: var(--surface-2);
+  }
+
+  .links-error {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--danger);
+  }
+</style>

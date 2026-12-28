@@ -203,26 +203,86 @@ describe('what the actions of a group do', () => {
   it('offers the quick creation only on the ids side, and only for a single reference', () => {
     const asking = type('requirement', 'Requirement', [
       ...requirement.fields,
-      field('priority', { type: 'enum', values: ['low', 'high'], ask: true }),
+      field('priority', { type: 'enum', values: ['low', 'high'], extensions: { ask: true } }),
     ]);
     const withAsking = [task, asking, testcase];
     const taskDoc = node({ id: 'T-0001', type: 'task', collection: 'tasks/archive', folder: '归档' });
     const need = upstream('requirement', { collections: ['requirements'] });
-    const quick = quickTargetOf(need, definitionsOf(need, withAsking), taskDoc, withAsking, archived);
+    const quick = quickTargetOf(need, definitionsOf(need, withAsking), taskDoc, withAsking, archived, 'zh-CN');
     expect(quick?.type).toBe(asking);
     // 文档所在的集合不属于目标类型：目标类型只有一个集合时建在它的根目录。
     expect(quick?.collection).toBe('requirements');
     expect(quick?.folder).toBe('');
     // 引用列表没有“新建…”：那条路只给单个引用的下拉框。
     const depends = upstream('depends');
-    expect(quickTargetOf(depends, definitionsOf(depends, withAsking), taskDoc, withAsking, archived)).toBeNull();
+    expect(quickTargetOf(depends, definitionsOf(depends, withAsking), taskDoc, withAsking, archived, 'zh-CN')).toBeNull();
     // 下游走草稿，不走这条路；文件夹里的上级没有可写回的字段。
     const down = downstream('tasks', task, 'depends');
-    expect(quickTargetOf(down, definitionsOf(down, withAsking), taskDoc, withAsking, archived)).toBeNull();
+    expect(quickTargetOf(down, definitionsOf(down, withAsking), taskDoc, withAsking, archived, 'zh-CN')).toBeNull();
     const subItems = children(task, 'tasks/archive');
-    expect(quickTargetOf(subItems, definitionsOf(subItems, withAsking), taskDoc, withAsking, archived)).toBeNull();
+    expect(quickTargetOf(subItems, definitionsOf(subItems, withAsking), taskDoc, withAsking, archived, 'zh-CN')).toBeNull();
     // 表单里没有要问的字段时不给。
-    expect(quickTargetOf(need, definitionsOf(need, [task, requirement]), taskDoc, [task, requirement], archived)).toBeNull();
+    expect(
+      quickTargetOf(need, definitionsOf(need, [task, requirement]), taskDoc, [task, requirement], archived, 'zh-CN'),
+    ).toBeNull();
+  });
+
+  it('gives links groups no table condition and no way to create documents', () => {
+    const tables = [
+      { name: 'tasks', type: 'task', views: [{ view: 'table', id: 'list', name: 'List', columns: ['id'] }] },
+    ];
+    const linksGroups: TraceGroup[] = [
+      group({
+        key: 'up:@links',
+        side: 'upstream',
+        kind: 'links',
+        holderType: 'task',
+        field: '',
+        targetTypes: ['task'],
+        collections: ['tasks'],
+        inbound: [],
+        ids: null,
+        total: 1,
+        missing: ['T-9999.md'],
+        missingInfo: [{ ref: 'T-9999.md', reason: 'notFound', target: '' }],
+      }),
+      group({
+        key: 'down:@links',
+        side: 'downstream',
+        kind: 'links',
+        holderType: '',
+        field: '',
+        targetTypes: ['task'],
+        collections: ['tasks'],
+        inbound: [],
+        ids: null,
+        total: 1,
+      }),
+      // 就算上游组带了编号或集合，links 组也不进表格、不就地新建。
+      group({
+        key: 'up:@links',
+        side: 'upstream',
+        kind: 'links',
+        holderType: 'task',
+        field: '',
+        targetTypes: ['task'],
+        collections: ['tasks'],
+        inbound: [],
+        ids: ['T-0002'],
+      }),
+    ];
+    const doc = node({ id: 'T-0001', type: 'task' });
+    for (const links of linksGroups) {
+      const defs = definitionsOf(links, types);
+      expect(tableSideOf(links)).toBeNull();
+      expect(tableCollectionsOf(links)).toEqual([]);
+      expect(tableCollectionsOf(links, 'ids')).toEqual([]);
+      expect(tableCollectionsOf(links, 'query')).toEqual([]);
+      expect(groupListState(links, doc, types, 'tasks')).toBeNull();
+      expect(draftTargetOf(links, defs, doc, collections)).toBeNull();
+      expect(quickTargetOf(links, defs, doc, types, collections, 'zh-CN')).toBeNull();
+      expect(tableHref(links, doc, types, tables, 'zh-CN')).toBeUndefined();
+    }
   });
 });
 

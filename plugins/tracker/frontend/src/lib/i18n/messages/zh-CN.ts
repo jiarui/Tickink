@@ -16,6 +16,7 @@ export const zhCN = {
   nav: {
     home: '首页',
     settings: '设置',
+    settingsIssues: '问题汇总里有错误级问题，点进去查看',
     refresh: '重新读取',
     language: '语言',
     collection: '集合',
@@ -29,6 +30,7 @@ export const zhCN = {
     create: (type: string) => `新建${type}`,
     configError: '配置错误',
     problems: '配置问题',
+    openIssues: '到设置页问题汇总查看全部问题',
     missing: '知识库读不到。',
   },
   newCollection: {
@@ -153,6 +155,11 @@ export const zhCN = {
       depCycle: (ids: string[]) => `依赖成环：${formatList(ids, 'zh-CN')}`,
       // 引用指向的编号找不到：断链、类型对不上、缺上级。
       missing: '找不到这篇文档',
+      bodyLinks: '正文链接',
+      bodyBacklinks: '正文引用',
+      linkNotFound: '链接目标不存在',
+      linkDeleted: '链接目标已删除',
+      linkAmbiguous: '链接地址不唯一',
       create: (type: string) => `新建${type}`,
       createChild: '新建子项',
       // 集合上的追溯视图：排序菜单那一列操作的名字。
@@ -321,6 +328,21 @@ export const zhCN = {
   settings: {
     title: '设置',
     backHome: '回首页',
+    issueSummary: {
+      title: '问题汇总',
+      hasErrors: '有错误',
+      configTitle: '配置与视图问题',
+      configEmpty: '没有配置或视图问题',
+      docsTitle: '文档问题',
+      docsEmpty: '没有发现文档问题',
+      linksTitle: '正文断链',
+      linksCheck: '检查正文断链',
+      linksCollapse: '收起正文断链',
+      linksEmpty: '正文里没有打不开的链接',
+      linksCount: (n: number) => `${formatCount(n, 'zh-CN')} 条断链`,
+      linksHint: '正文里的链接不算追踪关系；点开来源文档修改写坏的地址。',
+      linksRetry: '重试',
+    },
     language: {
       title: '语言',
       hint: '切换立即生效。顶栏也能改。',

@@ -17,6 +17,7 @@ export const en: Messages = {
   nav: {
     home: 'Home',
     settings: 'Settings',
+    settingsIssues: 'Issue summary has error-level issues; click to review',
     refresh: 'Reload from disk',
     language: 'Language',
     collection: 'Collection',
@@ -30,6 +31,7 @@ export const en: Messages = {
     create: (type: string) => `New ${type}`,
     configError: 'Configuration error',
     problems: 'Configuration problems',
+    openIssues: 'View all issues on the Settings page',
     missing: 'The library cannot be read.',
   },
   newCollection: {
@@ -150,6 +152,11 @@ export const en: Messages = {
       // row's "Looped", which is about the expansion path.
       depCycle: (ids: string[]) => `Dependency cycle: ${formatList(ids, 'en')}`,
       missing: 'Document not found',
+      bodyLinks: 'Body links',
+      bodyBacklinks: 'Body backlinks',
+      linkNotFound: 'Link target does not exist',
+      linkDeleted: 'Link target was deleted',
+      linkAmbiguous: 'Link address is ambiguous',
       create: (type: string) => `New ${type}`,
       createChild: 'New sub-item',
       // The trace view on a collection: the name of the sort menu's column of actions.
@@ -319,6 +326,21 @@ export const en: Messages = {
   settings: {
     title: 'Settings',
     backHome: 'Back to home',
+    issueSummary: {
+      title: 'Issue summary',
+      hasErrors: 'Has errors',
+      configTitle: 'Configuration and view issues',
+      configEmpty: 'No configuration or view issues',
+      docsTitle: 'Document issues',
+      docsEmpty: 'No document issues found',
+      linksTitle: 'Broken body links',
+      linksCheck: 'Check body links',
+      linksCollapse: 'Collapse body links',
+      linksEmpty: 'No broken links in document bodies',
+      linksCount: (n: number) => counted(n, 'en', '# broken link', '# broken links'),
+      linksHint: 'Body links do not create tracking relations. Open a source document to fix broken addresses.',
+      linksRetry: 'Retry',
+    },
     language: {
       title: 'Language',
       hint: 'Changes apply at once. The top bar can change it too.',

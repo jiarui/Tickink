@@ -513,7 +513,7 @@ fields:
 
 **引用字段可以写 `symmetric: true`，说这条关系不分上下游。** 写了它，两头互相看得见，追溯里两头读成同一组、并成一组（见 7.7）；不写或写 `false` 就是有向的，被指向的一篇算上游。它只管分组，不下任何判断。过渡期 `trace: related` 照旧认，和 `symmetric` 是同一个意思，两处都写了也只算一条；新的类型文件写 `symmetric`。留空（`null`）同没写，不警告；在 `ref`/`refs` 以外的字段上写了非空值，或者值不是 `true`/`false`，是警告 `TYPE_FIELD_SYMMETRIC_INVALID`，按 `false` 处理（留空当没写与 `trace`、`done`、`ask` 等声明键同一约定）。
 
-**引擎不解释的键原样透传。** 字段定义里引擎解释的只有 `type`、`required`、`default`、`values`、`labels`、`label`、`of`、`managed`、`symmetric`；类型一级只有 `label`、`sections`、`attachments`、`bodyTemplate`、`fields`。其余的键不校验、不警告：类型一级的如 `semantics`，字段上的如 `judgment`、`ask`、`placeholder`、`focus`，照 YAML 的值原样放进 `/api/types` 的 `extensions`（恒为对象，一个都没有时是 `{}`），各键在文件里的行号放进 `extensionLines`（恒为对象）。这样界面和语义层报问题时能落到 `types/task.yaml:20`，而不是行号 0。过渡期 `trace`、`done`、`dropped`、`independent`、`ask`、`placeholder`、`focus` 仍在顶层各有一份规范化输出，前端逐处改读 `extensions` 之后顶层的那份再删。`valid` 仍只表示结构有效。
+**引擎不解释的键原样透传。** 字段定义里引擎解释的只有 `type`、`required`、`default`、`values`、`labels`、`label`、`of`、`managed`、`symmetric`；类型一级只有 `label`、`sections`、`attachments`、`bodyTemplate`、`fields`。其余的键不校验、不警告：类型一级的如 `semantics`，字段上的如 `judgment`、`ask`、`placeholder`、`focus`，照 YAML 的值原样放进 `/api/types` 的 `extensions`（恒为对象，一个都没有时是 `{}`），各键在文件里的行号放进 `extensionLines`（恒为对象）。这样界面和语义层报问题时能落到 `types/task.yaml:20`，而不是行号 0。过渡期 `trace`、`done`、`dropped`、`independent`、`ask`、`placeholder`、`focus` 仍在顶层各有一份规范化输出，前端逐处改读 `extensions` 之后顶层的那份再删。`valid` 仍只表示结构有效。`placeholder` 写在必填 `string` 字段上时可以是字符串，也可以是 `{ zh-CN, en }` 本地化映射：映射会作为对象透传进 `extensions.placeholder`，由界面按当前语言取值（先精确匹配当前语言键，再回退 `en` 键，取到非空字符串才生效）。
 
 **判断字段。** `judgment` 的值是一句话，含义全在这句话自己的文字里（ADR-295）：
 
@@ -831,6 +831,8 @@ views:
 每组带关系的名字（类型标签 · 字段标签）、篇数、其中不作废的篇数（`nonDropped`）、生命周期字段的分布（含作废的），按条件取的组带其中满足、不满足、判不了的篇数（`judged`，只给持有方的类型里有 `judgment` 字段的入向组），这样的组另带这一篇到了没到（`reached`，和 `judged` 一起给，这一篇作废时不带），以及下面轮得到它的判断；行带这一篇自己的生命周期、是否作废和求值（`lifecycle`、`dropped`、`judgment`），被准则指着的目标另带到了没到（`reached`）。双向关系写一头就够，读的时候两头都看；两头都写了也只算一条。
 
 **正文链接也读成两组，排在字段的组后面。** 上游多一组 `up:@links`（这一篇正文里链出去的），下游多一组 `down:@links`（谁的正文链到这一篇），`kind` 是 `links`、`field` 是空串；上游那一组的 `holderType` 是这一篇自己的类型，下游那一组来源跨类型，`holderType` 是空串；`targetTypes` 是实际列出来的文档的类型。它们只是提及和跳转，不下任何判断：没有分布（`lifecycleDistribution` 是 `null`）、没有进展，`uncovered`、`unsourced` 是 false，也没有环和求值；断链照实列在 `missing` 里，`missingInfo` 带原因（`notFound`、`deleted`、`ambiguous`，`target` 是空串）。一篇都没有又没有断链的组不出现。整条关系是 `GET /api/trace?relation=<类型>.@links`：这个类型的文档链到谁，按被链的文档分组、持有方是链出去的那些，`list` 是 true、`targetTypes` 是空的、没有 `trace`；`missing` 是解析不到的正文地址，按写它的文档记。边的规则见 4.5。
+
+界面上这两组的组头标题不走字段 `label`：上游 `up:@links` 叫“正文链接”，下游 `down:@links` 叫“正文引用”（按 `kind === 'links'` 和 `side` 取消息表文案）。两组都不给“在表格中查看”跳转（`tableSideOf`、`groupListState` 对 `links` 返回空，链接函数返回 `undefined`），也不给就地新建或草稿初值（新建相关函数只认 `field` 组）。组内断链行显示正文里写的原始链接地址和对应原因文案（链接目标不存在、链接目标已删除、链接地址不唯一），是纯文本不可点击：正文写的是路径不是文档句柄，不能拿它去打开文档弹窗。
 
 **方向不另声明。** 规则是引用指向上游：关系写在有理由的那一篇上，属于谁、落实谁、等谁。种子里的每一条都是这样。反过来指的有向关系（变更单指向它影响的任务、问题报告指出需求的缺陷）用 `trace: affects`：分组和不写 `trace` 的有向关系一样，持有方那一头照旧是上游，被指向的那一头照旧是下游，差别只在于被指向的那一篇多一个判断“还没做完”（ADR-246、ADR-273）。
 
@@ -1380,7 +1382,7 @@ plugins/tracker/frontend/          源码与构建脚本，不进产物
 | `/home` | 集合列表和各自的文档数、配置错误提示。每张卡片上可以新建那个集合的一篇文档：到它的集合页上开一篇草稿，按钮上的文字是“新建”加类型的标签（ADR-241）。类型里有生命周期字段且有文档的卡片带着它的分布，点一个取值进那个集合的表格并带上筛选（见 7.4） |
 | `/c?col=…&folder=…` | 集合页。`col` 是 URL 编码的集合名，`folder` 是 URL 编码的子文件夹路径。视图、筛选、排序、分页也写在查询串里。带 `doc=<句柄>`（可再加 `&anchor=…`）时，在集合页上打开那一篇的弹窗；`draft=1` 是一篇还没保存的草稿（见 7.3） |
 | `/d?id=…` | 文档的固定地址，`id` 是 URL 编码的编号或路径型句柄。它不渲染页面：读出文档属于哪个集合，再把地址替换成集合页并打开弹窗。卡片和表格里链接的 `href` 用它，旧链接和“在新标签页打开”走的也是它 |
-| `/settings` | 设置页：语言、知识库概况、集合与视图问题、已装载的呈现与版本。只读；语言切换在顶栏和这里各有一处，其他配置仍改文件 |
+| `/settings` | 设置页：语言、知识库概况、问题汇总、集合与片段、已装载的呈现与版本。只读；语言切换在顶栏和这里各有一处，其他配置仍改文件 |
 
 这些路径都在呈现的前缀之下：追踪呈现下是 `/tracker/home`、`/tracker/c?col=…`，以后的笔记呈现会是 `/notes/c?col=…`。`/api/*` 和 `/raw/*` 不带前缀，由宿主挂出来。
 
@@ -1404,6 +1406,12 @@ plugins/tracker/frontend/          源码与构建脚本，不进产物
 - 整条关系的索引（见 7.7）在 `lib/trace/graph.ts`：从“类型.字段”找出关系写在谁身上、指向哪个类型，一次取它要带什么参数，把一条整条关系的响应排成三张表（被指向的 → 持有方、持有方 → 被指向的、找不到的编号）；`graph.svelte.ts` 管关系和行的缓存、在途去重和作废。矩阵视图用它们。
 - 矩阵视图（见 7.7）照同一个做法：`lib/trace/matrix.ts` 是纯逻辑，从视图配置里找出关系的两头（`linkOf`），把一页文档和取到的整条关系排成行、列、格子和顶上的三个数（`buildMatrix`），定格子的色调和图例；持有方的类型里有 `judgment` 字段、并且响应带了 `unmet` 时，格子按求值着色（`verdictTone`、`verdictLegend`），顶上多一个“不满足”；按编号取行时行带着求值。行上的未覆盖、无来源两个旗标读引擎算好的清单，不按格子重算；并成一列的格子和“无来源”“未覆盖”“不满足”的清单在表格里看，走追溯现成的 `tableHref`，条件带不带得出来由它定。`MatrixView` 取数复用 `graph.svelte.ts`，按编号取行时带上 `status`。
 - 设置页不引入汇总接口：它把 `GET /api/library`（知识库、集合、`views` 原文）、`GET /api/types`、`GET /api/presentations` 和前端已有的 `parseViews` 在内存里拼成四个区块；`engine.version` / `apiVersion` 来自新端点的 `engine` 对象。配置修改没有写接口，缺看板或缺追溯视图时用可复制的 YAML 片段代替（见 ADR-184、ADR-262）。
+- **设置页“问题汇总”**（纯逻辑在 `lib/settings/issues.ts`，界面在 `routes/Settings.svelte`，问题列表复用 `<IssueList>`）是浏览器里集中查看问题的入口，排在知识库区之后、集合区之前。过渡期 CLI `tickink check` 仍在，界面已覆盖它的全部配置与文档结构问题，并多出视图配置问题和正文断链；原设置页底部单独的视图问题列表并入问题汇总第一区，首页原有的 `library.issues` 提示保留。
+  - 第一区“配置与视图问题”：`library.issues`（`configIssues`，已含全部类型和集合 YAML 的 `issues` 及 `DOC_PARENT_MISSING`，不再叠加 `type.issues`/`collection.issues`）合并前端 `parseViews` 算出的 `VIEW_*` 视图问题。视图问题的 `file` 写 `<集合目录>/collection.yaml`、视图检查暂时不带行号所以 `line: 0`（界面只显示文件不显示行号）、`severity` 按 `warning`；`<IssueList>` 对 `VIEW_` 开头的码改查 `views` 消息表。类型表没读到时只显示提示、不跑 `parseViews`（避免把合法列误报成未知列）。
+  - 第二区“文档问题”：全局共享加载器对每个集合调 `POST /api/query/docs`（`hasIssues: true`、`pageSize: 500`），从 `page = 1` 翻页直到累计篇数达到响应 `total`（拿到空页或达到 `total` 即停），同一轮里只有第一个请求带 `refresh=1`（由 `refresh.token` 变化触发的那轮才为 true，普通打开不强制重扫）；带 `AbortController` 和轮次序号丢弃晚到或已取消的结果，不拿半份数据覆盖新轮。这份数据在全局共享一份，同时供顶栏角标、首页横幅和本区使用。列出命中文档的全部 `issues`（`file`、`line` 直接来自引擎），点击一条经 `router.navigate` 跳到所属集合页的地址（`collectionHref(withDoc('?col=…', { id, anchor: '' }))`）打开文档弹窗，离开守卫原样生效。
+  - 第三区“正文断链”：**默认收起、不发任何请求**。展开且类型表已就绪后，对每个类型各调一次 `GET /api/trace?relation=<类型>.@links&missingOnly=1`（同一轮只有首请求带 `refresh=1`），各类型 `missing` 的来源文档互斥所以直接拼接不去重；来源文档的编号/标题/集合再用 `fetchTraceRows` 按 500 一批补齐（某批失败只退回显示来源句柄，不影响断链列表）。点击一条经 `router.navigate` 打开来源文档弹窗（来源集合还没取到时退回 `docHref` 跳转）。展开状态下点了“重新读取”（`refresh.token` 变了）会自动按新一轮重查一次；收起只取消在途请求、保留已加载结果。单类型查询失败不影响其余类型，单独列出错误与重试按钮。
+  - **有 `error` 时的醒目提示**：`library.issues` 或已加载的文档问题里有 `severity: 'error'` 时，顶栏“设置”链接加红点角标和悬停提示，首页配置问题横幅用 `error` 色调（或文档级有 `error` 而配置无 `error` 时另出一条文档问题 `error` 横幅），横幅里带“到设置页问题汇总查看全部问题”链接。设置页内两个有 `error` 的分区标题旁显示“有错误”徽标。这是已加载分区的信号；正文断链不算 `error`，不参与角标。设置页和顶栏的“重新读取”都先 `flushActive()` 落盘当前编辑再 `refresh.bump()`。
+  - 新建表单的界面提示（`lib/state/create.ts`）改读 `field.extensions`：`ask` 看 `=== true`，`focus` 看 `=== true` 且非托管（多个取第一个），`placeholder` 由 `placeholderTextOf(field, lang)` 取（仅 `type: string` 且 `required`，字符串非空直接用，映射先取 `lang` 键再取 `en` 键）；`lacksValue`、`formFields`、`placeholderFields` 和下游 `quickCreateTarget`、`quickTargetOf` 都显式传 `lang`。快速新建弹窗把算出的占位值通过 `initial` 传给 `<CreateDialog>` 预填进输入框（以前只在提交时合并、表单里看不见；提交时的合并规则不变，所以提交载荷与之前一致）。引擎仍存的顶层 `ask`/`placeholder`/`focus` 前端已不再读。
 - 首页概览（见 7.4）照同一个做法：`lib/home/distribution.ts` 是纯逻辑，从类型里显式声明的生命周期字段和一次聚合排出一枚枚徽章（出现过的取值，作废的合成一个数）和各自落到表格的地址，地址走追溯现成的 `tableViewHref`；`Home.svelte` 负责取数：库信息重取回来就重取，请求不带强制重扫（库信息回来时快照就是新的，两秒的节流给的就是它）；要取的集合名单收成一个派生的字符串，类型重取回来而名单没变时效应不重跑。
 
 ### 11.5 Markdown 的展示
@@ -1703,10 +1711,11 @@ M1 到 M12 都已实现（2026-12-12 到 12-21）。之后按评审做了三轮�
 | `TYPE_MANAGED_NOT_DATETIME` | 托管的字段不是 `datetime` | `field` |
 | `TYPE_MANAGED_REQUIRED` | `created`、`updated` 没有按自己的名字托管 | `field` |
 
-另有七条只是**警告**，类型照常可用，引用它的集合也不受影响：
+下面这些写错时只发**警告**（一条警告里可能列了几个相关的码），类型照常可用，引用它的集合也不受影响：
 
 - `TYPE_FIELD_OF_INVALID`，`of` 写在非 `ref`/`refs` 的字段上、不是类型名、不是一串类型名（空列表、写成映射），或者指向的某个类型不存在（参数 `field`、`of`，后者是整份写法，几项用逗号连起来）。它在扫描收尾时补报，也进配置问题的汇总，见 5.3。
 - `TYPE_SECTIONS_INVALID`，`sections` 不是列表，或者其中一项不是非空的单行文字、和前面重复（参数 `value`）。跳过那一项，其余照用，见 5.1。
+- `TYPE_FIELD_SYMMETRIC_INVALID`，`symmetric` 写在 `ref`/`refs` 以外的字段上或值不是布尔（参数 `field`）：按 `false` 处理。留空（`null`）同没写，不警告，见 5.2。
 - `TYPE_FIELD_ASK_INVALID`、`TYPE_FIELD_PLACEHOLDER_INVALID`、`TYPE_FIELD_FOCUS_INVALID`，新建的提示写错了（参数 `field`）：`ask` 和 `focus` 不是布尔，或者写在了托管字段上；`focus` 写在了两个以上的字段上，多出来的不生效；`placeholder` 不是本地化文本、不是非空的单行文字，或者没写在必填的 `string` 字段上。写错的那一个当作没写，见 5.2。
 - `TYPE_FIELD_TRACE_INVALID`、`TYPE_ENUM_DONE_INVALID`、`TYPE_ENUM_DROPPED_INVALID`，追溯要的声明写错了（参数 `field`，后两个另有 `value`）：`trace` 写在非引用字段上或者取值不认识；`done`/`dropped` 不在枚举字段上，或者不是列表、有取值不在 `values` 里；`dropped` 和 `done` 列了同一个取值、或者两个枚举字段都写了 `dropped` 时整份 `dropped` 当作没写。写错的那个当作没写，见 5.2。
 - `TYPE_FIELD_INDEPENDENT_INVALID`，独立性声明写错了（参数 `field`，另有出错的那个名字 `independent`）：写在非引用字段上、形状不对，或者 `by`、`from` 不是对应类型里的 `string`/`strings` 字段。写错的当作没写，见 5.2。

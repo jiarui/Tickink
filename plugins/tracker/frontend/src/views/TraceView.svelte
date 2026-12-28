@@ -13,7 +13,7 @@
   import { docHref } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
   import { lifecycleFieldOf } from '../lib/trace/judgments';
-  import { markOf, tableHref } from '../lib/trace/head';
+  import { linkMissingReasonText, markOf, tableHref } from '../lib/trace/head';
   import type { TraceNode } from '../lib/trace/relations';
   import { createTraceView } from '../lib/trace/view.svelte';
   import { viewRows, type ViewRow } from '../lib/trace/viewRows';
@@ -281,8 +281,16 @@
       {:else if row.kind === 'missing'}
         <span class="tree-toggle" aria-hidden="true"></span>
         <span class="trace-mark" role="img" aria-label={sideText(row.group.side)}>{markOf(row.group.side)}</span>
-        <span class="tree-id">{row.id}</span>
-        <span class="trace-missing-text">{messages.doc.trace.missing}</span>
+        {#if row.group.kind === 'links'}
+          <!-- 正文断链是原始链接地址，不是文档编号：只做文本展示，不能点去打开文档。 -->
+          <span class="tree-id trace-link-ref">{row.id}</span>
+          <span class="trace-missing-text trace-link-reason">
+            {linkMissingReasonText(row.group, row.id, messages.doc.trace)}
+          </span>
+        {:else}
+          <span class="tree-id">{row.id}</span>
+          <span class="trace-missing-text">{messages.doc.trace.missing}</span>
+        {/if}
       {:else if row.kind === 'more'}
         {@const href = moreHref(row.group, row.node)}
         <span class="tree-toggle" aria-hidden="true"></span>
@@ -314,3 +322,16 @@
     <li class="tree-empty" role="none">{messages.list.empty}</li>
   {/if}
 </ul>
+
+<style>
+  /* 原始链接地址可能很长：允许它收缩换行，后面的原因文字保持完整。 */
+  .trace-link-ref {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .trace-link-reason {
+    flex: none;
+  }
+</style>

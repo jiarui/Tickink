@@ -1,17 +1,20 @@
 <script lang="ts">
   import Banner from './components/Banner.svelte';
   import TopBar from './components/TopBar.svelte';
-  import { fetchLibrary } from './lib/api/queries';
+  import { untrack } from 'svelte';
+  import { fetchLibrary, queryDocs } from './lib/api/queries';
   import { isAbort } from './lib/api/client';
   import type { LibraryInfo } from './lib/api/types';
   import { errorText, i18n } from './lib/i18n/index.svelte';
-import { collectionHref, docOf, draftOpen, homeHref } from './lib/router/route';
-import { router } from './lib/router/router.svelte';
+  import { hasErrorIssue, loadDocumentIssues } from './lib/settings/issues';
+  import { documentIssues } from './lib/settings/issues.svelte';
+  import { collectionHref, docOf, draftOpen, homeHref } from './lib/router/route';
+  import { router } from './lib/router/router.svelte';
   import { lastCollection } from './lib/state/prefs';
   import { refresh } from './lib/state/refresh.svelte';
-import CollectionPage from './routes/Collection.svelte';
-import DocRedirect from './routes/DocRedirect.svelte';
-import Home from './routes/Home.svelte';
+  import CollectionPage from './routes/Collection.svelte';
+  import DocRedirect from './routes/DocRedirect.svelte';
+  import Home from './routes/Home.svelte';
   import NotFound from './routes/NotFound.svelte';
   import Settings from './routes/Settings.svelte';
 
@@ -45,6 +48,55 @@ import Home from './routes/Home.svelte';
     return () => controller.abort();
   });
 
+  // 集合名单或库路径变了（含重新读取带回的新快照）就重取文档问题；语言切换只重传 lang，问题集合本身与语言无关。
+  let docIssuesLastRefresh = 0;
+  let docIssuesSeq = 0;
+  const libraryKey = $derived(
+    library === null ? '' : library.path + '|' + library.collections.map((item) => item.name).join(','),
+  );
+  const hasGlobalIssueErrors = $derived(
+    hasErrorIssue(library?.issues ?? []) || documentIssues.docs.some((doc) => hasErrorIssue(doc.issues)),
+  );
+
+  $effect(() => {
+    const key = libraryKey;
+    const token = refresh.token;
+    const lang = i18n.lang;
+    if (key === '') return;
+    const info = untrack(() => library);
+    if (info === null) {
+      documentIssues.setLoading(false);
+      return;
+    }
+    // 初次进入和库信息回来都不算手动“重新读取”：只有 refresh.token 变了那一轮首请求带 refresh=1。
+    const force = token !== docIssuesLastRefresh;
+    docIssuesLastRefresh = token;
+    const controller = new AbortController();
+    const seq = ++docIssuesSeq;
+    const isCurrent = () => !controller.signal.aborted && seq === docIssuesSeq;
+    documentIssues.setLoading(true);
+    loadDocumentIssues({
+      collections: info.collections,
+      lang,
+      refresh: force,
+      fetchPage: queryDocs,
+      signal: controller.signal,
+      isCurrent,
+    })
+      .then((result) => {
+        if (result.stale || !isCurrent()) return;
+        documentIssues.setDocs(result.docs);
+      })
+      .catch((problem) => {
+        if (isAbort(problem) || !isCurrent()) return;
+        documentIssues.setError(problem);
+      })
+      .finally(() => {
+        if (isCurrent()) documentIssues.setLoading(false);
+      });
+    return () => controller.abort();
+  });
+
   // 入口：跳到上次访问的集合，它不在了就去首页。
   $effect(() => {
     if (route.kind !== 'entry' || library === null) return;
@@ -71,7 +123,7 @@ import Home from './routes/Home.svelte';
 </script>
 
 <div class="app">
-  <TopBar {library} {route} />
+  <TopBar {library} {route} settingsError={hasGlobalIssueErrors} />
 
   <main class="main">
     {#if loadError !== null && library === null}

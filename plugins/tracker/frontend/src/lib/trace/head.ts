@@ -39,9 +39,18 @@ type Trace = Messages['doc']['trace'];
 // 组的名字：列的文档的类型 · 关系所在的字段。文件夹里的上级和子项没有字段。指向好几个类型的组，类型那一段是
 // 几个类型的名字连起来的。
 export function groupTitle(group: TraceGroup, defs: GroupDefs, trace: Trace): string {
+  if (group.kind === 'links') return group.side === 'upstream' ? trace.bodyLinks : trace.bodyBacklinks;
   if (group.kind === 'children') return trace.children;
   if (group.kind === 'parent') return trace.parent;
   return trace.group(typeLabelOf(defs, group, ' / '), defs.field?.label ?? group.field);
+}
+
+// 正文链接的断链地址不是文档编号，原因按引擎给的是否删除、是否不唯一区分；认不出的原因按目标不存在说。
+export function linkMissingReasonText(group: TraceGroup, ref: string, trace: Trace): string {
+  const reason = group.missingInfo?.find((info) => info.ref === ref)?.reason;
+  if (reason === 'deleted') return trace.linkDeleted;
+  if (reason === 'ambiguous') return trace.linkAmbiguous;
+  return trace.linkNotFound;
 }
 
 // 组头的方向标记：上游 ↑、相关 ↔、下游不带（它是顺着读的方向，多数行都是它）。

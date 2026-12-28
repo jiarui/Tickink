@@ -106,8 +106,9 @@ export function viewRows(model: ViewModel): ViewRows {
           walk(item, [...path, item.id], depth + 1, `${key}\n`);
         }
       }
-      for (const id of group.missing) {
-        rows.push({ kind: 'missing', key: `${prefix}${group.key}\n${id}`, depth, id, group });
+      // 正文链接里同一个原始地址可能出现多次，键里带断链下标才不会撞键；id 仍保留原地址供显示。
+      for (const [index, id] of group.missing.entries()) {
+        rows.push({ kind: 'missing', key: `${prefix}${group.key}\nmissing\n${index}\n${id}`, depth, id, group });
       }
       if (group.total > group.items.length) {
         rows.push({ kind: 'more', key: `${prefix}${group.key}\nmore`, depth, more: group.total - group.items.length, group, node });

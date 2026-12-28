@@ -78,8 +78,9 @@ export function traceRows(model: RowsModel): PanelRow[] {
           walk(item, [...path, item.id], `${prefix}${group.key}\n${item.id}\n`, depth + 2);
         }
       }
-      for (const id of group.missing) {
-        rows.push({ kind: 'missing', key: `${prefix}${group.key}\n${id}`, depth: depth + 1, id, group });
+      // 正文链接里同一个原始地址可能出现多次，键里带断链下标才不会撞键；id 仍保留原地址供显示。
+      for (const [index, id] of group.missing.entries()) {
+        rows.push({ kind: 'missing', key: `${prefix}${group.key}\nmissing\n${index}\n${id}`, depth: depth + 1, id, group });
       }
       if (group.total > group.items.length) {
         rows.push({

@@ -25,6 +25,7 @@ export function quickCreateTarget(
   doc: { collection: string; folder: string; type: TypeDef },
   types: TypeDef[],
   collections: Pick<Collection, 'name' | 'type'>[],
+  lang: string,
 ): QuickTarget | null {
   if (field.type !== 'ref') return null;
   // 指向好几个类型的分不清该建成哪一个：不给“新建…”。
@@ -40,13 +41,13 @@ export function quickCreateTarget(
   // 好几个集合都是这个类型、当前集合又不在其中时，分不清该建在哪个：不到那个集合的页面上去建，就不给。
   if (!same && names.length !== 1) return null;
 
-  const fields = formFields(type, {});
+  const fields = formFields(type, {}, lang);
   if (fields.length === 0) return null;
   return {
     type,
     collection: same ? doc.collection : names[0],
     folder: same ? doc.folder : '',
     fields,
-    placeholders: placeholderFields(type, {}),
+    placeholders: placeholderFields(type, {}, lang),
   };
 }

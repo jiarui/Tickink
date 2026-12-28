@@ -57,7 +57,7 @@ export interface Overview {
 // 呈现清单加载失败时退回前端自己实现的那几种，让视图检查不依赖呈现那一块。
 const fallbackViews: ReadonlySet<string> = frontendViews;
 
-function implementedViews(presentations: Presentations | null): ReadonlySet<string> {
+export function implementedViews(presentations: Presentations | null): ReadonlySet<string> {
   if (presentations === null) return fallbackViews;
   const builtIn = presentations.presentations.find((item) => item.default);
   const source = builtIn?.views ?? presentations.presentations.flatMap((item) => item.views);

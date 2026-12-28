@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { FieldDef, TraceGroup, TypeDef } from '../api/types';
 import { zhCN } from '../i18n/messages/zh-CN';
-import { headOf, type HeadView } from './head';
-import { definitionsOf } from './relations';
+import { groupTitle, headOf, linkMissingReasonText, tableHref, type HeadView } from './head';
+import { definitionsOf, type TraceNode } from './relations';
 
 const field = (name: string, label: string, extra: Partial<FieldDef> = {}): FieldDef => ({
   name,
@@ -287,5 +287,80 @@ describe('the arrival on a group head', () => {
     const tasks = group({ holderType: 'task', targetTypes: ['task'], inbound: [], ids: null });
     expect(arrivalHead(tasks).arrival).toBe('');
     expect(arrivalHead(tasks).arrivalReached).toBe(false);
+  });
+});
+
+describe('body link groups', () => {
+  // 测试自带的正文链接文案；消息表补齐对应键之后展开合并的类型不变。
+  const traceText = {
+    ...zhCN.doc.trace,
+    bodyLinks: '正文链接',
+    bodyBacklinks: '正文引用',
+    linkNotFound: '链接目标不存在',
+    linkDeleted: '链接目标已删除',
+    linkAmbiguous: '链接地址不唯一',
+  };
+  const taskType = type('task', '任务', [field('title', '标题')]);
+  const allTypes = [...types, taskType];
+  const node: TraceNode = { id: 'T-0001', type: 'task', collection: 'tasks', folder: '', childFolder: 'T-0001' };
+  const tables = [{ name: 'tasks', type: 'task', views: [{ view: 'table', id: 'list', name: 'List', columns: ['id'] }] }];
+
+  it('titles upstream body links and downstream body backlinks separately, and keeps other titles', () => {
+    const upLinks = group({ key: 'up:@links', kind: 'links', side: 'upstream', holderType: 'task', field: '', ids: null });
+    const downLinks = group({ key: 'down:@links', kind: 'links', side: 'downstream', holderType: '', field: '', ids: null });
+    expect(groupTitle(upLinks, definitionsOf(upLinks, allTypes), traceText)).toBe('正文链接');
+    expect(groupTitle(downLinks, definitionsOf(downLinks, allTypes), traceText)).toBe('正文引用');
+
+    const fieldGroup = group({ kind: 'field' });
+    expect(groupTitle(fieldGroup, definitionsOf(fieldGroup, types), traceText)).toBe('评审记录 · 被评审对象');
+    const parentGroup = group({ kind: 'parent', side: 'upstream', field: '' });
+    expect(groupTitle(parentGroup, definitionsOf(parentGroup, types), traceText)).toBe(traceText.parent);
+    const childGroup = group({ kind: 'children', field: '' });
+    expect(groupTitle(childGroup, definitionsOf(childGroup, types), traceText)).toBe(traceText.children);
+  });
+
+  it('gives links groups no table href even when they have ids, collections and a table view', () => {
+    const forIds = group({
+      key: 'up:@links',
+      kind: 'links',
+      side: 'upstream',
+      holderType: 'task',
+      field: '',
+      targetTypes: ['task'],
+      collections: ['tasks'],
+      inbound: [],
+      ids: ['T-0002'],
+      total: 1,
+    });
+    const forQuery = group({
+      key: 'down:@links',
+      kind: 'links',
+      side: 'downstream',
+      holderType: '',
+      field: '',
+      targetTypes: ['task'],
+      collections: ['tasks'],
+      inbound: [],
+      ids: null,
+      total: 2,
+    });
+    expect(tableHref(forIds, node, allTypes, tables, 'zh-CN')).toBeUndefined();
+    expect(tableHref(forQuery, node, allTypes, tables, 'zh-CN')).toBeUndefined();
+  });
+
+  it('maps broken body link reasons and falls back to not found', () => {
+    const links = group({
+      kind: 'links',
+      missingInfo: [
+        { ref: 'a.md', reason: 'deleted', target: '' },
+        { ref: 'b.md', reason: 'ambiguous', target: '' },
+        { ref: 'c.md', reason: 'notFound', target: '' },
+      ],
+    });
+    expect(linkMissingReasonText(links, 'a.md', traceText)).toBe('链接目标已删除');
+    expect(linkMissingReasonText(links, 'b.md', traceText)).toBe('链接地址不唯一');
+    expect(linkMissingReasonText(links, 'c.md', traceText)).toBe('链接目标不存在');
+    expect(linkMissingReasonText(links, 'd.md', traceText)).toBe('链接目标不存在');
+    expect(linkMissingReasonText(group({ kind: 'links', missingInfo: undefined }), 'a.md', traceText)).toBe('链接目标不存在');
   });
 });

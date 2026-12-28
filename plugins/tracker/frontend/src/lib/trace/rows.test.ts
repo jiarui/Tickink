@@ -23,7 +23,7 @@ const sideOf = (key: string): TraceGroup['side'] => (key.startsWith('up:') ? 'up
 const group = (key: string, extra: Partial<TraceGroup> = {}): TraceGroup => ({
   key,
   side: sideOf(key),
-  kind: key.endsWith('@children') ? 'children' : key.endsWith('@parent') ? 'parent' : 'field',
+  kind: key.endsWith('@links') ? 'links' : key.endsWith('@children') ? 'children' : key.endsWith('@parent') ? 'parent' : 'field',
   holderType: 'task',
   field: '',
   targetTypes: ['task'],
@@ -194,5 +194,54 @@ describe('the rows of the trace panel', () => {
     const rows = traceRows({ root, nodes: { 'T-0001': loaded([pages]) }, isOpen: () => false });
     expect(docRows(rows)).toHaveLength(50);
     expect(rows.find((row) => row.kind === 'more')).toMatchObject({ more: 13, group: pages, node: root, depth: 1 });
+  });
+
+  it('lists body link members and duplicate raw missing refs with distinct row keys', () => {
+    const upLinks = group('up:@links', {
+      ids: null,
+      holderType: 'task',
+      field: '',
+      targetTypes: ['task'],
+      items: [row('T-0002')],
+      total: 1,
+      missing: ['T-9999.md', 'T-9999.md'],
+      missingInfo: [
+        { ref: 'T-9999.md', reason: 'deleted', target: '' },
+        { ref: 'T-9999.md', reason: 'ambiguous', target: '' },
+      ],
+    });
+    const downLinks = group('down:@links', {
+      kind: 'links',
+      holderType: '',
+      field: '',
+      targetTypes: ['task'],
+      collections: [],
+      ids: null,
+      items: [row('T-0003')],
+      total: 1,
+    });
+    const rows = traceRows({
+      root,
+      nodes: { 'T-0001': loaded([upLinks, downLinks]) },
+      isOpen: () => false,
+    });
+    expect(rows.filter((row) => row.kind === 'doc').map((row) => (row.kind === 'doc' ? row.node.id : ''))).toEqual([
+      'T-0002',
+      'T-0003',
+    ]);
+    const missing = rows.filter((row) => row.kind === 'missing');
+    expect(missing.map((row) => row.id)).toEqual(['T-9999.md', 'T-9999.md']);
+    expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length);
+    expect(missing[0].key).not.toBe(missing[1].key);
+  });
+
+  it('treats an empty links group with ids null as none rather than unset', () => {
+    const emptyLinks = group('up:@links', { kind: 'links', ids: null, holderType: 'task', field: '', total: 0 });
+    const rows = traceRows({
+      root,
+      nodes: { 'T-0001': loaded([emptyLinks]) },
+      isOpen: () => false,
+    });
+    expect(rows.at(-1)).toMatchObject({ kind: 'note', note: 'none' });
   });
 });

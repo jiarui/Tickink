@@ -6,7 +6,11 @@
   import { flushActive } from '../lib/save/active';
   import { refresh } from '../lib/state/refresh.svelte';
 
-  let { library, route }: { library: LibraryInfo | null; route: Route } = $props();
+  let {
+    library,
+    route,
+    settingsError = false,
+  }: { library: LibraryInfo | null; route: Route; settingsError?: boolean } = $props();
 
   const messages = $derived(i18n.messages);
   const collections = $derived(library?.collections ?? []);
@@ -59,7 +63,15 @@
 
   <nav class="topbar-nav">
     <a href={homeHref()} onclick={goHome} class:active={route.kind === 'home'}>{messages.nav.home}</a>
-    <a href={settingsHref()} onclick={goSettings} class:active={route.kind === 'settings'}>{messages.nav.settings}</a>
+    <a
+      href={settingsHref()}
+      onclick={goSettings}
+      class:active={route.kind === 'settings'}
+      class:settings-alert={settingsError}
+      title={settingsError ? messages.nav.settingsIssues : undefined}
+    >
+      {messages.nav.settings}{#if settingsError}<span class="settings-dot" aria-hidden="true"></span>{/if}
+    </a>
   </nav>
 
   <label class="topbar-collection">
@@ -84,3 +96,20 @@
     </select>
   </label>
 </header>
+
+<style>
+  .topbar-nav a.settings-alert {
+    color: var(--danger);
+    background: var(--danger-surface);
+  }
+
+  .settings-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-left: 5px;
+    border-radius: 50%;
+    background: var(--danger);
+    vertical-align: middle;
+  }
+</style>

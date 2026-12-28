@@ -171,6 +171,7 @@ export function quickTargetOf(
   node: TraceNode,
   types: TypeDef[],
   collections: LibraryShape[],
+  lang: string,
 ): QuickTarget | null {
   if (group.kind !== 'field' || group.ids === null || defs.field === null || defs.holder === null) return null;
   return quickCreateTarget(
@@ -178,6 +179,7 @@ export function quickTargetOf(
     { collection: node.collection, folder: node.folder, type: defs.holder },
     types,
     collections,
+    lang,
   );
 }
 
@@ -185,6 +187,8 @@ export function quickTargetOf(
 // （地址栏里的条件只有“并且”）：哪一头有文档就按哪一头带，两头都有就不给。没有可带的是 null。
 export type TableSide = 'ids' | 'query';
 export function tableSideOf(group: TraceGroup): TableSide | null {
+  // 正文链接的地址不是编号，进不了按编号或字段筛选的表格。
+  if (group.kind === 'links') return null;
   if (group.ids === null) return 'query';
   if (group.inbound.length === 0) return 'ids';
   // 引用指向的编号找不到不算有文档。
@@ -196,6 +200,7 @@ export function tableSideOf(group: TraceGroup): TableSide | null {
 
 // “在表格中查看”可以落到哪些集合，按带条件的那一头算。调用方挑第一个有表格视图的。
 export function tableCollectionsOf(group: TraceGroup, side: TableSide = group.ids !== null ? 'ids' : 'query'): string[] {
+  if (group.kind === 'links') return [];
   return side === 'ids' ? group.collections : group.inbound.map((entry) => entry.collection);
 }
 
@@ -212,6 +217,7 @@ export function groupListState(
   collection: string,
   side: TableSide = group.ids !== null ? 'ids' : 'query',
 ): ListState | null {
+  if (group.kind === 'links') return null;
   const rest = (): Omit<ListState, 'collection' | 'conditions'> => ({ q: '', tags: [], folder: undefined, sort: [], page: 1 });
   const condition = (field: string, values: string[]) => ({ field, values, unset: false, other: false, from: '', to: '' });
   if (group.kind === 'children') return childrenListState(node);

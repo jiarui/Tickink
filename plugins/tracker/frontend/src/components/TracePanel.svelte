@@ -12,7 +12,7 @@
   import type { CreateTarget } from '../lib/state/draft';
   import { createTracePanel } from '../lib/trace/panel.svelte';
   import { isUnsourced, lifecycleFieldOf, lifecycleOfFields } from '../lib/trace/judgments';
-  import { tableHref } from '../lib/trace/head';
+  import { linkMissingReasonText, tableHref } from '../lib/trace/head';
   import {
     definitionsOf,
     draftTargetOf,
@@ -147,7 +147,7 @@
     const defs = definitionsOf(group, types);
     const field = defs.field;
     if (!canCreate || onField === undefined || field === null || node.id !== doc.id) return null;
-    const target = quickTargetOf(group, defs, node, types, collections);
+    const target = quickTargetOf(group, defs, node, types, collections, i18n.lang);
     return target === null ? null : { field, target };
   }
 
@@ -247,8 +247,16 @@
           {:else if row.kind === 'missing'}
             <div class="trace-doc trace-missing">
               <span class="trace-toggle" aria-hidden="true"></span>
-              <span class="trace-doc-id">{row.id}</span>
-              <span class="trace-missing-text">{messages.doc.trace.missing}</span>
+              {#if row.group.kind === 'links'}
+                <!-- 正文断链是原始链接地址，不是文档编号：只做文本展示，不能点去打开文档。 -->
+                <span class="trace-doc-id trace-link-ref">{row.id}</span>
+                <span class="trace-missing-text trace-link-reason">
+                  {linkMissingReasonText(row.group, row.id, messages.doc.trace)}
+                </span>
+              {:else}
+                <span class="trace-doc-id">{row.id}</span>
+                <span class="trace-missing-text">{messages.doc.trace.missing}</span>
+              {/if}
             </div>
           {:else if row.kind === 'more'}
             {@const href = tableHref(row.group, row.node, types, collections, i18n.lang)}
@@ -293,8 +301,22 @@
 {#if quick !== null}
   <CreateDialog
     fields={quick.target.fields}
+    initial={quick.target.placeholders}
     title={messages.create.title(quick.target.type.label)}
     onClose={() => (quick = null)}
     onCreate={createQuick}
   />
 {/if}
+
+<style>
+  /* 原始链接地址可能很长：允许它收缩换行，后面的原因文字保持完整。 */
+  .trace-link-ref {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .trace-link-reason {
+    flex: none;
+  }
+</style>

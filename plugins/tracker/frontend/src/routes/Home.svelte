@@ -5,8 +5,10 @@
   import { errorText, i18n } from '../lib/i18n/index.svelte';
   import { formatCount } from '../lib/format/format';
   import { cardDistribution, homeListState } from '../lib/home/distribution';
-  import { collectionHref, withDraft } from '../lib/router/route';
+  import { collectionHref, settingsHref, withDraft } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
+  import { hasErrorIssue } from '../lib/settings/issues';
+  import { documentIssues } from '../lib/settings/issues.svelte';
   import { refresh } from '../lib/state/refresh.svelte';
   import { focusFieldOf } from '../lib/state/create';
   import { requestDraft } from '../lib/state/draftRequest';
@@ -108,6 +110,13 @@
     void router.navigate(href);
   }
 
+  function goSettingsPage(event: MouseEvent): void {
+    event.preventDefault();
+    void router.navigate(settingsHref());
+  }
+
+  const hasDocErrors = $derived(documentIssues.docs.some((doc) => hasErrorIssue(doc.issues)));
+
   // 建成了：库信息重取，新集合才会出现在首页上；然后打开它。
   function created(name: string): void {
     creating = false;
@@ -158,8 +167,13 @@
     <p class="muted">{messages.home.missing}</p>
   {:else}
     {#if library.issues.length > 0}
-      <Banner tone="warning" title={messages.home.problems}>
+      <Banner tone={hasErrorIssue(library.issues) ? 'error' : 'warning'} title={messages.home.problems}>
         <IssueList issues={library.issues} lang={i18n.lang} />
+        <p><a href={settingsHref()} onclick={goSettingsPage}>{messages.home.openIssues}</a></p>
+      </Banner>
+    {:else if hasDocErrors}
+      <Banner tone="error" title={messages.settings.issueSummary.docsTitle}>
+        <p><a href={settingsHref()} onclick={goSettingsPage}>{messages.home.openIssues}</a></p>
       </Banner>
     {/if}
 
