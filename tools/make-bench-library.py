@@ -4,14 +4,12 @@
 用法：
     python tools/make-bench-library.py --path /tmp/tickink-10k --docs 10000 --folders 20
 
-生成的文件和种子一致：task、milestone、requirement、project 四个类型，tasks、milestones、requirements、projects 四个集合，
+生成的文件和种子一致：task、milestone、project 三个类型，tasks、milestones、projects 三个集合，
 类型文件写新格式（semantics: trace/v1，判断是 type: string 加 judgment: true）。另有种子没有的 criterion 类型和 criteria 集合：
 若干条准则各指着一个小节里程碑，判断句是 all / any task of milestone state in done，判断求值、到了没到和编号集筛选才有负载可量。
-任务分在若干子文件夹里，state / priority / due / assignee / tags / milestone / depends / requirement / project
+任务分在若干子文件夹里，state / priority / due / assignee / tags / milestone / depends / project
 按比例分配，留出 2% 没有 state 的文档，让看板的“其他”一栏有内容。
-需求按种子约定的层级放：前一百篇在集合根，其余的放在各自主页的同名文件夹里（子项的编号接在上级后面，
-放在 REQ-xxxxx/ 里），树形视图、候选值和追溯面板都有东西可量。
-每篇任务的正文里有 2～5 个跨文档的 Markdown 链接，需求里 1～3 个：多数按编号写（T-00042.md 这种），
+每篇任务的正文里有 2～5 个跨文档的 Markdown 链接：多数按编号写（T-00042.md 这种），
 一成带相对路径，半成指向不存在的编号，正文链接的边、断链和按路径解析都有负载。已有文件不覆盖；重复运行会跳过它们。
 
 生成之后先把文件读一遍预热（Windows 上第一次读刚写出来的文件会被杀毒软件逐个扫描），再量冷启动：
@@ -58,54 +56,11 @@ fields:
     type: ref
     of: milestone
     label: { zh-CN: 里程碑, en: Milestone }
-  requirement:
-    type: ref
-    of: requirement
-    trace: derive
-    label: { zh-CN: 需求, en: Requirement }
   depends:
     type: refs
     of: task
     trace: depends
     label: { zh-CN: 依赖, en: Depends on }
-  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }
-"""
-
-REQUIREMENT_TYPE_YAML = """\
-# 性能核对用的需求类型，字段和 plugins/tracker/seed/types/requirement.yaml 一致（省略了枚举的 labels 和注释）。
-label: { zh-CN: 需求, en: Requirement }
-semantics: trace/v1
-sections: [背景与目标, 验收标准, 评审记录]
-fields:
-  title:
-    type: string
-    required: true
-    label: { zh-CN: 标题, en: Title }
-    placeholder: { zh-CN: 无标题, en: Untitled }
-    focus: true
-  state:
-    type: enum
-    values: [draft, reviewing, accepted, released, rejected]
-    default: draft
-    done: [released]
-    dropped: [rejected]
-    label: { zh-CN: 状态, en: State }
-  priority:
-    type: enum
-    values: [low, medium, high, urgent]
-    default: medium
-    ask: true
-    label: { zh-CN: 优先级, en: Priority }
-  source: { type: strings, label: { zh-CN: 来源, en: Source } }
-  requester: { type: strings, label: { zh-CN: 提出人, en: Requested by } }
-  project:
-    type: ref
-    of: project
-    label: { zh-CN: 项目, en: Project }
-  milestone:
-    type: ref
-    of: milestone
-    label: { zh-CN: 目标版本, en: Target }
   created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }
 """
 
@@ -269,7 +224,7 @@ views:
   - view: table
     id: list
     name: { zh-CN: 列表, en: List }
-    columns: [id, title, state, priority, due, project, milestone, requirement, tags]
+    columns: [id, title, state, priority, due, project, milestone, tags]
     sort: { by: id, dir: desc }
   - view: kanban
     id: board
@@ -286,54 +241,10 @@ views:
     sort: { by: id, dir: asc }
 """
 
-REQUIREMENT_COLLECTION_YAML = """\
-# 性能核对用的需求集合，和 plugins/tracker/seed/requirements/collection.yaml 一致（省略了注释）。
-type: requirement
-idPrefix: REQ
-idFormat: "{prefix}-{folder}-{number}"
-idWidth: 3
-defaultView: tree
-views:
-  - view: tree
-    id: tree
-    name: { zh-CN: 树, en: Tree }
-    show: [state, priority, milestone]
-    sort: { by: id, dir: asc }
-  - view: table
-    id: list
-    name: { zh-CN: 列表, en: List }
-    columns: [id, title, state, priority, project, milestone, tags]
-    sort: { by: id, dir: desc }
-  - view: kanban
-    id: board
-    name: { zh-CN: 看板, en: Board }
-    groupBy: state
-    order: [draft, reviewing, accepted, released, rejected]
-    colors: { draft: neutral, reviewing: warn, accepted: accent, released: ok, rejected: danger }
-    show: [priority, milestone, requester]
-    sort: { by: priority, dir: desc }
-  - view: trace
-    id: trace
-    name: { zh-CN: 追溯, en: Trace }
-    show: [state, priority]
-    sort: { by: id, dir: asc }
-  - view: matrix
-    id: matrix
-    name: { zh-CN: 矩阵, en: Matrix }
-    columns: task
-    link: task.requirement
-    status: state
-    show: [state, priority]
-    sort: { by: id, dir: asc }
-"""
-
 STATES = ("todo", "doing", "done")
 PRIORITIES = ("low", "medium", "high", "urgent")
 ASSIGNEES = ("alice", "bob", "carol", "dave", "")
 MILESTONES = 12
-REQUIREMENT_STATES = ("draft", "reviewing", "accepted", "released", "rejected")
-# 需求的层级：前 REQUIREMENT_ROOTS 篇在集合根，其余的各挂在一篇根需求下面，放进它同名的文件夹。
-REQUIREMENT_ROOTS = 100
 PROJECTS = 12
 PROJECT_STATES = ("planned", "active", "paused", "completed")
 PROJECT_HEALTH = ("on_track", "at_risk", "off_track")
@@ -349,22 +260,7 @@ CONDITIONS = (
 )
 
 
-def requirement_folder(number: int) -> str:
-    """一篇需求放在哪个文件夹：根需求在集合根，子需求在父需求的同名文件夹里。"""
-    if number <= REQUIREMENT_ROOTS:
-        return ""
-    parent = (number - REQUIREMENT_ROOTS - 1) % REQUIREMENT_ROOTS + 1
-    return f"REQ-{parent:05d}"
-
-
-def requirement_id(number: int) -> str:
-    """一篇需求的编号。集合的编号带文件夹：子需求的编号接在父需求的后面。"""
-    if number <= REQUIREMENT_ROOTS:
-        return f"REQ-{number:05d}"
-    return f"{requirement_folder(number)}-{number:05d}"
-
-
-def body_links(seed: str, count: int, docs: int, requirements: int, folders: int | None) -> str:
+def body_links(seed: str, count: int, docs: int, folders: int | None) -> str:
     """正文里跨文档的 Markdown 链接，写成一行。目标按种子的哈希挑，稳定、可重现。
 
     folders 给了（任务在子文件夹里）时约一成写成带相对路径的地址，走到集合根再进别的集合：按路径找文档的那条路
@@ -373,40 +269,20 @@ def body_links(seed: str, count: int, docs: int, requirements: int, folders: int
     digest = hashlib.sha256(f"tickink-bench-links-{seed}".encode("utf-8")).digest()
     links = []
     for i in range(count):
-        kind = digest[i + 20] % 4
-        if kind == 0:
-            label, target = "需求", f"REQ-{digest[i + 16] % min(requirements, REQUIREMENT_ROOTS) + 1:05d}.md"
-        elif kind == 1 or (kind == 3 and docs == 0):
+        kind = digest[i + 20] % 3
+        if kind == 0 or (kind == 2 and docs == 0):
             label, target = "里程碑", f"M-{digest[i + 16] % MILESTONES + 1:04d}.md"
-        elif kind == 2:
+        elif kind == 1:
             label, target = "项目", f"P-{digest[i + 16] % PROJECTS + 1:04d}.md"
         else:
             label, target = "任务", f"T-{digest[i + 16] % docs + 1:05d}.md"
         if digest[i + 8] % 20 == 0:
             label, target = "没有的", f"T-{docs + 100 + digest[i + 16] % 1000:05d}.md"
-        elif folders is not None and kind != 3 and digest[i + 8] % 10 == 0:
-            directory = {"需求": "requirements", "里程碑": "milestones", "项目": "projects"}[label]
+        elif folders is not None and kind != 2 and digest[i + 8] % 10 == 0:
+            directory = {"里程碑": "milestones", "项目": "projects"}[label]
             target = f"../../{directory}/{target}"
         links.append(f"[{label} {target.rsplit('/', 1)[-1][:-3]}]({target})")
     return "、".join(links)
-
-
-def requirement_text(number: int) -> str:
-    """生成一篇需求，字段分布稳定、可重现。"""
-    digest = hashlib.sha256(f"tickink-bench-requirement-{number}".encode("utf-8")).digest()
-    state = REQUIREMENT_STATES[digest[0] % len(REQUIREMENT_STATES)]
-    priority = PRIORITIES[digest[1] % len(PRIORITIES)]
-    milestone = f"M-{digest[2] % MILESTONES + 1:04d}" if digest[3] % 2 == 0 else None
-    project = f"P-{digest[4] % PROJECTS + 1:04d}" if digest[5] % 10 < 8 else None
-
-    lines = ["---", "type: requirement", f"title: 性能核对需求 {number:05d}", f"state: {state}", f"priority: {priority}"]
-    if project:
-        lines.append(f"project: {project}")
-    if milestone:
-        lines.append(f"milestone: {milestone}")
-    lines += ["---", "## 背景与目标", "", "这是一篇用于性能核对的需求，内容重复但合法。" * 3, ""]
-    lines += ["相关：" + body_links(f"requirement-{number}", 1 + digest[6] % 3, 0, number, None), ""]
-    return "\n".join(lines) + "\n"
 
 
 def project_text(number: int) -> str:
@@ -455,7 +331,7 @@ def criterion_text(number: int) -> str:
     return "\n".join(lines) + "\n"
 
 
-def document_text(number: int, index: int, folders: int, docs: int, requirements: int) -> str:
+def document_text(number: int, index: int, folders: int, docs: int) -> str:
     """生成一篇约 600 字节的任务，字段分布稳定、可重现。"""
     digest = hashlib.sha256(f"tickink-bench-{index}".encode("utf-8")).digest()
     folder = f"g{index % max(folders, 1):03d}" if folders > 0 else ""
@@ -473,10 +349,9 @@ def document_text(number: int, index: int, folders: int, docs: int, requirements
     # 让 tags 有时为空、有时多个，覆盖筛选和 facets。
     tag_count = digest[6] % 4
     tags = [f"tag-{index % 17:02d}", f"team-{digest[7] % 5}"] if tag_count >= 2 else (["tag-%02d" % (index % 17)] if tag_count == 1 else [])
-    # 七成任务挂里程碑，一成依赖下一篇，七成任务挂需求：单个引用字段和引用列表都要有东西可查。挂的都是根需求。
+    # 七成任务挂里程碑，一成依赖下一篇：单个引用字段和引用列表都要有东西可查。
     milestone = f"M-{digest[8] % MILESTONES + 1:04d}" if digest[9] % 10 < 7 else None
     depends = [f"T-{index + 2:05d}"] if digest[9] % 10 == 0 and index + 1 < docs else []
-    requirement = f"REQ-{digest[12] % min(requirements, REQUIREMENT_ROOTS) + 1:05d}" if requirements > 0 and digest[13] % 10 < 7 else None
     # 七成任务挂项目：项目是单个引用字段，聚合、筛选和“被引用”面板都要有东西可量。
     project = f"P-{digest[14] % PROJECTS + 1:04d}" if digest[15] % 10 < 7 else None
 
@@ -491,8 +366,6 @@ def document_text(number: int, index: int, folders: int, docs: int, requirements
         lines.append(f"project: {project}")
     if milestone:
         lines.append(f"milestone: {milestone}")
-    if requirement:
-        lines.append(f"requirement: {requirement}")
     if depends:
         lines.append("depends: [" + ", ".join(depends) + "]")
     if tags:
@@ -513,7 +386,7 @@ def document_text(number: int, index: int, folders: int, docs: int, requirements
     lines.append("- 下一步：按同一组条件再量一轮。")
     lines.append("")
     # 正文链接是第三种边：每篇 2～5 个，任务在子文件夹里，所以带路径的要走到集合根。
-    lines.append("- 相关：" + body_links(f"task-{index}", 2 + digest[16] % 4, docs, requirements, folders if folders > 0 else None))
+    lines.append("- 相关：" + body_links(f"task-{index}", 2 + digest[16] % 4, docs, folders if folders > 0 else None))
     return "\n".join(lines) + "\n"
 
 
@@ -522,7 +395,6 @@ def main() -> int:
     parser.add_argument("--path", required=True, type=Path, help="目标知识库目录")
     parser.add_argument("--docs", type=int, default=10000, help="文档数（默认 10000）")
     parser.add_argument("--folders", type=int, default=20, help="子文件夹数（默认 20）")
-    parser.add_argument("--requirements", type=int, default=1000, help="需求数（默认 1000，至少要有一百篇根需求）")
     parser.add_argument("--criteria", type=int, default=200, help="准则数（默认 200）")
     args = parser.parse_args()
 
@@ -530,8 +402,6 @@ def main() -> int:
         parser.error("--docs must be at least 1")
     if args.folders < 0:
         parser.error("--folders must not be negative")
-    if args.requirements < REQUIREMENT_ROOTS:
-        parser.error(f"--requirements must be at least {REQUIREMENT_ROOTS}")
     if args.criteria < 0:
         parser.error("--criteria must not be negative")
 
@@ -539,18 +409,15 @@ def main() -> int:
     (root / "types").mkdir(parents=True, exist_ok=True)
     (root / "tasks").mkdir(parents=True, exist_ok=True)
     (root / "milestones").mkdir(parents=True, exist_ok=True)
-    (root / "requirements").mkdir(parents=True, exist_ok=True)
     (root / "projects").mkdir(parents=True, exist_ok=True)
     (root / "criteria").mkdir(parents=True, exist_ok=True)
     for relative, content in (
         ("types/task.yaml", TYPE_YAML),
         ("types/milestone.yaml", MILESTONE_TYPE_YAML),
-        ("types/requirement.yaml", REQUIREMENT_TYPE_YAML),
         ("types/project.yaml", PROJECT_TYPE_YAML),
         ("types/criterion.yaml", CRITERION_TYPE_YAML),
         ("tasks/collection.yaml", COLLECTION_YAML),
         ("milestones/collection.yaml", MILESTONE_COLLECTION_YAML),
-        ("requirements/collection.yaml", REQUIREMENT_COLLECTION_YAML),
         ("projects/collection.yaml", PROJECT_COLLECTION_YAML),
         ("criteria/collection.yaml", CRITERION_COLLECTION_YAML),
     ):
@@ -576,14 +443,6 @@ def main() -> int:
             continue
         target.write_text(project_text(number), encoding="utf-8", newline="\n")
 
-    for number in range(1, args.requirements + 1):
-        relative = Path("requirements") / requirement_folder(number) / f"{requirement_id(number)}.md"
-        target = root / relative
-        if target.exists():
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(requirement_text(number), encoding="utf-8", newline="\n")
-
     for number in range(1, args.criteria + 1):
         target = root / "criteria" / f"CRT-{number:04d}.md"
         if target.exists():
@@ -600,7 +459,7 @@ def main() -> int:
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(
-            document_text(number, index, args.folders, args.docs, args.requirements), encoding="utf-8", newline="\n"
+            document_text(number, index, args.folders, args.docs), encoding="utf-8", newline="\n"
         )
         written += 1
         if (index + 1) % 2000 == 0:
@@ -608,7 +467,7 @@ def main() -> int:
 
     print(
         f"library at {root}: {written} written, {args.docs} tasks, {MILESTONES} milestones, "
-        f"{args.requirements} requirements, {PROJECTS} projects, {args.criteria} criteria, {args.folders} folders"
+        f"{PROJECTS} projects, {args.criteria} criteria, {args.folders} folders"
     )
     return 0
 

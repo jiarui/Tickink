@@ -129,15 +129,13 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     Library library(dir.file("lib"));
     const LibraryInfo info = library.info(true);
     CHECK(info.issues.empty());
-    REQUIRE(info.collections.size() == 4);
+    REQUIRE(info.collections.size() == 3);
     const CollectionDef* tasksInfo = nullptr;
     const CollectionDef* milestones = nullptr;
-    const CollectionDef* requirements = nullptr;
     const CollectionDef* projects = nullptr;
     for (const CollectionDef& collection : info.collections) {
         if (collection.name == "tasks") tasksInfo = &collection;
         if (collection.name == "milestones") milestones = &collection;
-        if (collection.name == "requirements") requirements = &collection;
         if (collection.name == "projects") projects = &collection;
     }
     REQUIRE(tasksInfo != nullptr);
@@ -146,15 +144,8 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     REQUIRE(milestones != nullptr);
     CHECK_FALSE(milestones->configError);
     CHECK(milestones->idPrefix == "M");
-    REQUIRE(requirements != nullptr);
-    CHECK_FALSE(requirements->configError);
-    // 种子的需求按文件夹分层编号：REQ 加各级文件夹加三位序号。任务和里程碑照旧是前缀加四位序号。
-    CHECK(requirements->idPrefix == "REQ");
-    CHECK(requirements->idWidth == 3);
-    CHECK(requirements->idFromFolder);
     CHECK(tasksInfo->idWidth == 4);
     CHECK_FALSE(tasksInfo->idFromFolder);
-    CHECK(requirements->defaultView == "tree");
     // 项目是前缀加四位序号，和任务、里程碑一样不带文件夹。
     REQUIRE(projects != nullptr);
     CHECK_FALSE(projects->configError);
@@ -179,7 +170,7 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     // 里程碑和依赖都写明指向的类型，那两个类型也都在种子里：没有 of 的警告。
     CHECK(type->issues.empty());
     // 种子的类型都启用了追溯语义：semantics: trace/v1 原样进 extensions，引擎不解释它（解释在呈现的语义层里）。
-    const std::string seeded[] = {"task", "requirement", "project", "milestone"};
+    const std::string seeded[] = {"task", "project", "milestone"};
     for (const std::string& name : seeded) {
         INFO(name);
         // 按值返回的 TypeDef 先接住再取指针：从临时值里取的指针，这条语句一结束就失效了。
@@ -202,18 +193,12 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     REQUIRE(depends != nullptr);
     CHECK(depends->type == FieldType::Refs);
     CHECK(depends->of == std::vector<std::string>{"task"});
-    // 任务用单个引用指向需求，和里程碑一样。
-    const FieldDef* requirement = type->field("requirement");
-    REQUIRE(requirement != nullptr);
-    CHECK(requirement->type == FieldType::Ref);
-    CHECK(requirement->of == std::vector<std::string>{"requirement"});
-    // 这项工作计入哪个项目。三处项目引用各自独立，引擎不比较它们。
+    // 这项工作计入哪个项目。任务和里程碑的项目引用各自独立，引擎不比较它们。
     const FieldDef* taskProject = type->field("project");
     REQUIRE(taskProject != nullptr);
     CHECK(taskProject->type == FieldType::Ref);
     CHECK(taskProject->of == std::vector<std::string>{"project"});
-    // 追溯的声明原样透传：任务落实它指向的需求，等它依赖的任务；项目没有写 trace。
-    CHECK(extensionText(requirement->extensions, "trace") == "derive");
+    // 追溯的声明原样透传：任务等它依赖的任务；项目没有写 trace。
     CHECK(extensionText(depends->extensions, "trace") == "depends");
     CHECK(taskProject->extensions.find("trace") == nullptr);
     // 任务只有“已完成”算做完。
@@ -240,26 +225,6 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     CHECK(extensionText(milestoneType->field("due")->extensions, "ask") == "true");
     REQUIRE(milestoneType->field("project") != nullptr);
     CHECK(milestoneType->field("project")->of == std::vector<std::string>{"project"});
-
-    // 需求：状态只管需求自己的生命周期，五个取值；目标版本就是里程碑；优先级在新建的表单里问，
-    // 不然在任务里就地新建需求时没有要问的字段。
-    const std::optional<TypeDef> requirementType = library.type("requirement", false);
-    REQUIRE(requirementType.has_value());
-    CHECK(requirementType->valid());
-    CHECK(requirementType->issues.empty());
-    CHECK(requirementType->field("updated") == nullptr);
-    CHECK(requirementType->sections == std::vector<std::string>{"背景与目标", "验收标准", "评审记录"});
-    const FieldDef* state = requirementType->field("state");
-    REQUIRE(state != nullptr);
-    CHECK(state->values == std::vector<std::string>{"draft", "reviewing", "accepted", "released", "rejected"});
-    CHECK(extensionText(requirementType->field("priority")->extensions, "ask") == "true");
-    // “不做”的需求不算做完：已上线才是。它算作废：不参与任何判断。
-    CHECK(listed(state->extensions, "done") == std::vector<std::string>{"released"});
-    CHECK(listed(state->extensions, "dropped") == std::vector<std::string>{"rejected"});
-    REQUIRE(requirementType->field("milestone") != nullptr);
-    CHECK(requirementType->field("milestone")->of == std::vector<std::string>{"milestone"});
-    REQUIRE(requirementType->field("project") != nullptr);
-    CHECK(requirementType->field("project")->of == std::vector<std::string>{"project"});
 
     // 项目：标题在就地新建的表单里问，所以不写占位值，建出来的项目有自己的名字。健康度是人的判断，没有默认值。
     const std::optional<TypeDef> projectType = library.type("project", false);

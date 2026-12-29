@@ -139,3 +139,4 @@
 | 新子命令 `tickink export <库> --relation <类型>.<字段>` 把一条关系写成 Markdown 或 CSV（ADR-276） | 导出的行要算未覆盖、无来源、没到和判断求值，全是语义，命令行拿不到语义层的结论；CSV 的格式规则（BOM、CRLF、公式转义、表头）本身继续有效 | 语义层从投影算行，界面用 Blob 下载；没有 Node 版命令行，真要脚本化时只写薄入口（ADR-298） |
 | 生命周期、结论和算出来的满足用 `role: lifecycle`/`role: verdict` 显式声明（ADR-289） | `role` 要人再声明一遍引擎已经知道的事；结论的 `passed` 和 `done` 是同一个意思，进展按每个写了 `done` 的字段各算一份之后不需要另一条轴（ADR-297） | 声明只剩 `done`、`dropped`、`trace`（加 `independent`）；ADR-298 起由 `trace/v1` 推生命周期字段 |
 | 引用字段写 `evidence: settled`，区分“有一条引用边”和“这条边合格”（ADR-290） | 它是藏在关系字段上的第二套“什么算合格”，读一条准则看不出它要什么；判断写进句子以后，用 `where` 说出来更清楚，覆盖回到“有没有未作废的文档指着它”一个意思（ADR-297） | `evidence` 不再读；覆盖只有 `unreferenced` 一个意思，由 `trace/v1` 算（ADR-298） |
+| 默认种子带需求：`requirement` 类型加 `requirements` 集合，任务用 `requirement` 字段指向它（ADR-220） | 需求的业务形态属于具体场景，do178c 有自己的 `sysreq`、`hlr`、`llr`，通用追踪的起手式用不着预付；反正就是普通类型加引用字段，要的人照 README 加回来 | 默认种子只带任务、里程碑、项目（ADR-299） |

@@ -2,7 +2,7 @@
 
 TickInk 的第一个呈现插件，名字是 `tracker`：首页、表格、看板、树形、追溯、矩阵五种视图，文档弹窗和附件上传。
 它不绑定某一种业务：类型由 `types/*.yaml` 定义，编号和视图由各集合的 `collection.yaml` 定义，呈现只管按配置
-画出来。种子带的是一套任务追踪的起手式：任务、需求、里程碑、项目，前三个各自用引用字段挂到项目上。
+画出来。种子带的是一套任务追踪的起手式：任务、里程碑、项目，任务和里程碑各自用引用字段挂到项目上。
 同一个呈现另带一套 DO-178C 的种子，给按它做机载软件的项目起手，见最后一节“DO-178C 种子”。
 
 ## 目录
@@ -62,11 +62,14 @@ npm run dev        # 打开 http://127.0.0.1:5173/tracker/
 表格（`list`）、看板（`board`）、树（`tree`）、追溯（`trace`）和矩阵（`matrix`）五种视图，文档弹窗对每个集合都有：点卡片、行或表格里的标题，
 文档开在集合页上，地址是 `/tracker/c?col=…&doc=<编号>`，后退就关。文档弹窗的正文下面有“追溯”：这一篇的
 上游、下游和相关，每一篇都能再展开。`manifest.json` 的 `views` 声明这个呈现能渲染的视图类型，
-种子在 `seed/` 里给出四个集合（`tasks`、`milestones`、`requirements`、`projects`）、四个类型（`task`、`milestone`、`requirement`、`project`）
-和各集合视图的默认配置。需求管理和项目管理都没有另做呈现：需求、项目各是一个类型加一个集合，任务用引用字段指向它们。
+种子在 `seed/` 里给出三个集合（`tasks`、`milestones`、`projects`）、三个类型（`task`、`milestone`、`project`）
+和各集合视图的默认配置。需求不在默认种子里：需求也是一个类型加一个集合，任务用引用字段指向它，
+要的话照“需求管理”一节自己加（do178c 那一套的 `sysreq`、`hlr`、`llr` 就是这么做的）。项目管理也没有另做呈现：
+项目是一个类型加一个集合，任务和里程碑用引用字段指向它。
 
-编号方式也写在集合的 `collection.yaml` 里：`idPrefix`、`idFormat`、`idWidth` 三个键。种子的需求按文件夹分层，
-`REQ-SYS-SW-SECURITY-001`；任务、里程碑和项目是前缀加四位序号，`T-0001`。规则见 `docs/design.md` 的 4.4。
+编号方式也写在集合的 `collection.yaml` 里：`idPrefix`、`idFormat`、`idWidth` 三个键。种子的三个集合都是前缀加四位序号，
+`T-0001`；按文件夹分层的集合写 `{prefix}-{folder}-{number}`，编号像 `REQ-SYS-SW-SECURITY-001`（见“需求管理”一节）。
+规则见 `docs/design.md` 的 4.4。
 
 点“新建”先开一篇草稿，保存才建文件；必填字段缺了不让保存，关掉没保存的草稿要先确认。首页有“新建集合”：
 填名字、类型、编号前缀、编号格式和序号位数，视图按类型生成一套默认的，之后在 `collection.yaml` 里改。
@@ -100,7 +103,7 @@ npm run dev        # 打开 http://127.0.0.1:5173/tracker/
 - 没有筛选时逐层取：展开一个节点查一次它那个文件夹，一页 50 篇，多出来的给“在表格中查看”。
 - 带着筛选时把命中的文档取完放回树里，上级画成变淡的行，最多放 2,000 篇。
 - 行尾的“新建子项”开一篇草稿，保存时才建文件：放进同名文件夹，文件夹不在就先建一层（`POST /api/collection/folders`）。
-  草稿带着上级的项目、需求和里程碑，和追溯面板里子项的“新建子项”一样（见“项目管理”）。
+  草稿带着上级的项目和里程碑，和追溯面板里子项的“新建子项”一样（见“项目管理”）。
 - 集合根和文件夹行上有“新建文件夹”：问名字，然后开一篇放进这个新文件夹的草稿，保存时才建文件夹。
   文件夹行上的“新建”在这个文件夹里开一篇草稿。层级就这样在树里搭，不用去资源管理器里建目录。
   编号带文件夹的集合（`idFormat` 里有 `{folder}`），文件夹名只能用大写字母和数字，因为它要进编号。
@@ -164,27 +167,104 @@ M6 之前建的库没有这两样。要补的有三处，都在文件里改：
 想让列表和卡片上显示里程碑，再把 `milestone` 加进 `collection.yaml` 里列表视图的 `columns` 和看板的 `show`。
 `of` 指向不存在的类型时设置页“问题汇总”会给一条警告，任务类型照常可用。
 
-## 已有知识库补上需求管理
+## 需求管理
 
-M7 之前建的库没有需求。要补的有四处，都在文件里改：
+需求不在默认种子里。它就是一个类型加一个集合，任务用引用字段指向它，要的话四处都在文件里改。
+这一轮之前照旧种子建出来的库已经带着需求，`tickink init` 不覆盖已有文件，留着照用；
+不想要了就删 `requirements/` 目录和 `types/requirement.yaml`，再把任务类型上的 `requirement`
+字段和列表列删掉，正文里的引用链接看情况清理。
 
-1. `types/requirement.yaml`，照 `seed/types/requirement.yaml` 抄一份
-   （标题、状态、优先级、来源、提出人、目标版本和创建时间）。
-2. `requirements/collection.yaml`，照 `seed/requirements/collection.yaml` 抄，连同 `idFormat` 和 `idWidth`。
-   `idPrefix` 要是全库没用过的，种子里是 `REQ`。
+1. `types/requirement.yaml`：
+
+```yaml
+semantics: trace/v1
+label: { zh-CN: 需求, en: Requirement }
+sections: [背景与目标, 验收标准, 评审记录]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+  state:
+    type: enum
+    values: [draft, reviewing, accepted, released, rejected]
+    default: draft
+    done: [released]      # 已上线才算做完
+    dropped: [rejected]   # “不做”的算作废：不参与任何判断
+    labels:
+      draft: { zh-CN: 草稿, en: Draft }
+      reviewing: { zh-CN: 评审中, en: In review }
+      accepted: { zh-CN: 已确认, en: Accepted }
+      released: { zh-CN: 已上线, en: Released }
+      rejected: { zh-CN: 不做, en: Rejected }
+    label: { zh-CN: 状态, en: State }
+  priority:
+    type: enum
+    values: [low, medium, high, urgent]
+    default: medium
+    ask: true             # 任务里就地新建需求时，表单里要问它
+    labels:
+      low: { zh-CN: 低, en: Low }
+      medium: { zh-CN: 中, en: Medium }
+      high: { zh-CN: 高, en: High }
+      urgent: { zh-CN: 紧急, en: Urgent }
+    label: { zh-CN: 优先级, en: Priority }
+  source:
+    type: strings
+    label: { zh-CN: 来源, en: Source }
+  requester:
+    type: strings
+    label: { zh-CN: 提出人, en: Requested by }
+  project:
+    type: ref
+    of: project
+    label: { zh-CN: 项目, en: Project }
+  milestone:
+    type: ref
+    of: milestone
+    label: { zh-CN: 目标版本, en: Target }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }
+```
+
+2. `requirements/collection.yaml`，`idPrefix` 要是全库没用过的：
+
+```yaml
+type: requirement
+idPrefix: REQ
+idFormat: "{prefix}-{folder}-{number}"
+idWidth: 3
+defaultView: tree
+views:
+  - view: tree
+    id: tree
+    name: { zh-CN: 树, en: Tree }
+    show: [state, priority]
+    sort: { by: id, dir: asc }
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, state, priority, project, milestone, tags]
+    sort: { by: id, dir: desc }
+```
+
+   在集合根新建得到 `REQ-001`，在 `SYS/SW/SECURITY` 里新建得到 `REQ-SYS-SW-SECURITY-001`，
+   给 `REQ-002` 新建子项得到 `REQ-002-001`。看板、追溯和矩阵视图想要的话，照各自的章节加。
 3. `types/task.yaml` 的 `fields:` 下面加一项，`of` 写明指向哪个类型：
 
 ```yaml
   requirement:
     type: ref
     of: requirement
+    trace: derive         # 任务落实需求：一条任务都没有的需求是“未覆盖”
     label: { zh-CN: 需求, en: Requirement }
 ```
 
 4. 想让任务列表显示需求，把 `requirement` 加进 `tasks/collection.yaml` 里列表视图的 `columns`。
 
-补上之后需求有自己的树、列表和看板；任务里用下拉框选需求，选值框底部有“新建需求…”；打开一条需求，
-正文下面的“追溯”里列出它的任务和状态分布。只想要树形视图、不想要需求的话，照上一节在任何一个集合里加视图就行。
+补上之后需求有自己的树和列表；任务里用下拉框选需求，选值框底部有“新建需求…”；打开一条需求，
+正文下面的“追溯”里列出它的任务和状态分布。
 
 ## 已有知识库：需求按文件夹分层编号
 
@@ -333,7 +413,7 @@ Get-ChildItem -Recurse -Filter *.md | Where-Object { $_.FullName -notmatch '\\\.
 （引用它的文档，加上同名文件夹里的子项）和**相关**（双向的关系），每一篇都能再展开，展开出来的还是这三段。
 原先的“被引用”和“子项”两个面板并进了它的下游。
 
-关系就是引用字段，不另存：任务写着 `requirement: REQ-003`，需求那一头就读到下游的任务。**看得见不需要声明**，
+关系就是引用字段，不另存：任务写着 `milestone: M-0003`，里程碑那一头就读到下游的任务。**看得见不需要声明**，
 任何引用字段都进得了追溯；**下判断需要**，声明写在类型文件的字段上，而且类型自己要先声明 `semantics: trace/v1`，
 不然字段上的这些声明一律不生效（设置页的“问题汇总 → 追溯语义问题”会提醒）：
 
@@ -431,7 +511,7 @@ fields:
 
 文档下的“追溯”是看一篇的；集合上的追溯视图（`view: trace`）是把整个集合这样看：行是集合里的文档（就是列表的一页，
 筛选、排序、翻页照常），展开一行是这一篇的各组，每一篇都能再展开。以项目为根，一路展开到任务和它等的那些。
-种子的 `projects` 和 `requirements` 带着这个视图；别的集合想用，在它的 `collection.yaml` 的 `views:` 下面加一段
+种子的 `projects` 带着这个视图；别的集合想用，在它的 `collection.yaml` 的 `views:` 下面加一段
 （设置页上对缺它的集合有一段可复制的配置）：
 
 ```yaml
@@ -460,15 +540,15 @@ fields:
 ## 矩阵视图
 
 追溯视图是一篇一篇顺着看的；矩阵视图（`view: matrix`）是审计用的：两个类型两两对照，一眼看全哪篇连着哪篇。行是集合里的文档
-（列表的一页，筛选、排序、翻页照常），列是关系的另一头，格子是连接它们的文档，按它的状态着色。种子的 `requirements`
-（行是需求，列是落实它们的任务）和 `projects`（行是项目，列是挂在项目上的任务）带着这个视图；别的集合想用，加一段：
+（列表的一页，筛选、排序、翻页照常），列是关系的另一头，格子是连接它们的文档，按它的状态着色。种子的 `projects`
+（行是项目，列是挂在项目上的任务）带着这个视图；别的集合想用，加一段：
 
 ```yaml
   - view: matrix
     id: matrix
     name: { zh-CN: 矩阵, en: Matrix }
     columns: task            # 列是哪个类型
-    link: task.requirement   # 关系，写成“类型.字段”：这个集合的类型得是关系的一头，columns 是另一头
+    link: task.project       # 关系，写成“类型.字段”：这个集合的类型得是关系的一头，columns 是另一头
     status: state            # 格子按持有方类型的哪个枚举字段着色，不写取生命周期字段
     colors: { doing: warn }  # 可选：按取值配色，同看板。不写时 done 的取值绿色，dropped 的更淡，其余灰色
     show: [state, priority]  # 行上除编号、标题之外显示的字段
@@ -489,19 +569,18 @@ fields:
 
 ## 项目管理
 
-种子带一个 `project` 类型和 `projects` 集合（`P-0001`）。需求、任务和里程碑各有一个 `project` 引用字段，三处各自独立：
-任务的项目和它实现的需求的项目可以不一样，改需求的项目不改任务。
+种子带一个 `project` 类型和 `projects` 集合（`P-0001`）。任务和里程碑各有一个 `project` 引用字段，两处各自独立：
+改一个的“项目”，不改另一个。
 
-项目没有自己的页面。打开一个项目，正文下面的“追溯”里按类型列出它的里程碑、需求和任务（下游），各带状态分布和进展；
-每组的“在表格中查看”带着 `project` 条件进到那个集合的列表，从那里切到看板和树，条件照样留着。项目、任务、
-需求和里程碑都是普通的 Markdown 文档，引用就是 frontmatter 里的一个编号。
+项目没有自己的页面。打开一个项目，正文下面的“追溯”里按类型列出它的里程碑和任务（下游），各带状态分布和进展；
+每组的“在表格中查看”带着 `project` 条件进到那个集合的列表，从那里切到看板和树，条件照样留着。项目、任务和
+里程碑都是普通的 Markdown 文档，引用就是 frontmatter 里的一个编号。
 
 新建时不用每次手选这些引用，它们是草稿里的初值，保存之前都改得掉：
 
-- 在任务、需求、里程碑的“项目”下拉框底部选“新建项目…”，表单问标题，建好后字段设成新项目。
-- 打开一个项目，在“追溯”的某一组里点“新建里程碑”“新建需求”“新建任务”，草稿带着这个项目。
-- 打开一条需求点“新建任务”，任务带着这条需求，也带着需求的项目和目标版本。
-- 给任务新建子任务（树里或者“子项”面板），子任务带着上级的项目、需求和里程碑。状态、优先级、负责人、
+- 在任务、里程碑的“项目”下拉框底部选“新建项目…”，表单问标题，建好后字段设成新项目。
+- 打开一个项目，在“追溯”的某一组里点“新建里程碑”“新建任务”，草稿带着这个项目。
+- 给任务新建子任务（树里或者“子项”面板），子任务带着上级的项目和里程碑。状态、优先级、负责人、
   依赖和标签不带，子任务有自己的。
 - 列表正好按一个引用值筛着时（比如 `in.project=P-0001`），页头、列尾和树里的“新建”都带着那个值；
   多选、或者筛的是“未设置”时不带。
@@ -509,11 +588,11 @@ fields:
 规则对任何类型都一样：两边的类型都声明的、同名、指向同一个类型的引用字段，从一篇新建另一篇时带过去。
 指向自己这个类型的引用（比如 `parent`）和引用列表（比如 `depends`）不带。
 
-删除项目不拦着：引用它的需求、任务和里程碑各报一条警告（`DOC_REF_NOT_FOUND`），在各自的属性面板里改掉。
+删除项目不拦着：引用它的任务和里程碑各报一条警告（`DOC_REF_NOT_FOUND`），在各自的属性面板里改掉。
 项目做完，把状态改成“已完成”就行。
 
 “子项目”只是文件夹的嵌套：给 `P-0001` 新建子项，新项目放在 `projects/P-0001/` 里，拿自己的编号。
-上级的“追溯”里不汇总子项目的需求、任务和里程碑，整棵子树的统计以后再做。
+上级的“追溯”里不汇总子项目的任务和里程碑，整棵子树的统计以后再做。
 
 ## 已有知识库补上项目管理
 
@@ -523,7 +602,7 @@ M8 之前建的库没有项目。要补的都在文件里改：
 2. 一个放项目的集合，照 `seed/projects/collection.yaml` 抄。`idPrefix` 要是全库没用过的，种子里是 `P`。
    也可以在首页点“新建集合”，类型选“项目”：视图按类型生成一套默认的，和种子的差别只在列表的列
    （生成的默认不带 `owner`，`health` 排在日期后面），之后在 `collection.yaml` 里改。
-3. `types/task.yaml`、`types/requirement.yaml`、`types/milestone.yaml` 的 `fields:` 下面各加一项，`of` 写明指向哪个类型：
+3. `types/task.yaml`、`types/milestone.yaml` 的 `fields:` 下面各加一项，`of` 写明指向哪个类型：
 
    ```yaml
      project:
@@ -534,7 +613,7 @@ M8 之前建的库没有项目。要补的都在文件里改：
 
 4. 想让列表显示项目，把 `project` 加进各个 `collection.yaml` 里列表视图的 `columns`。
 
-不做第 3 步时界面和原来完全一样。补上之后先建项目，再在它的“追溯”里新建需求、任务和里程碑；
+不做第 3 步时界面和原来完全一样。补上之后先建项目，再在它的“追溯”里新建任务和里程碑；
 已有的文档打开来，在属性面板的“项目”里选一个。改完点顶栏的“重新读取”，到设置页“问题汇总”看一遍。
 
 ## 工作记录
@@ -567,25 +646,20 @@ sections: [描述, 验收标准, 工作记录]
 ## 已有知识库补上追溯
 
 “追溯”面板本身不用改任何文件，打开就有：关系就是引用字段，看得见不需要声明。要它下判断（进展、未覆盖、阻塞），
-得往三个类型文件里手动补几行，`tickink init` 不覆盖已有文件。`types/task.yaml` 的 `state` 下面加一行，
-`requirement` 和 `depends` 各加一行：
+得往类型文件里手动补几行，`tickink init` 不覆盖已有文件。`types/task.yaml` 的 `state` 下面加一行，
+`depends` 加一行：
 
 ```yaml
   state:
     type: enum
     values: [todo, doing, done]
     done: [done]          # 进展和阻塞只认它：已完成的才算做完
-  requirement:
-    type: ref
-    of: requirement
-    trace: derive         # 任务落实需求：没有任务的需求是未覆盖
   depends:
     type: refs
     of: task
     trace: depends        # 这个任务等被指向的任务：依赖里有没做完的算阻塞
 ```
 
-`types/requirement.yaml` 的 `state` 下面加 `done: [released]` 和 `dropped: [rejected]`（“不做”的不算做完，算作废），
 `types/project.yaml` 的 `state` 下面加 `done: [completed]`。
 
 不补的话关系照样看得见、展得开，只是组头上没有比例，也不判未覆盖和阻塞。补的时候写错了，设置页“问题汇总”会给警告。
@@ -623,7 +697,7 @@ M18 之前建的库，类型文件里没有 `dropped`。`tickink init` 不覆盖
     dropped: [rejected]   # 这些取值算作废：作废的文档不参与任何判断
 ```
 
-默认种子里只有需求带作废（“不做”的需求）；DO-178C 那套里需求、组件是被撤销（`withdrawn`），计划和标准是被取代
+默认种子里没有类型带作废；DO-178C 那套里需求、组件是被撤销（`withdrawn`），计划和标准是被取代
 （`superseded`），用例和规程是不采用（`rejected`），问题报告的“不成立”也算作废，里程碑的“已取消”（`cancelled`）也是。不写就全都参与判断，和从前一样。
 
 ## 已有知识库补上里程碑和准则
@@ -756,7 +830,7 @@ tickink init <目录> --seed do178c
 ### 类型
 
 22 个数据项（标准 11.1 到 11.22）里的 16 个做成了 14 个类型（五种计划、三种标准各合成一个），另加 Annex A 的目标。再加里程碑、准则、任务三个不是数据项的类型，一共 18 个类型、18 个集合。追溯数据（11.21）不用另做类型，它就是那些引用字段。编号都是前缀加三位序号；高层和低层需求按文件夹分层
-（`HLR-FPA-001`），同默认种子的需求。
+（`HLR-FPA-001`）。
 
 | 类型（集合） | 编号 | 数据项 | 记什么 |
 |---|---|---|---|

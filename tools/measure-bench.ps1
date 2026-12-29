@@ -164,7 +164,7 @@ $results['backlinks_ms'] = [math]::Round(($backlinkTimes | Measure-Object -Avera
 #    列表上的语义条件由界面算成 ids 走 POST 查询，这里拿第一页的编号当集合。
 #    完整的链路（拉取、解析、切片比对、保存循环、页行徽章）以 Node 的 tools/measure-semantic-bench.mjs 为准。
 Write-Host "  measuring projection and id-set queries..."
-$projectionBody = '{"types":{"task":["state","priority","milestone","depends","requirement","project"],"criterion":["milestone","condition"]},"relations":["task.milestone","task.depends","task.requirement","task.project","criterion.milestone"]}'
+$projectionBody = '{"types":{"task":["state","priority","milestone","depends","project"],"criterion":["milestone","condition"]},"relations":["task.milestone","task.depends","task.project","criterion.milestone"]}'
 $projectionTimes = @()
 for ($i = 0; $i -lt $Rounds; $i++) { $projectionTimes += Measure-Ms { Invoke-Json -Uri "$base/api/projection" -Method Post -Body $projectionBody } }
 $results['projection_ms'] = [math]::Round(($projectionTimes | Measure-Object -Average).Average, 1)

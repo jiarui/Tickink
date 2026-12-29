@@ -342,7 +342,6 @@ async function measure(base, rounds) {
         for (const [name, path] of [
             ['relation_ms', '/api/trace?relation=task.@links'],
             ['relation_missing_ms', '/api/trace?relation=task.@links&missingOnly=1'],
-            ['requirement_ms', '/api/trace?relation=requirement.@links'],
             ['doc_ms', `/api/doc/trace?id=${encodeURIComponent(probe)}&pageSize=50`],
             ['batch_ms', batchPath],
             ['backlinks_ms', `/api/doc/backlinks?id=${encodeURIComponent(probe)}`],

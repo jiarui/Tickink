@@ -53,14 +53,6 @@ fields:
     type: ref
     of: milestone
     label: { zh-CN: 里程碑, en: Milestone }
-  # 这个任务实现哪条需求。打开那条需求，正文下面的“追溯”里列出它的任务和做到哪了。
-  # trace 说明这条关系在追溯里算哪一种：任务是落实需求的，所以需求那一头据此判断有没有被任务覆盖
-  # （一条任务都没有的需求是未覆盖的）。只有声明过的关系下判断，写错了只是警告。
-  requirement:
-    type: ref
-    of: requirement
-    trace: derive
-    label: { zh-CN: 需求, en: Requirement }
   # 这个任务等被指向的任务：依赖里有还没做完的，这个任务算阻塞。
   depends:
     type: refs
