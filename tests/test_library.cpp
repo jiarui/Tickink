@@ -937,8 +937,6 @@ TEST_CASE("body links are edges across types and collections, and a pure anchor 
     CHECK(up->total == 1);
     CHECK(idsOf(*up) == std::vector<std::string>{"T-0001"});
     CHECK(up->missing.empty());
-    CHECK_FALSE(up->lifecycleDistribution.has_value());
-    CHECK(up->progress.empty());
 
     // 下游一组：谁从正文链到这一篇，跨类型跨集合。
     const DocumentTrace to = library.trace("T-0001", 50, false);
@@ -963,18 +961,13 @@ TEST_CASE("body links are edges across types and collections, and a pure anchor 
     CHECK(groupOf(plain, "down:@links") == nullptr);
 
     // 整条关系按被链接的文档分组，来源限定在那个类型里。
-    const RelationTrace relation = library.relation("note", kLinksRelation, std::nullopt, false, false);
+    const RelationTrace relation = library.relation("note", kLinksRelation, std::nullopt, false);
     CHECK(relation.list);
     CHECK(relation.targetTypes.empty());
     REQUIRE(relation.groups.size() == 1);
     CHECK(relation.groups[0].id == "T-0001");
     CHECK(relation.groups[0].holders == std::vector<std::string>{"N-0001"});
     CHECK(relation.missing.empty());
-    CHECK(relation.unset.empty());
-    CHECK(relation.unreferenced.empty());
-    CHECK(relation.cycles.empty());
-    CHECK_FALSE(relation.unmet.has_value());
-    CHECK_FALSE(relation.unreached.has_value());
 
     // 反向链接：正文链到 T-0001 的来源文档，重复的只列一次。
     const auto backlinks = library.backlinks("T-0001");
@@ -996,17 +989,17 @@ TEST_CASE("body links are edges across types and collections, and a pure anchor 
     CHECK(broken->missingInfo[0].reason == "notFound");
     CHECK(broken->missingInfo[0].target.empty());
     CHECK(broken->missingInfo[1].ref == "../外面.md");
-    const RelationTrace whole = library.relation("note", kLinksRelation, std::nullopt, false, false);
+    const RelationTrace whole = library.relation("note", kLinksRelation, std::nullopt, false);
     REQUIRE(whole.missing.size() == 2);
     CHECK(whole.missing[0].id == "N-0002");
     CHECK(whole.missing[0].ref == "T-0099.md");
     CHECK(whole.missing[0].reason == "notFound");
     CHECK(whole.missing[0].target.empty());
     // 只要断链的：groups 是空的，missing 照给。
-    const RelationTrace only = library.relation("note", kLinksRelation, std::nullopt, false, false, true);
+    const RelationTrace only = library.relation("note", kLinksRelation, std::nullopt, false, true);
     CHECK(only.groups.empty());
     CHECK(only.missing.size() == 2);
-    const RelationTrace fieldOnly = library.relation("task", "depends", std::nullopt, false, false, true);
+    const RelationTrace fieldOnly = library.relation("task", "depends", std::nullopt, false, true);
     CHECK(fieldOnly.groups.empty());
 
     // 目标删掉之后，指着它的正文链接是“已删除”，不是“找不到”。
@@ -1193,102 +1186,48 @@ TEST_CASE("a link inside an attachment directory cannot lead somewhere else in t
     removeDirectoryLink(dir.file("files/inside"));
 }
 
-TEST_CASE("a judgment that does not fit the type declarations is a warning, not an error") {
+// 判断句对引擎只是普通字符串：不解析、不和类型声明对、不挡保存。句子对不对由界面按类型声明自己报。
+TEST_CASE("a judgment sentence is an ordinary string to the engine: never parsed, never checked against the types") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);
-    // 任务的类型（support/temp_dir.cpp 的 kTaskType）：title 不是引用字段，state 是枚举，depends 和 parent 指向任务自己。
-    // 四类原因都对得上，不用再搭别的类型。
+    // 判断字段的写法是 string 加 judgment 标记；标记进 extensions 原样透传，引擎不解释。
     dir.write("types/criterion.yaml",
-              "fields:\n  title: { type: string, required: true }\n  condition: { type: condition }\n");
+              "fields:\n  title: { type: string, required: true }\n  condition: { type: string, judgment: true }\n");
     dir.write("criteria/collection.yaml",
               "type: criterion\nidPrefix: CRT\nviews:\n  - view: table\n    id: list\n    name: { zh-CN: 列表, en: List }\n"
               "    columns: [id, title]\n");
-    // 判断写在第 4 行：---、type、title 之后。
     const auto criterion = [](const char* id, const char* condition) {
         return std::string("---\ntype: criterion\ntitle: ") + id + "\ncondition: " + condition + "\n---\n正文\n";
     };
+    // 指着不存在的类型；切不成句子的；按旧写法当作判断的。
     dir.write("criteria/CRT-0001.md", criterion("CRT-0001", "all nosuchtype state in done"));
-    dir.write("criteria/CRT-0002.md", criterion("CRT-0002", "all task has title"));
-    dir.write("criteria/CRT-0003.md", criterion("CRT-0003", "all task state in nosuch"));
-    dir.write("criteria/CRT-0004.md", criterion("CRT-0004", "all criterion has task.depends"));
-    dir.write("criteria/CRT-0005.md", criterion("CRT-0005", "all task of nosuchfield state in todo"));
-    // 按顺序查，查出第一个就停：类型不存在排在最前面。
-    dir.write("criteria/CRT-0006.md", criterion("CRT-0006", "all nosuchtype has task.depends"));
-    // 形状不对是错误；旧写法也是形状不对。
-    dir.write("criteria/CRT-0007.md", criterion("CRT-0007", "foo bar"));
-    dir.write("criteria/CRT-0008.md", criterion("CRT-0008", "undone task"));
+    dir.write("criteria/CRT-0002.md", criterion("CRT-0002", "foo bar"));
+    // 写成了列表：按 string 的形状报 DOC_FIELD_INVALID，和别的字符串字段一样。
+    dir.write("criteria/CRT-0003.md", criterion("CRT-0003", "[a, b]"));
     Library library(dir.path);
 
-    struct Case {
-        const char* id;
-        const char* value;
-        const char* reason;
-        const char* name;
-    };
-    const Case cases[] = {
-        {"CRT-0001", "all nosuchtype state in done", "target", "nosuchtype"},
-        {"CRT-0002", "all task has title", "target", "title"},
-        {"CRT-0003", "all task state in nosuch", "values", "nosuch"},
-        {"CRT-0004", "all criterion has task.depends", "relation", "task.depends"},
-        {"CRT-0005", "all task of nosuchfield state in todo", "scope", "nosuchfield"},
-        {"CRT-0006", "all nosuchtype has task.depends", "target", "nosuchtype"},
-    };
-    for (const Case& item : cases) {
-        INFO(item.id);
-        const auto doc = library.document(item.id, true);
-        // 只是警告：没有错误，照常能改。
-        CHECK_FALSE(doc->hasErrors());
+    for (const char* id : {"CRT-0001", "CRT-0002"}) {
+        INFO(id);
+        const auto doc = library.document(id, true);
+        CHECK(doc->issues.empty());
         CHECK(doc->editability == DocEditability::Editable);
-        const Issue* issue = find(doc->issues, issue_code::kDocConditionInvalid);
-        REQUIRE(issue != nullptr);
-        CHECK_FALSE(issue->isError());
-        CHECK(issue->file == std::string("criteria/") + item.id + ".md");
-        CHECK(issue->line == 4);
-        CHECK(param(*issue, "field") == "condition");
-        CHECK(param(*issue, "value") == item.value);
-        CHECK(param(*issue, "reason") == item.reason);
-        CHECK(param(*issue, "name") == item.name);
     }
-    // 英文的技术信息按原因各有各的话。
-    CHECK(find(library.document("CRT-0001", true)->issues, issue_code::kDocConditionInvalid)->detail ==
-          "judgment names a type or field that does not exist or has the wrong kind: nosuchtype");
-    CHECK(find(library.document("CRT-0004", true)->issues, issue_code::kDocConditionInvalid)->detail ==
-          "judgment names a reference that does not point at the type it judges: task.depends");
-
-    // 警告不挡保存：改别的字段存得进去，警告跟着回来，文件里判断的值原样不动。
-    Library::DocEdit edit;
-    edit.fields = {{"title", FieldValue::makeString("改过的标题")}};
-    edit.hasFields = true;
-    const auto saved = library.patch("CRT-0001", edit, library.document("CRT-0001", true)->rev);
-    CHECK(find(saved.data->issues, issue_code::kDocConditionInvalid) != nullptr);
-    CHECK(dir.read("criteria/CRT-0001.md").find("condition: all nosuchtype state in done\n") != std::string::npos);
-    // 把条件改对，警告消失。
-    Library::DocEdit fixed;
-    fixed.fields = {{"condition", FieldValue::makeString("all task state in done")}};
-    fixed.hasFields = true;
-    const auto repaired = library.patch("CRT-0001", fixed, saved.data->rev);
-    CHECK(find(repaired.data->issues, issue_code::kDocConditionInvalid) == nullptr);
-
-    // 形状不对的那两篇是错误 DOC_FIELD_INVALID，type 参数写明是 judgment。
-    const auto shaped = library.document("CRT-0007", true);
+    CHECK(library.document("CRT-0001", true)->field("condition")->text == "all nosuchtype state in done");
+    const auto shaped = library.document("CRT-0003", true);
     REQUIRE(shaped->hasErrors());
     REQUIRE(shaped->issues.size() == 1);
     CHECK(shaped->issues[0].code == issue_code::kDocFieldInvalid);
     CHECK(param(shaped->issues[0], "field") == "condition");
-    CHECK(param(shaped->issues[0], "type") == "judgment");
-    const auto legacy = library.document("CRT-0008", true);
-    REQUIRE(legacy->hasErrors());
-    REQUIRE(legacy->issues.size() == 1);
-    CHECK(legacy->issues[0].code == issue_code::kDocFieldInvalid);
+    CHECK(param(shaped->issues[0], "type") == "string");
 
-    // 原地改一篇走重扫的快路，报出来的问题和全量重建的一样。
-    dir.write("criteria/CRT-0003.md", criterion("CRT-0003", "all criterion has task.parent"));
-    library.document("CRT-0003", true);
-    const auto swapped = test::describeAll(library, "criteria");
-    Library rebuilt(dir.path);
-    CHECK(swapped == test::describeAll(rebuilt, "criteria"));
+    // 任何一段单行文字都存得进去，值原样写回文件。
+    Library::DocEdit edit;
+    edit.fields = {{"condition", FieldValue::makeString("all task state in done")}};
+    edit.hasFields = true;
+    const auto saved = library.patch("CRT-0001", edit, library.document("CRT-0001", true)->rev);
+    CHECK(saved.data->issues.empty());
+    CHECK(dir.read("criteria/CRT-0001.md").find("condition: all task state in done\n") != std::string::npos);
 }
-
 #ifndef _WIN32
 TEST_CASE("a file name that is not valid UTF-8 is skipped") {
     // Linux 上文件名是字节串，别的工具会留下不是合法 UTF-8 的名字。它进了索引之后，带它的路径序列化不了，

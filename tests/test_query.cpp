@@ -559,63 +559,12 @@ TEST_CASE("other on an enum field is the catch-all next to the value lanes") {
     CHECK(rejects(withCondition(Condition::Op::Other, "priority", "")) == false);  // 另一个枚举字段可以
 }
 
-TEST_CASE("an unreferenced condition keeps only the documents that nothing points at along one relation") {
+// unset 只看这一篇自己的键在不在。作废、“无来源”是界面在投影上算的语义，引擎不认：按判断的筛选由界面算成编号集走 ids。
+TEST_CASE("unset is a plain structural condition: an empty field counts whatever the document's state, a broken reference does not") {
     test::TempDir dir;
-    writeDocs(dir);
-    dir.write("types/leaf.yaml", "fields:\n  title: { type: string, required: true }\n");
-    dir.write("leaves/collection.yaml",
-              "type: leaf\nidPrefix: L\nviews:\n  - view: table\n    id: list\n    name: { zh-CN: 列表, en: List }\n"
-              "    columns: [id, title]\n");
-    Library library(dir.path);
-
-    // 只有 T-0002 被人指着（T-0001 的 depends）。子文件夹里的文档也在其中：判断看的是整条关系。
-    const Query uncovered = withCondition(Condition::Op::Unreferenced, "task.depends", "1");
-    CHECK((run(library, uncovered) == std::vector<std::string>{"T-0001", "T-0003", "T-0004", "T-0005"}));
-
-    // 和别的条件是“同时满足”。
-    Query both = uncovered;
-    both.conditions.push_back(Condition{Condition::Op::In, "state", {"todo"}, {}, {}});
-    CHECK((run(library, both) == std::vector<std::string>{"T-0001", "T-0003"}));
-
-    // 聚合也认它：总数和各个维度的计数都只在未被指向的那些里算，它自己不是一个维度。
-    both.collection = "tasks";
-    const Facets facets = library.facets(both, true);
-    CHECK(facets.total == 2);
-    const FieldFacet* priority = facetOf(facets, "priority");
-    REQUIRE(priority != nullptr);
-    CHECK(facetCount(priority->values, "high") == 1);
-    CHECK(facetCount(priority->values, "low") == 1);
-    CHECK(facetCount(priority->values, "urgent") == 0);
-
-    // 保存之后看到的也是保存后的样子：新建一篇指向 T-0003 的任务，T-0003 就不再是未被指向的。
-    library.create("tasks", "",
-                   {{"title", FieldValue::makeString("T-0006")},
-                    {"depends", FieldValue::makeSequence({FieldValue::makeString("T-0003")})}},
-                   std::nullopt);
-    CHECK((run(library, uncovered) == std::vector<std::string>{"T-0001", "T-0004", "T-0005", "T-0006"}));
-
-    // 写法、类型、字段和集合的那一头不对都是 BAD_REQUEST：条件来自地址栏，是请求写错了。
-    const auto rejects = [&](const char* collection, const char* relation) {
-        Query query = withCondition(Condition::Op::Unreferenced, relation, "1");
-        query.collection = collection;
-        try {
-            library.query(query, false);
-            return false;
-        } catch (const tickink::Error& e) {
-            return e.code == errors::kBadRequest;
-        }
-    };
-    CHECK(rejects("tasks", "depends"));        // 没写类型
-    CHECK(rejects("tasks", "task."));          // 没写字段
-    CHECK(rejects("tasks", "nope.depends"));   // 类型不存在
-    CHECK(rejects("tasks", "task.title"));     // 不是引用字段
-    CHECK(rejects("leaves", "task.depends"));  // 被查的集合不是这条关系指向的那一头
-    CHECK(rejects("tasks", "task.depends") == false);
-}
-
-TEST_CASE("a dropped document stays out of the unreferenced and unset judgments") {
-    test::TempDir dir;
+    // done、dropped、trace 是界面解释的声明：引擎原样透传，不报问题。
     dir.write("types/task.yaml",
+              "semantics: trace/v1\n"
               "fields:\n"
               "  title: { type: string, required: true }\n"
               "  state: { type: enum, values: [todo, doing, done], done: [done], dropped: [doing] }\n"
@@ -623,25 +572,36 @@ TEST_CASE("a dropped document stays out of the unreferenced and unset judgments"
     dir.write("tasks/collection.yaml",
               "type: task\nidPrefix: T\nviews:\n  - view: table\n    id: list\n    name: { zh-CN: 列表, en: List }\n"
               "    columns: [id, title]\n");
-    // 作废的一篇指向 T-0002：不算覆盖。
+    // 界面上作废的（state: doing）T-0001 指向 T-0002、T-0003 依赖没写；T-0005 的依赖指向找不到的编号。
     dir.write("tasks/T-0001.md", test::task("T-0001", "state: doing\ndepends: [T-0002]\n"));
     dir.write("tasks/T-0002.md", test::task("T-0002", "state: todo\n"));
-    // 作废的一篇依赖没写：不算无来源。
     dir.write("tasks/T-0003.md", test::task("T-0003", "state: doing\n"));
     dir.write("tasks/T-0004.md", test::task("T-0004", "state: todo\ndepends: []\n"));
+    dir.write("tasks/T-0005.md", test::task("T-0005", "state: todo\ndepends: [T-0099]\n"));
     Library library(dir.path);
+    CHECK(library.type("task", true)->issues.empty());
 
-    // T-0002 只被作废的 T-0001 指着，T-0004 谁也没指：两个都未覆盖；作废的 T-0001、T-0003 不在清单里。
-    const Query uncovered = withCondition(Condition::Op::Unreferenced, "task.depends", "1");
-    CHECK((run(library, uncovered) == std::vector<std::string>{"T-0002", "T-0004"}));
+    // 依赖没写的是 T-0002、T-0003、T-0004（空列表等于没有取值）：作废不作废引擎不认，T-0003 照样命中。
+    Query unset = withCondition(Condition::Op::Unset, "depends", "");
+    CHECK((run(library, unset) == std::vector<std::string>{"T-0002", "T-0003", "T-0004"}));
 
-    // 依赖没写的是 T-0002 和 T-0004；T-0003 也没写，但它是作废的，不算无来源。
-    const Query unset = withCondition(Condition::Op::Unset, "depends", "");
-    CHECK((run(library, unset) == std::vector<std::string>{"T-0002", "T-0004"}));
+    // 写了断链编号的 T-0005 是写了值：不是没设置。断链是它自己的警告，照常挂在文档上。
+    const auto broken = library.document("T-0005", true);
+    REQUIRE(broken->issues.size() == 1);
+    CHECK(broken->issues[0].code == issue_code::kDocRefNotFound);
+    CHECK(run(library, withCondition(Condition::Op::In, "state", "todo")).size() == 3);
 
-    // 普通筛选不看作废：作废只是不参与判断，按状态筛照样筛得出来。
-    const Query doing = withCondition(Condition::Op::In, "state", "doing");
-    CHECK((run(library, doing) == std::vector<std::string>{"T-0001", "T-0003"}));
+    // 和别的条件是“同时满足”；聚合也认它。
+    Query narrowed = unset;
+    narrowed.conditions.push_back(Condition{Condition::Op::In, "state", {"todo"}, {}, {}});
+    CHECK((run(library, narrowed) == std::vector<std::string>{"T-0002", "T-0004"}));
+    unset.collection = "tasks";
+    const Facets facets = library.facets(unset, true);
+    CHECK(facets.total == 3);
+    const FieldFacet* state = facetOf(facets, "state");
+    REQUIRE(state != nullptr);
+    CHECK(facetCount(state->values, "todo") == 2);
+    CHECK(facetCount(state->values, "doing") == 1);
 }
 
 TEST_CASE("hasIssues and an explicit id set narrow the list and the facets") {

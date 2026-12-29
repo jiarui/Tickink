@@ -53,17 +53,10 @@ inline constexpr std::string_view kTypeFieldNameInvalid = "TYPE_FIELD_NAME_INVAL
 inline constexpr std::string_view kTypeFieldTypeUnknown = "TYPE_FIELD_TYPE_UNKNOWN";
 inline constexpr std::string_view kTypeFieldDefaultInvalid = "TYPE_FIELD_DEFAULT_INVALID";
 inline constexpr std::string_view kTypeFieldOfInvalid = "TYPE_FIELD_OF_INVALID";
-inline constexpr std::string_view kTypeFieldAskInvalid = "TYPE_FIELD_ASK_INVALID";
-inline constexpr std::string_view kTypeFieldPlaceholderInvalid = "TYPE_FIELD_PLACEHOLDER_INVALID";
-inline constexpr std::string_view kTypeFieldFocusInvalid = "TYPE_FIELD_FOCUS_INVALID";
-// 追溯的声明写错了：写错的那个当作没写，只是警告。
-inline constexpr std::string_view kTypeFieldTraceInvalid = "TYPE_FIELD_TRACE_INVALID";
-inline constexpr std::string_view kTypeEnumDoneInvalid = "TYPE_ENUM_DONE_INVALID";
-inline constexpr std::string_view kTypeEnumDroppedInvalid = "TYPE_ENUM_DROPPED_INVALID";
-inline constexpr std::string_view kTypeFieldIndependentInvalid = "TYPE_FIELD_INDEPENDENT_INVALID";
+// 写在引用字段上的 symmetric 不是布尔，或者写在了别的字段上：引擎只认这一种关系声明，写错的那个当作 false，只是警告。
+// 其余的关系和语义声明（trace、done、dropped、independent、judgment、ask 这些）引擎不解释，原样透传给界面，
+// 由界面报它们的问题；这里的清单里没有它们的码。
 inline constexpr std::string_view kTypeFieldSymmetricInvalid = "TYPE_FIELD_SYMMETRIC_INVALID";
-// 一个类型声明了多个 judgment 字段时，整类的判断都不出：接口的组头和行只放得下一份结论。
-inline constexpr std::string_view kTypeFieldJudgmentMultiple = "TYPE_FIELD_JUDGMENT_MULTIPLE";
 inline constexpr std::string_view kTypeEnumNoValues = "TYPE_ENUM_NO_VALUES";
 inline constexpr std::string_view kTypeEnumDuplicateValue = "TYPE_ENUM_DUPLICATE_VALUE";
 inline constexpr std::string_view kTypeEnumValueInvalid = "TYPE_ENUM_VALUE_INVALID";
@@ -124,13 +117,6 @@ inline constexpr std::string_view kDocRefInvalid = "DOC_REF_INVALID";
 inline constexpr std::string_view kDocRefTypeMismatch = "DOC_REF_TYPE_MISMATCH";
 // 文件名上的编号有墓碑，但文件内容和删除时不一样：像是同名新建的，不接管旧身份，要到应用外改名或显式恢复身份。
 inline constexpr std::string_view kDocIdRetired = "DOC_ID_RETIRED";
-// judgment 字段写的是一句切得开的判断，可它和全库的类型声明对不上：类型或字段不存在、字段的种类不对、取值不在
-// 取值表里、对面的引用不指向查的那个类型、锚点和归属字段连不上。只是警告：改对它多半要到别的类型文件里去，
-// 挡住保存会让这一篇别的字段也改不了。对不上的判断判不了，不说成不满足。
-inline constexpr std::string_view kDocConditionInvalid = "DOC_CONDITION_INVALID";
-// trace: depends 的关系成环：沿依赖走能回到出发的那一篇。环不挂在某一篇上，命令行和整条关系的接口各自现算，
-// 报的时候挂在环的入口那一篇上。只是警告：文档本身没有写错。
-inline constexpr std::string_view kDocRefCycle = "DOC_REF_CYCLE";
 inline constexpr std::string_view kDocKeyUndeclared = "DOC_KEY_UNDECLARED";
 // 以文档的编号命名的文件夹（那一篇的子项放在里面），却没有这一篇文档。只是警告，挂在集合上。
 inline constexpr std::string_view kDocParentMissing = "DOC_PARENT_MISSING";

@@ -19,9 +19,6 @@
      "type": "string"
     },
     {
-     "dropped": [
-      "retired"
-     ],
      "extensionLines": {
       "dropped": 9
      },
@@ -37,7 +34,6 @@
      },
      "name": "state",
      "required": false,
-     "role": "lifecycle",
      "symmetric": false,
      "type": "enum",
      "values": [
@@ -95,12 +91,6 @@
      "type": "string"
     },
     {
-     "done": [
-      "reached"
-     ],
-     "dropped": [
-      "cancelled"
-     ],
      "extensionLines": {
       "done": 9,
       "dropped": 10
@@ -121,7 +111,6 @@
      },
      "name": "state",
      "required": false,
-     "role": "lifecycle",
      "symmetric": false,
      "type": "enum",
      "values": [
@@ -179,10 +168,6 @@
      "type": "string"
     },
     {
-     "dropped": [
-      "superseded",
-      "withdrawn"
-     ],
      "extensionLines": {
       "dropped": 9
      },
@@ -200,7 +185,6 @@
      },
      "name": "state",
      "required": false,
-     "role": "lifecycle",
      "symmetric": false,
      "type": "enum",
      "values": [
@@ -210,9 +194,6 @@
      ]
     },
     {
-     "done": [
-      "pass"
-     ],
      "extensionLines": {
       "done": 13
      },
@@ -249,7 +230,6 @@
      ],
      "required": false,
      "symmetric": false,
-     "trace": "derive",
      "type": "ref"
     }
    ],

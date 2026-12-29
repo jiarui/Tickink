@@ -19,9 +19,6 @@
      "type": "string"
     },
     {
-     "done": [
-      "released"
-     ],
      "extensionLines": {
       "done": 9
      },
@@ -37,7 +34,6 @@
      },
      "name": "state",
      "required": false,
-     "role": "lifecycle",
      "symmetric": false,
      "type": "enum",
      "values": [
@@ -82,9 +78,6 @@
      "type": "string"
     },
     {
-     "done": [
-      "done"
-     ],
      "extensionLines": {
       "done": 9
      },
@@ -101,7 +94,6 @@
      },
      "name": "state",
      "required": false,
-     "role": "lifecycle",
      "symmetric": false,
      "type": "enum",
      "values": [
@@ -124,7 +116,6 @@
      ],
      "required": false,
      "symmetric": false,
-     "trace": "depends",
      "type": "refs"
     }
    ],

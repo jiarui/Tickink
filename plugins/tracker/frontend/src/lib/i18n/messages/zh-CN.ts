@@ -476,12 +476,6 @@ export const zhCN = {
     TYPE_FIELD_DEFAULT_INVALID: (p) => `字段 ${p.field ?? ''} 的默认值和类型不符`,
     TYPE_FIELD_OF_INVALID: (p) =>
       `字段 ${p.field ?? ''} 的 of 不可用（${p.of ?? ''}）：它只能写在 ref 和 refs 字段上，并且要是一个存在的类型名。只影响选值时的补全。`,
-    TYPE_FIELD_ASK_INVALID: (p) =>
-      `字段 ${p.field ?? ''} 的 ask 不可用：它只能是 true 或 false，不能写在托管字段上。只影响新建的表单。`,
-    TYPE_FIELD_PLACEHOLDER_INVALID: (p) =>
-      `字段 ${p.field ?? ''} 的 placeholder 不可用：占位值只能写在必填的 string 字段上，是一段非空的单行文字。只影响直接新建。`,
-    TYPE_FIELD_FOCUS_INVALID: (p) =>
-      `字段 ${p.field ?? ''} 的 focus 不可用：它只能是 true 或 false，不能写在托管字段上，一个类型里只能有一个字段写它。只影响新建后的焦点。`,
     TYPE_FIELD_TRACE_INVALID: (p) =>
       `字段 ${p.field ?? ''} 的 trace 不可用：它只能写在 ref 和 refs 字段上，取值只能是 derive、depends、related 或 affects。只影响追溯里的判断。`,
     TYPE_FIELD_SYMMETRIC_INVALID: (p) =>
@@ -581,7 +575,6 @@ export const zhCN = {
           return `${head}和类型声明对不上。${tail}`;
       }
     },
-    DOC_REF_CYCLE: (p) => `依赖成环：${p.cycle ?? ''}（字段 ${p.field ?? ''}）`,
     DOC_KEY_UNDECLARED: (p) => `类型没有声明这个键：${p.key ?? ''}`,
     DOC_PARENT_MISSING: (p) =>
       `文件夹 ${p.folder ?? ''} 以编号 ${p.parent ?? ''} 命名，但没有这个编号的文档；放在里面的文档没有上级。`,

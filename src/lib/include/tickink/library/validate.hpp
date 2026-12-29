@@ -126,7 +126,7 @@ DocEditability editabilityOf(const frontmatter::Parsed& parsed, const Collection
 // 校验一篇文档的内容：结构问题、type、tags、字段、title、editability。索引和写路径共用这一份。
 // 调用方给好 path、collection、frontmatter；编号和 id 的检查不在这里，它们取决于文件名。
 // 会清空并重填 doc.issues、tags、title、typeName、editability。
-// skeleton 是全库的骨架：引用字段的警告靠它的编号计数和编号所在的类型，judgment 字段指的类型和字段对不对靠它的全部类型。
+// skeleton 是全库的骨架：引用字段的警告靠它的编号计数和编号所在的类型。
 void validateDocument(DocumentData& doc, const CollectionDef& collection, const TypeDef* type,
                       const LibrarySkeleton& skeleton);
 

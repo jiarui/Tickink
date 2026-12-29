@@ -71,9 +71,9 @@ npm test -- src/lib/save/controller.test.ts               # 单个前端测试�
 | 命令 | 作用 |
 |---|---|
 | `tickink init <目录> [--seed <名字>]` | 生成知识库骨架：把每个已安装插件的种子拷进去，`--seed` 选每个插件的那一套，不带它拷 `default`。只补缺失的文件，可以重复执行 |
-| `tickink check <目录>` | 只加载和校验，不起服务。全部通过退出码 0，有错误 1，只有警告 0 |
-| `tickink export <目录> --relation <类型>.<字段> [--format markdown\|csv] [--out <文件>]` | 把一条追溯关系写成一张表（指向、没被指向、没设置、断链四种行），默认 Markdown、写到标准输出。`--out` 的文件已经有了就不覆盖 |
 | `tickink browser <目录>` | 起服务并打开浏览器，地址是 `http://127.0.0.1:7465`。选项：`--port <n>` 指定端口（被占用就直接报错，不换端口），`--no-open` 不打开浏览器 |
+
+命令行只有这两条（外加 `<呈现> browser`）。配置和文档的问题在界面的设置页“问题汇总”里看，追溯关系的表格在界面里导出；没有 `check` 和 `export` 命令，敲了是未知命令、退出码 2。
 
 几条运行时的规矩：
 
@@ -141,11 +141,11 @@ Git Bash 会改写以 `/` 开头的参数。在它里面：
 
 ## 6. 性能测量
 
-工具在 `tools/`：`make-bench-library.py` 生成一个 N 篇的库（只用标准库），`measure-bench.ps1` 量十项并写成 JSON。
+工具在 `tools/`：`make-bench-library.py` 生成一个 N 篇的库（只用标准库），`measure-bench.ps1` 量冷启动、重扫、列表、保存、看板、追溯、投影和编号集查询并写成 JSON。
 
 ```powershell
 python tools/make-bench-library.py --path <目录> --docs 10000 --folders 20
-tickink check <目录>      # 预热
+python -c "import pathlib,sys; [p.read_bytes() for p in pathlib.Path(sys.argv[1]).rglob('*.md')]" <目录>   # 预热，读一遍就行
 powershell -ExecutionPolicy Bypass -File tools/measure-bench.ps1 `
     -Exe build/windows-release/src/host/tickink.exe -Library <目录> -Port 7589
 ```
@@ -159,11 +159,11 @@ powershell -ExecutionPolicy Bypass -File tools/measure-bench.ps1 `
 3. **确认杀毒软件的引擎进程是闲的**（任务管理器里的 Antimalware Service Executable，`MsMpEng.exe`）。它忙的时候冷启动会到 40 到 116 秒，各项都偏高，那一轮不能作数；十轮里往往只有一两轮能作数。它是受保护的进程，`Get-Process MsMpEng` 读不到它的 CPU 时间（读到的是空值，拿去运算就成了 0，看着像闲着）；要看任务管理器，或者性能计数器 `\Process(MsMpEng)\% Processor Time`。
 4. **越过 2 秒的修改时间窗口。** 刚批量写过文件的 2 秒内，重扫要逐个读内容比对哈希。测重扫前等 2.5 秒。
 
-脚本的每一项都经过 PowerShell 的 `Invoke-RestMethod`，同一个库前后两轮能差二三十毫秒。冷启动的跳动更大：同一台机器、同一个 exe 和库，一半的次数在 1.0 秒上下，另一半 1.5 秒上下，慢的那次引擎自己的 CPU 时间不变，是在等，没有查清在等什么（M10 的库上量的，数在 `docs/adr/` 第 13 节）。整条关系（追溯的四项之一）的响应有 100 到 300 KB，其中 PowerShell 解析 JSON 的时间比引擎算的还多；要看引擎自己的耗时，用 `curl` 取十几次的最小值。要分辨细微的差别（比如多一个聚合维度），用 `curl` 直接计时：同一个 exe 服务两个库，交替请求，取十几次里的最小值。
+脚本的每一项都经过 PowerShell 的 `Invoke-RestMethod`，同一个库前后两轮能差二三十毫秒。冷启动的跳动更大：同一台机器、同一个 exe 和库，一半的次数在 1.0 秒上下，另一半 1.5 秒上下，慢的那次引擎自己的 CPU 时间不变，是在等，没有查清在等什么（M10 的库上量的，数在 `docs/adr/` 第 13 节）。整条关系（追溯各项之一）的响应有 100 到 300 KB，投影有几 MB，其中 PowerShell 解析 JSON 的时间比引擎算的还多；要看引擎自己的耗时，用 `curl` 取十几次的最小值。要分辨细微的差别（比如多一个聚合维度），用 `curl` 直接计时：同一个 exe 服务两个库，交替请求，取十几次里的最小值。
 
 两个约束：
 
-- **生成的库必须和种子一致。** 种子改了类型或集合，`make-bench-library.py` 里的 `TYPE_YAML`、`COLLECTION_YAML` 和文档内容要跟着改，否则量出来的数字对应的不是真实的样子。入库的 `tools/bench-results.json` 是 2026-12-20（M10）在开了优化的 Release 上量的那一轮，生成库的时候种子已经带上了 M9 的声明。2026-12-13 到它之间种子改过六次（负责人变成列表、任务类型去掉正文模板、去掉 `updated`、M8 加上项目字段和 `projects` 集合、任务类型加上“工作记录”小节、M9 给状态字段加上 `done` 并给任务的 `requirement` 和 `depends` 加上 `trace`），那一轮的数字只留在 `docs/adr/` 第 13 节的表里。
+- **生成的库必须和种子一致。** 种子改了类型或集合，`make-bench-library.py` 里的 `TYPE_YAML`、`COLLECTION_YAML` 和文档内容要跟着改，否则量出来的数字对应的不是真实的样子。入库的 `tools/bench-results.json` 是 2026-12-29 在开了优化的 Release 上量的那一轮，库是 `--criteria 200` 生成的 1 万篇基准库（11,231 篇，含 200 条准则和正文链接），量的时候引擎已经只剩结构（删掉了旧语义求值，`trace_cycles_ms` 一项没有了，换成了 `trace_links_ms`、`trace_missing_ms`、`backlinks_ms`、`projection_ms`、`query_ids_ms`）。更早的几轮（2026-12-13 到 12-20，M10 的库）只留在 `docs/adr/` 第 13 节的表里，和现在这一轮的库不一样，不能直接比。
 - **数字只在 Windows Release 上作数。** Linux 上要用同一套脚本重量，不能套用；`measure-bench.ps1` 依赖 PowerShell 和 `Get-NetTCPConnection`，在 Linux 上不能直接跑。
 
 语义链路（投影、保存循环、TS 求值）另有两个脚本，都不经 PowerShell，JSON 重、看毫秒的接口要用它们量：
@@ -184,7 +184,12 @@ set TICKINK_BENCH_URL=http://127.0.0.1:7654 && cd plugins\tracker\frontend && np
 ## 7. 测试怎么写
 
 - **引擎**是 `tests/` 下的 Catch2，一个测试可执行文件，按主题分文件，用临时目录建库（`tests/support/temp_dir.*`）。`test_rewrite.cpp` 和 `test_write.cpp` 是逐字节比对的，改写规则以它们为准。耗时用例带 `[.]` 标签（比如 `[bench]`），不进 CTest。
-- **前端**用 Vitest，只测纯逻辑（`src/**/*.test.ts`），`environment: 'node'`，没有 jsdom。界面行为靠浏览器冒烟或手测。唯一的例外是 `lib/views/seed.test.ts`：它读种子的原文，把视图配置过一遍 `parseViews`，因为 `tickink check` 查不到呈现层的配置。
+- **前端**用 Vitest，只测纯逻辑（`src/**/*.test.ts`），`environment: 'node'`，没有 jsdom。界面行为靠浏览器冒烟或手测。`lib/views/seed.test.ts` 读种子的原文，把视图配置过一遍 `parseViews`：视图配置、语义问题和跨集合的文档问题统一在设置页的问题汇总里看，没有命令行入口。
+- **语义的黄金差分**：`lib/semantics/__fixtures__/<场景>/` 下每个场景是一个小库，`golden.json` 是引擎里还有旧语义求值时算好冻结的结果（进展、覆盖、环、判断、导出表格），引擎删掉旧求值之后再也算不出来，差分测试一直对着它比；`projection.json` 是结构（类型声明、字段值、边），改了夹具的文档之后重采：
+  ```sh
+  node tools/capture-semantics-golden.mjs --exe build/windows-release/src/host/tickink.exe [--only a,b]
+  ```
+  采集脚本自己起实例，一次只开一个库；库里已经有实例在跑时先停掉。
 - **浏览器冒烟**用 Edge headless 加 playwright-core，脚本不入库。HTML5 拖放能用 `dragAndDrop` 合成，但卡片高度不同，元素位置会在两次读取之间变化，按坐标自己发鼠标事件更稳。实在不行就用“移到…”菜单，它和拖拽是同一条写路径。
 - **应用内浏览器面板有时不出帧**（`requestAnimationFrame` 不触发），合成的真实点击会超时。这时退化成在页面里直接做：按钮用 `click()`，输入框改值后派发 `input`，下拉框派发 `change`。这样测不到真实的指针、键盘导航和输入法，报告里要写明。
 

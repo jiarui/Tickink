@@ -5,7 +5,8 @@
 #       -Exe build/windows-release/src/host/tickink.exe `
 #       -Library "C:\Users\admin\AppData\Local\Temp\tickink-10k" -Port 7589
 #
-# 生成库之后先跑一次 `tickink check <Library>` 预热（Windows 杀毒首扫），
+# 生成库之后先把文件读一遍预热（Windows 杀毒首扫）：
+#   python -c "import pathlib,sys; [p.read_bytes() for p in pathlib.Path(sys.argv[1]).rglob('*.md')]" "<Library>"
 # 等 2.5 秒越过修改时间窗口，再用 Release 构建测。
 # 量之前还要确认杀毒引擎（任务管理器里的 MsMpEng）是闲的：它忙的时候冷启动
 # 会到一分钟以上，各项都偏高，那一轮不能作数。
@@ -129,11 +130,11 @@ for ($i = 0; $i -lt $Rounds; $i++) {
 }
 $results['board_backend_ms'] = [math]::Round(($boardTimes | Measure-Object -Average).Average, 1)
 
-# 6. 追溯的四项，都是读的时候现算、不建索引。单篇追溯量上面改过的那一篇；整条关系是任务的依赖，
-#    响应里带每个被依赖方的持有方编号；带分布是再加 by=state；带环是再加 cycles=1
-#    （基准库里的依赖不成环，量的是找强连通分量的成本）。和其他项一样经过 Invoke-RestMethod，
-#    所以含 PowerShell 解析 JSON 的时间：整条关系的响应有 100 到 300 KB，这部分比引擎算的还多。
-#    要看引擎自己的耗时，用 curl 取十几次的最小值。
+# 6. 追溯的几项，都是读的时候现算、不建索引。单篇追溯量上面改过的那一篇；整条关系是任务的依赖，
+#    响应里带每个被依赖方的持有方编号；带分布是再加 by=state；正文链接是 @links 关系，只要断链是 missingOnly=1；
+#    反向链接是 /api/doc/backlinks。引擎不出没被指向的清单、不找环，这两项没有可量的了。
+#    和其他项一样经过 Invoke-RestMethod，所以含 PowerShell 解析 JSON 的时间：整条关系的响应有 100 到 300 KB，
+#    这部分比引擎算的还多。要看引擎自己的耗时，用 curl 取十几次的最小值。
 Write-Host "  measuring trace..."
 $traceTimes = @()
 for ($i = 0; $i -lt $Rounds; $i++) { $traceTimes += Measure-Ms { Invoke-Json -Uri "$base/api/doc/trace?id=$docId" } }
@@ -147,9 +148,33 @@ $byTimes = @()
 for ($i = 0; $i -lt $Rounds; $i++) { $byTimes += Measure-Ms { Invoke-Json -Uri "$base/api/trace?relation=task.depends&by=state" } }
 $results['trace_relation_by_ms'] = [math]::Round(($byTimes | Measure-Object -Average).Average, 1)
 
-$cycleTimes = @()
-for ($i = 0; $i -lt $Rounds; $i++) { $cycleTimes += Measure-Ms { Invoke-Json -Uri "$base/api/trace?relation=task.depends&cycles=1" } }
-$results['trace_cycles_ms'] = [math]::Round(($cycleTimes | Measure-Object -Average).Average, 1)
+$linkTimes = @()
+for ($i = 0; $i -lt $Rounds; $i++) { $linkTimes += Measure-Ms { Invoke-Json -Uri "$base/api/trace?relation=task.@links" } }
+$results['trace_links_ms'] = [math]::Round(($linkTimes | Measure-Object -Average).Average, 1)
+
+$missingTimes = @()
+for ($i = 0; $i -lt $Rounds; $i++) { $missingTimes += Measure-Ms { Invoke-Json -Uri "$base/api/trace?relation=task.@links&missingOnly=1" } }
+$results['trace_missing_ms'] = [math]::Round(($missingTimes | Measure-Object -Average).Average, 1)
+
+$backlinkTimes = @()
+for ($i = 0; $i -lt $Rounds; $i++) { $backlinkTimes += Measure-Ms { Invoke-Json -Uri "$base/api/doc/backlinks?id=$docId" } }
+$results['backlinks_ms'] = [math]::Round(($backlinkTimes | Measure-Object -Average).Average, 1)
+
+# 7. 投影和编号集查询：语义层每轮取一次投影（这里是 PowerShell 口径，几 MB 的 JSON 解析比引擎生成还慢）；
+#    列表上的语义条件由界面算成 ids 走 POST 查询，这里拿第一页的编号当集合。
+#    完整的链路（拉取、解析、切片比对、保存循环、页行徽章）以 Node 的 tools/measure-semantic-bench.mjs 为准。
+Write-Host "  measuring projection and id-set queries..."
+$projectionBody = '{"types":{"task":["state","priority","milestone","depends","requirement","project"],"criterion":["milestone","condition"]},"relations":["task.milestone","task.depends","task.requirement","task.project","criterion.milestone"]}'
+$projectionTimes = @()
+for ($i = 0; $i -lt $Rounds; $i++) { $projectionTimes += Measure-Ms { Invoke-Json -Uri "$base/api/projection" -Method Post -Body $projectionBody } }
+$results['projection_ms'] = [math]::Round(($projectionTimes | Measure-Object -Average).Average, 1)
+
+$firstPage = Invoke-Json -Uri "$base/api/collection/docs?name=tasks&pageSize=50"
+$idSet = @($firstPage.items | ForEach-Object { $_.id })
+$idBody = @{ collection = 'tasks'; ids = $idSet; page = 1; pageSize = 50 } | ConvertTo-Json -Compress
+$idTimes = @()
+for ($i = 0; $i -lt $Rounds; $i++) { $idTimes += Measure-Ms { Invoke-Json -Uri "$base/api/query/docs" -Method Post -Body $idBody } }
+$results['query_ids_ms'] = [math]::Round(($idTimes | Measure-Object -Average).Average, 1)
 
 # 收尾：停掉服务。browser 命令可能把监听交给子进程，所以按端口再清一次。
 try {

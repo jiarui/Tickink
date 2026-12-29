@@ -32,7 +32,6 @@
      ],
      "required": false,
      "symmetric": false,
-     "trace": "depends",
      "type": "refs"
     }
    ],

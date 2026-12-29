@@ -1,6 +1,5 @@
 #include "tickink/host/http.hpp"
 
-#include <algorithm>
 #include <charconv>
 #include <optional>
 #include <string>
@@ -72,7 +71,8 @@ TraceGrouping groupingParam(const httplib::Request& req) {
     throwError(errors::kBadRequest, "'groupBy' must be 'collection' or 'relation'", {{"param", "groupBy"}});
 }
 
-// 参数名是 in.<字段>、has.<字段>、unset.<字段>、other.<字段>、from.<字段>、to.<字段>。
+// 参数名是 in.<字段>、has.<字段>、unset.<字段>、other.<字段>、from.<字段>、to.<字段>。按判断筛选的前缀
+// （unreferenced.、unsourced.、unreached.、unmet.）是界面地址栏上的写法，界面把它算成 ids 走 POST 查询，不发给引擎。
 std::string_view fieldAfter(const std::string& key, const char* prefix) {
     const std::string_view view(key);
     const std::size_t length = std::char_traits<char>::length(prefix);
@@ -116,18 +116,6 @@ Query parseQuery(const httplib::Request& req) {
             condition.values.push_back(value);
             query.conditions.push_back(std::move(condition));
         };
-        // 按判断的关系条件：值不看，写 1 就行；同一条关系写两次只算一个条件。
-        const auto addJudgedCondition = [&](Condition::Op op, std::string_view relation) {
-            const bool seen = std::any_of(query.conditions.begin(), query.conditions.end(), [&](const Condition& existing) {
-                return existing.op == op && existing.field == relation;
-            });
-            if (seen) return;
-            Condition condition;
-            condition.op = op;
-            condition.field = std::string(relation);
-            query.conditions.push_back(std::move(condition));
-        };
-
         if (key == "tag") {
             query.tags.push_back(value);
         } else if (key == "sort") {
@@ -149,12 +137,6 @@ Query parseQuery(const httplib::Request& req) {
             rangeFor(query.conditions, fromField).from = value;
         } else if (auto toField = fieldAfter(key, "to."); !toField.empty()) {
             rangeFor(query.conditions, toField).to = value;
-        } else if (auto unrefRelation = fieldAfter(key, "unreferenced."); !unrefRelation.empty()) {
-            addJudgedCondition(Condition::Op::Unreferenced, unrefRelation);
-        } else if (auto unreachRelation = fieldAfter(key, "unreached."); !unreachRelation.empty()) {
-            addJudgedCondition(Condition::Op::Unreached, unreachRelation);
-        } else if (auto unmetType = fieldAfter(key, "unmet."); !unmetType.empty()) {
-            addJudgedCondition(Condition::Op::Unmet, unmetType);
         }
     }
 
@@ -759,11 +741,6 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
             nlohmann::json out = nlohmann::json::array();
             for (const TypeDef& type : library.types(refresh)) out.push_back(toJson(type, lang));
             sendJson(res, 200, out);
-        } else if (path == "/api/judgments") {
-            // 带了 holder 时每个候选另带作用域的锚点：锚点只能在持有方类型的字段里挑。
-            std::optional<std::string> holder;
-            if (req.has_param("holder") && !req.get_param_value("holder").empty()) holder = req.get_param_value("holder");
-            sendJson(res, 200, toJson(library.judgmentOptions(refresh, lang, holder)));
         } else if (path == "/api/collection") {
             sendJson(res, 200, toJson(library.collection(requireParam(req, "name"), refresh), lang));
         } else if (path == "/api/collection/titles") {
@@ -812,8 +789,7 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
             // missingOnly=1：只要解析不到的，groups 是空的。设置页查断链时用，响应里不带整条邻接。
             sendJson(res, 200,
                      toJson(library.relation(relation.substr(0, dot), relation.substr(dot + 1),
-                                              by.empty() ? std::nullopt : std::optional<std::string>(by),
-                                              req.get_param_value("cycles") == "1", refresh,
+                                              by.empty() ? std::nullopt : std::optional<std::string>(by), refresh,
                                               req.get_param_value("missingOnly") == "1")));
         } else if (path == "/api/trace/rows") {
             const std::vector<DocId> ids = repeatedIds(req);

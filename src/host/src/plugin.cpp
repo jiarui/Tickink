@@ -27,7 +27,7 @@ std::string displayName(const std::filesystem::path& dir) {
 
 // 和内置命令同名的呈现没法用 `tickink <呈现> browser` 启动。
 bool isReservedName(std::string_view name) {
-    return name == "init" || name == "browser" || name == "check" || name == "export" || name == "help" ||
+    return name == "init" || name == "browser" || name == "help" ||
            name == "version";
 }
 

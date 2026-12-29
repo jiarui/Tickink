@@ -24,8 +24,6 @@ void onSignal(int) {
 
 void useUtf8Console() {}
 
-void useBinaryStdout() {}
-
 std::vector<std::string> utf8Arguments(int argc, char** argv) {
     std::vector<std::string> out;
     for (int i = 1; i < argc; ++i) out.emplace_back(argv[i]);

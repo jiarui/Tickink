@@ -5,10 +5,8 @@
 #include <unordered_set>
 #include <vector>
 
-#include "tickink/library/judgment.hpp"
-#include "tickink/library/trace.hpp"
-#include "tickink/model/document.hpp"
 #include "tickink/library/validate.hpp"
+#include "tickink/model/document.hpp"
 #include "tickink/model/error.hpp"
 #include "tickink/model/issue.hpp"
 #include "tickink/model/scalar.hpp"
@@ -21,17 +19,6 @@ namespace {
 // string 字段和单个 ref 字段的取值超过这么多种就不进聚合：这种字段筛不动，也没必要把剩下的篇数完。
 constexpr std::size_t kMaxStringFacetValues = 100;
 constexpr std::size_t kMaxRefFacetValues = 200;
-
-// 按判断的条件写的不是本集合的列：没被指向、没到写的是“类型.字段”的关系，不满足写的是“类型”。
-// 它们由 judge 按全库的类型算成编号集合，conditionHolds 里到不了。
-bool isJudged(Condition::Op op) {
-    switch (op) {
-        case Condition::Op::Unreferenced:
-        case Condition::Op::Unreached:
-        case Condition::Op::Unmet: return true;
-        default: return false;
-    }
-}
 
 struct Column {
     enum class Kind : std::uint8_t { Id, Folder, Tags, Field };
@@ -74,14 +61,9 @@ void validateQuery(const Query& query, const TypeDef& type) {
         throwError(errors::kBadRequest, "pageSize must be between 1 and " + std::to_string(kMaxPageSize));
     }
     for (const Condition& condition : query.conditions) {
-        // 按判断的条件写的不是本集合的列，judge 按全库的类型校验。
-        if (isJudged(condition.op)) continue;
         const Column column = columnOf(condition.field, type);
         bool ok = true;
         switch (condition.op) {
-            case Condition::Op::Unreferenced:  // 上面已经放过，这里到不了
-            case Condition::Op::Unreached:
-            case Condition::Op::Unmet: break;
             case Condition::Op::Unset: ok = true; break;
             case Condition::Op::Other: ok = isEnum(column); break;
             // strings 既是列表又认 in：筛选片上多选时，命中其中任意一个就算。
@@ -131,7 +113,7 @@ bool containsAll(const std::vector<std::string>& list, const std::vector<std::st
     return true;
 }
 
-bool conditionHolds(const DocumentData& doc, const TypeDef& type, const Column& column, const Condition& condition) {
+bool conditionHolds(const DocumentData& doc, const Column& column, const Condition& condition) {
     if (column.kind == Column::Kind::Tags) {
         switch (condition.op) {
             case Condition::Op::Unset: return doc.tags.empty();
@@ -143,9 +125,6 @@ bool conditionHolds(const DocumentData& doc, const TypeDef& type, const Column& 
                 }
                 return false;
             case Condition::Op::Range: return false;
-            case Condition::Op::Unreferenced:
-            case Condition::Op::Unreached:
-            case Condition::Op::Unmet: return false;
         }
     }
 
@@ -172,20 +151,14 @@ bool conditionHolds(const DocumentData& doc, const TypeDef& type, const Column& 
                 // folder 是相对集合根的路径，空即“在集合根”；id 每篇都有，永远不会是未设置。
                 return column.kind == Column::Kind::Folder && text.empty();
             case Condition::Op::Other:
-            case Condition::Op::Contains:
-            case Condition::Op::Unreferenced:
-            case Condition::Op::Unreached:
-            case Condition::Op::Unmet: return false;
+            case Condition::Op::Contains: return false;
         }
     }
 
     const frontmatter::KeyBlock* block = doc.find(column.field->name);
     if (condition.op == Condition::Op::Unset) {
-        // 引用字段上的“没设置”是无来源这个判断：作废的文档不参与判断，不算它，表格里的清单和数字才对得上。
+        // 纯结构的判断：只看这一篇自己的键在不在。作废不作废、“无来源”这些语义由界面在投影上算，这里不认。
         // strings 的空列表等于没有取值。
-        const bool reference = column.field->type == FieldType::Ref || column.field->type == FieldType::Refs;
-        if (reference && isDropped(&type, doc)) return false;
-        // 空列表等于没有取值：strings 一直是这样，refs 的空依赖列表也是没设置，和追溯里的口径一致。
         return block == nullptr || block->value.isNullish() ||
                (isList(column) && block->value.isSequence() && block->value.sequence.empty());
     }
@@ -247,126 +220,27 @@ bool conditionHolds(const DocumentData& doc, const TypeDef& type, const Column& 
             return (condition.from.empty() || text >= condition.from) && (condition.to.empty() || text <= condition.to);
         case Condition::Op::Contains:
         case Condition::Op::Unset:
-        case Condition::Op::Other:
-        // 按判断的条件不在这里判：matches 把它交给 judge 算好的编号集合，走不到这个函数。
-        case Condition::Op::Unreferenced:
-        case Condition::Op::Unreached:
-        case Condition::Op::Unmet: return false;
+        case Condition::Op::Other: return false;
     }
     return false;
 }
 
-// 按判断的条件：先算成编号集合，再按集合筛。判断取决于别的文档，读的时候现算，同一次请求里的筛选、排序和
-// 聚合共用这一份。
-struct Judged {
-    std::string relation;                     // 条件里写的“类型.字段”，或者 unmet 的“类型”
-    std::unordered_set<std::string> ids;      // 满足判断的那些
-};
-
-// 查询里每个按判断的条件各算一份。写法、类型、字段和集合的那一头不对都是 BAD_REQUEST：它来自地址栏，
-// 是请求写错了，不是库配置错了。
-std::vector<Judged> judge(std::shared_ptr<const LibraryState> state, const CollectionDef& collection, const Query& query) {
-    std::vector<Judged> out;
-    for (const Condition& condition : query.conditions) {
-        if (!isJudged(condition.op)) continue;
-        // unmet 判的是这一篇自己的判断，只写类型；其余两种判的是谁沿着一条关系指向它，写“类型.字段”。
-        const bool own = condition.op == Condition::Op::Unmet;
-        const std::string name = own         ? "unmet"
-                                 : condition.op == Condition::Op::Unreferenced ? "unreferenced"
-                                                                                 : "unreached";
-        const std::size_t dot = condition.field.find('.');
-        if (!own && (dot == std::string::npos || dot == 0 || dot + 1 == condition.field.size())) {
-            throwError(errors::kBadRequest,
-                       "a " + name + " condition is written as " + name + ".<type>.<field>",
-                       {{"condition", condition.field}});
-        }
-        if (own && dot != std::string::npos) {
-            throwError(errors::kBadRequest, "an unmet condition is written as unmet.<type>",
-                       {{"condition", condition.field}});
-        }
-        const std::string typeName = own ? condition.field : condition.field.substr(0, dot);
-        const TypeDef* holder = state->skeleton->type(typeName);
-        if (holder == nullptr) {
-            throwError(errors::kBadRequest,
-                       "unknown type '" + typeName + "' in condition '" + name + "." + condition.field + "'",
-                       {{"condition", condition.field}, {"type", typeName}});
-        }
-        if (own) {
-            // 只有带 judgment 字段的类型谈得上自己的判断；也只有它的集合筛得出“不满足”。
-            if (judgmentFieldOf(holder) == nullptr) {
-                throwError(errors::kBadRequest,
-                           "'" + typeName + "' has no single judgment field; unmet only judges such types",
-                           {{"condition", condition.field}, {"type", typeName}});
-            }
-            if (collection.typeName != typeName) {
-                throwError(errors::kBadRequest,
-                           "collection '" + collection.name + "' is of type '" + collection.typeName +
-                               "', which is not what unmet." + condition.field + "' judges",
-                           {{"condition", condition.field}, {"collection", collection.name}});
-            }
-            Judged judged;
-            judged.relation = condition.field;
-            for (const std::string& id : unmetOf(*state, *holder)) judged.ids.insert(id);
-            out.push_back(std::move(judged));
-            continue;
-        }
-        const std::string fieldName = condition.field.substr(dot + 1);
-        const FieldDef* field = holder->field(fieldName);
-        if (field == nullptr || (field->type != FieldType::Ref && field->type != FieldType::Refs)) {
-            throwError(errors::kBadRequest,
-                       "'" + fieldName + "' is not a reference field of type '" + typeName + "' in condition '" +
-                           name + "." + condition.field + "'",
-                       {{"condition", condition.field}, {"type", typeName}, {"field", fieldName}});
-        }
-        // 没到看的是指着它的准则；关系写在别的类型上时，指着它的不是准则，这个条件筛不出东西。
-        if (condition.op == Condition::Op::Unreached && judgmentFieldOf(holder) == nullptr) {
-            throwError(errors::kBadRequest,
-                       "'" + condition.field + "' is not written on a type with a judgment field; unreached judges criteria",
-                       {{"condition", condition.field}, {"type", typeName}, {"field", fieldName}});
-        }
-        // 只有被这条关系指向的那一头筛得出这几种判断：别的集合里的文档压根不在它的范围里。
-        const std::vector<std::string> targets =
-            field->of.empty() ? std::vector<std::string>{typeName} : field->of;
-        if (std::find(targets.begin(), targets.end(), collection.typeName) == targets.end()) {
-            throwError(errors::kBadRequest,
-                       "collection '" + collection.name + "' is of type '" + collection.typeName +
-                           "', which is not what '" + condition.field + "' points at",
-                       {{"condition", condition.field}, {"collection", collection.name}});
-        }
-        std::vector<std::string> ids;
-        switch (condition.op) {
-            case Condition::Op::Unreferenced: ids = TraceService(state).unreferenced(typeName, fieldName); break;
-            case Condition::Op::Unreached: ids = TraceService(state).unreached(typeName, fieldName); break;
-            default: break;
-        }
-        Judged judged;
-        judged.relation = condition.field;
-        for (const std::string& id : ids) judged.ids.insert(id);
-        out.push_back(std::move(judged));
-    }
-    return out;
-}
-
-// skip 是一个字段名：不算它上面的条件。聚合时用它把“自己这个维度”摘出去。judged 是 judge 算好的编号集合。
+// skip 是一个字段名：不算它上面的条件。聚合时用它把“自己这个维度”摘出去。
 // idFilter 是查询里带了值的编号集，没带值时是空指针：空集也是空集，一篇都不命中，不能当成没给。
 bool matches(const DocumentData& doc, const TypeDef& type, const Query& query, std::string_view skip,
-             const std::vector<Judged>& judged, const std::unordered_set<std::string>* idFilter) {
+             const std::unordered_set<std::string>* idFilter) {
     if (!query.keyword.empty() && !asciiContainsIgnoreCase(doc.title, query.keyword) &&
         !asciiContainsIgnoreCase(doc.id, query.keyword)) {
         return false;
     }
     if (!query.folder.empty() && doc.folder != query.folder) return false;
     if (skip != "tags" && !containsAll(doc.tags, query.tags)) return false;
-    // 有问题就命中：错误和警告都算，和检查列出全部问题的口径一致。
+    // 有问题就命中：错误和警告都算，和设置页问题汇总列出全部问题的口径一致。
     if (query.hasIssues && doc.issues.empty()) return false;
     if (idFilter != nullptr && idFilter->find(doc.id) == idFilter->end()) return false;
     for (const Condition& condition : query.conditions) {
-        if (isJudged(condition.op)) continue;
         if (condition.field == skip) continue;
-        if (!conditionHolds(doc, type, columnOf(condition.field, type), condition)) return false;
-    }
-    for (const Judged& item : judged) {
-        if (item.ids.find(doc.id) == item.ids.end()) return false;
+        if (!conditionHolds(doc, columnOf(condition.field, type), condition)) return false;
     }
     return true;
 }
@@ -448,7 +322,6 @@ Page<std::shared_ptr<const DocSummary>> Library::query(const Query& query, bool 
     const TypeDef* type = state->type(collection.typeName);
     const TypeDef& fields = type != nullptr ? *type : kNoType;
     validateQuery(query, fields);
-    const std::vector<Judged> judged = judge(state, collection, query);
 
     // 编号集带了值就先换成集合：区间里每篇查一次，别在 matches 里线性找。空集照常过滤，一篇都不命中。
     const std::unordered_set<std::string> idSet = query.ids.has_value()
@@ -460,7 +333,7 @@ Page<std::shared_ptr<const DocSummary>> Library::query(const Query& query, bool 
 
     std::vector<std::shared_ptr<const DocumentData>> found;
     for (std::size_t i = begin; i < end; ++i) {
-        if (matches(*state->docs[i], fields, query, std::string_view(), judged, idFilter)) found.push_back(state->docs[i]);
+        if (matches(*state->docs[i], fields, query, std::string_view(), idFilter)) found.push_back(state->docs[i]);
     }
 
     // 次级键固定是 id 升序，翻页才不会重复或漏行。
@@ -490,16 +363,8 @@ Page<std::shared_ptr<const DocSummary>> Library::query(const Query& query, bool 
     if (first < found.size()) {
         const std::size_t last = (std::min)(first + static_cast<std::size_t>(query.pageSize), found.size());
         page.items.reserve(last - first);
-        // 行上的两样求值只给当前页算，读的时候现算，不进摘要的缓存：自己的判断（类型里有且只有一个 judgment 字段时），
-        // 和到了没到（有带 judgment 字段的类型指着这个类型时）。整页共用一个求值器：同一句话只扫一遍。
-        const bool judgedType = judgmentFieldOf(type) != nullptr;
-        JudgmentEvaluator verdicts(*state);
-        ReachedEvaluator reached(*state);
         for (std::size_t i = first; i < last; ++i) {
-            std::shared_ptr<DocSummary> summary = summarizeDocument(*found[i], type);
-            if (judgedType) summary->judgment = verdicts.evaluate(*found[i]);
-            summary->reached = reached.evaluate(*found[i]);
-            page.items.push_back(std::move(summary));
+            page.items.push_back(summarizeDocument(*found[i], type));
         }
     }
     return page;
@@ -513,9 +378,8 @@ Facets Library::facets(const Query& query, bool refresh) {
     const TypeDef* type = state->type(collection.typeName);
     const TypeDef& fields = type != nullptr ? *type : kNoType;
     validateQuery(query, fields);
-    const std::vector<Judged> judged = judge(state, collection, query);
 
-    // 编号集带了值就先换成集合，理由同 query。空集照常过滤，各维度的计数都是 0。
+    // 编号集带了值就先换成集合：区间里每篇查一次，别在 matches 里线性找。空集照常过滤，一篇都不命中。
     const std::unordered_set<std::string> idSet = query.ids.has_value()
                                                      ? std::unordered_set<std::string>(query.ids->begin(), query.ids->end())
                                                      : std::unordered_set<std::string>();
@@ -523,11 +387,11 @@ Facets Library::facets(const Query& query, bool refresh) {
 
     const auto [begin, end] = state->collectionRange(query.collection);
 
-    // 除某个维度之外的其余条件。按判断的条件不是维度，每一遍都算。
+    // 除某个维度之外的其余条件。
     const auto count = [&](std::string_view skip, const auto& onDoc) {
         for (std::size_t i = begin; i < end; ++i) {
             const DocumentData& doc = *state->docs[i];
-            if (matches(doc, fields, query, skip, judged, idFilter)) onDoc(doc);
+            if (matches(doc, fields, query, skip, idFilter)) onDoc(doc);
         }
     };
 
@@ -566,7 +430,7 @@ Facets Library::facets(const Query& query, bool refresh) {
         std::vector<std::string_view> seen;
         for (std::size_t i = begin; i < end && !tooMany; ++i) {
             const DocumentData& doc = *state->docs[i];
-            if (!matches(doc, fields, query, field.name, judged, idFilter)) continue;
+            if (!matches(doc, fields, query, field.name, idFilter)) continue;
             const frontmatter::KeyBlock* block = doc.find(field.name);
             if (block == nullptr || block->value.isNullish()) {
                 ++facet.unset;

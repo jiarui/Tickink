@@ -634,24 +634,16 @@ TEST_CASE("patch rejects unknown fields and values the type does not accept") {
           errors::kDocInvalid);
     CHECK(dir.read("tasks/T-0001.md") == before);
 
-    // judgment 字段：形状不对是 DOC_INVALID，文件不动；形状对、对象不存在存得进去（只是警告）。
+    // 判断字段是普通字符串：引擎不解析句子，切不成句子的也照常存得进去。
     dir.write("types/check.yaml",
-              "fields:\n  title: { type: string, required: true }\n  condition: { type: condition }\n");
+              "fields:\n  title: { type: string, required: true }\n  condition: { type: string, judgment: true }\n");
     dir.write("checks/collection.yaml",
               "type: check\nidPrefix: C\nviews:\n  - view: table\n    id: list\n    name: List\n    columns: [id, title]\n");
     dir.write("checks/C-0001.md", "---\ntype: check\ntitle: C-0001\n---\n");
-    const std::string checkBefore = dir.read("checks/C-0001.md");
-    const auto shaped = catchError([&] {
-        library.patch("C-0001", fields({{"condition", text("foo bar")}}), library.document("C-0001", true)->rev);
-    });
-    REQUIRE(shaped);
-    CHECK(shaped->code == errors::kDocInvalid);
-    REQUIRE_FALSE(shaped->details.empty());
-    CHECK(shaped->details[0].code == issue_code::kDocFieldInvalid);
-    CHECK(dir.read("checks/C-0001.md") == checkBefore);
     const auto kept = library.patch("C-0001", fields({{"condition", text("all nosuchtype state in done")}}),
                                     library.document("C-0001", true)->rev);
     CHECK(kept.data->field("condition")->text == "all nosuchtype state in done");
+    CHECK(kept.data->issues.empty());
     CHECK(dir.read("checks/C-0001.md").find("condition: all nosuchtype state in done\n") != std::string::npos);
 }
 

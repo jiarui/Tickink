@@ -79,10 +79,6 @@
        "from": "author"
       }
      },
-     "independent": {
-      "by": "reviewer",
-      "from": "author"
-     },
      "label": "reviewed",
      "name": "reviewed",
      "of": [

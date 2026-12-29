@@ -475,12 +475,6 @@ export const en: Messages = {
     TYPE_FIELD_DEFAULT_INVALID: (p) => `The default of ${p.field ?? ''} does not match its type`,
     TYPE_FIELD_OF_INVALID: (p) =>
       `The 'of' of ${p.field ?? ''} cannot be used (${p.of ?? ''}): it only belongs on ref and refs fields and must name an existing type. Only suggestions are affected.`,
-    TYPE_FIELD_ASK_INVALID: (p) =>
-      `The 'ask' of ${p.field ?? ''} cannot be used: it must be true or false and cannot sit on a managed field. Only the form for new documents is affected.`,
-    TYPE_FIELD_PLACEHOLDER_INVALID: (p) =>
-      `The 'placeholder' of ${p.field ?? ''} cannot be used: a placeholder must be a non-empty single-line text on a required string field. Only creating without the form is affected.`,
-    TYPE_FIELD_FOCUS_INVALID: (p) =>
-      `The 'focus' of ${p.field ?? ''} cannot be used: it must be true or false, cannot sit on a managed field, and only one field may have it. Only the focus after creating is affected.`,
     TYPE_FIELD_TRACE_INVALID: (p) =>
       `The 'trace' of ${p.field ?? ''} cannot be used: it only belongs on ref and refs fields and must be derive, depends, related or affects. Only the judgments in the trace are affected.`,
     TYPE_FIELD_SYMMETRIC_INVALID: (p) =>
@@ -580,7 +574,6 @@ export const en: Messages = {
           return `${head}it does not fit the type declarations. ${tail}`;
       }
     },
-    DOC_REF_CYCLE: (p) => `Dependency cycle: ${p.cycle ?? ''} (field ${p.field ?? ''})`,
     DOC_KEY_UNDECLARED: (p) => `The type does not declare this key: ${p.key ?? ''}`,
     DOC_PARENT_MISSING: (p) =>
       `Folder ${p.folder ?? ''} is named after document ${p.parent ?? ''}, which does not exist; the documents inside it have no parent.`,

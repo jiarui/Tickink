@@ -10,7 +10,8 @@
 
 namespace tickink {
 
-// 字段条件。多个条件之间是“同时满足”。
+// 字段条件。多个条件之间是“同时满足”。都是单篇文档自己的结构判断：按判断的筛选（没被指向、没到、不满足）
+// 由界面算成编号集，走 Query 上的 ids，引擎不认这些语义。
 struct Condition {
     enum class Op : std::uint8_t {
         In,         // 值在 values 之内
@@ -18,9 +19,6 @@ struct Condition {
         Other,      // 兜底：没有这个键，或者值不在枚举的取值表里。只对 enum 字段
         Range,      // 闭区间，from 或 to 为空表示这一头不限
         Contains,   // 列表字段里含有 values 里的每一个
-        Unreferenced, // 没有任何未作废的文档沿这条关系指向它，不看 trace。field 写“<类型>.<字段>”
-        Unreached,    // 没到：沿这条关系指着它的准则（带 judgment 字段的类型的文档）没有全部满足，或者一条都没有。field 同上
-        Unmet,        // 这一篇自己的判断不满足。field 只写“<类型>”，集合也得是这个类型的
     };
     Op op = Op::In;
     std::string field;

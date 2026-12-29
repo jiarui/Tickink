@@ -14,8 +14,8 @@
 每篇任务的正文里有 2～5 个跨文档的 Markdown 链接，需求里 1～3 个：多数按编号写（T-00042.md 这种），
 一成带相对路径，半成指向不存在的编号，正文链接的边、断链和按路径解析都有负载。已有文件不覆盖；重复运行会跳过它们。
 
-生成之后先跑一次 `tickink check <path>` 预热（Windows 上第一次读刚写出来的文件
-会被杀毒软件逐个扫描），再量冷启动。
+生成之后先把文件读一遍预热（Windows 上第一次读刚写出来的文件会被杀毒软件逐个扫描），再量冷启动：
+    python -c "import pathlib,sys; [p.read_bytes() for p in pathlib.Path(sys.argv[1]).rglob('*.md')]" <path>
 """
 
 from __future__ import annotations

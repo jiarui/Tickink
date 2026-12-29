@@ -30,8 +30,8 @@
 | `src/lib/` | 引擎：`frontmatter/`（按键块解析与改写）、`library/`（扫描、索引、校验、查询、写入、附件）、`model/`、`render/`（md4c）。不含 HTTP |
 | `src/host/` | 命令行、HTTP 服务、插件加载、JSON 序列化 |
 | `plugins/tracker/` | 呈现插件：`manifest.json`、`seed/`、`frontend/`（源码）。`web/` 是构建产物，不入库，不要手改 |
-| `tests/` | Catch2，一个测试可执行文件，按主题分文件 |
-| `tools/` | `msvc-env.cmd`；性能脚本 `make-bench-library.py`、`measure-bench.ps1`，入库的结果是 `bench-results.json` |
+| `tests/` | Catch2，一个测试可执行文件，按主题分文件。只测结构和原始图；判断、语义名单、环、导出表格、按轮协调都在前端 Vitest 里（`lib/semantics/` 的黄金差分对着 `__fixtures__/*/golden.json`） |
+| `tools/` | `msvc-env.cmd`；性能脚本 `make-bench-library.py`、`measure-bench.ps1`、`measure-semantic-bench.mjs`，入库的结果是 `bench-results.json`；`capture-semantics-golden.mjs` 重采夹具的投影 |
 | `bucket/` | Scoop 的清单 `tickink.json`，本仓库当桶用。版本、地址和哈希在 Release 发出来之后更新，做法见 `docs/dev_manual.md` 第 9 节；压缩包的名字或顶层目录改了要连它一起改 |
 | `docs/` | `design.md`、`dev_manual.md`，决策记录在 `adr/` 下 |
 
@@ -50,6 +50,7 @@ Linux 换成 `linux-release` / `linux-debug`，不用包一层。前端检查不
 ## 层次边界
 
 - 库不包含 HTTP，也不知道宿主和呈现的存在。宿主调用库，库从不调用宿主。`platform/` 不依赖库。
+- 引擎只做类型化文档图的结构：字段类型、编号、引用解析、三种原始边（字段引用、`@children`、`@links`）、通用查询。它不解释语义：类型文件里的 `semantics`、`trace`、`done`、`dropped`、`independent`、`judgment` 和界面提示 `ask`、`placeholder`、`focus` 原样进 `extensions`（行号进 `extensionLines`），写错了也不报，只校验 `symmetric` 的形状。追溯接口只出原始邻接和成员，不出没被指向、没设置的清单，不找环，不下判断；`unset` 只是单篇文档的键在不在。要给引擎加“认得某个业务声明”的代码之前先停下来问。
 - 引擎内部的路径一律是 UTF-8 字符串，用 `/` 分隔；只在系统接口的边界用 `platform::utf8ToPath`、`pathToUtf8`、`tryPathToUtf8` 转换。
 - 库里不直接打印，也不写日志文件。请求没做成就 `throwError(码, 英文 message, params, details)`，HTTP 状态码由宿主按码决定（`httpStatusFor`）。不致命但该让人知道的事（比如本地副本写不进去）走构造时注入的 `Logger`，`browser` 命令把它接到 stderr。
 - `Library` 的公开方法可以从多个线程调用，重扫在状态锁之外做。改 `scan.cpp`、`write.cpp`、`library.cpp` 之前先读 `docs/design.md` 的 8.3 和 8.4；改 frontmatter 的改写之前先读 4.3。
@@ -70,8 +71,9 @@ Linux 换成 `linux-release` / `linux-debug`，不用包一层。前端检查不
 - 注释用中文，写“为什么”而不是“做了什么”，密度和周围的代码一致。不做无关的格式化。
 - 注释里不引用文档：不写文档的文件名、章节号，也不写 `ADR-编号`。注释自己把规则和理由说清楚；文档会挪、章节号会变，引用迟早对不上。
 - 前端用 Svelte 5 的 runes 管状态，不引状态库。路由、i18n、保存控制都是自己写的，在 `src/lib/` 下。
-- 前端里不写业务的名字：不出现类型名（`task`、`project`）和字段名。要按类型区别对待时，读类型文件里的声明（`ask`、`focus`、`label`、`of`），或者按类型定义推（被引用、上下文引用）。实在要为一个类型单开入口，先问。
-- 文案全部进消息表。`messages/zh-CN.ts` 是键和函数签名的来源，`en.ts` 的类型由它推导。新增错误码或问题码要一次改齐：`codes.ts` 和两张消息表（Vitest 逐个核对有文案）；引擎侧的常量在 `model/error.hpp` 的 `errors::` 和 `model/issue.hpp` 的 `issue_code`，请求错误码还要进 `httpStatusFor`、`tests/test_host.cpp` 的状态码表和设计文档 8.8，问题码进附录 A。
+- 前端里不写业务的名字：不出现类型名（`task`、`project`）和字段名。要按类型区别对待时，读类型文件里的声明（类型和字段上的 `extensions`，`symmetric`、`label`、`of`），或者按类型定义推（被引用、上下文引用）。实在要为一个类型单开入口，先问。
+- 语义（进展、覆盖、无来源、阻塞、成环、重合、判断、到了没到）只有一份实现：纯 TS 的 `plugins/tracker/frontend/src/lib/semantics/`（`trace/v1`），不 import Svelte、不碰 DOM，吃 `POST /api/projection` 的类型声明、字段值和边。组件只读它的结果，不自己按声明推结论，也不读引擎响应里的判断字段（已经没有了）；接口 `kApiVersion` 和 `manifest.json` 的 `requiresApi` 都是 5，这次接口的破坏性变化并入未发布的第 5 版，不改号。
+- 文案全部进消息表。`messages/zh-CN.ts` 是键和函数签名的来源，`en.ts` 的类型由它推导。问题码分两层：引擎的结构码在 `model/issue.hpp` 的 `issue_code`，`trace/v1` 的语义码（`TYPE_SEMANTICS_MISSING`、`TYPE_FIELD_TRACE_INVALID` 这些）常量在 `lib/semantics/`，但两层都必须登记进前端 `codes.ts` 和两张消息表（Vitest 逐个核对有文案）。请求错误码走原流程：`model/error.hpp` 的 `errors::`、`httpStatusFor`、`tests/test_host.cpp` 的状态码表和设计文档 8.8；问题码进附录 A 对应的那张表。
 - 数字用 `Intl` 排版，单复数用 `lib/i18n/plural.ts` 的 `counted()`。
 - 写文档的接口只有 `PATCH /api/doc`，前端只经 `lib/api/queries.ts` 的 `saveDoc` 发，不要另开写入口。文档弹窗的自动保存用 `SaveController`（`lib/save/`，同一时间最多一个在途请求），看板用 `CardMover`（`lib/board/mover.ts`，每张卡片最多一个在途），两者都是把发送函数注入进来的纯逻辑。拖拽和“移到…”菜单都走 `BoardView.svelte` 的 `move()`，再进 `CardMover.move`。
 - 文档开在集合页上的弹窗里，`doc` 是集合页地址上的一个参数（`route.ts` 的 `docOf`、`withDoc`），不进列表状态。开关弹窗、关闭（×、Esc、遮罩、后退）都是一次导航，离开守卫原样适用，不要给关闭另开一条绕过 `router.navigate` 的路。

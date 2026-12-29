@@ -65,12 +65,6 @@
      "type": "string"
     },
     {
-     "done": [
-      "old"
-     ],
-     "dropped": [
-      "voided"
-     ],
      "extensionLines": {
       "done": 9,
       "dropped": 10
@@ -91,7 +85,6 @@
      },
      "name": "state",
      "required": false,
-     "role": "lifecycle",
      "symmetric": false,
      "type": "enum",
      "values": [
@@ -178,9 +171,6 @@
      ]
     },
     {
-     "dropped": [
-      "left"
-     ],
      "extensionLines": {
       "dropped": 12
      },
@@ -196,7 +186,6 @@
      },
      "name": "state",
      "required": false,
-     "role": "lifecycle",
      "symmetric": false,
      "type": "enum",
      "values": [
@@ -229,9 +218,6 @@
      "type": "string"
     },
     {
-     "dropped": [
-      "voided"
-     ],
      "extensionLines": {
       "dropped": 9
      },
@@ -248,7 +234,6 @@
      },
      "name": "state",
      "required": false,
-     "role": "lifecycle",
      "symmetric": false,
      "type": "enum",
      "values": [
@@ -272,7 +257,6 @@
      ],
      "required": false,
      "symmetric": false,
-     "trace": "derive",
      "type": "refs"
     }
    ],
@@ -300,9 +284,6 @@
      "type": "string"
     },
     {
-     "dropped": [
-      "voided"
-     ],
      "extensionLines": {
       "dropped": 9
      },
@@ -319,7 +300,6 @@
      },
      "name": "state",
      "required": false,
-     "role": "lifecycle",
      "symmetric": false,
      "type": "enum",
      "values": [

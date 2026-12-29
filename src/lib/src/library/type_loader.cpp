@@ -4,7 +4,6 @@
 #include "tickink/library/convert.hpp"
 #include "tickink/library/paths.hpp"
 #include "tickink/model/issue.hpp"
-#include "tickink/model/judgment.hpp"
 #include "tickink/model/scalar.hpp"
 #include "tickink/model/utf8.hpp"
 
@@ -26,7 +25,8 @@ bool isYaml11Literal(std::string_view text) {
                        [&](std::string_view word) { return asciiEqualIgnoreCase(text, word); });
 }
 
-// 字段定义里引擎要解释的键。其余的键界面要原样拿到，进 extensions 透传。
+// 字段定义里引擎要解释的键。其余的键（semantics、trace、done、dropped、independent、judgment、ask、placeholder、
+// focus 这些）界面要原样拿到，进 extensions 透传：引擎不解释它们，写错了也不报，由界面按自己的规则报。
 bool isFieldCoreKey(std::string_view name) {
     static const std::string_view keys[] = {"type", "required", "default", "values",
                                             "labels", "label", "of", "managed", "symmetric"};
@@ -235,162 +235,8 @@ void parseField(TypeDef& type, const std::string& name, const ConfigValue& def,
         out.label = readLocalized(*value, file, issue_code::kTypeLabelInvalid, issues);
     }
 
-    // 新建的三个提示只影响界面，所以写错了只是警告、当作没写，字段照常可用。
-    const bool managedField = out.managed != Managed::None;
-
-    if (const ConfigValue* value = def.find("ask"); value && !value->isNullish()) {
-        const std::optional<bool> parsed = value->isScalar() ? parseBoolean(value->text) : std::nullopt;
-        // 托管字段由引擎在写入时填，界面上只读，问不出东西来。
-        if (!parsed || (managedField && *parsed)) {
-            issues.push_back(Issue::warning(issue_code::kTypeFieldAskInvalid, file, Issue::toLine(value->line),
-                                            managedField && parsed ? "'ask' cannot be used on a managed field"
-                                                                   : "'ask' must be true or false")
-                                 .with("field", name));
-        } else {
-            out.ask = *parsed;
-        }
-    }
-
-    if (const ConfigValue* value = def.find("placeholder"); value && !value->isNullish()) {
-        // 占位值只属于字符串：它就是新建时写进文件的那个值，别的类型的初值用 default。
-        std::optional<LocalizedText> text;
-        // 占位值是给还缺值的必填字段垫一下的，可选字段缺值就留着不写，用不上它。托管字段只能是 datetime，
-        // 所以“不是字符串”已经把“托管”算在里面。
-        if (out.type == FieldType::String && out.required) {
-            text = readLocalized(*value, file, issue_code::kTypeFieldPlaceholderInvalid, issues,
-                                 Issue::Severity::Warning);
-        } else {
-            issues.push_back(Issue::warning(issue_code::kTypeFieldPlaceholderInvalid, file,
-                                            Issue::toLine(value->line),
-                                            "'placeholder' only belongs on a required string field")
-                                 .with("field", name));
-        }
-        if (text) {
-            // 和 string 的值一样得是非空的单行文字，否则建出来的文档自己就不合法。
-            const auto printable = [](std::string_view item) { return !item.empty() && !hasUnprintableChar(item); };
-            const bool plainOk = !text->plain || printable(*text->plain);
-            const bool entriesOk = std::all_of(text->entries.begin(), text->entries.end(),
-                                               [&](const auto& entry) { return printable(entry.second); });
-            if (!text->empty() && plainOk && entriesOk) {
-                out.placeholder = std::move(*text);
-            } else {
-                issues.push_back(Issue::warning(issue_code::kTypeFieldPlaceholderInvalid, file,
-                                                Issue::toLine(value->line),
-                                                "'placeholder' must be a non-empty single-line text")
-                                     .with("field", name));
-            }
-        }
-    }
-
-    if (const ConfigValue* value = def.find("focus"); value && !value->isNullish()) {
-        const std::optional<bool> parsed = value->isScalar() ? parseBoolean(value->text) : std::nullopt;
-        // out 是 fields 的最后一项，它前面的都是已经读过的字段。
-        const bool taken = parsed && *parsed && std::any_of(type.fields.begin(), type.fields.end() - 1,
-                                                            [](const FieldDef& earlier) { return earlier.focus; });
-        if (!parsed || (managedField && *parsed) || taken) {
-            std::string detail = "'focus' must be true or false";
-            if (taken) detail = "only one field can have 'focus'; this one is ignored";
-            else if (parsed && managedField) detail = "'focus' cannot be used on a managed field";
-            issues.push_back(Issue::warning(issue_code::kTypeFieldFocusInvalid, file, Issue::toLine(value->line),
-                                            std::move(detail))
-                                 .with("field", name));
-        } else {
-            out.focus = *parsed;
-        }
-    }
-
-    // 追溯的两个声明只影响界面上的判断，写错了同样只是警告、写错的那个当作没写，字段照常可用。
-    if (const ConfigValue* value = def.find("trace"); value && !value->isNullish() && typeKnown) {
-        const bool reference = out.type == FieldType::Ref || out.type == FieldType::Refs;
-        const std::optional<Trace> parsed = value->isScalar() ? parseTrace(value->text) : std::nullopt;
-        if (parsed && reference) {
-            out.trace = *parsed;
-        } else {
-            issues.push_back(Issue::warning(issue_code::kTypeFieldTraceInvalid, file, Issue::toLine(value->line),
-                                            reference ? "'trace' must be derive, depends, related or affects"
-                                                      : "'trace' is only meaningful on ref and refs fields")
-                                     .with("field", name));
-        }
-    }
-
-    // done 和 dropped 是同一种声明：写在 enum 上，列出哪些取值算“到头了”（done 是做完，dropped 是作废）。
-    // done 任何枚举字段都能写，各管各的进展；dropped 一个类型只能有一个字段写，写它的那个就是生命周期字段
-    // （见 deriveLifecycle）。形状检查共用一份，写错了只是警告、整份当作没写。取值表自己有问题时不查：那个错误
-    // 已经报过，这里也判不了取值在不在表里。有一项不在表里，整份当作没写：留下半份的话，界面会按剩下的取值
-    // 算出一个像是真的比例。返回值是声明的行号，没写时为 0，给两个声明之间的交叉检查用。
-    const auto readTerminal = [&](const char* key, std::optional<std::vector<std::string>> FieldDef::*slot,
-                                  std::string_view code) -> int {
-        const ConfigValue* value = def.find(key);
-        if (value == nullptr || value->isNullish() || !typeKnown) return 0;
-        const int line = Issue::toLine(value->line);
-        if (out.type != FieldType::Enum) {
-            issues.push_back(Issue::warning(code, file, line,
-                                            std::string("'") + key + "' only belongs on enum fields")
-                                 .with("field", name));
-        } else if (!enumBroken) {
-            if (value->isSequence()) {
-                std::vector<std::string> listed;
-                bool usable = true;
-                for (const ConfigValue& entry : value->sequence) {
-                    const std::string item = entry.isScalar() ? entry.text : std::string();
-                    const bool known = entry.isScalar() && out.valueIndex(item) >= 0;
-                    if (known && std::find(listed.begin(), listed.end(), item) == listed.end()) listed.push_back(item);
-                    if (!known) {
-                        usable = false;
-                        issues.push_back(Issue::warning(code, file, Issue::toLine(entry.line),
-                                                        std::string("'") + key +
-                                                            "' lists a value that is not one of this field's values")
-                                             .with("field", name)
-                                             .with("value", item));
-                    }
-                }
-                if (usable) out.*slot = std::move(listed);
-            } else {
-                issues.push_back(Issue::warning(code, file, line,
-                                                std::string("'") + key + "' must be a list of this field's values")
-                                     .with("field", name));
-            }
-        }
-        return line;
-    };
-    readTerminal("done", &FieldDef::done, issue_code::kTypeEnumDoneInvalid);
-    const int droppedLine = readTerminal("dropped", &FieldDef::dropped, issue_code::kTypeEnumDroppedInvalid);
-
-    // 一个取值既是做完又是作废的话，判断就说不清了：整份 dropped 当作没写。
-    if (out.done && out.dropped) {
-        const auto clash = std::find_if(out.dropped->begin(), out.dropped->end(), [&](const std::string& item) {
-            return std::find(out.done->begin(), out.done->end(), item) != out.done->end();
-        });
-        if (clash != out.dropped->end()) {
-            issues.push_back(Issue::warning(issue_code::kTypeEnumDroppedInvalid, file, droppedLine,
-                                            "'done' and 'dropped' share the value '" + *clash + "'; 'dropped' is ignored")
-                                 .with("field", name)
-                                 .with("value", *clash));
-            out.dropped.reset();
-        }
-    }
-
-    // 独立性声明同 trace 和 done：只影响追溯里的提醒，写错了只是警告、当作没写。这里只认形状，两个字段名
-    // 是不是真的字段要到所有类型读齐了才判得准，留给 finalizeState。
-    if (const ConfigValue* value = def.find("independent"); value && !value->isNullish() && typeKnown) {
-        const bool reference = out.type == FieldType::Ref || out.type == FieldType::Refs;
-        const ConfigValue* by = value->isMapping() ? value->find("by") : nullptr;
-        const ConfigValue* from = value->isMapping() ? value->find("from") : nullptr;
-        const bool named = by != nullptr && from != nullptr && by->isScalar() && from->isScalar() &&
-                           isIdentifier(by->text) && isIdentifier(from->text);
-        out.independentLine = Issue::toLine(value->line);
-        if (named && reference) {
-            out.independent = Independence{by->text, from->text};
-        } else {
-            issues.push_back(Issue::warning(issue_code::kTypeFieldIndependentInvalid, file, Issue::toLine(value->line),
-                                            reference ? "'independent' must be {by: <field>, from: <field>}"
-                                                      : "'independent' is only meaningful on ref and refs fields")
-                                 .with("field", name));
-        }
-    }
-
-    // 对称声明和 trace 一个待遇：只写在引用字段上，写错了只是警告、按 false 处理，字段照常可用。字段的类型
-    // 自己没读出来时不再报：那个错误已经报过一遍。
+    // 对称声明只写在引用字段上，写错了只是警告、按 false 处理，字段照常可用。字段的类型自己没读出来时不再报：
+    // 那个错误已经报过一遍。
     if (const ConfigValue* value = def.find("symmetric"); value && !value->isNullish() && typeKnown) {
         const bool reference = out.type == FieldType::Ref || out.type == FieldType::Refs;
         const std::optional<bool> parsed = value->isScalar() ? parseBoolean(value->text) : std::nullopt;
@@ -404,8 +250,8 @@ void parseField(TypeDef& type, const std::string& name, const ConfigValue& def,
         }
     }
 
-    // 引擎不解释的键原样透传给界面，行号跟着记下来：语义上的问题要报得出具体的那一行。trace、done 这些已有的
-    // 声明照旧解析，同时也放一份进来，过渡期两处都有；键后没写值的读成 null。重复的键和 find 一样取第一个。
+    // 引擎不解释的键原样透传给界面，行号跟着记下来：语义上的问题要报得出具体的那一行。键后没写值的读成 null。
+    // 重复的键和 find 一样取第一个。
     out.extensions = FieldValue::makeMapping({});
     for (const auto& entry : def.mapping) {
         if (isFieldCoreKey(entry.first) || out.extensionLines.count(entry.first) > 0) continue;
@@ -437,51 +283,8 @@ bool conformsToType(const ConfigValue& value, FieldType type, const FieldDef& fi
             }
             return true;
         }
-        // 判断是一段单行文字，还要切得出种类和对象。只看形状：对象指的东西在不在，要到所有类型读齐了才判得准。
-        case FieldType::Judgment:
-            return value.isScalar() && !hasUnprintableChar(value.text) && parseJudgmentTarget(value.text).has_value();
     }
     return false;
-}
-
-// 生命周期字段不用声明，加载时推出来，不看字段的位置：
-// 1. 写了 dropped 的那个枚举字段就是——作废是整篇的事，谁的取值能作废它，谁就是它的状态；
-// 2. 没人写 dropped 时，唯一写了 done 的那个是；
-// 3. done 也没人写时，类型里仅有的那个枚举字段是——状态不一定有“做完”的取值，比如加载件；
-// 4. 好几个枚举字段又都没写，推不出来：这个类型没有生命周期字段，行上不带状态、首页没有分布，
-//    进展照每个字段各算各的，所以不报。
-// dropped 只能有一个字段写：两个字段各列各的作废取值，一篇文档算不算作废就说不清了。多于一个时都不算，
-// 不保留第一个，各给一条警告。
-void deriveLifecycle(TypeDef& type, const ConfigValue& root, std::vector<Issue>& issues) {
-    const ConfigValue* fieldsValue = root.find("fields");
-    if (fieldsValue == nullptr || !fieldsValue->isMapping()) return;
-    const auto& mapping = fieldsValue->mapping;
-    if (mapping.size() != type.fields.size()) return;
-
-    std::vector<std::size_t> enums;
-    std::vector<std::size_t> withDropped;
-    std::vector<std::size_t> withDone;
-    for (std::size_t i = 0; i < type.fields.size(); ++i) {
-        if (type.fields[i].type != FieldType::Enum) continue;
-        enums.push_back(i);
-        if (type.fields[i].dropped) withDropped.push_back(i);
-        else if (type.fields[i].done) withDone.push_back(i);
-    }
-    if (withDropped.size() == 1) {
-        type.fields[withDropped.front()].role = Role::Lifecycle;
-    } else if (!withDropped.empty()) {
-        for (const std::size_t i : withDropped) {
-            type.fields[i].dropped.reset();
-            issues.push_back(Issue::warning(issue_code::kTypeEnumDroppedInvalid, type.file,
-                                            Issue::toLine(mapping[i].second.line),
-                                            "more than one enum field declares 'dropped'; no field takes it")
-                                 .with("field", type.fields[i].name));
-        }
-    } else if (withDone.size() == 1) {
-        type.fields[withDone.front()].role = Role::Lifecycle;
-    } else if (enums.size() == 1) {
-        type.fields[enums.front()].role = Role::Lifecycle;
-    }
 }
 
 TypeDef loadType(std::string_view name, std::string_view text, std::string_view file) {
@@ -577,17 +380,6 @@ TypeDef loadType(std::string_view name, std::string_view text, std::string_view 
         type.extensionLines[entry.first] = Issue::toLine(entry.second.line);
     }
 
-    deriveLifecycle(type, root, issues);
-    // 一个类型至多一个 judgment 字段：接口每一行、每一组只放得下一份结论，多声明时整类不下判断，不按位置取第一个。
-    int judgmentFields = 0;
-    for (const FieldDef& field : type.fields) {
-        if (field.type == FieldType::Judgment) ++judgmentFields;
-    }
-    if (judgmentFields > 1) {
-        issues.push_back(Issue::warning(issue_code::kTypeFieldJudgmentMultiple, type.file, 0,
-                                        "a type may declare at most one judgment field")
-                             .with("type", type.name));
-    }
     type.issues = std::move(issues);
     return type;
 }

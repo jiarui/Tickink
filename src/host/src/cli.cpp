@@ -1,11 +1,9 @@
 #include "tickink/host/cli.hpp"
 
 #include <charconv>
-#include <ctime>
 #include <filesystem>
 #include <functional>
 #include <iostream>
-#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -20,9 +18,6 @@
 #include "tickink/library/library.hpp"
 #include "tickink/model/error.hpp"
 #include "tickink/model/issue.hpp"
-#include "tickink/model/query.hpp"
-#include "tickink/model/trace.hpp"
-#include "tickink/model/types.hpp"
 #include "tickink/platform/file.hpp"
 #include "tickink/platform/path.hpp"
 #include "tickink/platform/process.hpp"
@@ -36,7 +31,6 @@ constexpr int kFailed = 1;  // 命令没做成
 constexpr int kUsage = 2;   // 命令行写错了
 constexpr int kDefaultPort = 7465;
 constexpr int kPortAttempts = 100;
-constexpr int kCheckPageSize = 500;
 
 int usage() {
     std::cout << "TickInk " << kTickinkVersion << "\n\n"
@@ -45,10 +39,8 @@ int usage() {
               << "  tickink browser <path> [options]     Serve a library and open it in the browser\n"
               << "  tickink <presentation> browser <path> [options]\n"
               << "                                       Open one presentation in particular\n"
-              << "  tickink check <path>                 Check configuration and documents, print the problems\n"
-              << "  tickink export <path> --relation <type>.<field> [--format markdown|csv] [--out <file>]\n"
-              << "                                       Write one trace relation as a table\n"
               << "  tickink --version | --help\n\n"
+              << "Configuration and document problems are listed on the Settings page of the presentation.\n"
               << "Options for browser:\n"
               << "  --port <n>   Listen on this port; if it is taken, stop instead of picking another\n"
               << "  --no-open    Do not open the browser\n";
@@ -78,34 +70,12 @@ int failWith(const tickink::Error& error) {
     return kFailed;
 }
 
-void printIssue(const Issue& issue) {
-    std::cout << issue.file;
-    if (issue.line > 0) std::cout << ':' << issue.line;
-    std::cout << ": " << (issue.isError() ? "error" : "warning") << ": [" << issue.code << "] " << issue.detail;
-    for (const Issue::Param& param : issue.params) std::cout << " (" << param.first << '=' << param.second << ')';
-    std::cout << '\n';
-}
-
 // 把命令行里的路径解析成绝对路径。
 std::filesystem::path resolvePath(const std::string& text) {
     std::error_code ec;
     std::filesystem::path path = std::filesystem::absolute(platform::utf8ToPath(text), ec);
     if (ec) path = platform::utf8ToPath(text);
     return path.lexically_normal();
-}
-
-// UTC 的 YYYY-MM-DDTHH:MM:SSZ，导出的表头上写它。
-std::string utcNow() {
-    const std::time_t now = std::time(nullptr);
-    std::tm parts{};
-#ifdef _WIN32
-    gmtime_s(&parts, &now);
-#else
-    gmtime_r(&now, &parts);
-#endif
-    char buffer[32] = {};
-    std::strftime(buffer, sizeof buffer, "%Y-%m-%dT%H:%M:%SZ", &parts);
-    return buffer;
 }
 
 // 把种子目录拷进知识库。只建缺失的文件，已有的不覆盖。
@@ -213,6 +183,8 @@ int runInit(const std::filesystem::path& exeDir, const std::vector<std::string>&
     for (const std::string& name : skipped) {
         std::cout << "Presentation '" << name << "' has no seed set '" << wanted << "'; skipped.\n";
     }
+    // 配置和文档的问题不在命令行上列：打开界面到设置页的问题汇总里看，带着文件和行号。
+    if (errors.empty()) std::cout << "Open the library in your browser; issues are listed on the Settings page.\n";
     return errors.empty() ? 0 : kFailed;
 }
 
@@ -376,256 +348,6 @@ int runBrowser(const std::filesystem::path& exeDir, const std::vector<std::strin
     return 0;
 }
 
-// 全部通过退出码 0，有错误 1，只有警告 0。为 CI 和提交前的钩子准备。
-int runCheck(const std::vector<std::string>& args) {
-    if (args.size() != 1) return usageError("check needs the path of a library");
-
-    try {
-        Library library(resolvePath(args[0]));
-        std::size_t errors = 0;
-        std::size_t warnings = 0;
-
-        const LibraryInfo info = library.info(true);
-        for (const Issue& issue : info.issues) {
-            printIssue(issue);
-            issue.isError() ? ++errors : ++warnings;
-        }
-        for (const CollectionDef& collection : info.collections) {
-            Query query;
-            query.collection = collection.name;
-            query.pageSize = kCheckPageSize;
-            // 重扫在上面 info(true) 里强制做过一次了。翻页不再强制重扫：2 秒内复用同一份快照，
-            // 大库翻很多页也只扫一次。
-            for (;;) {
-                const auto page = library.query(query, false);
-                for (const auto& doc : page.items) {
-                    for (const Issue& issue : doc->issues) {
-                        printIssue(issue);
-                        issue.isError() ? ++errors : ++warnings;
-                    }
-                }
-                if (static_cast<std::size_t>(query.page) * query.pageSize >= page.total) break;
-                ++query.page;
-            }
-        }
-
-        // 循环依赖不挂在某一篇上：每个声明成 depends 的关系现算一遍，一个环一行，挂在环的入口那一篇上。
-        // 文档本身没有写错，所以是警告。
-        const auto joined = [](const std::vector<std::string>& parts, const char* separator) {
-            std::string out;
-            for (const std::string& part : parts) {
-                if (!out.empty()) out += separator;
-                out += part;
-            }
-            return out;
-        };
-        for (const TypeDef& type : library.types(false)) {
-            for (const FieldDef& field : type.fields) {
-                const bool reference = field.type == FieldType::Ref || field.type == FieldType::Refs;
-                if (!reference || field.trace != Trace::Depends) continue;
-                for (const TraceCycle& cycle : library.relation(type.name, field.name, std::nullopt, true, false).cycles) {
-                    Issue issue = Issue::warning(issue_code::kDocRefCycle, cycle.file, cycle.line,
-                                                 "documents wait on each other in a circle: " + joined(cycle.path, " -> "));
-                    issue.with("field", field.name).with("cycle", joined(cycle.members, ", "));
-                    printIssue(issue);
-                    ++warnings;
-                }
-            }
-        }
-
-        std::cout << errors << " error(s), " << warnings << " warning(s)\n";
-        return errors > 0 ? kFailed : 0;
-    } catch (const tickink::Error& e) {
-        return failWith(e);
-    }
-}
-
-// 导出里的一行：一条关系的一端。kind 是 link（被指向的 ← 持有方）、unreferenced、unreached、unset、missing 之一。
-struct ExportRow {
-    const char* kind;
-    std::string id;     // 这一行的主角：link、unreferenced、unreached 是被指向的那一篇，其余是持有方
-    std::string title;
-    std::string other;  // link 是持有方的编号，missing 是它指向的、找不到的编号
-    std::string state;  // 持有方的生命周期字段取值；被指向的那一头没有
-    std::string met;    // 第六格：主角的类型里没有 judgment 字段时是空的；有则是 true、false、unjudged
-};
-
-// CSV 的一个单元格。带逗号、引号或换行的用双引号包起来，里面的双引号写成两个。
-// 以 = + - @ 开头的先加一个单引号：表格软件会把它们当公式执行，而标题是用户写的。
-std::string csvCell(std::string_view text) {
-    std::string out;
-    if (!text.empty() && (text.front() == '=' || text.front() == '+' || text.front() == '-' || text.front() == '@')) {
-        out += '\'';
-    }
-    out += text;
-    if (out.find_first_of(",\"\r\n") == std::string::npos) return out;
-    std::string quoted = "\"";
-    for (char c : out) {
-        if (c == '"') quoted += '"';
-        quoted += c;
-    }
-    return quoted + '"';
-}
-
-// Markdown 表格的一个单元格：竖线转义，换行写成 <br>。
-std::string tableCell(std::string_view text) {
-    std::string out;
-    for (char c : text) {
-        if (c == '|') out += "\\|";
-        else if (c == '\n') out += "<br>";
-        else if (c != '\r') out += c;
-    }
-    return out;
-}
-
-std::string exportCsv(const std::vector<ExportRow>& rows) {
-    // 开头的 BOM：表格软件靠它认出 UTF-8，不然中文标题是乱码。行尾按 RFC 4180 用 CRLF。
-    std::string out = "\xEF\xBB\xBFkind,id,title,other,state,met\r\n";
-    for (const ExportRow& row : rows) {
-        out += csvCell(row.kind);
-        out += ',';
-        out += csvCell(row.id);
-        out += ',';
-        out += csvCell(row.title);
-        out += ',';
-        out += csvCell(row.other);
-        out += ',';
-        out += csvCell(row.state);
-        out += ',';
-        out += csvCell(row.met);
-        out += "\r\n";
-    }
-    return out;
-}
-
-std::string exportMarkdown(const std::vector<ExportRow>& rows, const std::string& relation, const std::string& kind,
-                           const std::string& library) {
-    std::string out = "# " + tableCell(relation) + "\n\n";
-    out += "- Library: " + tableCell(library) + "\n";
-    out += "- Exported: " + utcNow() + "\n";
-    out += "- Engine: tickink " + std::string(kTickinkVersion) + "\n";
-    out += "- Relation: " + tableCell(relation) + " (" + kind + ")\n\n";
-    out += "| Kind | ID | Title | Other | State | Met |\n|---|---|---|---|---|---|\n";
-    for (const ExportRow& row : rows) {
-        out += "| " + tableCell(row.kind) + " | " + tableCell(row.id) + " | " + tableCell(row.title) + " | " +
-               tableCell(row.other) + " | " + tableCell(row.state) + " | " + tableCell(row.met) + " |\n";
-    }
-    return out;
-}
-
-// tickink export <path> --relation <type>.<field> [--format markdown|csv] [--out <file>]
-// 把一条整条关系写成一张表。数据全部来自追溯接口用的那两个方法，读一遍就写出来：之后库再怎么变，这份文件不变，
-// 它才可以被评审引用。写到标准输出，或者 --out 指的文件（已有同名文件时不覆盖）。
-int runExport(const std::vector<std::string>& args) {
-    std::optional<std::string> path;
-    std::optional<std::string> relation;
-    std::optional<std::string> out;
-    std::string format = "markdown";
-    for (std::size_t i = 0; i < args.size(); ++i) {
-        if (args[i] == "--relation" && i + 1 < args.size()) {
-            relation = args[++i];
-        } else if (args[i] == "--out" && i + 1 < args.size()) {
-            out = args[++i];
-        } else if (args[i] == "--format" && i + 1 < args.size()) {
-            format = args[++i];
-        } else if (args[i].starts_with("--")) {
-            return usageError("option '" + args[i] + "' is unknown or needs a value");
-        } else if (!path) {
-            path = args[i];
-        } else {
-            return usageError("export needs the path of one library");
-        }
-    }
-    if (!path || !relation) return usageError("export needs the path of a library and --relation <type>.<field>");
-    if (format != "markdown" && format != "csv") return usageError("--format must be markdown or csv");
-    const std::size_t dot = relation->find('.');
-    if (dot == std::string::npos || dot == 0 || dot + 1 == relation->size()) {
-        return usageError("--relation is written as <type>.<field>");
-    }
-    const std::string type = relation->substr(0, dot);
-    const std::string field = relation->substr(dot + 1);
-    const std::filesystem::path root = resolvePath(*path);
-
-    try {
-        Library library(root);
-        const RelationTrace trace = library.relation(type, field, std::nullopt, false, true);
-
-        // 标题和状态按编号另取，一次取全（接口上分批的上限是给地址栏用的，这里不分批）。
-        // 状态取持有方类型的生命周期字段。
-        std::vector<std::string> ids;
-        for (const RelationTrace::Group& group : trace.groups) {
-            ids.push_back(group.id);
-            ids.insert(ids.end(), group.holders.begin(), group.holders.end());
-        }
-        ids.insert(ids.end(), trace.unreferenced.begin(), trace.unreferenced.end());
-        if (trace.unreached) ids.insert(ids.end(), trace.unreached->begin(), trace.unreached->end());
-        ids.insert(ids.end(), trace.unset.begin(), trace.unset.end());
-        for (const RelationTrace::Missing& missing : trace.missing) ids.push_back(missing.id);
-        std::map<std::string, TraceRow> looked;
-        for (const TraceRow& row : library.traceRows(ids, std::nullopt, true)) looked.emplace(row.id, row);
-        // 找不到的编号不在 looked 里：退回只写编号，没有标题也没有状态。
-        const auto title = [&](const std::string& id) {
-            const auto hit = looked.find(id);
-            return hit != looked.end() ? hit->second.title : std::string();
-        };
-        const auto state = [&](const std::string& id) {
-            const auto hit = looked.find(id);
-            return hit != looked.end() ? hit->second.lifecycle : std::string();
-        };
-        // 判断的求值从行上取：link、unset、missing 行是持有方的，unreferenced、unreached 行是被指向的那一篇的。
-        // 类型里没有 judgment 字段、或者编号找不到时是空的，所以导出别的关系只是多一列表头和一列空格。
-        const auto verdict = [&](const std::string& id) {
-            const auto hit = looked.find(id);
-            if (hit == looked.end() || !hit->second.judgment) return std::string();
-            if (!hit->second.judgment->met) return std::string("unjudged");
-            return std::string(*hit->second.judgment->met ? "true" : "false");
-        };
-
-        std::vector<ExportRow> rows;
-        for (const RelationTrace::Group& group : trace.groups) {
-            for (const std::string& holder : group.holders) {
-                rows.push_back({"link", group.id, title(group.id), holder, state(holder), verdict(holder)});
-            }
-        }
-        // 没有未作废的文档指着它的：没有任务落实的需求。覆盖只有这一个意思，不看 trace。
-        for (const std::string& id : trace.unreferenced) {
-            rows.push_back({"unreferenced", id, title(id), std::string(), std::string(), verdict(id)});
-        }
-        // 关系写在带 judgment 字段的类型上时，被指向的那一头里没到的：准则没有全部满足，或者一条都没有。
-        if (trace.unreached) {
-            for (const std::string& id : *trace.unreached) {
-                rows.push_back({"unreached", id, title(id), std::string(), std::string(), verdict(id)});
-            }
-        }
-        for (const std::string& id : trace.unset) {
-            rows.push_back({"unset", id, title(id), std::string(), state(id), verdict(id)});
-        }
-        for (const RelationTrace::Missing& missing : trace.missing) {
-            rows.push_back({"missing", missing.id, title(missing.id), missing.ref, state(missing.id), verdict(missing.id)});
-        }
-        const std::string kind = trace.trace ? std::string(traceName(*trace.trace)) : "directed";
-        const std::string text = format == "csv" ? exportCsv(rows)
-                                                 : exportMarkdown(rows, *relation, kind, platform::displayPath(root));
-
-        if (!out) {
-            // 原样写：CSV 自己带着 CRLF，文本模式下 Windows 会再翻一次。
-            platform::useBinaryStdout();
-            std::cout << text;
-            return 0;
-        }
-        const std::error_code written = platform::createNewFile(platform::utf8ToPath(*out), text);
-        if (written) {
-            if (platform::isFileExistsError(written)) std::cerr << "tickink: error: " << *out << " already exists; export does not overwrite\n";
-            else std::cerr << "tickink: error: cannot write " << *out << ": " << written.message() << '\n';
-            return kFailed;
-        }
-        std::cout << "Exported " << *relation << " to " << *out << " (" << rows.size() << " rows)\n";
-        return 0;
-    } catch (const tickink::Error& e) {
-        return failWith(e);
-    }
-}
-
 }  // namespace
 
 int runCli(const std::vector<std::string>& args, const std::filesystem::path& exeDir) {
@@ -641,8 +363,6 @@ int runCli(const std::vector<std::string>& args, const std::filesystem::path& ex
     }
     if (first == "init") return runInit(exe, rest);
     if (first == "browser") return runBrowser(exe, rest, std::string());
-    if (first == "check") return runCheck(rest);
-    if (first == "export") return runExport(rest);
 
     // tickink <呈现> browser <path>
     std::vector<std::string> ignored;

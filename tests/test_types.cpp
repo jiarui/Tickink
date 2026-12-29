@@ -113,6 +113,8 @@ TEST_CASE("problems in a type definition are reported with file and line") {
     };
     const Case cases[] = {
         {"unknown field type", "{ type: colour }", issue_code::kTypeFieldTypeUnknown},
+        {"judgment is no longer a field type", "{ type: judgment }", issue_code::kTypeFieldTypeUnknown},
+        {"condition is no longer a field type", "{ type: condition }", issue_code::kTypeFieldTypeUnknown},
         {"no field type", "{ required: true }", issue_code::kTypeFieldInvalid},
         {"field is not a mapping", "string", issue_code::kTypeFieldInvalid},
         {"enum without values", "{ type: enum }", issue_code::kTypeEnumNoValues},
@@ -241,7 +243,7 @@ TEST_CASE("'of' says which types a reference points at, and is checked against t
     CHECK(warning("depends") == nullptr);
     CHECK(warning("both") == nullptr);
 
-    // 警告也进配置问题的汇总，tickink check 和设置页靠它。
+    // 警告也进配置问题的汇总，首页和设置页靠它。
     std::size_t reported = 0;
     for (const Issue& issue : library.info(true).issues) {
         if (issue.code == issue_code::kTypeFieldOfInvalid) ++reported;
@@ -269,7 +271,7 @@ TEST_CASE("declared sections are single-line titles, and bad ones only warn") {
 
     CHECK(loadType("x", "fields: {}\n", "types/x.yaml").sections.empty());
 
-    // 警告也进配置问题的汇总，tickink check 和设置页靠它。
+    // 警告也进配置问题的汇总，首页和设置页靠它。
     test::TempDir dir;
     dir.write("types/x.yaml", "sections: 描述\nfields: {}\n");
     Library library(dir.path);
@@ -280,406 +282,103 @@ TEST_CASE("declared sections are single-line titles, and bad ones only warn") {
     CHECK(reported == 1);
 }
 
-TEST_CASE("the creation hints sit on the field, and bad ones only warn") {
-    const TypeDef type = loadType(
-        "x",
-        "fields:\n"  // 1
-        "  title: { type: string, required: true, ask: true, focus: true, placeholder: { zh-CN: 无标题, en: Untitled } }\n"  // 2
-        "  due: { type: date, ask: true }\n"                        // 3
-        "  plain: { type: string, required: true, placeholder: 草稿 }\n"  // 4
-        "  created: { type: datetime, managed: created }\n",        // 5
-        "types/x.yaml");
-    REQUIRE(type.issues.empty());
-    REQUIRE(type.fields.size() == 4);
-    CHECK(type.fields[0].ask);
-    CHECK(type.fields[0].focus);
-    REQUIRE(type.fields[0].placeholder.has_value());
-    CHECK(type.fields[0].placeholder->resolve("zh-CN") == std::optional<std::string>("无标题"));
-    CHECK(type.fields[0].placeholder->resolve("en") == std::optional<std::string>("Untitled"));
-    CHECK(type.fields[1].ask);
-    CHECK_FALSE(type.fields[1].focus);
-    // 字符串写法对所有语言都一样。
-    REQUIRE(type.fields[2].placeholder.has_value());
-    CHECK(type.fields[2].placeholder->resolve("en") == std::optional<std::string>("草稿"));
-    CHECK_FALSE(type.fields[2].ask);
-
+TEST_CASE("creation hints and semantic declarations pass through untouched: the engine never interprets them and never reports them") {
+    // ask、placeholder、focus 是界面上的提示；trace、done、dropped、independent、judgment 是语义上的声明。
+    // 引擎一律不解释：写在哪种子类的字段上、写成什么形状都不报，原值进 extensions、行号进 extensionLines；
+    // 对不对由界面按自己的规则报（带的就是这里的行号）。
     struct Case {
         const char* name;
-        std::string definition;
-        std::string_view code;
+        const char* definition;
+        const char* key;
     };
     const Case cases[] = {
-        {"ask is not a boolean", "{ type: string, ask: sure }", issue_code::kTypeFieldAskInvalid},
-        {"ask on a managed field", "{ type: datetime, managed: created, ask: true }",
-         issue_code::kTypeFieldAskInvalid},
-        {"placeholder is not text", "{ type: string, required: true, placeholder: [a, b] }",
-         issue_code::kTypeFieldPlaceholderInvalid},
-        {"placeholder is empty", "{ type: string, required: true, placeholder: '' }",
-         issue_code::kTypeFieldPlaceholderInvalid},
-        {"placeholder on an enum", "{ type: enum, values: [a], required: true, placeholder: a }",
-         issue_code::kTypeFieldPlaceholderInvalid},
-        {"placeholder on a managed field", "{ type: datetime, managed: created, placeholder: sometime }",
-         issue_code::kTypeFieldPlaceholderInvalid},
-        {"placeholder on an optional field", "{ type: string, placeholder: 草稿 }",
-         issue_code::kTypeFieldPlaceholderInvalid},
-        {"focus is not a boolean", "{ type: string, focus: nope }", issue_code::kTypeFieldFocusInvalid},
-        {"focus on a managed field", "{ type: datetime, managed: created, focus: true }",
-         issue_code::kTypeFieldFocusInvalid},
+        {"ask is not a boolean", "{ type: string, ask: sure }", "ask"},
+        {"ask on a managed field", "{ type: datetime, managed: created, ask: true }", "ask"},
+        {"placeholder is not text", "{ type: string, required: true, placeholder: [a, b] }", "placeholder"},
+        {"placeholder on an enum", "{ type: enum, values: [a], required: true, placeholder: a }", "placeholder"},
+        {"placeholder on a managed field", "{ type: datetime, managed: created, placeholder: sometime }", "placeholder"},
+        {"focus is not a boolean", "{ type: string, focus: nope }", "focus"},
+        {"focus on a managed field", "{ type: datetime, managed: created, focus: true }", "focus"},
+        {"trace on a string field", "{ type: string, trace: derive }", "trace"},
+        {"trace of an unknown kind", "{ type: ref, trace: blocks }", "trace"},
+        {"trace is not a scalar", "{ type: ref, trace: [derive] }", "trace"},
+        {"done on a string field", "{ type: string, done: [a] }", "done"},
+        {"done is not a list", "{ type: enum, values: [a], done: a }", "done"},
+        {"done names a value outside the enum", "{ type: enum, values: [a], done: [nope] }", "done"},
+        {"dropped on a string field", "{ type: string, dropped: [a] }", "dropped"},
+        {"done and dropped share a value", "{ type: enum, values: [a], done: [a], dropped: [a] }", "dropped"},
+        {"independent on a string field", "{ type: string, independent: { by: reviewer, from: author } }", "independent"},
+        {"independent is not a mapping", "{ type: ref, independent: reviewer }", "independent"},
+        {"independent names fields that do not exist", "{ type: ref, independent: { by: checker, from: owner } }",
+         "independent"},
+        {"judgment on an enum field", "{ type: enum, values: [a], judgment: true }", "judgment"},
+        {"judgment is not a boolean", "{ type: string, judgment: yes }", "judgment"},
     };
     for (const Case& item : cases) {
         INFO(item.name);
-        const TypeDef bad = field(item.definition);
-        REQUIRE(bad.issues.size() == 1);
-        // fields: 在第 1 行，字段定义在第 2 行。
-        CHECK(bad.issues[0].code == item.code);
-        CHECK(bad.issues[0].severity == Issue::Severity::Warning);
-        CHECK(bad.issues[0].line == 2);
-        // 只是警告：类型照常可用，写错的提示当作没写。
-        CHECK(bad.valid());
-        CHECK_FALSE(bad.fields[0].ask);
-        CHECK_FALSE(bad.fields[0].placeholder.has_value());
-        CHECK_FALSE(bad.fields[0].focus);
+        const TypeDef type = field(item.definition);
+        CHECK(type.issues.empty());
+        CHECK(type.valid());
+        // fields: 在第 1 行，字段定义在第 2 行：行号是键自己那一行。
+        CHECK(type.fields[0].extensionLines.at(item.key) == 2);
+        CHECK(type.fields[0].extensions.find(item.key) != nullptr);
     }
+    // 透传的是文件里的原值，不看对错。
+    const TypeDef badAsk = field("{ type: string, ask: sure }");
+    CHECK(badAsk.fields[0].extensions.find("ask")->text == "sure");
+    const TypeDef badDone = field("{ type: enum, values: [a], done: [nope] }");
+    const FieldValue* done = badDone.fields[0].extensions.find("done");
+    REQUIRE(done != nullptr);
+    CHECK(done->isSequence());
+    REQUIRE(done->sequence.size() == 1);
+    CHECK(done->sequence[0].text == "nope");
+    const TypeDef emptyPlaceholder = field("{ type: string, required: true, placeholder: '' }");
+    CHECK(emptyPlaceholder.fields[0].extensions.find("placeholder")->text.empty());
 
-    // 占位值是新建时写进文件的那个值，得是一段单行文字。
-    const TypeDef lines = loadType(
-        "x", "fields:\n  f:\n    type: string\n    required: true\n    placeholder: |\n      两\n      行\n", "types/x.yaml");
-    CHECK(lines.valid());
-    REQUIRE(lines.issues.size() == 1);
-    CHECK(lines.issues[0].code == issue_code::kTypeFieldPlaceholderInvalid);
-    CHECK(lines.issues[0].line == 5);
-    CHECK_FALSE(lines.fields[0].placeholder.has_value());
-
-    // 焦点只能落在一栏上：第一个字段留着，多出来的那个不生效。
-    const TypeDef twice = loadType("x",
-                                   "fields:\n"                            // 1
-                                   "  a: { type: string, focus: true }\n"   // 2
-                                   "  b: { type: string, focus: true }\n",  // 3
-                                   "types/x.yaml");
-    CHECK(twice.valid());
-    REQUIRE(twice.issues.size() == 1);
-    CHECK(twice.issues[0].code == issue_code::kTypeFieldFocusInvalid);
-    CHECK(twice.issues[0].line == 3);
-    CHECK(twice.fields[0].focus);
-    CHECK_FALSE(twice.fields[1].focus);
-
-    // 警告也进配置问题的汇总，tickink check 和设置页靠它。
-    test::TempDir dir;
-    dir.write("types/x.yaml", "label: 名字\nfields:\n  f: { type: string, focus: sure }\n");
-    Library library(dir.path);
-    std::size_t reported = 0;
-    for (const Issue& issue : library.info(true).issues) {
-        if (issue.code == issue_code::kTypeFieldFocusInvalid) ++reported;
-    }
-    CHECK(reported == 1);
-}
-
-TEST_CASE("'trace' says what kind of relation a reference is, and bad ones only warn") {
-    const auto traceOf = [](const std::string& definition) { return field(definition).fields[0].trace; };
-    CHECK(traceOf("{ type: ref, trace: derive }") == std::optional<Trace>(Trace::Derive));
-    CHECK(traceOf("{ type: refs, trace: depends }") == std::optional<Trace>(Trace::Depends));
-    CHECK(traceOf("{ type: ref, trace: related }") == std::optional<Trace>(Trace::Related));
-    CHECK(traceOf("{ type: refs, trace: affects }") == std::optional<Trace>(Trace::Affects));
-    CHECK(traceOf("{ type: ref }") == std::nullopt);
-    CHECK(traceOf("{ type: ref, trace: ~ }") == std::nullopt);  // 没写值等于没写
-    CHECK(traceName(Trace::Related) == "related");
-    CHECK(traceName(Trace::Affects) == "affects");
-
-    struct Case {
-        const char* name;
-        std::string definition;
-    };
-    const Case cases[] = {
-        {"unknown kind", "{ type: ref, trace: blocks }"},
-        {"not a scalar", "{ type: ref, trace: [derive] }"},
-        {"on a string field", "{ type: string, trace: derive }"},
-        {"on an enum field", "{ type: enum, values: [a], trace: related }"},
-    };
-    for (const Case& item : cases) {
-        INFO(item.name);
-        const TypeDef bad = field(item.definition);
-        REQUIRE(bad.issues.size() == 1);
-        // fields: 在第 1 行，字段定义在第 2 行。
-        CHECK(bad.issues[0].code == issue_code::kTypeFieldTraceInvalid);
-        CHECK(bad.issues[0].severity == Issue::Severity::Warning);
-        CHECK(bad.issues[0].line == 2);
-        REQUIRE(bad.issues[0].params.size() == 1);
-        CHECK(bad.issues[0].params[0].first == "field");
-        CHECK(bad.issues[0].params[0].second == "f");
-        // 只是警告：类型照常可用，写错的声明当作没写。
-        CHECK(bad.valid());
-        CHECK_FALSE(bad.fields[0].trace.has_value());
-    }
-
-    // 字段的类型自己都没读出来时不再报：那个错误已经报过一遍。
-    const TypeDef broken = field("{ trace: derive }");
-    REQUIRE(broken.issues.size() == 1);
-    CHECK(broken.issues[0].code == issue_code::kTypeFieldInvalid);
-
-    // 警告也进配置问题的汇总，tickink check 和设置页靠它。
-    test::TempDir dir;
-    dir.write("types/x.yaml", "fields:\n  f: { type: string, trace: derive }\n");
-    Library library(dir.path);
-    std::size_t reported = 0;
-    for (const Issue& issue : library.info(true).issues) {
-        if (issue.code == issue_code::kTypeFieldTraceInvalid) ++reported;
-    }
-    CHECK(reported == 1);
-}
-
-TEST_CASE("'done' lists the enum values that count as finished, and bad ones only warn") {
-    using Values = std::optional<std::vector<std::string>>;
-    const auto doneOf = [](const std::string& definition) { return field(definition).fields[0].done; };
-    CHECK(doneOf("{ type: enum, values: [a, b], done: [b] }") == Values(std::vector<std::string>{"b"}));
-    // 重复的取值只算一次。
-    CHECK(doneOf("{ type: enum, values: [a, b], done: [a, a] }") == Values(std::vector<std::string>{"a"}));
-    // 空列表也是声明：没有取值算做完。
-    CHECK(doneOf("{ type: enum, values: [a, b], done: [] }") == Values(std::vector<std::string>{}));
-    CHECK(doneOf("{ type: enum, values: [a, b] }") == std::nullopt);
-    CHECK(doneOf("{ type: enum, values: [a, b], done: ~ }") == std::nullopt);
-
-    // 写在非枚举字段上。
-    const TypeDef text = field("{ type: string, done: [a] }");
-    REQUIRE(text.issues.size() == 1);
-    CHECK(text.issues[0].code == issue_code::kTypeEnumDoneInvalid);
-    CHECK(text.issues[0].severity == Issue::Severity::Warning);
-    CHECK(text.valid());
-    CHECK_FALSE(text.fields[0].done.has_value());
-
-    // 不是列表。
-    const TypeDef scalar = field("{ type: enum, values: [a], done: a }");
-    REQUIRE(scalar.issues.size() == 1);
-    CHECK(scalar.issues[0].code == issue_code::kTypeEnumDoneInvalid);
-    CHECK(scalar.issues[0].line == 2);
-    CHECK_FALSE(scalar.fields[0].done.has_value());
-
-    // 有取值不在取值表里：报到那一项，整份当作没写。
-    const TypeDef outside = loadType(
-        "x",
-        "fields:\n"              // 1
-        "  f:\n"                 // 2
-        "    type: enum\n"       // 3
-        "    values: [a, b]\n"   // 4
-        "    done: [a, nope]\n",  // 5
-        "types/x.yaml");
-    CHECK(outside.valid());
-    REQUIRE(outside.issues.size() == 1);
-    CHECK(outside.issues[0].code == issue_code::kTypeEnumDoneInvalid);
-    CHECK(outside.issues[0].severity == Issue::Severity::Warning);
-    CHECK(outside.issues[0].line == 5);
-    REQUIRE(outside.issues[0].params.size() == 2);
-    CHECK(outside.issues[0].params[0] == Issue::Param("field", "f"));
-    CHECK(outside.issues[0].params[1] == Issue::Param("value", "nope"));
-    CHECK_FALSE(outside.fields[0].done.has_value());
-
-    // 取值表自己有问题、字段的类型没读出来时都不查：那个错误已经报过一遍。
-    const TypeDef noValues = field("{ type: enum, done: [a] }");
-    REQUIRE(noValues.issues.size() == 1);
-    CHECK(noValues.issues[0].code == issue_code::kTypeEnumNoValues);
-    const TypeDef unknown = field("{ done: [a] }");
-    REQUIRE(unknown.issues.size() == 1);
-    CHECK(unknown.issues[0].code == issue_code::kTypeFieldInvalid);
-
-    // 警告也进配置问题的汇总。
-    test::TempDir dir;
-    dir.write("types/x.yaml", "fields:\n  f: { type: string, done: [a] }\n");
-    Library library(dir.path);
-    std::size_t reported = 0;
-    for (const Issue& issue : library.info(true).issues) {
-        if (issue.code == issue_code::kTypeEnumDoneInvalid) ++reported;
-    }
-    CHECK(reported == 1);
-}
-
-TEST_CASE("'dropped' lists the enum values that are withdrawn, and bad ones only warn") {
-    using Values = std::optional<std::vector<std::string>>;
-    const auto droppedOf = [](const std::string& definition) { return field(definition).fields[0].dropped; };
-    CHECK(droppedOf("{ type: enum, values: [a, b], dropped: [b] }") == Values(std::vector<std::string>{"b"}));
-    // 重复的取值只算一次。
-    CHECK(droppedOf("{ type: enum, values: [a, b], dropped: [a, a] }") == Values(std::vector<std::string>{"a"}));
-    // 空列表也是声明：没有取值算作废。
-    CHECK(droppedOf("{ type: enum, values: [a, b], dropped: [] }") == Values(std::vector<std::string>{}));
-    CHECK(droppedOf("{ type: enum, values: [a, b] }") == std::nullopt);
-    CHECK(droppedOf("{ type: enum, values: [a, b], dropped: ~ }") == std::nullopt);
-
-    // 写在非枚举字段上。
-    const TypeDef text = field("{ type: string, dropped: [a] }");
-    REQUIRE(text.issues.size() == 1);
-    CHECK(text.issues[0].code == issue_code::kTypeEnumDroppedInvalid);
-    CHECK(text.issues[0].severity == Issue::Severity::Warning);
-    CHECK(text.valid());
-    CHECK_FALSE(text.fields[0].dropped.has_value());
-
-    // 不是列表。
-    const TypeDef scalar = field("{ type: enum, values: [a], dropped: a }");
-    REQUIRE(scalar.issues.size() == 1);
-    CHECK(scalar.issues[0].code == issue_code::kTypeEnumDroppedInvalid);
-    CHECK(scalar.issues[0].line == 2);
-    CHECK_FALSE(scalar.fields[0].dropped.has_value());
-
-    // 有取值不在取值表里：报到那一项，整份当作没写。
-    const TypeDef outside = loadType(
-        "x",
-        "fields:\n"                    // 1
-        "  f:\n"                       // 2
-        "    type: enum\n"             // 3
-        "    values: [a, b]\n"         // 4
-        "    dropped: [a, nope]\n",    // 5
-        "types/x.yaml");
-    CHECK(outside.valid());
-    REQUIRE(outside.issues.size() == 1);
-    CHECK(outside.issues[0].code == issue_code::kTypeEnumDroppedInvalid);
-    CHECK(outside.issues[0].severity == Issue::Severity::Warning);
-    CHECK(outside.issues[0].line == 5);
-    REQUIRE(outside.issues[0].params.size() == 2);
-    CHECK(outside.issues[0].params[0] == Issue::Param("field", "f"));
-    CHECK(outside.issues[0].params[1] == Issue::Param("value", "nope"));
-    CHECK_FALSE(outside.fields[0].dropped.has_value());
-
-    // 和 done 列了同一个取值：判断就说不清了，整份 dropped 当作没写，报到那个取值。
-    const TypeDef clash = loadType(
-        "x",
-        "fields:\n"                    // 1
-        "  f:\n"                       // 2
-        "    type: enum\n"             // 3
-        "    values: [a, b]\n"         // 4
-        "    done: [b]\n"              // 5
-        "    dropped: [a, b]\n",       // 6
-        "types/x.yaml");
-    CHECK(clash.valid());
-    REQUIRE(clash.issues.size() == 1);
-    CHECK(clash.issues[0].code == issue_code::kTypeEnumDroppedInvalid);
-    CHECK(clash.issues[0].severity == Issue::Severity::Warning);
-    CHECK(clash.issues[0].line == 6);
-    REQUIRE(clash.issues[0].params.size() == 2);
-    CHECK(clash.issues[0].params[0] == Issue::Param("field", "f"));
-    CHECK(clash.issues[0].params[1] == Issue::Param("value", "b"));
-    REQUIRE(clash.fields[0].done.has_value());
-    CHECK_FALSE(clash.fields[0].dropped.has_value());
-
-    // 两个枚举字段都写了 dropped：一篇算不算作废就说不清了。两份都不算，不保留第一个，各报一条；
-    // 没有生命周期字段，两个 done 各管各的进展。
+    // 要整个类型读齐才判得了的两条也不判了：两个字段各写各的 dropped，两个字段都标 judgment。
     const TypeDef twice = loadType(
         "x",
         "fields:\n"                                              // 1
         "  f: { type: enum, values: [a, b], done: [a], dropped: [b] }\n"   // 2
         "  g: { type: enum, values: [c, d], dropped: [d] }\n",           // 3
         "types/x.yaml");
-    CHECK(twice.valid());
-    REQUIRE(twice.issues.size() == 2);
-    CHECK(twice.issues[0].code == issue_code::kTypeEnumDroppedInvalid);
-    CHECK(twice.issues[0].severity == Issue::Severity::Warning);
-    CHECK(twice.issues[0].line == 2);
-    CHECK(twice.issues[0].params.size() == 1);
-    CHECK(twice.issues[0].params[0] == Issue::Param("field", "f"));
-    CHECK(twice.issues[1].code == issue_code::kTypeEnumDroppedInvalid);
-    CHECK(twice.issues[1].line == 3);
-    CHECK_FALSE(twice.fields[0].dropped.has_value());
-    CHECK_FALSE(twice.fields[1].dropped.has_value());
-    REQUIRE(twice.fields[0].done.has_value());
-    CHECK(twice.lifecycleField() == nullptr);
-    CHECK(twice.progressFields().size() == 1);
-
-    // 取值表自己有问题、字段的类型没读出来时都不查：那个错误已经报过一遍。
-    const TypeDef noValues = field("{ type: enum, dropped: [a] }");
-    REQUIRE(noValues.issues.size() == 1);
-    CHECK(noValues.issues[0].code == issue_code::kTypeEnumNoValues);
-    const TypeDef unknown = field("{ dropped: [a] }");
-    REQUIRE(unknown.issues.size() == 1);
-    CHECK(unknown.issues[0].code == issue_code::kTypeFieldInvalid);
-
-    // 警告也进配置问题的汇总。
-    test::TempDir dir2;
-    dir2.write("types/x.yaml", "fields:\n  f: { type: string, dropped: [a] }\n");
-    Library library2(dir2.path);
-    std::size_t reported = 0;
-    for (const Issue& issue : library2.info(true).issues) {
-        if (issue.code == issue_code::kTypeEnumDroppedInvalid) ++reported;
-    }
-    CHECK(reported == 1);
-}
-
-TEST_CASE("'independent' names the two fields whose values should not overlap, and bad ones only warn") {
-    const FieldDef reviewed = field("{ type: refs, independent: { by: reviewer, from: author } }").fields[0];
-    REQUIRE(reviewed.independent.has_value());
-    CHECK(reviewed.independent->by == "reviewer");
-    CHECK(reviewed.independent->from == "author");
-    CHECK(reviewed.independentLine == 2);
-    CHECK_FALSE(field("{ type: ref }").fields[0].independent.has_value());
-
-    // 形状不对的，单个类型文件里就判得了。
-    struct Case {
-        const char* name;
-        const char* definition;
-    };
-    const Case cases[] = {
-        {"not a mapping", "{ type: ref, independent: reviewer }"},
-        {"by is missing", "{ type: ref, independent: { from: author } }"},
-        {"from is not a field name", "{ type: ref, independent: { by: reviewer, from: [author] } }"},
-        {"on a string field", "{ type: string, independent: { by: reviewer, from: author } }"},
-    };
-    for (const Case& item : cases) {
-        INFO(item.name);
-        const TypeDef bad = field(item.definition);
-        REQUIRE(bad.issues.size() == 1);
-        CHECK(bad.issues[0].code == issue_code::kTypeFieldIndependentInvalid);
-        CHECK(bad.issues[0].severity == Issue::Severity::Warning);
-        // 只是警告：类型照常可用，写错的声明当作没写。
-        CHECK(bad.valid());
-        CHECK_FALSE(bad.fields[0].independent.has_value());
-    }
-
-    // 两个字段名是不是真的字段，要到所有类型读齐了才判得准：by 是本类型的，from 是被指向的那个类型的。
+    CHECK(twice.issues.empty());
+    CHECK(twice.fields[0].extensionLines.at("dropped") == 2);
+    CHECK(twice.fields[1].extensionLines.at("dropped") == 3);
+    const TypeDef judged = loadType("x",
+                                    "fields:\n"
+                                    "  a: { type: string, judgment: true }\n"
+                                    "  b: { type: string, judgment: true }\n",
+                                    "types/x.yaml");
+    CHECK(judged.issues.empty());
+    // by 是不是本类型的字段、from 是不是被指向的类型的字段，引擎也不再查：类型照常有效，没有警告。
     test::TempDir dir;
-    dir.write("types/item.yaml", "fields:\n  author: { type: strings }\n  size: { type: number }\n");
+    dir.write("types/item.yaml", "fields:\n  author: { type: strings }\n");
     dir.write("types/review.yaml",
-              "fields:\n"                                                                            // 1
-              "  reviewer: { type: strings }\n"                                                      // 2
-              "  ok: { type: refs, of: item, independent: { by: reviewer, from: author } }\n"        // 3
-              "  no_by: { type: refs, of: item, independent: { by: checker, from: author } }\n"       // 4
-              "  no_from: { type: refs, of: item, independent: { by: reviewer, from: owner } }\n"     // 5
-              "  not_text: { type: refs, of: item, independent: { by: reviewer, from: size } }\n"     // 6
-              "  no_of: { type: refs, independent: { by: reviewer, from: reviewer } }\n"              // 7
-              "  bad_of: { type: refs, of: nope, independent: { by: checker, from: author } }\n");    // 8
+              "fields:\n  reviewer: { type: strings }\n  ok: { type: refs, of: item, independent: { by: reviewer, from: author } }\n"
+              "  no_by: { type: refs, of: item, independent: { by: checker, from: author } }\n");
+    dir.write("reviews/collection.yaml", "type: review\nidPrefix: R\n");
     Library library(dir.path);
+    CHECK(library.info(true).issues.empty());
     const std::optional<TypeDef> review = library.type("review", true);
     REQUIRE(review.has_value());
-    CHECK(review->valid());
-    REQUIRE(review->field("ok")->independent.has_value());
-    CHECK(review->field("ok")->independent->from == "author");
+    CHECK(review->issues.empty());
+}
 
-    const auto param = [](const Issue& issue, std::string_view key) {
-        for (const auto& [name, value] : issue.params) {
-            if (name == key) return value;
-        }
-        return std::string();
-    };
-    std::vector<const Issue*> warnings;
-    for (const Issue& issue : review->issues) {
-        if (issue.code == issue_code::kTypeFieldIndependentInvalid) warnings.push_back(&issue);
-    }
-    REQUIRE(warnings.size() == 3);
-    // 每条说清是哪一个名字不对。
-    CHECK(param(*warnings[0], "field") == "no_by");
-    CHECK(param(*warnings[0], "independent") == "checker");
-    CHECK(param(*warnings[1], "field") == "no_from");
-    CHECK(param(*warnings[1], "independent") == "owner");
-    CHECK(param(*warnings[2], "field") == "not_text");
-    CHECK(param(*warnings[2], "independent") == "size");
-    CHECK(warnings[0]->line > 0);
-    // 没写 of 的引用指向自己的类型：from 在本类型里找得住，是声明。
-    CHECK(review->field("no_of")->independent.has_value());
-    // of 指向的类型不存在时上面已经为 of 报过，这里不再报一遍。
-    for (const Issue& issue : review->issues) {
-        if (param(issue, "field") == "bad_of") CHECK(issue.code == issue_code::kTypeFieldOfInvalid);
-    }
-
-    // 警告也进配置问题的汇总，tickink check 和设置页靠它。
-    std::size_t reported = 0;
-    for (const Issue& issue : library.info(true).issues) {
-        if (issue.code == issue_code::kTypeFieldIndependentInvalid) ++reported;
-    }
-    CHECK(reported == 3);
+TEST_CASE("'role', 'passed' and 'evidence' are no longer read: left in an old type file they do nothing and say nothing") {
+    // 引擎不解释任何语义声明，旧库里留着这几行时照常加载：不报，原样透传。怎么跟上见 tracker README 的迁移一节。
+    const TypeDef legacy = loadType(
+        "x",
+        "fields:\n"
+        "  state: { type: enum, role: lifecycle, values: [open, closed, voided], done: [closed], dropped: [voided] }\n"
+        "  result: { type: enum, role: verdict, values: [pass, fail], passed: [pass] }\n"
+        "  items: { type: refs, of: x, trace: derive, evidence: settled }\n",
+        "types/x.yaml");
+    REQUIRE(legacy.valid());
+    CHECK(legacy.issues.empty());
+    CHECK(legacy.fields[0].extensions.find("role")->text == "lifecycle");
+    CHECK(legacy.fields[1].extensions.find("passed")->isSequence());
+    CHECK(legacy.fields[2].extensions.find("evidence")->text == "settled");
 }
 
 TEST_CASE("keys the engine does not interpret pass through with their line numbers") {
@@ -718,14 +417,10 @@ TEST_CASE("keys the engine does not interpret pass through with their line numbe
     CHECK(type.extensionLines.at("semantics") == 6);
     CHECK(type.extensionLines.at("unknownTop") == 7);
 
-    // 字段一级：核心键不透传；已有的声明照旧解析，同时也透传一份。前面有中文和多行的 YAML 时行号仍然准。
+    // 字段一级：核心键之外的都透传。前面有中文和多行的 YAML 时行号仍然准。
     REQUIRE(type.fields.size() == 2);
     const FieldDef& target = type.fields[0];
     CHECK(target.symmetric);
-    CHECK(target.trace == std::optional<Trace>(Trace::Related));
-    REQUIRE(target.independent.has_value());
-    CHECK(target.independent->by == "reviewer");
-    CHECK(target.ask);
     REQUIRE(target.extensions.isMapping());
     REQUIRE(target.extensions.mapping.size() == 3);
     REQUIRE(target.extensionLines.size() == 3);
@@ -767,11 +462,11 @@ TEST_CASE("'symmetric' marks a reference as bidirectional, and bad ones only war
     CHECK(field("{ type: ref, symmetric: true }").fields[0].symmetric);
     CHECK_FALSE(field("{ type: refs, symmetric: false }").fields[0].symmetric);
     CHECK_FALSE(field("{ type: ref }").fields[0].symmetric);
-    // 和 trace 并存：两个都写时都成立。
-    const TypeDef both = field("{ type: ref, symmetric: true, trace: related }");
-    CHECK(both.issues.empty());
-    CHECK(both.fields[0].symmetric);
-    CHECK(both.fields[0].trace == std::optional<Trace>(Trace::Related));
+    // 旧的写法 trace: related 不再让关系变双向：它只是一个透传的键，分组时引擎只看 symmetric。
+    const TypeDef legacy = field("{ type: ref, trace: related }");
+    CHECK(legacy.issues.empty());
+    CHECK_FALSE(legacy.fields[0].symmetric);
+    CHECK(legacy.fields[0].extensions.find("trace")->text == "related");
 
     // 键后留空（null）和 trace、done、ask 一样当没写：按 false 处理，也不报警告。
     const TypeDef nullSym = field("{ type: ref, symmetric: ~ }");
@@ -810,7 +505,7 @@ TEST_CASE("'symmetric' marks a reference as bidirectional, and bad ones only war
     REQUIRE(broken.issues.size() == 1);
     CHECK(broken.issues[0].code == issue_code::kTypeFieldInvalid);
 
-    // 警告也进配置问题的汇总，tickink check 和设置页靠它。
+    // 警告也进配置问题的汇总，首页和设置页靠它。
     test::TempDir dir;
     dir.write("types/x.yaml", "fields:\n  f: { type: string, symmetric: true }\n");
     Library library(dir.path);
@@ -819,73 +514,6 @@ TEST_CASE("'symmetric' marks a reference as bidirectional, and bad ones only war
         if (issue.code == issue_code::kTypeFieldSymmetricInvalid) ++reported;
     }
     CHECK(reported == 1);
-}
-
-TEST_CASE("declared hints and trace declarations also pass through, and their codes still warn") {
-    // 写错的声明照旧发各自的问题码，同时原样透传一份给界面；透传的是文件里的原值，不看对错。
-    const TypeDef badAsk = field("{ type: string, ask: sure }");
-    REQUIRE(badAsk.issues.size() == 1);
-    CHECK(badAsk.issues[0].code == issue_code::kTypeFieldAskInvalid);
-    const FieldValue* ask = badAsk.fields[0].extensions.find("ask");
-    REQUIRE(ask != nullptr);
-    CHECK(ask->text == "sure");
-    CHECK(badAsk.fields[0].extensionLines.at("ask") == 2);
-
-    const TypeDef badFocus = field("{ type: string, focus: sure }");
-    REQUIRE(badFocus.issues.size() == 1);
-    CHECK(badFocus.issues[0].code == issue_code::kTypeFieldFocusInvalid);
-    CHECK(badFocus.fields[0].extensions.find("focus") != nullptr);
-
-    const TypeDef badTrace = field("{ type: string, trace: derive }");
-    REQUIRE(badTrace.issues.size() == 1);
-    CHECK(badTrace.issues[0].code == issue_code::kTypeFieldTraceInvalid);
-    const FieldValue* trace = badTrace.fields[0].extensions.find("trace");
-    REQUIRE(trace != nullptr);
-    CHECK(trace->text == "derive");
-
-    const TypeDef badDone = field("{ type: string, done: [a] }");
-    REQUIRE(badDone.issues.size() == 1);
-    CHECK(badDone.issues[0].code == issue_code::kTypeEnumDoneInvalid);
-    const FieldValue* done = badDone.fields[0].extensions.find("done");
-    REQUIRE(done != nullptr);
-    CHECK(done->isSequence());
-    REQUIRE(done->sequence.size() == 1);
-    CHECK(done->sequence[0].text == "a");
-
-    const TypeDef badDropped = field("{ type: string, dropped: [a] }");
-    CHECK(find(badDropped.issues, issue_code::kTypeEnumDroppedInvalid) != nullptr);
-    CHECK(badDropped.fields[0].extensions.find("dropped") != nullptr);
-
-    const TypeDef badIndependent = field("{ type: string, independent: { by: reviewer, from: author } }");
-    CHECK(find(badIndependent.issues, issue_code::kTypeFieldIndependentInvalid) != nullptr);
-    CHECK(badIndependent.fields[0].extensions.find("independent") != nullptr);
-
-    const TypeDef badPlaceholder = field("{ type: string, required: true, placeholder: '' }");
-    CHECK(find(badPlaceholder.issues, issue_code::kTypeFieldPlaceholderInvalid) != nullptr);
-    const FieldValue* placeholder = badPlaceholder.fields[0].extensions.find("placeholder");
-    REQUIRE(placeholder != nullptr);
-    CHECK(placeholder->text.empty());
-}
-
-TEST_CASE("'role', 'passed' and 'evidence' are no longer read: left in an old type file they do nothing and say nothing") {
-    // 声明只剩 done、dropped 和 trace。旧库里还留着这几行时照常加载：不报，也不再起作用。
-    // passed 要改成 done 才还有进展；怎么跟上见 tracker README 的迁移一节。
-    const TypeDef legacy = loadType(
-        "x",
-        "fields:\n"
-        "  state: { type: enum, role: lifecycle, values: [open, closed, voided], done: [closed], dropped: [voided] }\n"
-        "  result: { type: enum, role: verdict, values: [pass, fail], passed: [pass] }\n"
-        "  items: { type: refs, of: x, trace: derive, evidence: settled }\n",
-        "types/x.yaml");
-    REQUIRE(legacy.valid());
-    CHECK(legacy.issues.empty());
-    // 生命周期字段是推出来的，那一行 role 没有参与。
-    REQUIRE(legacy.lifecycleField() != nullptr);
-    CHECK(legacy.lifecycleField()->name == "state");
-    // 结论字段写的是 passed：没有 done，就没有它的进展。
-    REQUIRE(legacy.progressFields().size() == 1);
-    CHECK(legacy.progressFields()[0]->name == "state");
-    CHECK(legacy.field("items")->trace == Trace::Derive);
 }
 
 TEST_CASE("attachment directories are validated") {
@@ -952,108 +580,11 @@ TEST_CASE("values are checked against field types") {
     list.sequence.push_back(ConfigValue::makeScalar("T-0002\n", ScalarStyle::Plain, 0));
     CHECK_FALSE(conformsToType(list, FieldType::Refs, refs.fields[0]));
 
-    // judgment：一句话“all <类型> [of <锚点>] [if] <P>”，按单个空格切词，只认形状。
-    CHECK(fieldName(FieldType::Judgment) == "judgment");
-    CHECK(parseFieldType("judgment") == std::optional<FieldType>(FieldType::Judgment));
-    CHECK(parseFieldType("condition") == std::optional<FieldType>(FieldType::Judgment));
-    CHECK(judgmentProblemName(JudgmentProblem::Relation) == "relation");
-    CHECK(quantifierName(Quantifier::Any) == "any");
-    const FieldDef condition = field("{ type: condition }").fields[0];
-    const auto fits = [&](std::string_view text) {
-        return conformsToType(ConfigValue::makeScalar(std::string(text), ScalarStyle::Plain, 0), FieldType::Judgment,
-                              condition);
-    };
-    for (const std::string_view good :
-         {"all plan state in approved", "any task of milestone state in done", "all sysreq has hlr.source",
-          "all code_unit has review.target where state in approved", "all milestone has criterion.milestone",
-          "all task state in todo,doing", "any task if has depends where state in done", "all t has f",
-          "all task of milestone if state in todo", "all task if has milestone", "all plan if state in approved",
-          "all task of milestone if has criterion.milestone where state in active",
-          // 字段恰好叫关键字：按位置读，不和关键字混淆。
-          "all has state in done", "all task of has state in done", "all task in in done"}) {
-        INFO(good);
-        CHECK(fits(good));
-    }
-    for (const std::string_view bad : {
-             // 旧写法一个都不留。
-             "undone task", "uncovered hlr.source", "unset code_unit.implements", "unreferenced a.b", "overlap review.target",
-             "cycle task.depends", "unpassed test_result",
-             // 量词和空白：大小写、连续的空格、两头的空格、制表符。
-             "Undone task state in done", "some task state in done", "ALL task state in done", "all Task state in done",
-             "all  task state in done", " all task state in done", "all task state in done ", "all\ttask state in done",
-             "all task state in done extra", "", "all", "all task",
-             // 形状一：<字段> in <取值>，取值是逗号隔开的标识符，不留空。
-             "all task state done", "all task state in", "all task state in ", "all task state in done,", "all task state in ,done",
-             "all task state in a,,b", "all task state in Done", "all task state in if-any", "all task state in done,doing extra",
-             // 范围：of 后面恰好一个字段名。
-             "all task of", "all task of milestone", "all task of milestone.milestone state in done", "all task of _x state in done",
-             "all task of milestone of sprint state in done",
-             // has：自己的引用字段，或者对面的“类型.字段”。
-             "all task has", "all task has milestone.", "all task has .milestone", "all task has criterion.milestone.extra",
-             "all task has 9field", "all task has milestone extra",
-             // where：<字段> in <取值>，只许一段。
-             "all task has milestone where", "all task has milestone where state", "all task has milestone where state in",
-             "all task has milestone where state done", "all task has milestone where state in done extra",
-             "all task has milestone where state in done where state in done", "all task has milestone where state in done if-any extra",
-             // if：紧跟在类型或者范围后面，后面还得有 P。旧写法的 if-any 不留。
-             "all task if", "all task if if state in done", "all task state in done if", "all task if of milestone state in done",
-             "all task if extra state in done", "all task if in done", "all task if-any state in done",
-             "all task of milestone if",
-         }) {
-        INFO(bad);
-        CHECK_FALSE(fits(bad));
-    }
-    // 列表和空值都不行。
-    ConfigValue listed;
-    listed.kind = ConfigValue::Kind::Sequence;
-    listed.sequence.push_back(ConfigValue::makeScalar("all plan state in approved", ScalarStyle::Plain, 0));
-    CHECK_FALSE(conformsToType(listed, FieldType::Judgment, condition));
-    CHECK_FALSE(conformsToType(ConfigValue{}, FieldType::Judgment, condition));
-    CHECK_FALSE(conformsToType(ConfigValue::makeScalar("", ScalarStyle::Plain, 0), FieldType::Judgment, condition));
-
-    // 切出来的各段：三种形状各一句。
-    const std::optional<JudgmentTarget> plain = parseJudgmentTarget("all plan state in approved");
-    REQUIRE(plain.has_value());
-    CHECK(plain->quantifier == Quantifier::All);
-    CHECK(plain->shape == JudgmentShape::Field);
-    CHECK(plain->type == "plan");
-    CHECK(plain->field == "state");
-    CHECK(plain->values == std::vector<std::string>{"approved"});
-    CHECK(plain->scope.empty());
-    CHECK(plain->whereField.empty());
-    CHECK_FALSE(plain->ifAny);
-    const std::optional<JudgmentTarget> link = parseJudgmentTarget("any task of milestone has depends where state in todo,doing");
-    REQUIRE(link.has_value());
-    CHECK(link->quantifier == Quantifier::Any);
-    CHECK(link->shape == JudgmentShape::Link);
-    CHECK(link->type == "task");
-    CHECK(link->scope == "milestone");
-    CHECK(link->field == "depends");
-    CHECK(link->whereField == "state");
-    CHECK(link->values == std::vector<std::string>{"todo", "doing"});
-    CHECK(link->fromType.empty());
-    CHECK(link->fromField.empty());
-    CHECK_FALSE(link->ifAny);
-    const std::optional<JudgmentTarget> incoming =
-        parseJudgmentTarget("all task of milestone if has review.target where state in approved");
-    REQUIRE(incoming.has_value());
-    CHECK(incoming->shape == JudgmentShape::Incoming);
-    CHECK(incoming->scope == "milestone");
-    CHECK(incoming->fromType == "review");
-    CHECK(incoming->fromField == "target");
-    CHECK(incoming->field.empty());
-    CHECK(incoming->whereField == "state");
-    CHECK(incoming->ifAny);
-
-    // 类型文件里的默认值也按这条规则查。
-    const TypeDef withDefault = field("{ type: condition, default: all plan state in approved }");
-    REQUIRE(withDefault.valid());
-    REQUIRE(withDefault.fields[0].default_.has_value());
-    CHECK(withDefault.fields[0].default_->text == "all plan state in approved");
-    const TypeDef badDefault = field("{ type: condition, default: undone task }");
-    REQUIRE_FALSE(badDefault.valid());
-    REQUIRE(badDefault.issues.size() == 1);
-    CHECK(badDefault.issues[0].code == issue_code::kTypeFieldDefaultInvalid);
+    // 判断句是普通字符串：旧的字段类型 judgment 和它的别名 condition 都不再认得，写出来是类型未知。
+    CHECK(parseFieldType("judgment") == std::nullopt);
+    CHECK(parseFieldType("condition") == std::nullopt);
+    REQUIRE(find(field("{ type: judgment }").issues, issue_code::kTypeFieldTypeUnknown) != nullptr);
+    REQUIRE(find(field("{ type: condition }").issues, issue_code::kTypeFieldTypeUnknown) != nullptr);
 }
 
 TEST_CASE("strings is a list of single-line non-empty values, and a single value counts as one item") {
@@ -1327,72 +858,4 @@ TEST_CASE("the revision hash is stable and prints as sixteen hex digits") {
     CHECK(revToString(0) == "0000000000000000");
     CHECK(revToString(0x0123456789ABCDEFULL) == "0123456789abcdef");
     CHECK(revToString(a).size() == 16);
-}
-
-TEST_CASE("the lifecycle field is derived from done and dropped, never declared and never taken by field order") {
-    const auto load = [](const std::string& fields) { return loadType("x", "fields:\n" + fields, "types/x.yaml"); };
-
-    // 写了 dropped 的那个就是，和声明的顺序无关：结论字段写在前面试试。
-    const TypeDef withdrawn = load(
-        "  result: { type: enum, values: [pass, fail], done: [pass] }\n"
-        "  state: { type: enum, values: [open, closed, voided], done: [closed], dropped: [voided] }\n");
-    REQUIRE(withdrawn.valid());
-    CHECK(withdrawn.issues.empty());
-    REQUIRE(withdrawn.lifecycleField() != nullptr);
-    CHECK(withdrawn.lifecycleField()->name == "state");
-    CHECK(withdrawn.lifecycleField()->role == Role::Lifecycle);
-    CHECK(withdrawn.lifecycleField()->done == std::vector<std::string>{"closed"});
-    CHECK(withdrawn.lifecycleField()->dropped == std::vector<std::string>{"voided"});
-    CHECK(withdrawn.fields[0].role == Role::None);
-    // 进展按写了 done 的枚举字段各一份，按声明的顺序：结论也是一份。
-    const std::vector<const FieldDef*> progress = withdrawn.progressFields();
-    REQUIRE(progress.size() == 2);
-    CHECK(progress[0]->name == "result");
-    CHECK(progress[1]->name == "state");
-
-    // 没人写 dropped 时，唯一写了 done 的那个是：只有状态字段的任务就是这样。
-    const TypeDef onlyDone = load(
-        "  title: { type: string }\n"
-        "  state: { type: enum, values: [todo, done], done: [done] }\n");
-    REQUIRE(onlyDone.lifecycleField() != nullptr);
-    CHECK(onlyDone.lifecycleField()->name == "state");
-    CHECK_FALSE(onlyDone.lifecycleField()->dropped.has_value());
-
-    // 带空列表的 done 也算写了；别的类型的字段不算。
-    const TypeDef emptyDone = field("{ type: enum, values: [a, b], done: [] }");
-    REQUIRE(emptyDone.lifecycleField() != nullptr);
-    REQUIRE(emptyDone.progressFields().size() == 1);
-    CHECK(field("{ type: string, done: [a] }").lifecycleField() == nullptr);
-    CHECK(field("{ type: string }").lifecycleField() == nullptr);
-
-    // done 也没人写时，仅有的那个枚举字段就是状态：状态不一定有“做完”的取值，比如加载件的候选、已发布、已退役。
-    const TypeDef bare = field("{ type: enum, values: [a, b] }");
-    REQUIRE(bare.lifecycleField() != nullptr);
-    CHECK(bare.lifecycleField()->name == "f");
-    CHECK(bare.lifecycleField()->role == Role::Lifecycle);
-    CHECK(bare.progressFields().empty());
-    const TypeDef titled = load(
-        "  title: { type: string }\n"
-        "  state: { type: enum, values: [a, b] }\n");
-    REQUIRE(titled.lifecycleField() != nullptr);
-    CHECK(titled.lifecycleField()->name == "state");
-
-    // 好几个枚举字段都没写：推不出来，没有生命周期字段，也不报——位置不说明任何事。
-    const TypeDef twoBare = load(
-        "  one: { type: enum, values: [a] }\n"
-        "  two: { type: enum, values: [b] }\n");
-    CHECK(twoBare.valid());
-    CHECK(twoBare.issues.empty());
-    CHECK(twoBare.lifecycleField() == nullptr);
-
-    // 几个枚举字段都只写了 done、没人写 dropped：同样推不出来，也不报——进展照每个字段各算各的。
-    const TypeDef several = load(
-        "  state: { type: enum, values: [open, closed], done: [closed] }\n"
-        "  result: { type: enum, values: [pass, fail], done: [pass] }\n");
-    CHECK(several.valid());
-    CHECK(several.issues.empty());
-    CHECK(several.lifecycleField() == nullptr);
-    CHECK(several.fields[0].role == Role::None);
-    CHECK(several.fields[1].role == Role::None);
-    CHECK(several.progressFields().size() == 2);
 }

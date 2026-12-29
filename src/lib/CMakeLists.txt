@@ -7,7 +7,6 @@ add_library(tickink_lib STATIC
   src/library/collection.cpp
   src/library/convert.cpp
   src/library/document.cpp
-  src/library/judgment.cpp
   src/library/library.cpp
   src/library/links.cpp
   src/library/paths.cpp
@@ -23,7 +22,6 @@ add_library(tickink_lib STATIC
   src/model/document.cpp
   src/model/error.cpp
   src/model/field_value.cpp
-  src/model/judgment.cpp
   src/model/lang.cpp
   src/model/scalar.cpp
   src/model/types.cpp

@@ -13,48 +13,18 @@ std::string_view fieldName(FieldType type) {
         case FieldType::Enum: return "enum";
         case FieldType::Ref: return "ref";
         case FieldType::Refs: return "refs";
-        case FieldType::Judgment: return "judgment";
     }
     return "string";
 }
 
 std::optional<FieldType> parseFieldType(std::string_view name) {
-    // condition 是旧写法，只在读类型文件时兼容；对外一律输出 judgment。
-    if (name == "condition") return FieldType::Judgment;
     static const FieldType types[] = {FieldType::String,  FieldType::Strings, FieldType::Number,
                                       FieldType::Boolean, FieldType::Date,    FieldType::Datetime,
-                                      FieldType::Enum,    FieldType::Ref,     FieldType::Refs,
-                                      FieldType::Judgment};
+                                      FieldType::Enum,    FieldType::Ref,     FieldType::Refs};
     for (const FieldType type : types) {
         if (fieldName(type) == name) return type;
     }
     return std::nullopt;
-}
-
-std::string_view traceName(Trace trace) {
-    switch (trace) {
-        case Trace::Derive: return "derive";
-        case Trace::Depends: return "depends";
-        case Trace::Related: return "related";
-        case Trace::Affects: return "affects";
-    }
-    return "derive";
-}
-
-std::optional<Trace> parseTrace(std::string_view name) {
-    static const Trace kinds[] = {Trace::Derive, Trace::Depends, Trace::Related, Trace::Affects};
-    for (const Trace trace : kinds) {
-        if (traceName(trace) == name) return trace;
-    }
-    return std::nullopt;
-}
-
-std::string_view roleName(Role role) {
-    switch (role) {
-        case Role::None: return "";
-        case Role::Lifecycle: return "lifecycle";
-    }
-    return "";
 }
 
 std::string FieldDef::labelFor(std::string_view lang) const {
@@ -93,21 +63,6 @@ const FieldDef* TypeDef::field(std::string_view fieldName) const {
         if (def.name == fieldName) return &def;
     }
     return nullptr;
-}
-
-const FieldDef* TypeDef::lifecycleField() const {
-    for (const FieldDef& def : fields) {
-        if (def.role == Role::Lifecycle) return &def;
-    }
-    return nullptr;
-}
-
-std::vector<const FieldDef*> TypeDef::progressFields() const {
-    std::vector<const FieldDef*> out;
-    for (const FieldDef& def : fields) {
-        if (def.type == FieldType::Enum && def.done) out.push_back(&def);
-    }
-    return out;
 }
 
 std::string TypeDef::labelFor(std::string_view lang) const {

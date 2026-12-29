@@ -52,34 +52,12 @@ nlohmann::json extensionLinesJson(const std::map<std::string, int>& lines) {
         return out;
     }
 
-    // 依赖成环：环上的文档，和从入口出发回到入口的那条走法。
-    nlohmann::json toJson(const TraceCycle& cycle) {
-        return {{"members", cycle.members}, {"path", cycle.path}};
-    }
-
-    // 一个枚举字段的分布。没有时是 null。
+// 一个枚举字段的分布。没有时是 null。
     nlohmann::json toJson(const std::optional<FieldFacet>& facet) {
         if (!facet) return nullptr;
         nlohmann::json values = nlohmann::json::array();
         for (const FacetValue& value : facet->values) values.push_back({{"value", value.value}, {"count", value.count}});
     return {{"field", facet->field}, {"values", std::move(values)}, {"unset", facet->unset}};
-}
-
-// 一句判断的求值。met 显式分成三个值写，不指望 nlohmann 认得 std::optional：它认不认取决于版本和编译器。
-nlohmann::json judgmentJson(const JudgmentResult& judgment) {
-    nlohmann::json out = {
-        {"met", judgment.met ? nlohmann::json(*judgment.met) : nlohmann::json(nullptr)},
-        {"total", judgment.total},
-        {"hit", judgment.hit},
-    };
-    // 句子和类型声明对不上时另带原因；其余判不了（没写值、切不出、锚点解析不出来）不带。
-    if (judgment.problem) out["problem"] = judgmentProblemName(*judgment.problem);
-    return out;
-}
-
-// 一篇的到了没到：到了没有，和指着它的准则里满足、判不了的篇数。
-nlohmann::json reachedJson(const ReachedResult& reached) {
-    return {{"reached", reached.reached}, {"total", reached.total}, {"met", reached.met}, {"unjudged", reached.unjudged}};
 }
 
 }  // namespace
@@ -110,9 +88,7 @@ nlohmann::json toJson(const TraceGroup& group) {
         {"inbound", std::move(inbound)},
         {"ids", group.ids ? nlohmann::json(*group.ids) : nlohmann::json(nullptr)},
         {"total", group.total},
-        {"nonDropped", group.nonDropped},
         {"items", std::move(items)},
-        {"lifecycleDistribution", toJson(group.lifecycleDistribution)},
         {"missing", group.missing},
     };
     nlohmann::json missingInfo = nlohmann::json::array();
@@ -120,27 +96,6 @@ nlohmann::json toJson(const TraceGroup& group) {
         missingInfo.push_back({{"ref", entry.ref}, {"reason", entry.reason}, {"target", entry.target}});
     }
     out["missingInfo"] = std::move(missingInfo);
-    // 只在环上时才带：没有这一项就是不在环上。
-    if (group.cycle) out["cycle"] = toJson(*group.cycle);
-    // 只在字段声明了 independent 时才带：没有这一项就是不判。
-    if (group.overlap) out["overlap"] = *group.overlap;
-    // 只在带 judgment 字段的类型按条件取的入向组上才有。
-    if (group.judged) {
-        out["judged"] = {{"met", group.judged->met}, {"unmet", group.judged->unmet}, {"unjudged", group.judged->unjudged}};
-    }
-    // 和 judged 一起给，这一篇作废时不带。
-    if (group.reached) out["reached"] = reachedJson(*group.reached);
-    // 下面几样是引擎算好的判断，界面只读。进展按列的类型里每个写了 done 的枚举字段各一份；
-    // 阻塞和还没做完只在判了的时候带。这一篇作废时都是零值。
-    nlohmann::json progress = nlohmann::json::array();
-    for (const TraceGroup::Progress& entry : group.progress) {
-        progress.push_back({{"field", entry.field}, {"done", entry.done}, {"total", entry.total}});
-    }
-    out["progress"] = std::move(progress);
-    out["uncovered"] = group.uncovered;
-    out["unsourced"] = group.unsourced;
-    if (group.blocked) out["blocked"] = *group.blocked;
-    if (group.pending) out["pending"] = *group.pending;
     return out;
 }
 
@@ -154,16 +109,10 @@ nlohmann::json toJson(const TraceRow& row) {
         {"type", row.type},
         {"collection", row.collection},
         {"folder", row.folder},
-        {"lifecycle", row.lifecycle},
-        {"dropped", row.dropped},
         {"hasErrors", row.hasErrors},
         {"expandable", row.expandable},
     };
     if (row.value) out["value"] = *row.value;
-    // 只在类型有且只有一个 judgment 字段的文档上才有。没有这一项就是不下判断。
-    if (row.judgment) out["judgment"] = judgmentJson(*row.judgment);
-    // 只在这一篇是准则指着的目标、而且它不作废时才有。
-    if (row.reached) out["reached"] = reachedJson(*row.reached);
     return out;
 }
 
@@ -196,7 +145,6 @@ nlohmann::json toJson(const RelationTrace& trace) {
         {"list", trace.list},
         {"targetTypes", trace.targetTypes},
     };
-    if (trace.trace) relation["trace"] = traceName(*trace.trace);
 
     nlohmann::json groups = nlohmann::json::array();
     for (const RelationTrace::Group& group : trace.groups) {
@@ -209,21 +157,11 @@ nlohmann::json toJson(const RelationTrace& trace) {
     for (const RelationTrace::Missing& entry : trace.missing) {
         missing.push_back({{"id", entry.id}, {"ref", entry.ref}, {"reason", entry.reason}, {"target", entry.target}});
     }
-    nlohmann::json cycles = nlohmann::json::array();
-    for (const TraceCycle& cycle : trace.cycles) cycles.push_back(toJson(cycle));
-
-    nlohmann::json out = {
+    return {
         {"relation", std::move(relation)},
         {"groups", std::move(groups)},
-        {"unset", trace.unset},
-        {"unreferenced", trace.unreferenced},
         {"missing", std::move(missing)},
-        {"cycles", std::move(cycles)},
     };
-    // 只在关系写在带 judgment 字段的类型上时才有。
-    if (trace.unmet) out["unmet"] = *trace.unmet;
-    if (trace.unreached) out["unreached"] = *trace.unreached;
-    return out;
 }
 
 nlohmann::json toJson(const Issue& issue) {
@@ -283,22 +221,8 @@ nlohmann::json toJson(const TypeDef& type, std::string_view lang) {
             case Managed::Updated: entry["managed"] = "updated"; break;
             case Managed::None: break;
         }
-        // 新建的三个提示只送写了的：前端没读到，就是不问、不占位、不聚焦。占位值按界面语言解析，
-        // 这个语言没有文本时干脆不送，让新建的表单去问，而不是送去一个空值。
-        if (field.ask) entry["ask"] = true;
-        if (field.focus) entry["focus"] = true;
-        if (field.placeholder) {
-            if (const std::optional<std::string> text = field.placeholder->resolve(lang)) entry["placeholder"] = *text;
-        }
-        // 追溯的声明只送写了的；role 不是声明，是引擎从 done 和 dropped 推出来的生命周期字段，界面靠它认状态。
-        // 判断是读的时候现算、挂在组和行上的，这里的几样只用来配色和认字段。
-        if (field.trace) entry["trace"] = traceName(*field.trace);
-        if (field.role != Role::None) entry["role"] = roleName(field.role);
-        if (field.done) entry["done"] = *field.done;
-        if (field.dropped) entry["dropped"] = *field.dropped;
-        if (field.independent) {
-            entry["independent"] = nlohmann::json{{"by", field.independent->by}, {"from", field.independent->from}};
-        }
+        // 这里只送引擎解释的核心声明。语义上的声明（trace、done、dropped、independent、judgment）和界面上的提示
+        // （ask、placeholder、focus）引擎不解释，都在下面的 extensions 里原样透传，怎么用、写得对不对由界面定。
         // symmetric 恒有：false 就是没写。extensions 和 extensionLines 恒为对象，空时是 {}，前端不用判空。
         entry["symmetric"] = field.symmetric;
         entry["extensions"] = extensionsJson(field.extensions);
@@ -378,9 +302,6 @@ nlohmann::json toJson(const DocSummary& doc, std::string_view /*lang*/) {
         {"hasErrors", doc.hasErrors()},
         {"issues", issuesToJson(doc.issues)},
     };
-    // 两样现算的求值，只在列表的每一行上才有（query 给当前页填的）；别的入口不带这一项。
-    if (doc.judgment) out["judgment"] = judgmentJson(*doc.judgment);
-    if (doc.reached) out["reached"] = reachedJson(*doc.reached);
     return out;
 }
 
@@ -554,54 +475,6 @@ nlohmann::json toJson(const LibraryInfo& library, std::string_view lang) {
         {"collections", std::move(collections)},
         {"issues", issuesToJson(library.issues)},
     };
-}
-
-namespace {
-
-// 候选的一项：写进句子里的那段文字和它的显示名。
-nlohmann::json optionList(const std::vector<JudgmentOption>& list) {
-    nlohmann::json out = nlohmann::json::array();
-    for (const JudgmentOption& item : list) out.push_back({{"value", item.value}, {"label", item.label}});
-    return out;
-}
-
-// 一个枚举字段和它的取值。
-nlohmann::json fieldList(const std::vector<JudgmentFieldOption>& list) {
-    nlohmann::json out = nlohmann::json::array();
-    for (const JudgmentFieldOption& item : list) {
-        out.push_back({{"value", item.value}, {"label", item.label}, {"values", optionList(item.values)}});
-        // 声明了 done 才带：控件拿它当默认勾选的取值。
-        if (!item.done.empty()) out.back()["done"] = item.done;
-    }
-    return out;
-}
-
-// 一个引用和它能配的 where 字段。
-nlohmann::json linkList(const std::vector<JudgmentLinkOption>& list) {
-    nlohmann::json out = nlohmann::json::array();
-    for (const JudgmentLinkOption& item : list) {
-        out.push_back({{"value", item.value}, {"label", item.label}, {"wheres", fieldList(item.wheres)}});
-    }
-    return out;
-}
-
-}  // namespace
-
-nlohmann::json toJson(const std::vector<JudgmentTypeOption>& options) {
-    nlohmann::json out = nlohmann::json::array();
-    for (const JudgmentTypeOption& option : options) {
-        nlohmann::json item = {
-            {"value", option.value},
-            {"label", option.label},
-            {"enums", fieldList(option.enums)},
-            {"links", linkList(option.links)},
-            {"incoming", linkList(option.incoming)},
-        };
-        // 有合法的锚点时才带：前端据此出范围那个下拉，没有这一项就是只能选全库。
-        if (!option.scopes.empty()) item["scopes"] = optionList(option.scopes);
-        out.push_back(std::move(item));
-    }
-    return out;
 }
 
 }  // namespace tickink::host

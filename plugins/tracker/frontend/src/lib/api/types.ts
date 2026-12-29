@@ -10,9 +10,8 @@ export interface Issue {
 }
 
 // strings 是字符串列表（比如负责人）：和 refs 之于 ref 的关系一样，用标签输入框编辑。
-// judgment 是旧写法的字段类型（一句判断写成 type: judgment），引擎在删掉它之前还会下发；新写法是 string 加 judgment: true，
-// 界面只认新写法（lib/semantics 的 judgmentFieldOf），旧写法的字段按普通字符串显示。
-export type FieldType = 'string' | 'strings' | 'number' | 'boolean' | 'date' | 'datetime' | 'enum' | 'ref' | 'refs' | 'judgment';
+// 判断句是普通的 string 字段加字段声明上的 judgment 标记（lib/semantics 的 judgmentFieldOf 认它），不是一种字段类型。
+export type FieldType = 'string' | 'strings' | 'number' | 'boolean' | 'date' | 'datetime' | 'enum' | 'ref' | 'refs';
 
 // 判断句的量词：all 是每一篇都满足才满足，any 是至少一篇满足就满足。
 export type Quantifier = 'all' | 'any';

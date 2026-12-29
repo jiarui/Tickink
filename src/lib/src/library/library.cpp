@@ -5,7 +5,6 @@
 #include <system_error>
 #include <utility>
 
-#include "tickink/library/judgment.hpp"
 #include "tickink/library/links.hpp"
 #include "tickink/library/paths.hpp"
 #include "tickink/library/trace.hpp"
@@ -52,12 +51,6 @@ std::vector<TypeDef> Library::types(bool refresh) {
     std::vector<TypeDef> out;
     for (const auto& entry : state->skeleton->types) out.push_back(entry.second);
     return out;
-}
-
-std::vector<JudgmentTypeOption> Library::judgmentOptions(bool refresh, std::string_view lang,
-                                                     const std::optional<std::string>& holder) {
-    const std::shared_ptr<const LibraryState> state = fresh(refresh);
-    return tickink::judgmentOptions(*state->skeleton, lang, holder);
 }
 
 std::optional<TypeDef> Library::type(const std::string& name, bool refresh) {
@@ -212,9 +205,9 @@ DocumentTrace Library::trace(const DocId& id, int pageSize, bool refresh, TraceG
 }
 
 RelationTrace Library::relation(const std::string& typeName, const std::string& fieldName,
-                                const std::optional<std::string>& by, bool withCycles, bool refresh, bool missingOnly) {
+                                const std::optional<std::string>& by, bool refresh, bool missingOnly) {
     const std::shared_ptr<const LibraryState> state = fresh(refresh);
-    return TraceService(state, &linksCache_).relation(typeName, fieldName, by, withCycles, missingOnly);
+    return TraceService(state, &linksCache_).relation(typeName, fieldName, by, missingOnly);
 }
 
 std::vector<TraceRow> Library::traceRows(const std::vector<DocId>& ids, const std::optional<std::string>& by,

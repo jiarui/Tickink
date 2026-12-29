@@ -69,12 +69,6 @@
      "type": "string"
     },
     {
-     "done": [
-      "old"
-     ],
-     "dropped": [
-      "voided"
-     ],
      "extensionLines": {
       "done": 9,
       "dropped": 10
@@ -95,7 +89,6 @@
      },
      "name": "state",
      "required": false,
-     "role": "lifecycle",
      "symmetric": false,
      "type": "enum",
      "values": [

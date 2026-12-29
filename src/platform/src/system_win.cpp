@@ -3,8 +3,6 @@
 #include "tickink/platform/path.hpp"
 
 #include <cstdio>
-#include <fcntl.h>
-#include <io.h>
 #include <mutex>
 
 #include <windows.h>
@@ -43,11 +41,6 @@ BOOL WINAPI onControlEvent(DWORD type) {
 void useUtf8Console() {
     ::SetConsoleOutputCP(CP_UTF8);
     ::SetConsoleCP(CP_UTF8);
-}
-
-void useBinaryStdout() {
-    // std::cout 默认和 C 的 stdout 同步，改它的模式对两者都生效；改完之后的输出都不再翻译行尾。
-    (void)::_setmode(::_fileno(stdout), _O_BINARY);
 }
 
 std::vector<std::string> utf8Arguments(int argc, char** argv) {

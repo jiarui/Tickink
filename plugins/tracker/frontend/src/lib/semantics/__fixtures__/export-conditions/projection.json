@@ -68,9 +68,6 @@
      "type": "string"
     },
     {
-     "done": [
-      "reached"
-     ],
      "extensionLines": {
       "done": 9
      },
@@ -86,7 +83,6 @@
      },
      "name": "state",
      "required": false,
-     "role": "lifecycle",
      "symmetric": false,
      "type": "enum",
      "values": [

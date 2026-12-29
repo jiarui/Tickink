@@ -8,7 +8,6 @@
 #include "tickink/library/convert.hpp"
 #include "tickink/library/loader.hpp"
 #include "tickink/library/paths.hpp"
-#include "tickink/library/judgment.hpp"
 #include "tickink/model/issue.hpp"
 #include "tickink/model/scalar.hpp"
 
@@ -99,22 +98,6 @@ std::string joinTypes(const std::vector<std::string>& types) {
     return out;
 }
 
-// 判断句和类型声明对不上时的英文技术信息。穷尽所有原因，不写 default：加原因时编译期逼着补这一句。
-std::string conditionDetail(const JudgmentMismatch& mismatch, const JudgmentTarget& target) {
-    switch (mismatch.reason) {
-        case JudgmentProblem::Target:
-            return "judgment names a type or field that does not exist or has the wrong kind: " + mismatch.name;
-        case JudgmentProblem::Values:
-            return "judgment names a value that is not in the enum: " + mismatch.name;
-        case JudgmentProblem::Relation:
-            return "judgment names a reference that does not point at the type it judges: " + mismatch.name;
-        case JudgmentProblem::Scope:
-            return "judgment limits its scope by " + mismatch.name +
-                   ", but the anchor and the field of that name on type " + target.type + " do not connect";
-    }
-    return "judgment does not fit the type declarations: " + mismatch.name;
-}
-
 // 按类型校验字段。调用处已经保证类型有效、文档的结构没有问题。
 void validateFields(DocumentData& doc, const TypeDef& type, const LibrarySkeleton& skeleton) {
     std::vector<Issue>& issues = doc.issues;
@@ -185,22 +168,6 @@ void validateFields(DocumentData& doc, const TypeDef& type, const LibrarySkeleto
                                              .with("field", field.name)
                                              .with("ref", ref));
                         break;
-                }
-            }
-        }
-
-        // 判断：形状对不对 conformsToType 上面已经判过，这里看它和全库的类型声明对不对。对不上是警告，不挡保存：
-        // 改对它多半要到别的类型文件里去（补字段、补取值、补归属字段），挡住的话这一篇别的字段也改不了。
-        if (field.type == FieldType::Judgment) {
-            const std::optional<JudgmentTarget> target = parseJudgmentTarget(value.text);
-            if (target) {
-                if (const std::optional<JudgmentMismatch> mismatch = judgmentProblem(skeleton, type.name, *target)) {
-                    issues.push_back(Issue::warning(issue_code::kDocConditionInvalid, doc.path, line,
-                                                    conditionDetail(*mismatch, *target))
-                                         .with("field", field.name)
-                                         .with("value", value.text)
-                                         .with("reason", judgmentProblemName(mismatch->reason))
-                                         .with("name", mismatch->name));
                 }
             }
         }
@@ -496,47 +463,6 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
         }
     }
 
-    // independent 的两个字段名：by 得是本类型的 string 或 strings 字段，from 得是被指向的每一个类型的。
-    // 被指向的类型要等所有类型读齐了才找得到，所以也留到这里判。of 指向的类型不存在时那一条上面已经报过，
-    // 这里不再报一遍。
-    const auto isText = [](const TypeDef& type, const std::string& name) {
-        const FieldDef* field = type.field(name);
-        return field != nullptr && (field->type == FieldType::String || field->type == FieldType::Strings);
-    };
-    for (auto& entry : shape.types) {
-        TypeDef& type = entry.second;
-        for (FieldDef& field : type.fields) {
-            if (!field.independent) continue;
-            // 没写 of 的引用指向自己的类型。of 指向的类型不存在时上面已经为 of 报过，这里不再报一遍。
-            std::vector<std::string> targets = field.of.empty() ? std::vector<std::string>{type.name} : field.of;
-            if (std::any_of(targets.begin(), targets.end(),
-                            [&](const std::string& target) { return shape.types.count(target) == 0; })) {
-                continue;
-            }
-            std::string detail;
-            std::string which;
-            if (!isText(type, field.independent->by)) {
-                detail = "'by' must be a string or strings field of the same type";
-                which = field.independent->by;
-            } else {
-                for (const std::string& target : targets) {
-                    if (isText(shape.types.at(target), field.independent->from)) continue;
-                    detail = "'from' must be a string or strings field of every pointed-to type";
-                    which = field.independent->from;
-                    break;
-                }
-            }
-            if (detail.empty()) continue;
-            // 当作没写：留着一半的话，追溯会拿一个不存在的字段去比，次次都是零重合，像是很独立。
-            field.independent.reset();
-            type.issues
-                .push_back(Issue::warning(issue_code::kTypeFieldIndependentInvalid, type.file, field.independentLine,
-                                          std::move(detail))
-                               .with("field", field.name)
-                               .with("independent", which));
-        }
-    }
-
     // 集合：引用的类型在不在、好不好；前缀在全库是否唯一、是否和别的集合重叠。撞了的集合每一个都算配置错误。
     std::map<std::string, std::vector<std::string>> prefixUsers;
     for (const auto& entry : collected.configs) {
@@ -669,7 +595,7 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
     for (const auto& entry : trees) {
         CollectionDef& def = shape.collections.at(entry.first);
         def.folders = flattenFolders(entry.second, std::string());
-        // 挂在集合上，同时进汇总：check 和首页都看得到。只是警告，集合不因此只读。
+        // 挂在集合上，同时进汇总：首页和设置页的问题汇总都看得到。只是警告，集合不因此只读。
         std::vector<Issue> missing;
         missingParents(def.folders, def, shape.identityCount, missing);
         for (Issue& issue : missing) {
