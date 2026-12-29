@@ -14,6 +14,7 @@
     type FilterNaming,
     type ListState,
   } from '../lib/state/listState';
+  import { filterRows } from '../lib/list/filterFields';
 
   let {
     type,
@@ -92,30 +93,9 @@
   }
 
   // 看板把 groupBy 这个维度交给列了，筛选条里再出现一行只会让人以为它有用。
-  // 字符串、字符串列表和单个引用字段要有东西可选才出一行：取值太多的字段引擎不聚合，空集合也没有可筛的。
-  const valueFields = $derived(
-    (type?.fields ?? []).filter((field) => {
-      if (field.name === hiddenField) return false;
-      if (field.type === 'enum') return true;
-      if (field.type !== 'string' && field.type !== 'strings' && field.type !== 'ref') return false;
-      return facetValues(field.name).length > 0;
-    }),
-  );
-  const dateFields = $derived((type?.fields ?? []).filter((field) => field.type === 'date'));
-
-  // 单个引用字段的取值超过引擎聚合的上限时，聚合结果里没有它这一项（没人设置过时它在，只是取值为空）。
-  // 这时不出一行筛选片，改成一个先搜再选的入口，不让这个字段悄悄从筛选条上消失。
-  const pickFields = $derived(
-    (type?.fields ?? []).filter(
-      (field) =>
-        field.name !== hiddenField &&
-        field.type === 'ref' &&
-        field.of !== undefined &&
-        facets !== null &&
-        facetOf(field.name) === null,
-    ),
-  );
-  let pickText = $state<Record<string, string>>({});
+  // 每行是什么形状（值片、日期、先搜再选、自由输入）由装配逻辑按字段类型和聚合结果定。
+  const rows = $derived(filterRows(type, facets, hiddenField));
+  let rowText = $state<Record<string, string>>({});
 
   function fieldOf(name: string): FieldDef | undefined {
     return type?.fields.find((field) => field.name === name);
@@ -175,9 +155,9 @@
     };
   }
   const active = $derived(activeFilters(list, naming));
-  // 面板里有没有东西可筛：标签、取值片、日期或先搜再选的入口，一样都没有就不画筛选片。
-  const showTags = $derived(
-    list.tags.length > 0 || (facets !== null && facets.tags.length > 0) || valueFields.length > 0 || dateFields.length > 0 || pickFields.length > 0,
+  // 面板里有没有东西可筛：标签或者装配出来的任何一行，一样都没有就不画筛选片。
+  const showPanel = $derived(
+    list.tags.length > 0 || (facets !== null && facets.tags.length > 0) || rows.length > 0,
   );
 
   interface FolderRow {
@@ -242,7 +222,7 @@
 
 {#if expanded}
   <div class="filters" id="filter-panel">
-    {#if showTags}
+    {#if showPanel}
       <div class="filter-row" role="group" aria-label={messages.list.tags}>
         <span class="filter-label">{messages.list.tags}</span>
         <div class="chips">
@@ -261,102 +241,132 @@
       </div>
     {/if}
 
-    {#each valueFields as field (field.name)}
-      <div class="filter-row" role="group" aria-label={field.label}>
-        <span class="filter-label">{field.label}</span>
-        <div class="chips">
-          {#each facetValues(field.name) as item (item.value)}
-            {#if item.value !== ''}
+    {#each rows as row (row.field.name)}
+      {@const field = row.field}
+      {#if row.kind === 'values'}
+        <div class="filter-row" role="group" aria-label={field.label}>
+          <span class="filter-label">{field.label}</span>
+          <div class="chips">
+            {#each facetValues(field.name) as item (item.value)}
+              {#if item.value !== ''}
+                <button
+                  type="button"
+                  class="chip"
+                  class:on={conditionOf(field.name).values.includes(item.value)}
+                  aria-pressed={conditionOf(field.name).values.includes(item.value)}
+                  onclick={() => onToggleValue(field.name, item.value)}
+                >
+                  {valueLabel(field.name, item.value)}<span class="chip-count">{formatCount(item.count, i18n.lang)}</span>
+                </button>
+              {/if}
+            {/each}
+            {#if field.type === 'enum'}
+              <!-- 枚举字段的兜底片是“其他”：没有值的，加上取值不在取值表里的，和看板的“其他”一栏是同一批文档。 -->
               <button
                 type="button"
                 class="chip"
-                class:on={conditionOf(field.name).values.includes(item.value)}
-                aria-pressed={conditionOf(field.name).values.includes(item.value)}
-                onclick={() => onToggleValue(field.name, item.value)}
+                class:on={conditionOf(field.name).other}
+                aria-pressed={conditionOf(field.name).other}
+                onclick={() => onCondition(field.name, { other: !conditionOf(field.name).other })}
               >
-                {valueLabel(field.name, item.value)}<span class="chip-count">{formatCount(item.count, i18n.lang)}</span>
+                {messages.list.other}<span class="chip-count">{formatCount(facetOther(field.name), i18n.lang)}</span>
+              </button>
+            {:else}
+              <button
+                type="button"
+                class="chip"
+                class:on={conditionOf(field.name).unset}
+                aria-pressed={conditionOf(field.name).unset}
+                onclick={() => onCondition(field.name, { unset: !conditionOf(field.name).unset })}
+              >
+                {messages.list.unset}<span class="chip-count">{formatCount(facetUnset(field.name), i18n.lang)}</span>
               </button>
             {/if}
-          {/each}
-          {#if field.type === 'enum'}
-            <!-- 枚举字段的兜底片是“其他”：没有值的，加上取值不在取值表里的，和看板的“其他”一栏是同一批文档。 -->
-            <button
-              type="button"
-              class="chip"
-              class:on={conditionOf(field.name).other}
-              aria-pressed={conditionOf(field.name).other}
-              onclick={() => onCondition(field.name, { other: !conditionOf(field.name).other })}
-            >
-              {messages.list.other}<span class="chip-count">{formatCount(facetOther(field.name), i18n.lang)}</span>
-            </button>
-          {:else}
-            <button
-              type="button"
-              class="chip"
-              class:on={conditionOf(field.name).unset}
-              aria-pressed={conditionOf(field.name).unset}
-              onclick={() => onCondition(field.name, { unset: !conditionOf(field.name).unset })}
-            >
-              {messages.list.unset}<span class="chip-count">{formatCount(facetUnset(field.name), i18n.lang)}</span>
-            </button>
-          {/if}
+          </div>
         </div>
-      </div>
-    {/each}
-
-    {#each dateFields as field (field.name)}
-      <div class="filter-row">
-        <span class="filter-label">{field.label}</span>
-        <div class="date-range">
-          <label>
-            <span class="visually-hidden">{messages.list.from}</span>
-            <input
-              type="date"
-              value={conditionOf(field.name).from}
-              aria-label={messages.list.from + ' ' + field.label}
-              onchange={(event) => onCondition(field.name, { from: event.currentTarget.value })}
-            />
-          </label>
-          <span aria-hidden="true">–</span>
-          <label>
-            <span class="visually-hidden">{messages.list.to}</span>
-            <input
-              type="date"
-              value={conditionOf(field.name).to}
-              aria-label={messages.list.to + ' ' + field.label}
-              onchange={(event) => onCondition(field.name, { to: event.currentTarget.value })}
-            />
-          </label>
+      {:else if row.kind === 'dates'}
+        <div class="filter-row">
+          <span class="filter-label">{field.label}</span>
+          <div class="date-range">
+            <label>
+              <span class="visually-hidden">{messages.list.from}</span>
+              <input
+                type="date"
+                value={conditionOf(field.name).from}
+                aria-label={messages.list.from + ' ' + field.label}
+                onchange={(event) => onCondition(field.name, { from: event.currentTarget.value })}
+              />
+            </label>
+            <span aria-hidden="true">–</span>
+            <label>
+              <span class="visually-hidden">{messages.list.to}</span>
+              <input
+                type="date"
+                value={conditionOf(field.name).to}
+                aria-label={messages.list.to + ' ' + field.label}
+                onchange={(event) => onCondition(field.name, { to: event.currentTarget.value })}
+              />
+            </label>
+          </div>
         </div>
-      </div>
-    {/each}
-
-    {#each pickFields as field (field.name)}
-      <div class="filter-row" role="group" aria-label={field.label}>
-        <span class="filter-label">{field.label}</span>
-        <div class="ref-picker">
-          <input
-            type="search"
-            value={pickText[field.name] ?? ''}
-            placeholder={messages.list.searchRef(field.label)}
-            aria-label={messages.list.searchRef(field.label)}
-            oninput={(event) => (pickText = { ...pickText, [field.name]: event.currentTarget.value })}
-          />
-          <div class="chips">
-            {#each searchTitles(optionsOf(field, type?.name ?? '', refOptions), pickText[field.name] ?? '', 8) as option (option.value)}
+      {:else if row.kind === 'pick'}
+        <div class="filter-row" role="group" aria-label={field.label}>
+          <span class="filter-label">{field.label}</span>
+          <div class="ref-picker">
+            <input
+              type="search"
+              value={rowText[field.name] ?? ''}
+              placeholder={messages.list.searchRef(field.label)}
+              aria-label={messages.list.searchRef(field.label)}
+              oninput={(event) => (rowText = { ...rowText, [field.name]: event.currentTarget.value })}
+            />
+            <div class="chips">
+              {#each searchTitles(optionsOf(field, type?.name ?? '', refOptions), rowText[field.name] ?? '', 8) as option (option.value)}
+                <button
+                  type="button"
+                  class="chip"
+                  class:on={conditionOf(field.name).values.includes(option.value)}
+                  aria-pressed={conditionOf(field.name).values.includes(option.value)}
+                  onclick={() => onToggleValue(field.name, option.value)}
+                >
+                  {option.label}
+                </button>
+              {/each}
+            </div>
+          </div>
+        </div>
+      {:else}
+        <!-- 聚合里没有值的字符串字段：值片出不来，给一个自由输入，回车把值加进条件。值不必先存在于库里。 -->
+        <div class="filter-row" role="group" aria-label={field.label}>
+          <span class="filter-label">{field.label}</span>
+          <div class="ref-picker">
+            <input
+              type="text"
+              value={rowText[field.name] ?? ''}
+              placeholder={messages.list.addFilterValue(field.label)}
+              aria-label={messages.list.addFilterValue(field.label)}
+              oninput={(event) => (rowText = { ...rowText, [field.name]: event.currentTarget.value })}
+              onkeydown={(event) => {
+                if (event.key !== 'Enter') return;
+                const value = event.currentTarget.value.trim();
+                if (value === '') return;
+                onToggleValue(field.name, value);
+                rowText = { ...rowText, [field.name]: '' };
+              }}
+            />
+            {#each conditionOf(field.name).values as value (value)}
               <button
                 type="button"
-                class="chip"
-                class:on={conditionOf(field.name).values.includes(option.value)}
-                aria-pressed={conditionOf(field.name).values.includes(option.value)}
-                onclick={() => onToggleValue(field.name, option.value)}
+                class="chip on"
+                aria-pressed="true"
+                onclick={() => onToggleValue(field.name, value)}
               >
-                {option.label}
+                {valueLabel(field.name, value)}<span class="chip-remove" aria-hidden="true">×</span>
               </button>
             {/each}
           </div>
         </div>
-      </div>
+      {/if}
     {/each}
 
     {#if folders.length > 0 && !hideFolder}

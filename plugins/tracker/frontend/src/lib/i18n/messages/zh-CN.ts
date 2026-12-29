@@ -53,6 +53,8 @@ export const zhCN = {
     search: '搜索标题或编号',
     // 取值太多、出不了一行筛选片的引用字段：先在这里搜，再从结果里点选。
     searchRef: (label: string) => `搜索${label}`,
+    // 聚合里没有值的字符串字段：值片出不来，给一个自由输入，回车把值加进条件。
+    addFilterValue: (label: string) => `输入${label}的值，回车添加`,
     tags: '标签',
     folder: '子文件夹',
     allFolders: '全部',

@@ -53,6 +53,7 @@ export const en: Messages = {
     newDoc: 'New',
     search: 'Search titles and numbers',
     searchRef: (label: string) => `Search ${label}`,
+    addFilterValue: (label: string) => `Type a ${label} value and press Enter`,
     tags: 'Tags',
     folder: 'Folder',
     allFolders: 'All',
