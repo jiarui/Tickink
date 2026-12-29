@@ -542,9 +542,10 @@ TEST_CASE("the sample milestones and criteria are a starting point that loads cl
         const Library::DocumentContent content = library.readDocument(ref.id, true);
         CHECK(content.data->issues.empty());
         CHECK(content.data->editability == DocEditability::Editable);
-        // 正文从结束分隔线的下一行起，开头有一个空行。
+        // 正文从结束分隔线的下一行起，开头有一个空行。换行随检出走：Windows 上 autocrlf 把种子示例检成
+        // CRLF 时，这个空行跟着变成 \r\n，所以两种行尾都剥，断言只看第一行的内容。
         std::string_view rest = content.body;
-        while (rest.starts_with('\n')) rest.remove_prefix(1);
+        while (rest.starts_with('\n') || rest.starts_with('\r')) rest.remove_prefix(1);
         CHECK(rest.starts_with(marker));
     };
     for (const DocRef& ref : milestones) sample(ref);
