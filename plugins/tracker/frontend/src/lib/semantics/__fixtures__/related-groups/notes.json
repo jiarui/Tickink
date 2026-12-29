@@ -10,6 +10,7 @@
     "两头都写了的相关（task.linked 与 requirement.tasks）并成一组 rel:linked：自己指向的 REQ-0001 在前、对面指向自己的 REQ-0002 在后，total==2，inbound 是 requirements:requirement:tasks。",
     "只在对面写的相关（note.blocking）单独成组 rel:notes:blocking，读法和下游一样：没有 ids，列出 N-0002。",
     "不写 trace 的普通引用（note.task）是下游组 down:notes:task，列出 N-0001，inbound 是 notes:note:task。",
-    "子项组列出同名文件夹里的 T-0005，folder 记 T-0001。"
+    "子项组列出同名文件夹里的 T-0005，folder 记 T-0001。",
+    "对称关系（symmetric: true，旧格式写 trace: related）的导出抬头：旧引擎写 (related)，TS 写 (symmetric)，表格的行完全一样——有意的差异"
   ]
 }

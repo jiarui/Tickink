@@ -7,6 +7,7 @@
     "指进环里但环回不到它的（T-0030 → T-0001）不在环上。",
     "环挂在入口那篇写 depends 的键块上：tasks/T-0001.md 第 5 行（type、title、state 之后），tasks/T-0010.md 第 4 行。",
     "单篇追溯只报这一篇所在的分量、从这一篇起：T-0001 的 path [T-0001, T-0004, T-0001]、members [T-0001, T-0004]；T-0004 的 path [T-0004, T-0001, T-0004]；T-0012 的 members [T-0012, T-0010, T-0011]；T-0030 没有环。",
-    "只有 up:depends 这一组带环：up:requirement 和下游各组都没有。"
+    "只有 up:depends 这一组带环：up:requirement 和下游各组都没有。",
+    "对称关系（symmetric: true，旧格式写 trace: related）的导出抬头：旧引擎写 (related)，TS 写 (symmetric)，表格的行完全一样——有意的差异"
   ]
 }

@@ -8,6 +8,7 @@
     "整条 @children 关系按上级排组：A-0001 组 holders [A-0002] 在 T-0001 组之前；T-0001 组 holders [T-0002, T-0006, ~tasks/T-0001/misc.md]（子项按编号排，路径型在后）。",
     "层级不下判断：relation 的 unset 和 unreferenced 都空；缺上级进 missing，ref 是文件夹的名字（T-0003→T-0042、T-0007→T-0042）。",
     "by 指定枚举字段时子项按它分布，口径同字段的关系：T-0001 组 done=1、unset=2（T-0002 done；T-0006、misc 没写）；A-0001 组 unset=1。",
-    "同一类型的两个集合各算各的层级（archive 的 A-0001/A-0002）；没有任何引用字段的类型（leaf）照样有这条关系：L-0001 的单篇追溯只有 down:@children（子项 ~leaves/L-0001/misc.md 不可展开），~leaves/L-0001/misc.md 只有 up:@parent（L-0001 可展开）。"
+    "同一类型的两个集合各算各的层级（archive 的 A-0001/A-0002）；没有任何引用字段的类型（leaf）照样有这条关系：L-0001 的单篇追溯只有 down:@children（子项 ~leaves/L-0001/misc.md 不可展开），~leaves/L-0001/misc.md 只有 up:@parent（L-0001 可展开）。",
+    "对称关系（symmetric: true，旧格式写 trace: related）的导出抬头：旧引擎写 (related)，TS 写 (symmetric)，表格的行完全一样——有意的差异"
   ]
 }

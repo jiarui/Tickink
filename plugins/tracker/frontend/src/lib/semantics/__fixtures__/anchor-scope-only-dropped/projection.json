@@ -72,6 +72,7 @@
      ]
     }
    ],
+   "file": "types/component.yaml",
    "issues": [],
    "label": "component",
    "name": "component",
@@ -150,6 +151,7 @@
      "type": "ref"
     }
    ],
+   "file": "types/criterion.yaml",
    "issues": [],
    "label": "criterion",
    "name": "criterion",
@@ -193,6 +195,7 @@
      ]
     }
    ],
+   "file": "types/milestone.yaml",
    "issues": [],
    "label": "milestone",
    "name": "milestone",
@@ -216,6 +219,7 @@
      "type": "string"
     }
    ],
+   "file": "types/project.yaml",
    "issues": [],
    "label": "project",
    "name": "project",
@@ -328,6 +332,7 @@
      "type": "refs"
     }
    ],
+   "file": "types/task.yaml",
    "issues": [],
    "label": "task",
    "name": "task",

@@ -60,6 +60,7 @@
      "type": "judgment"
     }
    ],
+   "file": "types/criterion.yaml",
    "issues": [
     {
      "code": "TYPE_FIELD_JUDGMENT_MULTIPLE",
@@ -138,6 +139,7 @@
      "type": "ref"
     }
    ],
+   "file": "types/item.yaml",
    "issues": [],
    "label": "item",
    "name": "item",
@@ -157,6 +159,7 @@
      "type": "string"
     }
    ],
+   "file": "types/person.yaml",
    "issues": [],
    "label": "person",
    "name": "person",

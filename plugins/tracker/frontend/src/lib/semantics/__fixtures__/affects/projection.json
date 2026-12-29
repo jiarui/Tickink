@@ -63,6 +63,7 @@
      "type": "refs"
     }
    ],
+   "file": "types/report.yaml",
    "issues": [],
    "label": "report",
    "name": "report",
@@ -113,6 +114,7 @@
      ]
     }
    ],
+   "file": "types/requirement.yaml",
    "issues": [],
    "label": "requirement",
    "name": "requirement",

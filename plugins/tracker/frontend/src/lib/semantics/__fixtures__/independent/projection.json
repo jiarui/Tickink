@@ -37,6 +37,7 @@
      "type": "number"
     }
    ],
+   "file": "types/item.yaml",
    "issues": [],
    "label": "item",
    "name": "item",
@@ -104,6 +105,7 @@
      "type": "refs"
     }
    ],
+   "file": "types/review.yaml",
    "issues": [],
    "label": "review",
    "name": "review",

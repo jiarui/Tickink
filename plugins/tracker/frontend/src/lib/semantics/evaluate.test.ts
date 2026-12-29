@@ -1,0 +1,327 @@
+import { describe, expect, it } from 'vitest';
+import type { ExtensionValue, FieldDef, TraceGroup, TypeDef } from '../api/types';
+import { Semantics } from './evaluate';
+import type { Projection, ProjectionDoc } from './projection';
+import { projectionRequestOf } from './request';
+
+// 一个小库：任务、里程碑、准则启用了 trace/v1；人和需求没启用。用来验 4.1 的 fail-closed：
+// 判断的范围只有启用的类型，关系两头有一头没启用就只列成员不下判断。
+function field(name: string, type: FieldDef['type'], extra: Partial<FieldDef> = {}, extensions: Record<string, ExtensionValue> = {}): FieldDef {
+  return { name, label: name, required: false, symmetric: false, type, ...extra, extensions, extensionLines: {} };
+}
+
+const task: TypeDef = {
+  name: 'task',
+  label: 'task',
+  valid: true,
+  file: 'types/task.yaml',
+  issues: [],
+  extensions: { semantics: 'trace/v1' },
+  extensionLines: {},
+  fields: [
+    field('title', 'string'),
+    field('state', 'enum', { values: ['todo', 'done'] }, { done: ['done'] }),
+    field('milestone', 'ref', { of: ['milestone'] }),
+    field('depends', 'refs', { of: ['task'] }, { trace: 'depends' }),
+    field('requirement', 'ref', { of: ['requirement'] }, { trace: 'derive' }),
+    field('owner', 'ref', { of: ['person'] }),
+  ],
+};
+const milestone: TypeDef = { ...task, name: 'milestone', label: 'milestone', file: 'types/milestone.yaml', fields: [field('title', 'string')] };
+const criterion: TypeDef = {
+  ...task,
+  name: 'criterion',
+  file: 'types/criterion.yaml',
+  fields: [
+    field('title', 'string'),
+    field('state', 'enum', { values: ['active', 'retired'] }, { dropped: ['retired'] }),
+    field('condition', 'string', {}, { judgment: true }),
+    field('milestone', 'ref', { of: ['milestone'] }),
+  ],
+};
+// 没启用：语义键写了也不算。
+const person: TypeDef = { ...task, name: 'person', file: 'types/person.yaml', extensions: {}, fields: [field('name', 'string'), field('role', 'enum', { values: ['admin', 'user'] })] };
+const requirement: TypeDef = {
+  ...task,
+  name: 'requirement',
+  file: 'types/requirement.yaml',
+  extensions: {},
+  fields: [field('title', 'string'), field('state', 'enum', { values: ['draft', 'released', 'voided'] }, { done: ['released'], dropped: ['voided'] })],
+};
+const types = [task, milestone, criterion, person, requirement];
+
+function doc(id: string, type: string, fields: ProjectionDoc['fields'], fieldLines: Record<string, number> = {}): ProjectionDoc {
+  return { id, path: `${type}s/${id}.md`, number: id, type, collection: `${type}s`, fields, fieldLines };
+}
+
+const projection: Projection = {
+  docs: [
+    doc('M-1', 'milestone', { title: 'M-1' }),
+    doc('C-1', 'criterion', { title: 'C-1', state: 'active', condition: 'all task of milestone state in done', milestone: 'M-1' }, { condition: 5 }),
+    doc('C-2', 'criterion', { title: 'C-2', state: 'active', condition: 'all person role in admin', milestone: 'M-1' }, { condition: 5 }),
+    doc('C-3', 'criterion', { title: 'C-3', state: 'active', condition: 'all ghost state in done' }, { condition: 4 }),
+    doc('C-4', 'criterion', { title: 'C-4', state: 'active', condition: 'all task has owner where role in admin' }, { condition: 4 }),
+    doc('C-5', 'criterion', { title: 'C-5', state: 'active', condition: 'all  task state in done' }, { condition: 4 }),
+    doc('C-6', 'criterion', { title: 'C-6', state: 'active' }),
+    doc('C-7', 'criterion', { title: 'C-7', state: 'retired', condition: 'all task of milestone state in todo', milestone: 'M-1' }, { condition: 5 }),
+    doc('P-1', 'person', { name: 'P-1', role: 'admin' }),
+    doc('P-2', 'person', { name: 'P-2', role: 'user' }),
+    doc('R-1', 'requirement', { title: 'R-1', state: 'voided' }),
+    doc('T-1', 'task', { title: 'T-1', state: 'done', milestone: 'M-1', owner: 'P-1' }),
+    doc('T-2', 'task', { title: 'T-2', state: 'todo', milestone: 'M-1', requirement: 'R-1', owner: 'P-2', depends: ['T-3'] }),
+    doc('T-3', 'task', { title: 'T-3', depends: ['T-2'] }),
+    doc('T-4', 'task', { title: 'T-4', state: 'todo', requirement: 'R-9999' }),
+  ],
+  relations: [
+    { relation: 'task.milestone', edges: [['T-1', 'M-1'], ['T-2', 'M-1']] },
+    { relation: 'task.depends', edges: [['T-2', 'T-3'], ['T-3', 'T-2']] },
+    { relation: 'task.requirement', edges: [['T-2', 'R-1']] },
+    { relation: 'task.owner', edges: [['T-1', 'P-1'], ['T-2', 'P-2']] },
+    { relation: 'criterion.milestone', edges: [['C-1', 'M-1'], ['C-2', 'M-1'], ['C-7', 'M-1']] },
+  ],
+};
+
+describe('judgments stay inside the enabled types', () => {
+  const semantics = new Semantics(types, projection);
+
+  it('a sentence naming a type that is not enabled cannot be judged: met is null, never satisfied by an empty set', () => {
+    expect(semantics.judgmentOf('C-2')).toEqual({ met: null, total: 0, hit: 0, problem: 'semantics' });
+    expect(semantics.judgmentOf('C-3')).toEqual({ met: null, total: 0, hit: 0, problem: 'semantics' });
+    expect(semantics.judgmentOf('C-1')).toEqual({ met: false, total: 2, hit: 1 });
+  });
+
+  it('a target outside the enabled types does not count as a hit for has <field>', () => {
+    // P-1 是 admin，但 person 没启用：不算满足。四篇任务都查了，一篇都没满足。
+    expect(semantics.judgmentOf('C-4')).toEqual({ met: false, total: 4, hit: 0 });
+  });
+
+  it('a sentence that does not parse is a syntax warning; a missing sentence is simply unjudged', () => {
+    expect(semantics.judgmentOf('C-5')).toEqual({ met: null, total: 0, hit: 0, problem: 'syntax' });
+    expect(semantics.judgmentOf('C-6')).toEqual({ met: null, total: 0, hit: 0 });
+  });
+
+  it('every judgment sentence problem is listed with the document path and the line of the field', () => {
+    const issues = semantics.issues().filter((issue) => issue.code === 'DOC_CONDITION_INVALID');
+    expect(issues.map((issue) => [issue.file, issue.line, issue.params.reason, issue.params.name, issue.params.missing])).toEqual([
+      ['criterions/C-2.md', 5, 'semantics', 'person', undefined],
+      ['criterions/C-3.md', 4, 'semantics', 'ghost', '1'],
+      ['criterions/C-5.md', 4, 'syntax', '', undefined],
+    ]);
+    expect(issues[0]).toMatchObject({ severity: 'warning', params: { field: 'condition', value: 'all person role in admin' } });
+  });
+
+  it('declaration problems are listed too: a type with semantic keys but no semantics, and a relation pointing at it', () => {
+    const issues = semantics.issues().filter((issue) => issue.code === 'TYPE_SEMANTICS_MISSING').map((issue) => [issue.file, issue.params]);
+    expect(issues).toEqual([
+      ['types/requirement.yaml', { type: 'requirement', fields: 'state' }],
+      ['types/task.yaml', { field: 'requirement', targetType: 'requirement', reason: 'target' }],
+    ]);
+  });
+});
+
+describe('relation conclusions need both ends enabled', () => {
+  const semantics = new Semantics(types, projection);
+
+  it('a relation whose target is not enabled lists members only: no unreferenced, no reached, no group judgments', () => {
+    const relation = semantics.relationOf('task.requirement');
+    expect(relation.unreferenced).toEqual([]);
+    expect(relation.cycles).toEqual([]);
+    // 无来源只看持有方这一头：字段原始值没设置的、未作废的任务。写了断链编号的 T-4 不算。
+    expect(relation.unsourced).toEqual(['T-1', 'T-3']);
+    const upstream: TraceGroup = {
+      key: 'up:requirement',
+      side: 'upstream',
+      kind: 'field',
+      holderType: 'task',
+      field: 'requirement',
+      targetTypes: ['requirement'],
+      collections: [],
+      inbound: [],
+      ids: ['R-1'],
+      total: 1,
+      nonDropped: 1,
+      lifecycleDistribution: null,
+      progress: [],
+      uncovered: false,
+      unsourced: false,
+      missing: [],
+      items: [],
+    };
+    expect(semantics.groupOf('T-2', upstream)).toMatchObject({ total: 1, nonDropped: 1, lifecycleDistribution: null, progress: [], unsourced: false });
+    expect(semantics.groupOf('T-1', { ...upstream, ids: [], total: 0, nonDropped: 0 })).toMatchObject({ unsourced: false, uncovered: false });
+    const downstream: TraceGroup = {
+      ...upstream,
+      key: 'down:tasks:requirement',
+      side: 'downstream',
+      targetTypes: ['task'],
+      ids: null,
+      inbound: [{ collection: 'tasks', type: 'task', field: 'requirement' }],
+      total: 1,
+    };
+    // 两头都启用才有判断：requirement 没启用，进展和未覆盖都不给；篇数和分布照给。
+    expect(semantics.groupOf('R-1', downstream)).toMatchObject({ total: 1, nonDropped: 1, uncovered: false, progress: [] });
+    expect(semantics.groupOf('R-1', downstream)?.lifecycleDistribution).toEqual({ field: 'state', values: [{ value: 'todo', count: 1 }, { value: 'done', count: 0 }], unset: 0 });
+  });
+
+  it('reached is judged only on enabled targets: criteria pointing at an unenabled type give nothing', () => {
+    // C-1 不满足、C-2 判不了、C-7 作废不数：没到。
+    expect(semantics.reachedOf('M-1')).toEqual({ reached: false, total: 2, met: 0, unjudged: 1 });
+    expect(semantics.reachedOf('P-1')).toBeUndefined();
+    expect(semantics.reachedOf('R-1')).toBeUndefined();
+  });
+
+  it('unmet lists only met === false among non-dropped criteria; unreached lists targets whose criteria are not all met', () => {
+    const relation = semantics.relationOf('criterion.milestone');
+    expect(relation.unmet).toEqual(['C-1', 'C-4']);
+    expect(relation.unreached).toEqual(['M-1']);
+    expect(semantics.relationOf('task.milestone').unmet).toBeUndefined();
+  });
+
+  it('cycles are found on depends after dropping, with the entry document path and field line', () => {
+    const cycles = semantics.cyclesOf('task.depends');
+    expect(cycles).toEqual([{ file: 'tasks/T-2.md', line: 0, members: ['T-2', 'T-3'], path: ['T-2', 'T-3', 'T-2'] }]);
+    expect(semantics.cyclesOf('task.milestone')).toEqual([]);
+    const group: TraceGroup = {
+      key: 'up:depends',
+      side: 'upstream',
+      kind: 'field',
+      holderType: 'task',
+      field: 'depends',
+      targetTypes: ['task'],
+      collections: [],
+      inbound: [],
+      ids: ['T-2'],
+      total: 1,
+      nonDropped: 1,
+      lifecycleDistribution: null,
+      progress: [],
+      uncovered: false,
+      unsourced: false,
+      missing: [],
+      items: [],
+    };
+    // T-2 自己在环上：从它起的那个环。
+    expect(semantics.groupOf('T-2', group)?.cycle).toMatchObject({ members: ['T-2', 'T-3'], path: ['T-2', 'T-3', 'T-2'] });
+    // T-3 不在 depends 的持有方位置上时没有环：这里它在，所以也有；M-1 没有 depends 字段，组不算。
+    expect(semantics.groupOf('T-1', group)?.cycle).toBeUndefined();
+  });
+});
+
+describe('group headers are computed from the whole relation', () => {
+  const semantics = new Semantics(types, projection);
+  const downstream: TraceGroup = {
+    key: 'down:tasks:milestone',
+    side: 'downstream',
+    kind: 'field',
+    holderType: 'task',
+    field: 'milestone',
+    targetTypes: ['task'],
+    collections: [],
+    ids: null,
+    inbound: [{ collection: 'tasks', type: 'task', field: 'milestone' }],
+    total: 0,
+    nonDropped: 0,
+    lifecycleDistribution: null,
+    progress: [],
+    uncovered: false,
+    unsourced: false,
+    missing: [],
+    items: [],
+  };
+
+  it('progress, distribution and counts cover every member, not the first page', () => {
+    const group = semantics.groupOf('M-1', downstream);
+    expect(group).toMatchObject({
+      total: 2,
+      nonDropped: 2,
+      lifecycleDistribution: { field: 'state', values: [{ value: 'todo', count: 1 }, { value: 'done', count: 1 }], unset: 0 },
+      progress: [{ field: 'state', done: 1, total: 2 }],
+    });
+  });
+
+  it('a criterion group carries judged and reached; a dropped node gets no judgments', () => {
+    const criteria: TraceGroup = {
+      ...downstream,
+      key: 'down:criteria:milestone',
+      holderType: 'criterion',
+      field: 'milestone',
+      targetTypes: ['criterion'],
+      inbound: [{ collection: 'criterions', type: 'criterion', field: 'milestone' }],
+    };
+    expect(semantics.groupOf('M-1', criteria)).toMatchObject({
+      total: 3,
+      nonDropped: 2,
+      judged: { met: 0, unmet: 1, unjudged: 1 },
+      reached: { reached: false, total: 2, met: 0, unjudged: 1 },
+    });
+    expect(semantics.groupOf('M-1', criteria)?.lifecycleDistribution).toEqual({
+      field: 'state',
+      values: [
+        { value: 'active', count: 2 },
+        { value: 'retired', count: 1 },
+      ],
+      unset: 0,
+    });
+    // 作废的这一篇：计数照给（空的组是三个 0），到了没到和进展不判。
+    const dropped = semantics.groupOf('C-7', { ...criteria, inbound: [] });
+    expect(dropped).toMatchObject({ judged: { met: 0, unmet: 0, unjudged: 0 }, progress: [] });
+    expect(dropped?.reached).toBeUndefined();
+  });
+
+  it('groups that are not field relations have no semantic conclusions', () => {
+    expect(semantics.groupOf('M-1', { ...downstream, kind: 'children', key: 'down:@children', field: '', holderType: 'milestone', targetTypes: ['milestone'] })).toBeUndefined();
+  });
+});
+
+describe('list filters and row badges', () => {
+  const semantics = new Semantics(types, projection);
+
+  it('the four filters share the relation conclusions and give empty sets for inapplicable input', () => {
+    expect(semantics.filterSet('unreached', 'criterion.milestone')).toEqual(['M-1']);
+    expect(semantics.filterSet('unmet', 'criterion')).toEqual(['C-1', 'C-4']);
+    expect(semantics.filterSet('unsourced', 'task.requirement')).toEqual(['T-1', 'T-3']);
+    expect(semantics.filterSet('unreferenced', 'task.requirement')).toEqual([]);
+    expect(semantics.filterSet('unreferenced', 'task.milestone')).toEqual([]);
+    expect(semantics.filterSet('unreferenced', 'task.title')).toEqual([]);
+    expect(semantics.filterSet('unmet', 'person')).toEqual([]);
+    expect(semantics.filterSet('unmet', 'ghost')).toEqual([]);
+  });
+
+  it('row badges follow each row: lifecycle, dropped, judgment when the type has one, reached when criteria point at it', () => {
+    const badges = semantics.rowBadges(['T-1', 'C-7', 'P-1', 'M-1', 'X']);
+    expect(badges.map((badge) => badge.id)).toEqual(['T-1', 'C-7', 'P-1', 'M-1']);
+    expect(badges[0]).toMatchObject({ lifecycle: 'done', dropped: false, judgment: undefined, reached: undefined });
+    expect(badges[1]).toMatchObject({ lifecycle: 'retired', dropped: true, judgment: { met: false } });
+    expect(badges[2]).toEqual({ id: 'P-1', lifecycle: '', dropped: false, judgment: undefined, reached: undefined });
+    expect(badges[3]).toMatchObject({ lifecycle: '', dropped: false, reached: { reached: false, total: 2 } });
+  });
+
+  it('warming every cache changes nothing in the conclusions', () => {
+    semantics.warm();
+    expect(semantics.judgmentOf('C-1')).toEqual({ met: false, total: 2, hit: 1 });
+    expect(semantics.relationOf('criterion.milestone').unreached).toEqual(['M-1']);
+  });
+});
+
+describe('the projection request is collected from the declarations', () => {
+  it('asks for enum, reference, judgment and independence fields of enabled types, and every reference relation', () => {
+    const independent: TypeDef = {
+      ...task,
+      name: 'review',
+      fields: [
+        field('title', 'string'),
+        field('author', 'string'),
+        field('reviewed', 'ref', { of: ['task'] }, { independent: { by: 'reviewer', from: 'title' } }),
+        field('reviewer', 'strings'),
+      ],
+    };
+    const request = projectionRequestOf([...types, independent]);
+    expect(request.types).toEqual({
+      task: ['state', 'milestone', 'depends', 'requirement', 'owner'],
+      milestone: [],
+      criterion: ['state', 'condition', 'milestone'],
+      review: ['reviewed', 'reviewer', 'title'],
+    });
+    expect(request.relations).toEqual(['task.milestone', 'task.depends', 'task.requirement', 'task.owner', 'criterion.milestone', 'review.reviewed']);
+  });
+});

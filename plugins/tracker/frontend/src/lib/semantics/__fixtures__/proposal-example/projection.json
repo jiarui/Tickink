@@ -62,6 +62,7 @@
      "type": "ref"
     }
    ],
+   "file": "types/criterion.yaml",
    "issues": [],
    "label": "criterion",
    "name": "criterion",
@@ -85,6 +86,7 @@
      "type": "string"
     }
    ],
+   "file": "types/milestone.yaml",
    "issues": [],
    "label": "milestone",
    "name": "milestone",
@@ -148,6 +150,7 @@
      ]
     }
    ],
+   "file": "types/requirement.yaml",
    "issues": [],
    "label": "requirement",
    "name": "requirement",
@@ -246,6 +249,7 @@
      "type": "refs"
     }
    ],
+   "file": "types/task.yaml",
    "issues": [],
    "label": "task",
    "name": "task",

@@ -468,6 +468,12 @@ export const zhCN = {
       `字段 ${p.field ?? ''} 的 independent 不可用（${p.independent ?? ''}）：它只能写在 ref 和 refs 字段上，形如 {by: <字段>, from: <字段>}，两个都得是本类型和被指向类型里的字符串或字符串列表字段。只影响追溯里的提醒。`,
     TYPE_FIELD_JUDGMENT_MULTIPLE: (p) =>
       `类型 ${p.type ?? ''} 声明了多个 judgment 字段：一个类型至多一个，这一类的判断整体不下，不按字段顺序取第一个。`,
+    TYPE_SEMANTICS_MISSING: (p) =>
+      p.reason === 'target'
+        ? `字段 ${p.field ?? ''} 的关系指向类型 ${p.targetType ?? ''}，它没有声明 semantics: trace/v1：这条关系只展示成员，不做语义判断。`
+        : `类型 ${p.type ?? ''} 的字段上写了语义声明（${p.fields ?? ''}），但类型没有声明 semantics: trace/v1：这些声明不生效，也不按它们猜测启用。`,
+    TYPE_FIELD_JUDGMENT_INVALID: (p) =>
+      `字段 ${p.field ?? ''} 的 judgment 不可用：它只能是 true，并且只能写在 string 字段上。写错了按普通字符串处理，不作判断字段。只影响追溯里的判断。`,
     TYPE_ENUM_DONE_INVALID: (p) =>
       `字段 ${p.field ?? ''} 的 done 不可用${p.value !== undefined ? `（${p.value}）` : ''}：它只能是这个枚举字段的取值组成的列表。只影响追溯里的判断。`,
     TYPE_ENUM_DROPPED_INVALID: (p) =>
@@ -535,8 +541,14 @@ export const zhCN = {
       const tail = '判不了，当作没有条件。';
       const head = `判断写错了（${p.value ?? ''}）：`;
       switch (p.reason) {
+        case 'syntax':
+          return `${head}切不出“all/any <类型> [of <锚点>] [if] <条件>”的形状，各段之间只能有一个空格。${tail}`;
+        case 'semantics':
+          return p.missing === '1'
+            ? `${head}类型 ${p.name ?? ''} 不在这个库里。${tail}`
+            : `${head}类型 ${p.name ?? ''} 没有声明 semantics: trace/v1，不在判断的范围内。${tail}`;
         case 'target':
-          return `${head}${p.name ?? ''} 不是这个库里的类型或字段，或者字段的种类不对。${tail}`;
+          return `${head}${p.name ?? ''} 不是这个库里的字段，或者字段的种类不对。${tail}`;
         case 'values':
           return `${head}取值 ${p.name ?? ''} 不在取值表里。${tail}`;
         case 'relation':

@@ -461,6 +461,8 @@ TEST_CASE("documents and configuration are serialized to the shape the front-end
     CHECK(typeJson["name"] == "task");
     CHECK(typeJson["label"] == "Task");
     CHECK(typeJson["valid"] == true);
+    // 类型文件的路径跟着下发：语义层报声明上的问题时拿它配行号。
+    CHECK(typeJson["file"] == "types/task.yaml");
     REQUIRE(typeJson["fields"].size() == 11);
     CHECK(typeJson["fields"][1]["name"] == "state");
     CHECK(typeJson["fields"][1]["type"] == "enum");
@@ -830,6 +832,15 @@ TEST_CASE("query bodies intersect big id sets with conditions, paging and facets
         REQUIRE(dupRel);
         REQUIRE(dupRel->status == 200);
         CHECK(json(dupRel)["relations"].size() == 1);
+
+        // 一个字段都不要的类型也列出它的文档：被指向的目标常常没有语义字段，到了没到和导出照样要数到它。
+        const httplib::Result bare = post("/api/projection", R"json({"types":{"task":[]},"relations":[]})json");
+        REQUIRE(bare);
+        CHECK(bare->status == 200);
+        CHECK(json(bare)["docs"].size() == 5);
+        CHECK(json(bare)["docs"][0]["id"] == "T-0001");
+        CHECK(json(bare)["docs"][0]["fields"] == nlohmann::json::object());
+        CHECK(json(bare)["docs"][0]["fieldLines"] == nlohmann::json::object());
 
         // 类型不存在是 404。
         const httplib::Result noType =

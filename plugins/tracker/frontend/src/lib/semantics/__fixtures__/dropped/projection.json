@@ -90,6 +90,7 @@
      "type": "refs"
     }
    ],
+   "file": "types/task.yaml",
    "issues": [],
    "label": "task",
    "name": "task",

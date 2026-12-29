@@ -4,7 +4,9 @@
 用法：
     python tools/make-bench-library.py --path /tmp/tickink-10k --docs 10000 --folders 20
 
-生成的文件和种子一致：task、milestone、requirement、project 四个类型，tasks、milestones、requirements、projects 四个集合。
+生成的文件和种子一致：task、milestone、requirement、project 四个类型，tasks、milestones、requirements、projects 四个集合，
+类型文件写新格式（semantics: trace/v1，判断是 type: string 加 judgment: true）。另有种子没有的 criterion 类型和 criteria 集合：
+若干条准则各指着一个小节里程碑，判断句是 all / any task of milestone state in done，判断求值、到了没到和编号集筛选才有负载可量。
 任务分在若干子文件夹里，state / priority / due / assignee / tags / milestone / depends / requirement / project
 按比例分配，留出 2% 没有 state 的文档，让看板的“其他”一栏有内容。
 需求按种子约定的层级放：前一百篇在集合根，其余的放在各自主页的同名文件夹里（子项的编号接在上级后面，
@@ -24,8 +26,9 @@ import sys
 from pathlib import Path
 
 TYPE_YAML = """\
-# 性能核对用的任务类型，和 plugins/tracker/seed/types/task.yaml 一致。
+# 性能核对用的任务类型，字段和 plugins/tracker/seed/types/task.yaml 一致，这里先写新格式（带 semantics 声明）。
 label: { zh-CN: 任务, en: Task }
+semantics: trace/v1
 sections: [描述, 验收标准, 工作记录]
 fields:
   title:
@@ -69,8 +72,9 @@ fields:
 """
 
 REQUIREMENT_TYPE_YAML = """\
-# 性能核对用的需求类型，和 plugins/tracker/seed/types/requirement.yaml 一致（省略了枚举的 labels 和注释）。
+# 性能核对用的需求类型，字段和 plugins/tracker/seed/types/requirement.yaml 一致（省略了枚举的 labels 和注释）。
 label: { zh-CN: 需求, en: Requirement }
+semantics: trace/v1
 sections: [背景与目标, 验收标准, 评审记录]
 fields:
   title:
@@ -106,8 +110,9 @@ fields:
 """
 
 MILESTONE_TYPE_YAML = """\
-# 性能核对用的里程碑类型，和 plugins/tracker/seed/types/milestone.yaml 一致。
+# 性能核对用的里程碑类型，字段和 plugins/tracker/seed/types/milestone.yaml 一致。
 label: { zh-CN: 里程碑, en: Milestone }
+semantics: trace/v1
 fields:
   title:
     type: string
@@ -128,8 +133,9 @@ fields:
 """
 
 PROJECT_TYPE_YAML = """\
-# 性能核对用的项目类型，和 plugins/tracker/seed/types/project.yaml 一致（省略了枚举的 labels 和注释）。
+# 性能核对用的项目类型，字段和 plugins/tracker/seed/types/project.yaml 一致（省略了枚举的 labels 和注释）。
 label: { zh-CN: 项目, en: Project }
+semantics: trace/v1
 sections: [目标, 范围, 交付物, 风险与决策, 复盘]
 fields:
   title:
@@ -152,6 +158,54 @@ fields:
     values: [on_track, at_risk, off_track]
     label: { zh-CN: 健康度, en: Health }
   created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }
+"""
+
+# 种子里没有准则这一类：判断句是语义里最贵的一条路（每句话按锚点扫一遍任务），基准库里要有它可量。
+# 写法照 seed-do178c 的 criterion，判断字段是新格式（type: string 加 judgment: true）。
+CRITERION_TYPE_YAML = """\
+# 性能核对用的准则类型：判断句指向任务，准则挂在里程碑上。
+label: { zh-CN: 准则, en: Criterion }
+semantics: trace/v1
+sections: [说明]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+  state:
+    type: enum
+    values: [active, retired]
+    default: active
+    dropped: [retired]
+    label: { zh-CN: 状态, en: Status }
+  condition:
+    type: string
+    judgment: true
+    label: { zh-CN: 判断, en: Judgment }
+  milestone:
+    type: ref
+    of: milestone
+    required: true
+    label: { zh-CN: 里程碑, en: Milestone }
+"""
+
+CRITERION_COLLECTION_YAML = """\
+# 性能核对用的准则集合：每条准则用 milestone 指向一个里程碑。
+type: criterion
+idPrefix: CRT
+idWidth: 4
+defaultView: list
+views:
+  - view: table
+    id: list
+    name: { zh-CN: 列表, en: List }
+    columns: [id, title, state, milestone, condition]
+    sort: { by: id, dir: asc }
+  - view: trace
+    id: trace
+    name: { zh-CN: 追溯, en: Trace }
+    show: [milestone, condition]
+    sort: { by: id, dir: asc }
 """
 
 MILESTONE_COLLECTION_YAML = """\
@@ -283,6 +337,16 @@ REQUIREMENT_ROOTS = 100
 PROJECTS = 12
 PROJECT_STATES = ("planned", "active", "paused", "completed")
 PROJECT_HEALTH = ("on_track", "at_risk", "off_track")
+CRITERION_STATES = ("active", "retired")
+# 判断句的几种写法：按锚点扫任务的 all 和 any，带 where 的，还有一句全库范围的。同一句话只解析、扫描一遍，
+# 所以句子越分散，解析和分桶的负载越真。
+CONDITIONS = (
+    "all task of milestone state in done",
+    "any task of milestone state in done",
+    "all task of milestone has milestone where state in done",
+    "any task of milestone has milestone where state in doing",
+    "all task state in done",
+)
 
 
 def requirement_folder(number: int) -> str:
@@ -369,6 +433,28 @@ def project_text(number: int) -> str:
     return "\n".join(lines) + "\n"
 
 
+def criterion_text(number: int) -> str:
+    """生成一条准则：挂在一个里程碑上，判断句按种子的哈希从几种写法里挑；一成退役，作废的准则要有得可排除。"""
+    digest = hashlib.sha256(f"tickink-bench-criterion-{number}".encode("utf-8")).digest()
+    state = "retired" if digest[0] % 10 == 0 else "active"
+    condition = CONDITIONS[digest[1] % len(CONDITIONS)]
+    milestone = f"M-{digest[2] % MILESTONES + 1:04d}"
+    lines = [
+        "---",
+        "type: criterion",
+        f"title: 性能核对准则 {number:04d}",
+        f"state: {state}",
+        f"condition: {condition}",
+        f"milestone: {milestone}",
+        "---",
+        "## 说明",
+        "",
+        "这是一条用于性能核对的准则，内容重复但合法。" * 2,
+        "",
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def document_text(number: int, index: int, folders: int, docs: int, requirements: int) -> str:
     """生成一篇约 600 字节的任务，字段分布稳定、可重现。"""
     digest = hashlib.sha256(f"tickink-bench-{index}".encode("utf-8")).digest()
@@ -437,6 +523,7 @@ def main() -> int:
     parser.add_argument("--docs", type=int, default=10000, help="文档数（默认 10000）")
     parser.add_argument("--folders", type=int, default=20, help="子文件夹数（默认 20）")
     parser.add_argument("--requirements", type=int, default=1000, help="需求数（默认 1000，至少要有一百篇根需求）")
+    parser.add_argument("--criteria", type=int, default=200, help="准则数（默认 200）")
     args = parser.parse_args()
 
     if args.docs < 1:
@@ -445,6 +532,8 @@ def main() -> int:
         parser.error("--folders must not be negative")
     if args.requirements < REQUIREMENT_ROOTS:
         parser.error(f"--requirements must be at least {REQUIREMENT_ROOTS}")
+    if args.criteria < 0:
+        parser.error("--criteria must not be negative")
 
     root: Path = args.path
     (root / "types").mkdir(parents=True, exist_ok=True)
@@ -452,15 +541,18 @@ def main() -> int:
     (root / "milestones").mkdir(parents=True, exist_ok=True)
     (root / "requirements").mkdir(parents=True, exist_ok=True)
     (root / "projects").mkdir(parents=True, exist_ok=True)
+    (root / "criteria").mkdir(parents=True, exist_ok=True)
     for relative, content in (
         ("types/task.yaml", TYPE_YAML),
         ("types/milestone.yaml", MILESTONE_TYPE_YAML),
         ("types/requirement.yaml", REQUIREMENT_TYPE_YAML),
         ("types/project.yaml", PROJECT_TYPE_YAML),
+        ("types/criterion.yaml", CRITERION_TYPE_YAML),
         ("tasks/collection.yaml", COLLECTION_YAML),
         ("milestones/collection.yaml", MILESTONE_COLLECTION_YAML),
         ("requirements/collection.yaml", REQUIREMENT_COLLECTION_YAML),
         ("projects/collection.yaml", PROJECT_COLLECTION_YAML),
+        ("criteria/collection.yaml", CRITERION_COLLECTION_YAML),
     ):
         target = root / relative
         if not target.exists():
@@ -492,6 +584,12 @@ def main() -> int:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(requirement_text(number), encoding="utf-8", newline="\n")
 
+    for number in range(1, args.criteria + 1):
+        target = root / "criteria" / f"CRT-{number:04d}.md"
+        if target.exists():
+            continue
+        target.write_text(criterion_text(number), encoding="utf-8", newline="\n")
+
     written = 0
     for index in range(args.docs):
         number = index + 1
@@ -510,7 +608,7 @@ def main() -> int:
 
     print(
         f"library at {root}: {written} written, {args.docs} tasks, {MILESTONES} milestones, "
-        f"{args.requirements} requirements, {PROJECTS} projects, {args.folders} folders"
+        f"{args.requirements} requirements, {PROJECTS} projects, {args.criteria} criteria, {args.folders} folders"
     )
     return 0
 

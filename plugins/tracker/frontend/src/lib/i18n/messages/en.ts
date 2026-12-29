@@ -467,6 +467,12 @@ export const en: Messages = {
       `The 'independent' of ${p.field ?? ''} cannot be used (${p.independent ?? ''}): it only belongs on ref and refs fields, is written {by: <field>, from: <field>}, and both must be string or string-list fields of this type and of the pointed-to type. Only the reminder in the trace is affected.`,
     TYPE_FIELD_JUDGMENT_MULTIPLE: (p) =>
       `Type ${p.type ?? ''} declares more than one judgment field: a type may declare at most one, and the whole class produces no judgment instead of picking the first field.`,
+    TYPE_SEMANTICS_MISSING: (p) =>
+      p.reason === 'target'
+        ? `The relation of ${p.field ?? ''} points at type ${p.targetType ?? ''}, which does not declare semantics: trace/v1: the relation only lists members and gets no semantic judgment.`
+        : `Type ${p.type ?? ''} has semantic declarations on its fields (${p.fields ?? ''}) but does not declare semantics: trace/v1: they have no effect, and the type is not enabled by guessing.`,
+    TYPE_FIELD_JUDGMENT_INVALID: (p) =>
+      `The 'judgment' of ${p.field ?? ''} cannot be used: it must be true and only belongs on string fields. A wrong one is treated as a plain string field, not a judgment field. Only the judgments in the trace are affected.`,
     TYPE_ENUM_DONE_INVALID: (p) =>
       `The 'done' of ${p.field ?? ''} cannot be used${p.value !== undefined ? ` (${p.value})` : ''}: it must be a list of this enum field's values. Only the judgments in the trace are affected.`,
     TYPE_ENUM_DROPPED_INVALID: (p) =>
@@ -534,8 +540,14 @@ export const en: Messages = {
       const tail = 'It cannot be judged and counts as no condition.';
       const head = `The judgment (${p.value ?? ''}) is wrong: `;
       switch (p.reason) {
+        case 'syntax':
+          return `${head}it does not fit the shape "all/any <type> [of <anchor>] [if] <condition>", with exactly one space between the parts. ${tail}`;
+        case 'semantics':
+          return p.missing === '1'
+            ? `${head}type ${p.name ?? ''} is not in this library. ${tail}`
+            : `${head}type ${p.name ?? ''} does not declare semantics: trace/v1 and is outside the judgment. ${tail}`;
         case 'target':
-          return `${head}${p.name ?? ''} is not a type or field of this library, or the field has the wrong kind. ${tail}`;
+          return `${head}${p.name ?? ''} is not a field of this library, or the field has the wrong kind. ${tail}`;
         case 'values':
           return `${head}the value ${p.name ?? ''} is not in the enum. ${tail}`;
         case 'relation':

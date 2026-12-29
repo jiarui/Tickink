@@ -45,6 +45,7 @@
      "type": "string"
     }
    ],
+   "file": "types/criterion.yaml",
    "issues": [],
    "label": "criterion",
    "name": "criterion",
@@ -116,6 +117,7 @@
      "type": "ref"
     }
    ],
+   "file": "types/item.yaml",
    "issues": [],
    "label": "item",
    "name": "item",
@@ -139,6 +141,7 @@
      "type": "string"
     }
    ],
+   "file": "types/person.yaml",
    "issues": [],
    "label": "person",
    "name": "person",

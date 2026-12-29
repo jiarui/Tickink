@@ -48,6 +48,7 @@
      ]
     }
    ],
+   "file": "types/item.yaml",
    "issues": [],
    "label": "item",
    "name": "item",
@@ -67,6 +68,7 @@
      "type": "string"
     }
    ],
+   "file": "types/note.yaml",
    "issues": [],
    "label": "note",
    "name": "note",
@@ -131,6 +133,7 @@
      "type": "refs"
     }
    ],
+   "file": "types/report.yaml",
    "issues": [],
    "label": "report",
    "name": "report",

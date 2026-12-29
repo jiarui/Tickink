@@ -23,7 +23,8 @@ export const ERROR_CODES = [
 ] as const;
 
 // 加载和校验时发现的问题码：文档的、类型文件的、集合配置的，加上渲染时的 LINK_UNAVAILABLE。
-// 它们随文档、集合和渲染结果返回，不是请求错误。
+// 它们随文档、集合和渲染结果返回，不是请求错误。其中类型声明上的语义码（semantics、done、dropped、judgment 这些
+// 声明写得对不对）由 lib/semantics 在浏览器里按 trace/v1 校验后发出，常量在这里登记，文案在两张消息表里。
 export const ISSUE_CODES = [
   'TYPE_NAME_INVALID',
   'TYPE_YAML_SYNTAX',
@@ -45,6 +46,8 @@ export const ISSUE_CODES = [
   'TYPE_ENUM_DROPPED_INVALID',
   'TYPE_FIELD_INDEPENDENT_INVALID',
   'TYPE_FIELD_JUDGMENT_MULTIPLE',
+  'TYPE_SEMANTICS_MISSING',
+  'TYPE_FIELD_JUDGMENT_INVALID',
   'TYPE_ENUM_NO_VALUES',
   'TYPE_ENUM_VALUE_INVALID',
   'TYPE_ENUM_VALUE_AMBIGUOUS',

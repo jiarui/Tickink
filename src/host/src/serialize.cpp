@@ -306,10 +306,12 @@ nlohmann::json toJson(const TypeDef& type, std::string_view lang) {
         fields.push_back(std::move(entry));
     }
 
+    // file 是类型文件相对库根的路径：语义层报类型声明上的问题时拿它配 extensionLines 的行号，不用自己猜路径。
     nlohmann::json out = {
         {"name", type.name},
         {"label", type.labelFor(lang)},
         {"valid", type.valid()},
+        {"file", type.file},
         {"fields", std::move(fields)},
         {"issues", issuesToJson(type.issues)},
     };

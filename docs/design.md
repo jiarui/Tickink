@@ -1006,13 +1006,13 @@ tickink.exe（本地单进程，只监听 127.0.0.1）
 |---|---|
 | `GET /api/ping` | 探活，也用于单实例判断 |
 | `GET /api/library` | 知识库信息：路径、集合列表、配置错误 |
-| `GET /api/types` | 类型定义，供界面生成属性面板。`ref`/`refs` 字段带 `of`（指向的类型，一律是数组，只写一个也是一项）；写了 `trace` 的引用字段带上它，枚举字段带上推导出来的生命周期角色 `role`（不是声明）和 `done`/`dropped`（见 5.2，空列表也带），写了 `independent` 的引用字段带上 `{ by, from }`；每个引用字段带 `symmetric`（布尔，没写是 false）；类型和字段各带 `extensions` 和 `extensionLines`（引擎不解释的键和它们的行号，恒为对象，见 5.2）；类型声明了 `sections` 时带上它（小节的标题列表，见 5.1）；字段的 `type` 多一种 `judgment` |
+| `GET /api/types` | 类型定义，供界面生成属性面板。每个类型带 `file`（类型文件相对库根的路径，如 `types/task.yaml`，语义层报声明上的问题时配 `extensionLines` 的行号用）；`ref`/`refs` 字段带 `of`（指向的类型，一律是数组，只写一个也是一项）；写了 `trace` 的引用字段带上它，枚举字段带上推导出来的生命周期角色 `role`（不是声明）和 `done`/`dropped`（见 5.2，空列表也带），写了 `independent` 的引用字段带上 `{ by, from }`；每个引用字段带 `symmetric`（布尔，没写是 false）；类型和字段各带 `extensions` 和 `extensionLines`（引擎不解释的键和它们的行号，恒为对象，见 5.2）；类型声明了 `sections` 时带上它（小节的标题列表，见 5.1）；字段的 `type` 多一种 `judgment` |
 | `GET /api/judgments[&lang=…][&refresh=1][&holder=<类型名>]` | 判断句的各级候选，按能查的类型给 `{value, label, scopes, enums, links, incoming}`：`enums` 是形状 `<字段> in <取值>` 的枚举字段（`{value, label, values, done}`），`links` 是 `has <字段>` 的引用字段，`incoming` 是 `has <类型>.<字段>` 的“类型.字段”，后两种各带能配的 `where` 字段 `wheres`；`label` 按界面语言排好。前端下拉直接渲染，不再自己推规则（ADR-295）。带了 `holder`（写这个判断字段的类型）时，每个类型另带它能配的锚点 `scopes: [{value, label}]`，按字段的顺序；不给 `holder` 就没有这一项。`holder` 不是类型名时是 `TYPE_NOT_FOUND`（ADR-294） |
 | `GET /api/collection?name=…` | 集合信息：类型、编号方式（`idPrefix`、`idWidth`、`idFormat`）、视图配置、子文件夹树 |
 | `GET /api/collection/docs?name=…` | 查询：筛选、排序、分页。范围是单个集合。当前页的每一行另带两样读时现算的求值：类型里有且只有一个 `judgment` 字段时带 `judgment`（形状同追溯里的行），被带 `judgment` 字段的类型指着、而且这一篇不作废时带 `reached`（形状同追溯里的组）。单篇的 `/api/doc` 不带这两样，文档下的面板另取 |
 | `GET /api/collection/facets?name=…` | 聚合：标签、枚举取值，以及取值有限的 `string`、`strings` 字段和单个 `ref` 字段的取值计数，供筛选条使用 |
 | `POST /api/query/docs[?lang=…][&refresh=1]`、`POST /api/query/facets[?refresh=1]` | 和上面两个查询相同，条件放在 JSON 请求体里而不是查询串：`{"collection", "q", "tag": […], "conditions": [{"op", "field", "values", "from", "to"}], "folder", "sort": […], "ids": […], "hasIssues", "page", "pageSize"}`，列表一律是数组。`op` 只有通用的五种 `in`、`has`、`unset`、`other`、`range`，别的是 `BAD_REQUEST`；按判断的条件不在这里，由调用方先算成编号集放进 `ids`。**`ids` 键在就按它过滤，空数组就是空集**（`total` 是 0），不写这个键才不过滤；`ids` 必须是字符串数组，键在而写成 `null` 或其他非数组值是 `BAD_REQUEST`（不能把空值笔误退化成全集合）。`hasIssues` 是布尔，等价于下面的 `hasIssues=1`（写成 `null` 同缺省，其他非布尔值是 `BAD_REQUEST`）。响应的形状和 GET 完全一样，集合不存在、字段不对的错误码也一样。给编号集大到放不进地址栏的场合用（1 万篇上 6800 个编号约 68 KB） |
-| `POST /api/projection[?refresh=1]` | 一次取齐语义计算要的字段值和原始边，不分页、不带 `rev`。请求体 `{"types": {"<类型>": [<字段>, …]}, "relations": ["<类型>.<字段>", …]}`，两项都必须有（可以是空，必须是数组，写成 `null` 是 `BAD_REQUEST`）；`types` 里要取的字段只要是该类型声明的字段即可（枚举、字符串、引用都行），类型没声明的字段是 `BAD_REQUEST`，类型不存在是 `TYPE_NOT_FOUND`；`relations` 每项只能是 `<类型>.<ref/refs 字段>`（`@children`、`@links` 和非引用字段都是 `BAD_REQUEST`）。字段名或关系名写重了只回一份。响应 `{"docs": […], "relations": […]}`：每篇 `{id, path, number, type, collection, fields, fieldLines}`，`fields` 只含请求的字段、键不省略（没写的是 `null`），`fieldLines` 只在文件里有这个键时才有（1 起的行号）；每条关系 `{relation, edges: [[持有方 id, 被指向方 id], …]}`，只有解析成功的边，作废的两端也在里面，同一对只留一条。文档按集合名、快照顺序。1 万篇、2.4 万条边约 3.4 MB，整条投影链路的实测见 14.6（直接写 JSON 正文而不建树） |
+| `POST /api/projection[?refresh=1]` | 一次取齐语义计算要的字段值和原始边，不分页、不带 `rev`。请求体 `{"types": {"<类型>": [<字段>, …]}, "relations": ["<类型>.<字段>", …]}`，两项都必须有（可以是空，必须是数组，写成 `null` 是 `BAD_REQUEST`）；`types` 里要取的字段只要是该类型声明的字段即可（枚举、字符串、引用都行），字段清单为空的类型也列出它的文档（`fields` 和 `fieldLines` 是空对象；被指向的目标常常没有语义字段，到了没到和导出照样要数到它），类型没声明的字段是 `BAD_REQUEST`，类型不存在是 `TYPE_NOT_FOUND`；`relations` 每项只能是 `<类型>.<ref/refs 字段>`（`@children`、`@links` 和非引用字段都是 `BAD_REQUEST`）。字段名或关系名写重了只回一份。响应 `{"docs": […], "relations": […]}`：每篇 `{id, path, number, type, collection, fields, fieldLines}`，`fields` 只含请求的字段、键不省略（没写的是 `null`），`fieldLines` 只在文件里有这个键时才有（1 起的行号）；每条关系 `{relation, edges: [[持有方 id, 被指向方 id], …]}`，只有解析成功的边，作废的两端也在里面，同一对只留一条。文档按集合名、快照顺序。1 万篇、2.4 万条边约 3.4 MB，整条投影链路的实测见 14.6（直接写 JSON 正文而不建树） |
 | `GET /api/collection/titles?name=…` | 这个集合里编号正常的文档的编号和标题，`[{"id": …, "title": …}]`，按编号排，不分页。给界面的引用字段当候选值，一次取全。文件名不合规、编号重复的文档引用不了，不在里面。接受 `refresh=1` |
 | `POST /api/collection/docs?name=…&folder=…` | 新建：按目标文件夹分配编号（见 4.4）并写入。`folder` 是相对集合根的子文件夹，不写就在集合根；编号带文件夹的集合，文件夹名进不了编号时是 `PATH_INVALID`。请求体可带 `{"fields": {…}}` 作为字段初值；`fields` 必须是对象，不写或写成 `null` 都当没写。还可带 `"body"`（字符串）：草稿里写的正文，写了就整篇用它，不写才取类型的 `bodyTemplate`，没有就为空；不是字符串是 `BAD_REQUEST`，不是合法的 UTF-8 是 `ENCODING_ERROR`。成功返回 201，响应体的形状同 `GET /api/doc`，但不带 `body` 和 `raw` |
 | `POST /api/collection/folders?name=…&folder=…` | 新建一层子文件夹，成功返回 201 和 `{"path": "<相对集合根的路径>"}`。`folder` 的最后一段是新目录，前面的父目录必须已经存在，并通过新建文档时的那套校验；名字要可移植，不落在附件目录里，不和同级的现有项只差大小写。目标已经是目录时也返回 201。请求体不读。不新增错误码，不合法是 `PATH_INVALID`，建不出来是 `WRITE_FAILED`（ADR-224） |
@@ -1412,6 +1412,13 @@ plugins/tracker/frontend/          源码与构建脚本，不进产物
   - 第三区“正文断链”：**默认收起、不发任何请求**。展开且类型表已就绪后，对每个类型各调一次 `GET /api/trace?relation=<类型>.@links&missingOnly=1`（同一轮只有首请求带 `refresh=1`），各类型 `missing` 的来源文档互斥所以直接拼接不去重；来源文档的编号/标题/集合再用 `fetchTraceRows` 按 500 一批补齐（某批失败只退回显示来源句柄，不影响断链列表）。点击一条经 `router.navigate` 打开来源文档弹窗（来源集合还没取到时退回 `docHref` 跳转）。展开状态下点了“重新读取”（`refresh.token` 变了）会自动按新一轮重查一次；收起只取消在途请求、保留已加载结果。单类型查询失败不影响其余类型，单独列出错误与重试按钮。
   - **有 `error` 时的醒目提示**：`library.issues` 或已加载的文档问题里有 `severity: 'error'` 时，顶栏“设置”链接加红点角标和悬停提示，首页配置问题横幅用 `error` 色调（或文档级有 `error` 而配置无 `error` 时另出一条文档问题 `error` 横幅），横幅里带“到设置页问题汇总查看全部问题”链接。设置页内两个有 `error` 的分区标题旁显示“有错误”徽标。这是已加载分区的信号；正文断链不算 `error`，不参与角标。设置页和顶栏的“重新读取”都先 `flushActive()` 落盘当前编辑再 `refresh.bump()`。
   - 新建表单的界面提示（`lib/state/create.ts`）改读 `field.extensions`：`ask` 看 `=== true`，`focus` 看 `=== true` 且非托管（多个取第一个），`placeholder` 由 `placeholderTextOf(field, lang)` 取（仅 `type: string` 且 `required`，字符串非空直接用，映射先取 `lang` 键再取 `en` 键）；`lacksValue`、`formFields`、`placeholderFields` 和下游 `quickCreateTarget`、`quickTargetOf` 都显式传 `lang`。快速新建弹窗把算出的占位值通过 `initial` 传给 `<CreateDialog>` 预填进输入框（以前只在提交时合并、表单里看不见；提交时的合并规则不变，所以提交载荷与之前一致）。引擎仍存的顶层 `ask`/`placeholder`/`focus` 前端已不再读。
+- **语义层 `lib/semantics/`**（纯 TS，不 import Svelte、不碰 DOM、不认识接口；按 `docs/proposals/minimal_model.md` 落地，追溯、矩阵、首页、筛选和设置页逐处切到它是下一步）是 `trace/v1` 的唯一解释器，出口统一在 `index.ts`：
+  - `declare.ts` 读声明并校验，一律 fail-closed：类型没写 `semantics: trace/v1`（或者写了别的版本名）就不启用，字段上的 `trace`、`done`、`dropped`、`independent`、`judgment` 当没写、不按它们猜着启用，只报一条 `TYPE_SEMANTICS_MISSING`；规则照 5.2（`trace` 只认 `derive`/`depends`/`affects`，`done`/`dropped` 的形状与交叉检查，`independent` 的两个字段要真的是对应类型的字符串字段，生命周期字段从启用的类型的枚举字段推），行号取 `extensionLines`。单个类型的读取辅助（`lifecycleFieldOf`、`judgmentFieldOf`、`traceKindOf`、`doneValuesOf`、`droppedValuesOf`）给界面各处用，不绕过它们直接读 `extensions`。
+  - `condition.ts` 是判断句唯一的解析器和格式化器（`lib/trace/condition.ts` 只转导出），句子和类型声明对不对由 `conditionProblem` 看，原因六类（`syntax`、`semantics`、`target`、`values`、`relation`、`scope`）；点名的类型不存在或没启用都是 `semantics`，求值 `met` 为空，绝不退回全库、不因空集算满足；判断控件的候选也从这里推（`judgmentOptionsOf`，只列启用的类型），不走接口。
+  - `evaluate.ts` 在本轮投影的字段值和原始边上算全部结论：作废只看启用的类型的生命周期字段；判断按（持有方类型、句子）分桶缓存，`has <字段>` 连到的目标不在启用的类型里不计满足；到了没到只在启用的目标上判；组头的分布、进展、未覆盖、无来源、阻塞、还没做完、重合、环按整条关系的边算（`groupOf`），不看第一页 `items`，关系两头有一头没启用就只给篇数和分布、不下判断；四个列表筛选集合（`filterSet`：`unreferenced`、`unsourced`、`unreached`、`unmet`）和关系结论同源，前提不满足时是空集；依赖成环是排除作废后的迭代 Tarjan，只在 `trace: depends` 且关系指向持有方自己类型的边上找；`rowBadges` 给一批页行贴徽章；`issues()` 是全部语义问题（类型声明上的加每篇判断句的，文档上的 `file`/`line` 取投影的 `path`/`fieldLines`）。
+  - `request.ts` 按声明收集投影清单：启用的类型的全部枚举、引用、判断字段和独立性声明比的两个字段，关系收这些类型的全部引用字段；一个字段都没有的类型也要它的文档。`export.ts` 把一条关系写成 CSV（BOM、CRLF、`=+-@` 前加 `'`）和 Markdown（竖线转义、换行 `<br>`），行序和列照原来命令行导出的口径，标题和断链由调用处给。
+  - 差分测试（`golden.test.ts`）让 TS 在 39 个夹具场景的新格式投影上算，和引擎旧格式采出的黄金逐项相等（判断三态与到了没到、页行徽章、组头各项、关系名单与环、导出表格正文）；只有三处有意的差异：切不出形状的句子 TS 报 `syntax`，点名的类型不存在 TS 报 `semantics`，对称关系的导出抬头写 `symmetric`。
+- **协调层 `lib/semantics/session.ts`**（`SemanticSession`，取数和计时器从外面注入）管轮次和缓存：投影缓存只活一轮，轮在保存、删除、点“重新读取”时换（`invalidate`）；每次换轮换令牌，旧轮晚到的响应丢弃，新结果就绪前界面保留旧结论不闪空，取失败也保留旧结论并挂上错误。保存后去抖（默认 400 ms）合并重取投影（`saved()`）；保存响应里的 `fields` 只给弹窗即时显示这一篇，协调层不看它、不拿它推断整份缓存是新的。投影回来先比语义切片（`sameProjection`：每篇的类型、集合、路径、请求字段的值和行号，每条关系的边）和类型声明：都没变就沿用上一轮的同一个 `Semantics` 对象（已算好的结论一个不重算，`reused` 为 true），变了才重新求值。
 - 首页概览（见 7.4）照同一个做法：`lib/home/distribution.ts` 是纯逻辑，从类型里显式声明的生命周期字段和一次聚合排出一枚枚徽章（出现过的取值，作废的合成一个数）和各自落到表格的地址，地址走追溯现成的 `tableViewHref`；`Home.svelte` 负责取数：库信息重取回来就重取，请求不带强制重扫（库信息回来时快照就是新的，两秒的节流给的就是它）；要取的集合名单收成一个派生的字符串，类型重取回来而名单没变时效应不重跑。
 
 ### 11.5 Markdown 的展示
@@ -1600,6 +1607,17 @@ MSVC 2022。Linux 移植时以 GCC 12 或 Clang 14 为基线。**默认，可改
 
 两个结构性问题是在这道门上量出来、当场修掉的：投影的响应原先先建 nlohmann 的树再 `dump`（`fields` 的 map 键多，各要一次节点分配），改成直接写 JSON 正文而不建树，输出与 `dump` 逐字节一致（`tests/test_host.cpp`）；正文链接的图最初每个请求现建一遍，按快照弱引用缓存之后，同一天调优前后两轮的单篇追溯中位从 36.3 ms 降到 12.2 ms、50 个节点组头从 42.2 ms 降到 17.8 ms（最终一轮分别在 10.4 和 17.1 ms）。另有两条量法的教训：同一台机器在节能模式下这些数字是 4 到 6 倍（投影中位 813 ms、保存循环 669～919 ms、`@links` 关系 159 ms），参照项却不怎么变；杀毒软件忙着扫文件时初始冷扫能被拖到 30 秒以上。所以**量之前先确认电源模式、预热文件并确认杀毒进程空闲**，节能模式或杀毒高负载下量的一轮不作数。
 
+**完整语义循环**（2026-12-29，第二道门）。`lib/semantics/` 写完之后，在 Vitest 里用同一份代码对基准实例跑完整的一轮（`plugins/tracker/frontend/src/lib/semantics/gate-bench.test.ts`，环境变量 `TICKINK_BENCH_URL` 指向实例才跑，平时跳过；做法见 `docs/dev_manual.md` 第 6 节）。基准库的类型文件改成新格式，并多了一个种子没有的 `criterion` 类型和 200 条准则（判断句按锚点扫任务是语义里最贵的一条路）：1 万 1 千篇、投影 3.8 MB。四档门槛是本步按交互余量自定的预算。表里是同一份代码上两轮（10 轮和 20 轮）的中位数。**暂定，可改**
+
+| 项 | 门槛（中位数） | 实测 | 结论 |
+|---|---|---|---|
+| 投影上的全量求值（每篇的判断和到了没到、每条关系的名单和环、全部语义问题） | 150 ms 以内 | 37.9 / 38.6 ms | 达标。只在切片变了的那一轮跑 |
+| 保存循环：`PATCH` 只改正文 → 重取投影 → 切片差分 | 300 ms 以内 | 165.6 / 161.0 ms | 达标。每轮切片变化为 0，沿用同一个结论对象，求值 0 次 |
+| 保存循环：`PATCH` 改 `state` → 重取 → 重算 → 编号集查一页 + 计数 → 页行徽章 | 500 ms 以内 | 205.2 / 195.1 ms | 达标。减掉求值后和只改正文的那一轮同量级 |
+| 编号集查一页 + 计数 + 50 行徽章 | 60 ms 以内 | 3.5 / 3.1 ms | 达标 |
+
+同一份基准库上裸链路那道门也复跑了一遍（`--rounds 6`）：投影链路 112.1 ms、保存循环 121.6 ms、`@links` 关系 14.2 ms，比上一张表略高，差在投影多了准则和需求的字段（3.4 → 3.8 MB）。
+
 ## 15. 测试策略
 
 | 层 | 工具 | 覆盖什么 |
@@ -1720,6 +1738,7 @@ M1 到 M12 都已实现（2026-12-12 到 12-21）。之后按评审做了三轮�
 - `TYPE_FIELD_TRACE_INVALID`、`TYPE_ENUM_DONE_INVALID`、`TYPE_ENUM_DROPPED_INVALID`，追溯要的声明写错了（参数 `field`，后两个另有 `value`）：`trace` 写在非引用字段上或者取值不认识；`done`/`dropped` 不在枚举字段上，或者不是列表、有取值不在 `values` 里；`dropped` 和 `done` 列了同一个取值、或者两个枚举字段都写了 `dropped` 时整份 `dropped` 当作没写。写错的那个当作没写，见 5.2。
 - `TYPE_FIELD_INDEPENDENT_INVALID`，独立性声明写错了（参数 `field`，另有出错的那个名字 `independent`）：写在非引用字段上、形状不对，或者 `by`、`from` 不是对应类型里的 `string`/`strings` 字段。写错的当作没写，见 5.2。
 - `TYPE_FIELD_JUDGMENT_MULTIPLE`，一个类型声明了多个 `judgment` 字段（参数 `type`）：一个类型至多一个，这一类的判断整体不下，不按字段顺序取第一个，见 5.2。
+- `TYPE_SEMANTICS_MISSING`、`TYPE_FIELD_JUDGMENT_INVALID`，语义层 `trace/v1`（`lib/semantics/`，见 11.4）发出的两个警告，过渡期引擎不发。`TYPE_SEMANTICS_MISSING` 不带 `reason` 时（参数 `type`、`fields`）是类型没声明 `semantics: trace/v1`（或者写了别的版本名）却在字段上写了 `trace`、`done`、`dropped`、`independent`、`judgment`：这些声明不生效，也不按它们猜着启用，行号指到 `semantics` 那一行（没写时指到第一个语义键）；`reason` 为 `target` 时（参数 `field`、`targetType`）是启用的类型上下了判断的关系（写了 `trace` 的，和带判断字段的类型指着目标的引用）另一头没启用：这条关系只展示成员和断链，不下判断。`TYPE_FIELD_JUDGMENT_INVALID`（参数 `field`）是 `judgment` 标记不是布尔 `true`、或者写在 `string` 以外的字段上：按普通字符串字段处理，不报文档上的 `DOC_CONDITION_INVALID`。同一套声明规则（`trace` 只认 `derive`/`depends`/`affects`、`done`/`dropped` 的形状与交叉检查、`independent` 的交叉检查、生命周期字段的推导）语义层也照 5.2 校验，只是行号取 `extensionLines`。
 
 ### A.2 集合配置
 
@@ -1780,7 +1799,7 @@ M1 到 M12 都已实现（2026-12-12 到 12-21）。之后按评审做了三轮�
 | `DOC_REF_AMBIGUOUS` | 警告 | 指向的编号被多篇文档占用，无法确定是哪一篇 | `field`、`ref` |
 | `DOC_REF_INVALID` | 警告 | 字段里写的不是编号 | `field`、`ref` |
 | `DOC_REF_TYPE_MISMATCH` | 警告 | 引用的编号存在，但那一篇的类型不在字段 `of` 列的那几个里。不挡保存，文档照常能改。`of` 自己有问题时不再报，见 A.1 的 `TYPE_FIELD_OF_INVALID` | `field`、`ref`、`of`（整份写法）、`actual` |
-| `DOC_CONDITION_INVALID` | 警告 | `judgment` 切得出一句话，但和全库的类型声明对不上。判不了（未判）；不挡保存，文档照常能改。改对它多半要到别的类型文件里去，或者要等那个类型建出来 | `field`、`value`（整句话的原文）、`reason`（`target` 类型或字段不存在、字段的种类不对；`values` 取值不在取值表里；`relation` `has <类型>.<字段>` 的引用不指向被查的类型；`scope` 范围的锚点和被查的类型的同名字段连不上）、`name`（对不上的那个名字） |
+| `DOC_CONDITION_INVALID` | 警告 | `judgment` 切得出一句话，但和全库的类型声明对不上。判不了（未判）；不挡保存，文档照常能改。改对它多半要到别的类型文件里去，或者要等那个类型建出来。语义层 `trace/v1`（见 11.4）发它时多两类原因：切不出一句话（`syntax`，过渡期引擎对这种报的是错误 `DOC_FIELD_INVALID`），点名的类型不存在或没声明 `semantics: trace/v1`（`semantics`，过渡期引擎对不存在的类型报 `target`）；文件和行号取投影里的 `path` 和 `fieldLines` | `field`、`value`（整句话的原文）、`reason`（`target` 字段不存在、字段的种类不对；`values` 取值不在取值表里；`relation` `has <类型>.<字段>` 的引用不指向被查的类型；`scope` 范围的锚点和被查的类型的同名字段连不上；`syntax`、`semantics` 见左）、`name`（对不上的那个名字；`syntax` 时为空）、`missing`（只在 `semantics` 且类型不存在时为 `1`，文案据此区分两种原因） |
 | `DOC_KEY_UNDECLARED` | 警告 | frontmatter 里有类型没声明的键。原样保留 | `key` |
 | `DOC_PARENT_MISSING` | 警告 | 以本集合的编号命名的文件夹，旁边没有那一篇文档，或者这个编号重复。挂在集合上，也进配置问题的汇总，所以 `tickink check` 和首页都看得到；集合不因此只读，里面的文档照常能改，见 7.6 | `folder`、`parent` |
 

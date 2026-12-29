@@ -42,6 +42,7 @@
      "type": "string"
     }
    ],
+   "file": "types/criterion.yaml",
    "issues": [],
    "label": "criterion",
    "name": "criterion",
@@ -109,6 +110,7 @@
      "type": "ref"
     }
    ],
+   "file": "types/item.yaml",
    "issues": [],
    "label": "item",
    "name": "item",
@@ -128,6 +130,7 @@
      "type": "string"
     }
    ],
+   "file": "types/note.yaml",
    "issues": [],
    "label": "note",
    "name": "note",
@@ -191,6 +194,7 @@
      ]
     }
    ],
+   "file": "types/person.yaml",
    "issues": [],
    "label": "person",
    "name": "person",
@@ -257,6 +261,7 @@
      "type": "refs"
     }
    ],
+   "file": "types/report.yaml",
    "issues": [],
    "label": "report",
    "name": "report",
@@ -317,6 +322,7 @@
      "type": "ref"
     }
    ],
+   "file": "types/review.yaml",
    "issues": [],
    "label": "review",
    "name": "review",

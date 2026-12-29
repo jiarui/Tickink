@@ -36,12 +36,14 @@ Projection Library::projection(const ProjectionRequest& request, bool refresh) {
         }
     }
 
-    // 同一字段名写几遍都只取一遍：写进 JSON 的 fields 是一个对象，不该出现重复的键。
+    // 同一字段名写几遍都只取一遍：写进 JSON 的 fields 是一个对象，不该出现重复的键。一个字段都不要的类型也要立住
+    // 这一项：它的文档照样列出（被指向的目标常常没有语义字段，到了没到和导出要数到它）。
     std::map<std::string, std::vector<std::string>> fieldsByType;
     for (const auto& [name, fields] : request.types) {
         std::set<std::string> seen;
+        std::vector<std::string>& listed = fieldsByType[name];
         for (const std::string& field : fields) {
-            if (seen.insert(field).second) fieldsByType[name].push_back(field);
+            if (seen.insert(field).second) listed.push_back(field);
         }
     }
 

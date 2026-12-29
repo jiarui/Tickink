@@ -70,6 +70,7 @@
      "type": "ref"
     }
    ],
+   "file": "types/criterion.yaml",
    "issues": [],
    "label": "criterion",
    "name": "criterion",
@@ -125,6 +126,7 @@
      ]
     }
    ],
+   "file": "types/milestone.yaml",
    "issues": [],
    "label": "milestone",
    "name": "milestone",
@@ -144,6 +146,7 @@
      "type": "string"
     }
    ],
+   "file": "types/procedure.yaml",
    "issues": [],
    "label": "procedure",
    "name": "procedure",
@@ -237,6 +240,7 @@
      "type": "ref"
     }
    ],
+   "file": "types/test_result.yaml",
    "issues": [],
    "label": "test_result",
    "name": "test_result",

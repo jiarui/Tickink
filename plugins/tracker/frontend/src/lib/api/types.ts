@@ -20,8 +20,9 @@ export type Quantifier = 'all' | 'any';
 // 判断句里 P 的三种形状：<字段> in <取值>；has <字段>；has <类型>.<字段>。后两种可以再带 where。
 export type JudgmentShape = 'field' | 'link' | 'incoming';
 
-// 判断句和类型声明对不上的四类原因。
-export type JudgmentProblem = 'target' | 'values' | 'relation' | 'scope';
+// 判断句和类型声明对不上的原因。syntax 是切不出形状；semantics 是点名的类型不存在、或者没有声明 semantics: trace/v1
+// （不在判断的范围内）；其余四种是句子和字段对不上。
+export type JudgmentProblem = 'syntax' | 'semantics' | 'target' | 'values' | 'relation' | 'scope';
 
 // 追溯里一条关系算哪一种：derive 是持有方落实被指向方（任务实现需求），depends 是持有方等被指向方
 // （任务依赖任务），related 是双向的、不分上下游（需求互相冲突），affects 是持有方作用于被指向方
@@ -81,6 +82,9 @@ export interface TypeDef {
   name: string;
   label: string;
   valid: boolean;
+  // 类型文件相对库根的路径，比如 types/task.yaml。语义层报声明上的问题时拿它配 extensionLines 的行号。
+  // 接口恒下发；测试和草稿里手拼的 TypeDef 可能没有，读的时候用 ??。
+  file?: string;
   fields: FieldDef[];
   issues: Issue[];
   attachments?: string;

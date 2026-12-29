@@ -166,6 +166,21 @@ powershell -ExecutionPolicy Bypass -File tools/measure-bench.ps1 `
 - **生成的库必须和种子一致。** 种子改了类型或集合，`make-bench-library.py` 里的 `TYPE_YAML`、`COLLECTION_YAML` 和文档内容要跟着改，否则量出来的数字对应的不是真实的样子。入库的 `tools/bench-results.json` 是 2026-12-20（M10）在开了优化的 Release 上量的那一轮，生成库的时候种子已经带上了 M9 的声明。2026-12-13 到它之间种子改过六次（负责人变成列表、任务类型去掉正文模板、去掉 `updated`、M8 加上项目字段和 `projects` 集合、任务类型加上“工作记录”小节、M9 给状态字段加上 `done` 并给任务的 `requirement` 和 `depends` 加上 `trace`），那一轮的数字只留在 `docs/adr/` 第 13 节的表里。
 - **数字只在 Windows Release 上作数。** Linux 上要用同一套脚本重量，不能套用；`measure-bench.ps1` 依赖 PowerShell 和 `Get-NetTCPConnection`，在 Linux 上不能直接跑。
 
+语义链路（投影、保存循环、TS 求值）另有两个脚本，都不经 PowerShell，JSON 重、看毫秒的接口要用它们量：
+
+```bat
+python tools\make-bench-library.py --path <目录> --docs 10000 --folders 20 --criteria 200
+python -c "import pathlib,sys; [p.read_bytes() for p in pathlib.Path(sys.argv[1]).rglob('*.md')]" <目录>   :: 预热，读一遍就行
+node tools\measure-semantic-bench.mjs --exe build/windows-release/src/host/tickink.exe --library <目录> --rounds 12
+build\windows-release\src\host\tickink.exe browser <目录> --port 7654 --no-open
+set TICKINK_BENCH_URL=http://127.0.0.1:7654 && cd plugins\tracker\frontend && npx vitest run src\lib\semantics\gate-bench.test.ts
+```
+
+- `measure-semantic-bench.mjs` 是裸链路的地板（第一道门）：自己起实例，量投影取回加解析加工比、两类保存循环（只改正文、改状态）、`@links` 接口和几项参照，结果写 `build/semantic-bench.json`，门槛不过退出码是 1。库里已经有实例在跑时它起不来，先停掉。
+- `gate-bench.test.ts` 是完整语义循环（第二道门）：平时跳过，`TICKINK_BENCH_URL` 指向一个跑在基准库上的实例才跑，在 Vitest 里用同一份 `lib/semantics/` 量全量求值、两类保存循环和编号集查询加徽章；`TICKINK_BENCH_ROUNDS` 定轮数，`TICKINK_BENCH_DOC` 定改哪一篇。实例要手工起（带 `--no-open`、非默认端口），量完停掉。
+- 基准库的类型文件是新格式（`semantics: trace/v1`，判断字段是 `type: string` 加 `judgment: true`），比种子多一个 `criterion` 类型和 `criteria` 集合（`--criteria`，默认 200 条）：判断句按锚点扫任务是语义里最贵的一条路，没有它第二道门量不到。种子迁到新格式之后两边一致。
+- 两道门都要在性能模式、杀毒空闲时量；数字和门槛见 `docs/design.md` 14.6。
+
 ## 7. 测试怎么写
 
 - **引擎**是 `tests/` 下的 Catch2，一个测试可执行文件，按主题分文件，用临时目录建库（`tests/support/temp_dir.*`）。`test_rewrite.cpp` 和 `test_write.cpp` 是逐字节比对的，改写规则以它们为准。耗时用例带 `[.]` 标签（比如 `[bench]`），不进 CTest。

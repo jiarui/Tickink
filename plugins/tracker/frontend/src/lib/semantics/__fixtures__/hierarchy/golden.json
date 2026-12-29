@@ -46,6 +46,7 @@
      "type": "string"
     }
    ],
+   "file": "types/leaf.yaml",
    "issues": [],
    "label": "leaf",
    "name": "leaf",
@@ -103,6 +104,7 @@
      "type": "ref"
     }
    ],
+   "file": "types/note.yaml",
    "issues": [],
    "label": "note",
    "name": "note",
@@ -166,6 +168,7 @@
      "type": "refs"
     }
    ],
+   "file": "types/requirement.yaml",
    "issues": [],
    "label": "requirement",
    "name": "requirement",
@@ -282,6 +285,7 @@
      "type": "ref"
     }
    ],
+   "file": "types/task.yaml",
    "issues": [],
    "label": "task",
    "name": "task",
