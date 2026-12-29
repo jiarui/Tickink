@@ -1,5 +1,7 @@
 # 测试结果的种子文件（DO-178C 那一套）：一份规程的一次执行。tickink init 会把它拷进知识库，已有文件不覆盖。
 # 重测就是再记一篇：同一条规程的新结果指向同一个规程，指向新的加载件；旧的失败结果标成已被取代。
+# semantics: trace/v1 启用追溯语义：状态上的 dropped、判定上的 done 和 procedure 上的 trace 才生效。
+semantics: trace/v1
 label: { zh-CN: 测试结果, en: Test result }
 sections: [执行记录, 实际结果, 偏差说明]
 fields:

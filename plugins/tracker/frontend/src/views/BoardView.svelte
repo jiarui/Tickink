@@ -27,7 +27,9 @@
   } from '../lib/board/board';
   import { CardMover, type MoverState } from '../lib/board/mover';
   import { parentOf } from '../lib/tree/children';
-    import BoardCard from '../components/BoardCard.svelte';
+  import { semanticStore } from '../lib/semantics/store.svelte';
+  import type { Semantics } from '../lib/semantics/evaluate';
+  import BoardCard from '../components/BoardCard.svelte';
   import Banner from '../components/Banner.svelte';
   import PopupMenu from '../components/PopupMenu.svelte';
 
@@ -37,6 +39,8 @@
     base,
     facets,
     types,
+    semantics,
+    ids,
     version,
     resolve,
     tableId,
@@ -52,6 +56,10 @@
     facets: Facets | null;
     // 库里的全部类型：condition 这类字段显示文字时要用。
     types: TypeDef[];
+    // 本轮的语义结论：卡片上的徽章从这里来；还没到时是 null，先不画。
+    semantics: Semantics | null;
+    // 地址栏里的语义条件算出的编号集（lib/semantics/query）：有它时每一列的查询都带上；null 是结论还没到，先不查。
+    ids?: string[] | null;
     // 文档弹窗里改过、删过、新建过东西就变：各列跟着重新取一遍。
     version: number;
     // 单个 ref 字段的“编号 → 标题”，拿不到就显示编号。
@@ -83,6 +91,10 @@
   const visible = $derived(visibleLanes(columns));
   // 配置成不画、却里面有卡片的条目：不能让这些文档悄无声息地不见，顶部说一声并给去表格的路。
   const tucked = $derived(columns.filter((column) => column.display === 'hidden' && column.total > 0 && !column.loading));
+  // 各列卡片的徽章（判断、到了没到）一批算完，按编号取。
+  const badges = $derived(
+    new Map((semantics?.rowBadges(visible.flatMap((column) => column.items.map((doc) => doc.id))) ?? []).map((item) => [item.id, item])),
+  );
 
   // 文档弹窗关掉后把焦点还给那张卡片。改过东西时卡片是重新取数之后才重建的，所以要跟着快照看。
   $effect(() => {
@@ -114,6 +126,7 @@
     const specs = columnSpecs(view);
     const current = base;
     const lang = i18n.lang;
+    const wanted = ids;
     void version;
     const force = refresh.token !== lastRefresh;
     lastRefresh = refresh.token;
@@ -136,7 +149,9 @@
 
     const controller = new AbortController();
     for (const spec of specs) {
-      fetchDocs(columnState(current, view.groupBy, spec.value), lang, force, controller.signal, columnLimit)
+      // 语义条件还没算出编号集时（null）每一列都等：fetchDocs 给空页，不会把没筛的整列先画出来。
+      if (wanted === null) continue;
+      fetchDocs(columnState(current, view.groupBy, spec.value), lang, force, controller.signal, columnLimit, wanted)
         .then((page) => {
           if (controller.signal.aborted) return;
           snapshot = { ...snapshot, [spec.key]: { items: page.items, total: page.total, loading: false, error: null } };
@@ -163,6 +178,8 @@
       announcement = messages.board.moveFailed;
     } else {
       announcement = messages.board.moved(doc.title || doc.id, target?.title ?? '');
+      // 移动了就换了语义结论：进展、阻塞这些都看状态。
+      void semanticStore.saved();
     }
   }
 
@@ -304,6 +321,7 @@
             {targets}
             busy={moverState.busy.has(doc.id)}
             conflict={moverState.conflicts.some((item) => item.id === doc.id)}
+            badges={badges.get(doc.id)}
             {onOpen}
             onMove={(value) => void move(doc, value)}
             onDragState={(current) => {

@@ -3,23 +3,22 @@ import type { Facets, FieldDef, TypeDef } from '../api/types';
 import { buildQuery, buildSearch } from '../state/listState';
 import { cardDistribution, homeListState } from './distribution';
 
-// 照种子里带状态的文档的样子：生命周期是显式声明的角色，到达算做完，取消算作废。
+// 照种子里带状态的文档的样子：类型启用了 trace/v1，生命周期字段从 done 和 dropped 推出来；到达算做完，取消算作废。
 const state: FieldDef = {
   name: 'state',
   type: 'enum',
-  role: 'lifecycle',
   required: false,
   label: '状态',
   values: ['planned', 'reached', 'cancelled'],
   labels: { planned: '计划中', reached: '已到达', cancelled: '已取消' },
-  done: ['reached'],
-  dropped: ['cancelled'],
+  extensions: { done: ['reached'], dropped: ['cancelled'] },
 };
 const stateType: TypeDef = {
   name: 'sample',
   label: '示例',
   valid: true,
   issues: [],
+  extensions: { semantics: 'trace/v1' },
   fields: [state, { name: 'title', type: 'string', required: true, label: '标题' }],
 };
 
@@ -93,8 +92,7 @@ describe('cardDistribution', () => {
       ...state,
       values: ['open', 'done', 'withdrawn', 'rejected'],
       labels: { open: '打开', done: '完成', withdrawn: '已撤销', rejected: '已拒绝' },
-      done: ['done'],
-      dropped: ['withdrawn', 'rejected'],
+      extensions: { done: ['done'], dropped: ['withdrawn', 'rejected'] },
     };
     const type: TypeDef = { ...stateType, fields: [wide] };
     const out = cardDistribution(sample, type, facetsOf(wide, { open: 1, withdrawn: 2, rejected: 5 }), [type], 'zh-CN');
@@ -105,7 +103,7 @@ describe('cardDistribution', () => {
 
   it('gives no dropped hit when nothing is dropped or the field declares none', () => {
     expect(cardDistribution(sample, stateType, facetsOf(state, { planned: 4 }), [stateType], 'zh-CN')?.dropped).toBeNull();
-    const kept: TypeDef = { ...stateType, fields: [{ ...state, dropped: undefined }, stateType.fields[1]] };
+    const kept: TypeDef = { ...stateType, fields: [{ ...state, extensions: { done: ['reached'] } }, stateType.fields[1]] };
     // 没写 dropped 的类型：作废是个判断，看的是声明，声明了才算。
     expect(cardDistribution(sample, kept, facetsOf(kept.fields[0], { cancelled: 2 }), [kept], 'zh-CN')).toEqual({
       field: 'state',
@@ -133,8 +131,7 @@ describe('cardDistribution', () => {
     const wide: FieldDef = {
       ...state,
       values: ['open', 'done', 'withdrawn', 'rejected'],
-      done: ['done'],
-      dropped: ['withdrawn', 'rejected'],
+      extensions: { done: ['done'], dropped: ['withdrawn', 'rejected'] },
     };
     const type: TypeDef = { ...stateType, fields: [wide] };
     const out = cardDistribution(sample, type, facetsOf(wide, { open: 1, withdrawn: 2, rejected: 5 }), [type], 'zh-CN');
@@ -159,6 +156,7 @@ describe('homeListState', () => {
       q: '',
       tags: [],
       conditions: [],
+      semantic: [],
       folder: undefined,
       sort: [],
       page: 1,

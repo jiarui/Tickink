@@ -1,5 +1,7 @@
 # 源码单元的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
 # 代码本身在代码仓库里，不进知识库。这里记的是“哪一段代码”的索引：它在仓库的哪里、实现哪些需求、属于哪个组件。
+# semantics: trace/v1 启用追溯语义：状态上的 done 和 implements 上的 trace 才生效。没写它的类型，这些键只是原样保留，不参与任何判断。
+semantics: trace/v1
 label: { zh-CN: 源码单元, en: Source code unit }
 sections: [功能说明, 依赖关系, 备注]
 fields:

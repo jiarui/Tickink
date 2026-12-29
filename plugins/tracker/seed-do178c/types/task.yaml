@@ -1,6 +1,8 @@
 # 任务的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
 # 任务是推进里程碑的工作项：属于哪个里程碑、落在哪些数据项上。和默认那一套的任务比，少了项目和需求
 # （这里没有项目，需求只是数据项的一种），多了数据项。
+# semantics: trace/v1 启用追溯语义：状态上的 done 和 depends 上的 trace 才生效；准则的判断句也点名它。
+semantics: trace/v1
 label: { zh-CN: 任务, en: Task }
 sections: [描述, 验收标准, 工作记录]
 fields:

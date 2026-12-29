@@ -5,6 +5,7 @@
   import { fieldText, type TitleResolver } from '../lib/format/fieldValue';
   import { i18n } from '../lib/i18n/index.svelte';
   import { docHref } from '../lib/router/route';
+  import type { RowBadges } from '../lib/semantics/evaluate';
   import JudgmentBadges from './JudgmentBadges.svelte';
   import PopupMenu from './PopupMenu.svelte';
 
@@ -18,6 +19,7 @@
     parent,
     busy,
     conflict,
+    badges,
     resolve,
     onOpen,
     onMove,
@@ -34,6 +36,8 @@
     parent: string | null;
     busy: boolean;
     conflict: boolean;
+    // 这一篇的徽章（判断、到了没到）：本轮语义结论给在行上的；还没有就不画。
+    badges?: RowBadges;
     // 单个 ref 字段的“编号 → 标题”，拿不到就显示编号。
     resolve?: TitleResolver;
     onOpen: (id: string) => void;
@@ -102,10 +106,10 @@
     {fieldText(doc, 'title', type, i18n.lang) || messages.doc.noTitle}
   </a>
 
-  <!-- 这一篇自己的判断求值、它的到了没到：引擎给在列表的行上，卡片也是从列表来的。 -->
-  {#if doc.reached !== undefined || doc.judgment !== undefined}
+  <!-- 这一篇自己的判断求值、它的到了没到：本轮语义结论给在行上的。 -->
+  {#if badges !== undefined && (badges.reached !== undefined || badges.judgment !== undefined)}
     <div class="board-card-badges">
-      <JudgmentBadges judgment={doc.judgment} reached={doc.reached} />
+      <JudgmentBadges judgment={badges.judgment} reached={badges.reached} />
     </div>
   {/if}
 

@@ -12,9 +12,17 @@ export default defineConfig({
     modulePreload: { polyfill: false },
   },
   server: {
-    // 引擎用 --no-open 跑着，开发时前端热更新，接口走代理。
+    // 只听 IPv4 回环：Windows 上 localhost 先解析成 ::1，默认的监听会漏掉 127.0.0.1。
+    host: '127.0.0.1',
     proxy: {
-      '/api': 'http://127.0.0.1:7465',
+      // 引擎用 --no-open 跑着，开发时前端热更新，接口走代理。
+      // 引擎的守卫要求写请求的 Origin 与 Host 同源；字符串写法会把 Host 换成引擎的地址，Origin 却还是页面的，
+      // POST、PATCH 全会被拒，所以 /api 用对象写法把 Origin 也换成引擎的。
+      '/api': {
+        target: 'http://127.0.0.1:7465',
+        changeOrigin: true,
+        headers: { origin: 'http://127.0.0.1:7465' },
+      },
       '/raw': 'http://127.0.0.1:7465',
     },
   },

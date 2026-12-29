@@ -1,5 +1,7 @@
 # 问题报告的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
 # 变更不另做类型：问题报告里写清影响评估、纠正措施和验证记录。过程里把变更单分开的项目，见 README 里怎么拆。
+# semantics: trace/v1 启用追溯语义：状态上的 done、dropped 和 affects 上的 trace 才生效。
+semantics: trace/v1
 label: { zh-CN: 问题报告, en: Problem report }
 sections: [问题描述, 影响评估, 纠正措施, 验证记录]
 fields:

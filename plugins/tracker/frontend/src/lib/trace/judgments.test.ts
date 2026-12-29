@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { FieldDef, FieldFacet, TraceGroup, TraceRow, TypeDef } from '../api/types';
+import type { FieldDef, FieldFacet, TraceGroup, TypeDef } from '../api/types';
+import type { GroupSemantics } from '../semantics/evaluate';
 import {
   arrivalOf,
   blockedOf,
@@ -26,23 +27,25 @@ const field = (name: string, extra: Partial<FieldDef>): FieldDef => ({
   label: name,
   ...extra,
 });
-const type = (name: string, fields: FieldDef[]): TypeDef => ({ name, label: name, valid: true, issues: [], fields });
+// 启用了 trace/v1 的类型：声明都写在 extensions 里，照接口下发的样子。
+const type = (name: string, fields: FieldDef[], extensions: { semantics?: string } = { semantics: 'trace/v1' }): TypeDef => ({
+  name,
+  label: name,
+  valid: true,
+  issues: [],
+  fields,
+  extensions,
+});
 
-// 形状照着种子：任务的状态里只有“已完成”算做完。role 是引擎推出来、经接口下发的，不是声明。
+// 形状照着种子：任务的状态里只有“已完成”算做完。生命周期字段是语义层从 done 和 dropped 推出来的，不是声明。
 const task = type('task', [
-  field('state', { type: 'enum', role: 'lifecycle', values: ['todo', 'doing', 'done'], done: ['done'] }),
+  field('state', { type: 'enum', values: ['todo', 'doing', 'done'], extensions: { done: ['done'] } }),
   field('priority', { type: 'enum', values: ['low', 'high'] }),
 ]);
 const milestone = type('milestone', [field('title', { required: true })]);
 // 照着种子里需求的样子：发布算做完，作废的需求不参与判断。
 const withdrawn = type('req', [
-  field('state', {
-    type: 'enum',
-    role: 'lifecycle',
-    values: ['draft', 'released', 'withdrawn'],
-    done: ['released'],
-    dropped: ['withdrawn'],
-  }),
+  field('state', { type: 'enum', values: ['draft', 'released', 'withdrawn'], extensions: { done: ['released'], dropped: ['withdrawn'] } }),
 ]);
 
 const facet = (name: string, values: [string, number][], unset = 0): FieldFacet => ({
@@ -51,7 +54,18 @@ const facet = (name: string, values: [string, number][], unset = 0): FieldFacet 
   unset,
 });
 
-// 照引擎送来的样子搭一组：默认是任务这个类型的下游。判断那几样引擎没算的都是零值。
+// 语义层给一组的结论：默认是什么判断都没有的空组。
+const semantics = (partial: Partial<GroupSemantics> = {}): GroupSemantics => ({
+  total: 0,
+  nonDropped: 0,
+  lifecycleDistribution: null,
+  progress: [],
+  uncovered: false,
+  unsourced: false,
+  ...partial,
+});
+
+// 引擎给的一组的结构，默认是任务这个类型的、按条件取的下游组。
 const group = (partial: Partial<TraceGroup> = {}): TraceGroup => ({
   key: 'g',
   side: 'downstream',
@@ -63,28 +77,26 @@ const group = (partial: Partial<TraceGroup> = {}): TraceGroup => ({
   inbound: [],
   ids: null,
   total: 0,
-  nonDropped: 0,
   items: [],
-  lifecycleDistribution: null,
   missing: [],
-  progress: [],
-  uncovered: false,
-  unsourced: false,
   ...partial,
 });
 
 describe('the lifecycle field', () => {
-  it('is the field the engine marked, never one picked here by order or by name', () => {
+  it('is derived from done and dropped, never one picked here by order or by name', () => {
     expect(lifecycleFieldOf(task)?.name).toBe('state');
-    // 没有生命周期字段的类型。
+    // 没有生命周期字段的类型：一个枚举字段都没有。
     expect(lifecycleFieldOf(milestone)).toBeUndefined();
     expect(lifecycleFieldOf(null)).toBeUndefined();
-    // 位置不说明任何事：标在后声明的字段上就是它。
+    // 位置不说明任何事：写了 done 的那个枚举字段就是它，哪怕它声明在后面。
     const late = type('late', [
       field('kind', { type: 'enum', values: ['a'] }),
-      field('state', { type: 'enum', role: 'lifecycle', values: ['x', 'y'] }),
+      field('state', { type: 'enum', values: ['x', 'y'], extensions: { done: ['y'] } }),
     ]);
     expect(lifecycleFieldOf(late)?.name).toBe('state');
+    // 没启用 trace/v1 的类型什么都不推：哪怕字段上写着 done。
+    const plain = type('plain', [field('state', { type: 'enum', values: ['x'], extensions: { done: ['x'] } })], {});
+    expect(lifecycleFieldOf(plain)).toBeUndefined();
   });
 
   it('takes the lifecycle value of the whole document’s fields', () => {
@@ -107,15 +119,15 @@ describe('dropped', () => {
   });
 
   it('counts the dropped documents of a group from the distribution', () => {
-    // 这一个是统计：引擎只给分布，篇数在这里数。
-    expect(
-      droppedOf(withdrawn, group({ total: 3, lifecycleDistribution: facet('state', [['withdrawn', 1], ['draft', 2]]) })),
-    ).toBe(1);
-    expect(droppedOf(withdrawn, group({ total: 2, lifecycleDistribution: facet('state', [['draft', 2]]) }))).toBe(0);
+    // 这一个是统计：语义层只给分布，篇数在这里数。
+    expect(droppedOf(withdrawn, semantics({ total: 3, lifecycleDistribution: facet('state', [['withdrawn', 1], ['draft', 2]]) }))).toBe(1);
+    expect(droppedOf(withdrawn, semantics({ total: 2, lifecycleDistribution: facet('state', [['draft', 2]]) }))).toBe(0);
     // 类型没有声明 dropped。
-    expect(droppedOf(task, group({ lifecycleDistribution: facet('state', [['todo', 1]]) }))).toBe(0);
+    expect(droppedOf(task, semantics({ lifecycleDistribution: facet('state', [['todo', 1]]) }))).toBe(0);
     // 分布对不上时不猜。
-    expect(droppedOf(withdrawn, group({ lifecycleDistribution: facet('priority', [['low', 1]]) }))).toBe(0);
+    expect(droppedOf(withdrawn, semantics({ lifecycleDistribution: facet('priority', [['low', 1]]) }))).toBe(0);
+    // 结论还没到。
+    expect(droppedOf(withdrawn, undefined)).toBe(0);
   });
 });
 
@@ -128,102 +140,89 @@ describe('the shape of the counts', () => {
   });
 });
 
-// 下面几样判断都是引擎读的时候算好挂在组上的：这里只读，不再按类型声明和分布自己推一遍。
-describe('the judgments the engine hung on a group', () => {
+// 下面几样判断都是语义层算好挂在组的结论上的：这里只读，不再按类型声明和分布自己推一遍。
+describe('the judgments the semantics hung on a group', () => {
   it('progress: one line per enum field that declares done, in the order the fields are declared', () => {
     const progress = [
       { field: 'result', done: 1, total: 2 },
       { field: 'state', done: 0, total: 2 },
     ];
-    expect(progressOf(group({ total: 2, progress }))).toEqual(progress);
-    // 空的组、列的文档来自好几个类型时引擎给空的。
-    expect(progressOf(group())).toEqual([]);
+    expect(progressOf(semantics({ total: 2, progress }))).toEqual(progress);
+    // 空的组、列的文档来自好几个类型时语义层给空的；结论没到也是空的。
+    expect(progressOf(semantics())).toEqual([]);
+    expect(progressOf(undefined)).toEqual([]);
   });
 
-  it('uncovered and unsourced: read what the engine decided, nothing is re-derived from the counts', () => {
-    expect(isUncovered(group({ uncovered: true }))).toBe(true);
-    // 引擎没说就是没有：哪怕组是空的、或者总数对得上，这里也不替它下判断。
-    expect(isUncovered(group({ total: 0, nonDropped: 0 }))).toBe(false);
-    expect(isUncovered(group({ total: 2, nonDropped: 0 }))).toBe(false);
-    expect(isUnsourced(group({ side: 'upstream', ids: [], unsourced: true }))).toBe(true);
-    // 写了编号但找不到是断链，引擎不算无来源。
-    expect(isUnsourced(group({ side: 'upstream', ids: ['X-0001'], missing: ['X-0001'] }))).toBe(false);
+  it('uncovered and unsourced: read what the semantics decided, nothing is re-derived from the counts', () => {
+    expect(isUncovered(semantics({ uncovered: true }))).toBe(true);
+    // 语义层没说就是没有：哪怕组是空的、或者总数对得上，这里也不替它下判断。
+    expect(isUncovered(semantics({ total: 0, nonDropped: 0 }))).toBe(false);
+    expect(isUncovered(semantics({ total: 2, nonDropped: 0 }))).toBe(false);
+    expect(isUncovered(undefined)).toBe(false);
+    expect(isUnsourced(semantics({ unsourced: true }))).toBe(true);
+    expect(isUnsourced(undefined)).toBe(false);
   });
 
-  it('blocked and pending: the count the engine hung, and nothing where it did not judge', () => {
-    expect(blockedOf(group({ side: 'upstream', blocked: 2 }))).toBe(2);
-    expect(blockedOf(group({ side: 'upstream', blocked: 0 }))).toBe(0);
-    // 不是 depends 的上游、或者列的类型没有写 done：引擎不带这一项，不判。
-    expect(blockedOf(group({ side: 'upstream' }))).toBeUndefined();
-    expect(pendingOf(group({ pending: 1 }))).toBe(1);
-    expect(pendingOf(group())).toBeUndefined();
+  it('blocked and pending: the count the semantics hung, and nothing where it did not judge', () => {
+    expect(blockedOf(semantics({ blocked: 2 }))).toBe(2);
+    expect(blockedOf(semantics({ blocked: 0 }))).toBe(0);
+    // 不是 depends 的上游、或者列的类型没有写 done：语义层不给这一项，不判。
+    expect(blockedOf(semantics())).toBeUndefined();
+    expect(blockedOf(undefined)).toBeUndefined();
+    expect(pendingOf(semantics({ pending: 1 }))).toBe(1);
+    expect(pendingOf(semantics())).toBeUndefined();
   });
 
-  it('overlap: only where the engine counted, wherever the field declares independence', () => {
-    expect(overlapOf(group({ overlap: 2 }))).toBe(2);
-    expect(overlapOf(group({ overlap: 0 }))).toBe(0);
-    // 字段没有声明 independent：接口上没有这一项。
-    expect(overlapOf(group())).toBeUndefined();
+  it('overlap: only where the semantics counted, wherever the field declares independence', () => {
+    expect(overlapOf(semantics({ overlap: 2 }))).toBe(2);
+    expect(overlapOf(semantics({ overlap: 0 }))).toBe(0);
+    // 字段没有声明 independent：结论上没有这一项。
+    expect(overlapOf(semantics())).toBeUndefined();
   });
 
-  it('the dependency cycle: the one the engine hung on the group, and nothing elsewhere', () => {
-    const cycle = { members: ['T-0001', 'T-0004'], path: ['T-0001', 'T-0004', 'T-0001'] };
-    expect(cycleOf(group({ cycle }))).toEqual(cycle);
-    expect(cycleOf(group())).toBeUndefined();
+  it('the dependency cycle: the one the semantics hung on the group, and nothing elsewhere', () => {
+    const cycle = { members: ['T-0001', 'T-0004'], path: ['T-0001', 'T-0004', 'T-0001'], file: 'tasks/T-0001.md', line: 4 };
+    expect(cycleOf(semantics({ cycle }))).toEqual(cycle);
+    expect(cycleOf(semantics())).toBeUndefined();
   });
 });
 
 describe('the verdict of a judgment', () => {
-  const row = (partial: Partial<TraceRow> = {}): TraceRow => ({
-    id: 'CRT-0001',
-    number: 'CRT-0001',
-    canHaveChildren: true,
-    childFolder: 'CRT-0001',
-    title: 'x',
-    type: 'criterion',
-    collection: 'criteria',
-    folder: '',
-    lifecycle: '',
-    dropped: false,
-    hasErrors: false,
-    expandable: false,
-    ...partial,
-  });
-
-  it('reads the three results of a row, and nothing from a row that carries none', () => {
+  it('reads the three results, and nothing from a document that carries none', () => {
     const judgment = (met: boolean | null) => ({ met, total: 2, hit: met === true ? 2 : met === false ? 1 : 0 });
-    expect(verdictOf(row({ judgment: judgment(true) }))).toBe('met');
-    expect(verdictOf(row({ judgment: judgment(false) }))).toBe('unmet');
-    expect(verdictOf(row({ judgment: judgment(null) }))).toBe('unjudged');
-    // 类型里没有（或有多个）judgment 字段的行没有这一项。
-    expect(verdictOf(row())).toBeUndefined();
-    // 追溯里的行和列表里的行带着同样的一项。
-    expect(verdictOf({ judgment: judgment(false) })).toBe('unmet');
-    expect(verdictOf({})).toBeUndefined();
+    expect(verdictOf(judgment(true))).toBe('met');
+    expect(verdictOf(judgment(false))).toBe('unmet');
+    expect(verdictOf(judgment(null))).toBe('unjudged');
+    // 类型里没有（或有多个）判断字段的文档没有这一项。
+    expect(verdictOf(undefined)).toBeUndefined();
   });
 
   it('takes the judged counts only from a field group listed by condition', () => {
     const judged = { met: 1, unmet: 2, unjudged: 3 };
-    expect(judgedOf(group({ judged }))).toEqual(judged);
+    expect(judgedOf(group(), semantics({ judged }))).toEqual(judged);
     // 按编号取的组（上游、相关自己这一头）没有。
-    expect(judgedOf(group({ ids: ['CRT-0001'], judged }))).toBeUndefined();
+    expect(judgedOf(group({ ids: ['CRT-0001'] }), semantics({ judged }))).toBeUndefined();
     // 文件夹里的子项没有。
-    expect(judgedOf(group({ kind: 'children', field: '', judged }))).toBeUndefined();
-    // 持有方的类型里没有 judgment 字段。
-    expect(judgedOf(group())).toBeUndefined();
+    expect(judgedOf(group({ kind: 'children', field: '' }), semantics({ judged }))).toBeUndefined();
+    // 持有方的类型里没有判断字段、或者结论还没到。
+    expect(judgedOf(group(), semantics())).toBeUndefined();
+    expect(judgedOf(group(), undefined)).toBeUndefined();
   });
 
   it('takes the single judgment field of a type, and fails closed on more than one', () => {
     const one = type('gate', [
-      field('cond', { type: 'judgment' }),
+      field('cond', { extensions: { judgment: true } }),
       field('state', { type: 'enum', values: ['a'] }),
     ]);
-    const two = type('double', [field('cond', { type: 'judgment' }), field('also', { type: 'judgment' })]);
+    const two = type('double', [field('cond', { extensions: { judgment: true } }), field('also', { extensions: { judgment: true } })]);
     expect(judgmentFieldOf(one)?.name).toBe('cond');
     expect(judgmentFieldOf(two)).toBeUndefined();
     expect(judgmentFieldOf(task)).toBeUndefined();
     expect(judgmentFieldOf(null)).toBeUndefined();
     expect(judgmentFieldOf(undefined)).toBeUndefined();
+    // 没启用 trace/v1 的类型上标了 judgment 也不算。
+    const plain = type('plain', [field('cond', { extensions: { judgment: true } })], {});
+    expect(judgmentFieldOf(plain)).toBeUndefined();
   });
 });
 

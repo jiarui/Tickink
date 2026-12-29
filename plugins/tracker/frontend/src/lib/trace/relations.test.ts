@@ -13,6 +13,7 @@ import {
   unreachedListState,
 } from './relations';
 import { buildSearch } from '../state/listState';
+import type { GroupSemantics } from '../semantics/evaluate';
 import { tableHref, uncoveredHrefOf, unreachedHrefOf } from './head';
 
 const field = (name: string, extra: Partial<FieldDef>): FieldDef => ({
@@ -22,12 +23,14 @@ const field = (name: string, extra: Partial<FieldDef>): FieldDef => ({
   label: name,
   ...extra,
 });
+// 启用了 trace/v1 的类型：声明都在 extensions 里，照接口下发的样子。
 const type = (name: string, label: string, fields: FieldDef[]): TypeDef => ({
   name,
   label,
   valid: true,
   issues: [],
   fields,
+  extensions: { semantics: 'trace/v1' },
 });
 const collection = (name: string, typeName: string): LibraryShape => ({
   name,
@@ -39,12 +42,12 @@ const collection = (name: string, typeName: string): LibraryShape => ({
 
 // 形状照着种子：任务落实需求、依赖任务，需求的冲突是双向的。
 const task = type('task', 'Task', [
-  field('requirement', { type: 'ref', of: ['requirement'], label: 'Requirement', trace: 'derive' }),
-  field('depends', { type: 'refs', of: ['task'], label: 'Depends on', trace: 'depends' }),
+  field('requirement', { type: 'ref', of: ['requirement'], label: 'Requirement', extensions: { trace: 'derive' } }),
+  field('depends', { type: 'refs', of: ['task'], label: 'Depends on', extensions: { trace: 'depends' } }),
   field('guardian', { type: 'ref', label: 'Guardian' }),
 ]);
 const requirement = type('requirement', 'Requirement', [
-  field('conflict', { type: 'ref', of: ['requirement'], label: 'Conflicts with', trace: 'related' }),
+  field('conflict', { type: 'ref', of: ['requirement'], label: 'Conflicts with', symmetric: true }),
   field('project', { type: 'ref', of: ['project'], label: 'Project' }),
 ]);
 const testcase = type('testcase', 'Test case', [
@@ -79,13 +82,18 @@ const group = (partial: Partial<TraceGroup> = {}): TraceGroup => ({
   inbound: [{ collection: 'tasks', type: 'task', field: 'depends' }],
   ids: null,
   total: 0,
-  nonDropped: 0,
   items: [],
+  missing: [],
+  ...partial,
+});
+// 语义层给一组的结论，默认只有篇数。
+const semantics = (partial: Partial<GroupSemantics> = {}): GroupSemantics => ({
+  total: 0,
+  nonDropped: 0,
   lifecycleDistribution: null,
   progress: [],
   uncovered: false,
   unsourced: false,
-  missing: [],
   ...partial,
 });
 const downstream = (collection: string, holder: TypeDef, name: string): TraceGroup =>
@@ -296,6 +304,7 @@ describe('where "show in table" leads', () => {
       q: '',
       tags: [],
       conditions: [{ field: 'id', values: ['REQ-001'], unset: false, other: false, from: '', to: '' }],
+      semantic: [],
       folder: undefined,
       sort: [],
       page: 1,
@@ -360,7 +369,7 @@ describe('where "show in table" leads', () => {
   it('lands the unreached badge on the list of everything not reached in this collection', () => {
     // 准则指着需求。没到的徽章旁边那条链接带着 unreached 条件，落到被指着的那一头的集合里。
     const criterion = type('criterion', 'Criterion', [
-      field('milestone', { type: 'ref', of: ['requirement'], label: 'Milestone', trace: 'derive' }),
+      field('milestone', { type: 'ref', of: ['requirement'], label: 'Milestone', extensions: { trace: 'derive' } }),
     ]);
     const released = type('requirement', 'Requirement', [field('state', { type: 'string' })]);
     // 表格视图的列只有需求自己的一个字段：视图要按这一篇自己的类型认，按组里列出来的准则认就一列都不剩。
@@ -373,29 +382,28 @@ describe('where "show in table" leads', () => {
     expect(buildSearch(unreachedListState({ holder: criterion, field: criterion.fields[0] }, 'requirements'))).toBe(
       '?col=requirements&unreached.criterion.milestone=1',
     );
-    const notReached = listed({ reached: { reached: false, total: 2, met: 1, unjudged: 0 } });
-    const defs = definitionsOf(notReached, all);
-    expect(unreachedHrefOf(notReached, open, defs, all, tables, 'en')).toContain(
+    const listedGroup = listed({});
+    const defs = definitionsOf(listedGroup, all);
+    expect(unreachedHrefOf(semantics({ reached: { reached: false, total: 2, met: 1, unjudged: 0 } }), open, defs, all, tables, 'en')).toContain(
       'col=requirements&view=list&unreached.criterion.milestone=1',
     );
-    // 到了的时候清单是空的；引擎没判（这一篇作废）时没有徽章。两种都不给链接。
-    expect(
-      unreachedHrefOf(listed({ reached: { reached: true, total: 1, met: 1, unjudged: 0 } }), open, defs, all, tables, 'en'),
-    ).toBeUndefined();
-    expect(unreachedHrefOf(listed({}), open, defs, all, tables, 'en')).toBeUndefined();
+    // 到了的时候清单是空的；语义层没判（这一篇作废、结论没到）时没有徽章。几种都不给链接。
+    expect(unreachedHrefOf(semantics({ reached: { reached: true, total: 1, met: 1, unjudged: 0 } }), open, defs, all, tables, 'en')).toBeUndefined();
+    expect(unreachedHrefOf(semantics(), open, defs, all, tables, 'en')).toBeUndefined();
+    expect(unreachedHrefOf(undefined, open, defs, all, tables, 'en')).toBeUndefined();
     // 未覆盖的那条链接是同一个道理。
-    const uncovered = listed({ uncovered: true });
-    expect(uncoveredHrefOf(uncovered, open, definitionsOf(uncovered, all), all, tables, 'en')).toContain(
+    expect(uncoveredHrefOf(semantics({ uncovered: true }), open, defs, all, tables, 'en')).toContain(
       'col=requirements&view=list&unreferenced.criterion.milestone=1',
     );
+    expect(uncoveredHrefOf(semantics(), open, defs, all, tables, 'en')).toBeUndefined();
   });
 
   it('follows the end of a two-way relation that holds the documents, and gives up when both do', () => {
     const ticket = type('ticket', 'Ticket', [
-      field('relates', { type: 'ref', of: ['issue'], label: 'Relates', trace: 'related' }),
+      field('relates', { type: 'ref', of: ['issue'], label: 'Relates', symmetric: true }),
     ]);
     const issue = type('issue', 'Issue', [
-      field('tickets', { type: 'ref', of: ['ticket'], label: 'Tickets', trace: 'related' }),
+      field('tickets', { type: 'ref', of: ['ticket'], label: 'Tickets', symmetric: true }),
     ]);
     const both = [ticket, issue];
     const me = node({ id: 'T-0001', type: 'ticket', collection: 'tickets' });

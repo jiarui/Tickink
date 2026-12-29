@@ -13,8 +13,6 @@ const row = (id: string, extra: Partial<TraceRow> = {}): TraceRow => ({
   type: 'task',
   collection: 'tasks',
   folder: '',
-  lifecycle: '',
-  dropped: false,
   hasErrors: false,
   expandable: true,
   ...extra,
@@ -32,11 +30,6 @@ const group = (key: string, extra: Partial<TraceGroup> = {}): TraceGroup => ({
   ids: key.startsWith('up:') ? [] : null,
   total: 0,
   items: [],
-  nonDropped: 0,
-  lifecycleDistribution: null,
-  progress: [],
-  uncovered: false,
-  unsourced: false,
   missing: [],
   ...extra,
 });
@@ -55,12 +48,12 @@ const docRows = (rows: PanelRow[]): Extract<PanelRow, { kind: 'doc' }>[] =>
   rows.filter((row): row is Extract<PanelRow, { kind: 'doc' }> => row.kind === 'doc');
 
 describe('the rows of the trace panel', () => {
-  const upstream = filled('up:depends', [row('T-0002', { lifecycle: 'done' })], { missing: ['T-0009'], field: 'depends' });
+  const upstream = filled('up:depends', [row('T-0002')], { missing: ['T-0009'], field: 'depends' });
   const downstream = filled('down:tasks:depends', [row('T-0003')], { field: 'depends' });
 
   it('draws a node that is still loading as one line', () => {
     const rows = traceRows({ root, nodes: {}, isOpen: () => false });
-    expect(rows).toEqual([{ kind: 'note', note: 'loading', group: null, key: expect.any(String), depth: 0 }]);
+    expect(rows).toEqual([{ kind: 'note', note: 'loading', group: null, node: root, key: expect.any(String), depth: 0 }]);
   });
 
   it('draws a node that failed to load as its error, without its groups', () => {

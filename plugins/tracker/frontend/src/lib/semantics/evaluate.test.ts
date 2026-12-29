@@ -139,16 +139,11 @@ describe('relation conclusions need both ends enabled', () => {
       inbound: [],
       ids: ['R-1'],
       total: 1,
-      nonDropped: 1,
-      lifecycleDistribution: null,
-      progress: [],
-      uncovered: false,
-      unsourced: false,
       missing: [],
       items: [],
     };
     expect(semantics.groupOf('T-2', upstream)).toMatchObject({ total: 1, nonDropped: 1, lifecycleDistribution: null, progress: [], unsourced: false });
-    expect(semantics.groupOf('T-1', { ...upstream, ids: [], total: 0, nonDropped: 0 })).toMatchObject({ unsourced: false, uncovered: false });
+    expect(semantics.groupOf('T-1', { ...upstream, ids: [], total: 0 })).toMatchObject({ unsourced: false, uncovered: false });
     const downstream: TraceGroup = {
       ...upstream,
       key: 'down:tasks:requirement',
@@ -192,11 +187,6 @@ describe('relation conclusions need both ends enabled', () => {
       inbound: [],
       ids: ['T-2'],
       total: 1,
-      nonDropped: 1,
-      lifecycleDistribution: null,
-      progress: [],
-      uncovered: false,
-      unsourced: false,
       missing: [],
       items: [],
     };
@@ -220,11 +210,6 @@ describe('group headers are computed from the whole relation', () => {
     ids: null,
     inbound: [{ collection: 'tasks', type: 'task', field: 'milestone' }],
     total: 0,
-    nonDropped: 0,
-    lifecycleDistribution: null,
-    progress: [],
-    uncovered: false,
-    unsourced: false,
     missing: [],
     items: [],
   };
@@ -233,7 +218,6 @@ describe('group headers are computed from the whole relation', () => {
     const group = semantics.groupOf('M-1', downstream);
     expect(group).toMatchObject({
       total: 2,
-      nonDropped: 2,
       lifecycleDistribution: { field: 'state', values: [{ value: 'todo', count: 1 }, { value: 'done', count: 1 }], unset: 0 },
       progress: [{ field: 'state', done: 1, total: 2 }],
     });
@@ -250,7 +234,6 @@ describe('group headers are computed from the whole relation', () => {
     };
     expect(semantics.groupOf('M-1', criteria)).toMatchObject({
       total: 3,
-      nonDropped: 2,
       judged: { met: 0, unmet: 1, unjudged: 1 },
       reached: { reached: false, total: 2, met: 0, unjudged: 1 },
     });
@@ -268,8 +251,37 @@ describe('group headers are computed from the whole relation', () => {
     expect(dropped?.reached).toBeUndefined();
   });
 
-  it('groups that are not field relations have no semantic conclusions', () => {
-    expect(semantics.groupOf('M-1', { ...downstream, kind: 'children', key: 'down:@children', field: '', holderType: 'milestone', targetTypes: ['milestone'] })).toBeUndefined();
+  it('the parent and body-link groups carry no conclusions; the children group counts and distributes but judges nothing', () => {
+    const parent: TraceGroup = { ...downstream, kind: 'parent', key: 'up:@parent', side: 'upstream', field: '', holderType: 'milestone', targetTypes: ['milestone'], ids: ['M-0'] };
+    expect(semantics.groupOf('M-1', parent)).toBeUndefined();
+    const links: TraceGroup = { ...downstream, kind: 'links', key: 'down:@links', field: '', holderType: '', targetTypes: [] };
+    expect(semantics.groupOf('M-1', links)).toBeUndefined();
+    // 子项：同一集合里、所在文件夹的最后一段是这一篇编号的文档，只含这一层。T-5 在分组文件夹 backlog 下的同名文件夹里，
+    // 也算；T-6 在 T-10 的文件夹里，不算。
+    const children: TraceGroup = { ...downstream, kind: 'children', key: 'down:@children', field: '', holderType: 'task', targetTypes: ['task'], inbound: [{ collection: 'tasks', type: 'task', field: '' }], ids: null };
+    const hierarchy = new Semantics(
+      types,
+      {
+        docs: [
+          { id: 'T-1', path: 'tasks/T-1.md', number: 'T-1', type: 'task', collection: 'tasks', fields: {}, fieldLines: {} },
+          { id: 'T-3', path: 'tasks/T-1/T-3.md', number: 'T-3', type: 'task', collection: 'tasks', fields: { state: 'done' }, fieldLines: {} },
+          { id: 'T-4', path: 'tasks/T-1/T-4.md', number: 'T-4', type: 'task', collection: 'tasks', fields: { state: 'todo' }, fieldLines: {} },
+          { id: 'T-5', path: 'tasks/backlog/T-1/T-5.md', number: 'T-5', type: 'task', collection: 'tasks', fields: { state: 'done' }, fieldLines: {} },
+          { id: 'T-6', path: 'tasks/T-10/T-6.md', number: 'T-6', type: 'task', collection: 'tasks', fields: { state: 'done' }, fieldLines: {} },
+        ],
+        relations: [],
+      },
+    );
+    expect(hierarchy.groupOf('T-1', children)).toEqual({
+      total: 3,
+      nonDropped: 3,
+      lifecycleDistribution: { field: 'state', values: [{ value: 'todo', count: 1 }, { value: 'done', count: 2 }], unset: 0 },
+      progress: [{ field: 'state', done: 2, total: 3 }],
+      uncovered: false,
+      unsourced: false,
+    });
+    // 没有子项的：空的，进展也是空的（0/0 只是噪音）。
+    expect(hierarchy.groupOf('T-6', children)).toMatchObject({ total: 0, nonDropped: 0, progress: [] });
   });
 });
 
@@ -305,23 +317,42 @@ describe('list filters and row badges', () => {
 
 describe('the projection request is collected from the declarations', () => {
   it('asks for enum, reference, judgment and independence fields of enabled types, and every reference relation', () => {
-    const independent: TypeDef = {
+    // 独立性比的 by 在本类型上，from 在被指向的类型上：评审人是评审记录的字段，作者是被评审那一篇的字段。
+    // 引擎对类型上没有的字段直接报 BAD_REQUEST，要错一个类型整份投影都取不回来。
+    const authored: TypeDef = { ...task, fields: [...task.fields, field('author', 'strings')] };
+    const review: TypeDef = {
       ...task,
       name: 'review',
+      file: 'types/review.yaml',
       fields: [
         field('title', 'string'),
-        field('author', 'string'),
-        field('reviewed', 'ref', { of: ['task'] }, { independent: { by: 'reviewer', from: 'title' } }),
         field('reviewer', 'strings'),
+        field('reviewed', 'refs', { of: ['task'] }, { independent: { by: 'reviewer', from: 'author' } }),
       ],
     };
-    const request = projectionRequestOf([...types, independent]);
+    const request = projectionRequestOf([authored, ...types.filter((item) => item.name !== 'task'), review]);
     expect(request.types).toEqual({
-      task: ['state', 'milestone', 'depends', 'requirement', 'owner'],
+      task: ['state', 'milestone', 'depends', 'requirement', 'owner', 'author'],
       milestone: [],
       criterion: ['state', 'condition', 'milestone'],
-      review: ['reviewed', 'reviewer', 'title'],
+      review: ['reviewed', 'reviewer'],
     });
     expect(request.relations).toEqual(['task.milestone', 'task.depends', 'task.requirement', 'task.owner', 'criterion.milestone', 'review.reviewed']);
+  });
+
+  it('names only fields each asked type has, so the engine never rejects the request', () => {
+    // 被指向的类型没启用（人）时它的文档不在投影里：不向它要 from，也不把它捎进请求。
+    const review: TypeDef = {
+      ...task,
+      name: 'review',
+      file: 'types/review.yaml',
+      fields: [field('reviewer', 'strings'), field('audited', 'refs', { of: ['person'] }, { independent: { by: 'reviewer', from: 'name' } })],
+    };
+    const request = projectionRequestOf([...types, review]);
+    expect(request.types.review).toEqual(['audited', 'reviewer']);
+    expect(Object.keys(request.types).sort()).toEqual(['criterion', 'milestone', 'review', 'task']);
+    // 自指的关系：by 和 from 都落在同一个类型上，只列一次（引用字段先收，by 的字段排在它后面）。
+    const own: TypeDef = { ...task, name: 'handover', file: 'types/handover.yaml', fields: [field('owner', 'strings'), field('successor', 'refs', { of: ['handover'] }, { independent: { by: 'owner', from: 'owner' } })] };
+    expect(projectionRequestOf([own]).types).toEqual({ handover: ['successor', 'owner'] });
   });
 });

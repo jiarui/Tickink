@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { Collection, LibraryInfo, Presentations, TypeDef } from '../api/types';
 import { boardSnippet, buildOverview, isLinked, traceSnippet } from './overview';
 
+// 启用了 trace/v1 的类型：生命周期字段是语义层推出来的（仅有的那个枚举字段）。
 const taskType: TypeDef = {
   name: 'task',
   label: '任务',
   valid: true,
+  extensions: { semantics: 'trace/v1' },
   fields: [
-    { name: 'state', type: 'enum', role: 'lifecycle', required: false, label: '状态', values: ['todo', 'doing', 'done'] },
+    { name: 'state', type: 'enum', required: false, label: '状态', values: ['todo', 'doing', 'done'] },
     { name: 'title', type: 'string', required: false, label: '标题' },
     { name: 'due', type: 'date', required: false, label: '截止' },
   ],
@@ -74,7 +76,7 @@ describe('boardSnippet', () => {
   it('writes identifiers verbatim without escaping', () => {
     const type: TypeDef = {
       ...taskType,
-      fields: [{ name: 'my-state', type: 'enum', role: 'lifecycle', required: false, label: 'x', values: ['a b', 'c:d'] }],
+      fields: [{ name: 'my-state', type: 'enum', required: false, label: 'x', values: ['a b', 'c:d'] }],
     };
     expect(boardSnippet(type)).toContain('groupBy: my-state');
     expect(boardSnippet(type)).toContain('order: [a b, c:d]');
@@ -205,7 +207,8 @@ describe('traceSnippet', () => {
     label: '项目',
     valid: true,
     issues: [],
-    fields: [{ name: 'state', type: 'enum', role: 'lifecycle', required: false, label: '状态', values: ['active'] }],
+    extensions: { semantics: 'trace/v1' },
+    fields: [{ name: 'state', type: 'enum', required: false, label: '状态', values: ['active'] }],
   };
   const linkedTask: TypeDef = {
     ...taskType,

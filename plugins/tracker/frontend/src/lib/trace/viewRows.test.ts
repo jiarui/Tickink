@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DocSummary, FieldDef, TraceGroup, TraceRow, TypeDef } from '../api/types';
+import type { Projection } from '../semantics/projection';
+import { Semantics } from '../semantics/evaluate';
 import { viewRows, type NodeEntry, type ViewModel, type ViewRow } from './viewRows';
 
 const field = (name: string, extra: Partial<FieldDef>): FieldDef => ({
@@ -9,12 +11,15 @@ const field = (name: string, extra: Partial<FieldDef>): FieldDef => ({
   label: name,
   ...extra,
 });
+// 启用了 trace/v1 的类型：声明都在 extensions 里，照接口下发的样子。
+const enabled = { semantics: 'trace/v1' };
 const project: TypeDef = {
   name: 'project',
   label: 'Project',
   valid: true,
   issues: [],
-  fields: [field('state', { type: 'enum', role: 'lifecycle', values: ['active'] })],
+  extensions: enabled,
+  fields: [field('state', { type: 'enum', values: ['active'] })],
 };
 // 任务落实需求（derive）：空的下游是未覆盖，要画出来；任务依赖任务，依赖的关系上没有未覆盖这一说。
 const task: TypeDef = {
@@ -22,14 +27,16 @@ const task: TypeDef = {
   label: 'Task',
   valid: true,
   issues: [],
+  extensions: enabled,
   fields: [
-    field('state', { type: 'enum', role: 'lifecycle', values: ['todo', 'done'], done: ['done'] }),
+    field('state', { type: 'enum', values: ['todo', 'done'], extensions: { done: ['done'] } }),
     field('project', { type: 'ref', of: ['project'] }),
-    field('requirement', { type: 'ref', of: ['requirement'], trace: 'derive' }),
-    field('depends', { type: 'refs', of: ['task'], trace: 'depends' }),
+    field('requirement', { type: 'ref', of: ['requirement'], extensions: { trace: 'derive' } }),
+    field('depends', { type: 'refs', of: ['task'], extensions: { trace: 'depends' } }),
   ],
 };
-const types = [project, task];
+const requirement: TypeDef = { name: 'requirement', label: 'Requirement', valid: true, issues: [], extensions: enabled, fields: [] };
+const types = [project, task, requirement];
 
 const summary = (id: string): DocSummary => ({
   id,
@@ -58,8 +65,6 @@ const row = (id: string, type = 'task', expandable = true): TraceRow => ({
   type,
   collection: 'tasks',
   folder: '',
-  lifecycle: '',
-  dropped: false,
   hasErrors: false,
   expandable,
 });
@@ -79,22 +84,16 @@ const group = (key: string, side: TraceGroup['side'], ids: string[], extra: Part
     ids: downstream ? null : [...ids],
     total: ids.length,
     items: [],
-    nonDropped: 0,
-    lifecycleDistribution: null,
-    progress: [],
-    uncovered: false,
-    unsourced: false,
     missing: [],
     ...extra,
   };
   return { ...whole, items: ids.map((id) => row(id, downstream ? 'task' : 'project')) };
 };
-// 落实这一篇的任务：引擎判了它是未覆盖（一个不作废的持有方都没有），空组也要画出来。
+// 落实这一篇的任务：一个持有方都没有，语义层判它未覆盖，空组也要画出来。
 const uncovered = (): TraceGroup =>
   group('down:task:requirement', 'downstream', [], {
     field: 'requirement',
     inbound: [{ collection: 'tasks', type: 'task', field: 'requirement' }],
-    uncovered: true,
   });
 
 // 引擎给的组的两种样子：全的（带第一页的行）和组头（没有行）。
@@ -106,13 +105,19 @@ const heads = (groups: TraceGroup[]): NodeEntry => ({
 });
 const failed = (error: unknown): NodeEntry => ({ groups: [], full: false, error });
 
+// 本轮的语义结论：库里只有两篇项目，没有任何边。未覆盖、无来源这些判断在它上面算。
+const projection: Projection = {
+  docs: ['P-0001', 'P-0002'].map((id) => ({ id, path: `projects/${id}.md`, number: id, type: 'project', collection: 'projects', fields: {}, fieldLines: {} })),
+  relations: [],
+};
 // 视图的模型：每个节点的组按编号给，没给的还没取到；open 是展开着的行的键。
-function modelOf(entries: Record<string, NodeEntry>, roots: DocSummary[] = [summary('P-0001')], open: string[] = []): ViewModel {
+function modelOf(entries: Record<string, NodeEntry>, roots: DocSummary[] = [summary('P-0001')], open: string[] = [], ready = true): ViewModel {
   return {
     roots,
     nodeOf: (id) => entries[id],
     isOpen: (key) => open.includes(key),
     types,
+    semantics: ready ? new Semantics(types, projection) : null,
   };
 }
 type DocRow = Extract<ViewRow, { kind: 'doc' }>;
@@ -183,6 +188,9 @@ describe('the rows of the trace view', () => {
     const withDocs = group('up:depends', 'upstream', ['T-0001'], { holderType: 'project', targetTypes: ['task'] });
     const { rows } = viewRows(modelOf({ 'P-0001': full([plain, uncovered(), withDocs]) }, undefined, ['P-0001']));
     expect(rows.filter((row) => row.kind === 'group').map((row) => row.group.key)).toEqual(['down:task:requirement', 'up:depends']);
+    // 组头那一行带着这一组的结论：未覆盖的那组是 true。
+    const head = rows.find((row) => row.kind === 'group' && row.group.key === 'down:task:requirement');
+    expect(head).toMatchObject({ kind: 'group', semantics: { uncovered: true, total: 0 } });
   });
 
   it('draws an empty upstream derive group that only says the source is missing', () => {
@@ -190,12 +198,18 @@ describe('the rows of the trace view', () => {
       holderType: 'task',
       field: 'requirement',
       targetTypes: ['requirement'],
-      unsourced: true,
     });
     const plain = group('down:task:depends', 'downstream', []);
     const { rows } = viewRows(modelOf({ 'P-0001': full([unsourced, plain]) }, undefined, ['P-0001']));
-    // 引擎说没写来处的组带着“无来源”这个判断，要画出来；旁边的空组照旧不画。
+    // 语义层说没写来处的组带着“无来源”这个判断，要画出来；旁边的空组照旧不画。
     expect(rows.filter((row) => row.kind === 'group').map((row) => row.group.key)).toEqual(['up:requirement']);
+  });
+
+  it('draws no empty group and no badges until the semantic results are in', () => {
+    // 结论没到：带判断的空组判不了，先不画（画了再收会闪）；行上也没有徽章。
+    const { rows } = viewRows(modelOf({ 'P-0001': full([uncovered()]) }, undefined, ['P-0001'], false));
+    expect(kindsOf(rows)).toEqual(['root']);
+    expect(rows[0]).toMatchObject({ kind: 'root', badges: undefined });
   });
 
   it('asks for the heads of every row that can open, and not for one the engine says has no groups of its own', () => {

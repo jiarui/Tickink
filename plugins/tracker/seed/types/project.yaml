@@ -1,5 +1,7 @@
 # 项目的种子文件。tickink init 会把它拷进知识库，已有文件不覆盖。
 # 不带 bodyTemplate，小节由 sections 声明：编辑器里各有一栏，写了内容才写进正文。
+# semantics: trace/v1 启用追溯语义：状态上的 done 才生效；首页的分布、看板不写 groupBy 时的分组，都按推出的生命周期字段来。
+semantics: trace/v1
 label: { zh-CN: 项目, en: Project }
 sections: [目标, 范围, 交付物, 风险与决策, 复盘]
 fields:

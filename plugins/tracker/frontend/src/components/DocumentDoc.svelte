@@ -17,6 +17,7 @@
   import { refresh } from '../lib/state/refresh.svelte';
   import { loadRefOptions } from '../lib/refs/options.svelte';
   import { createUploader } from '../lib/upload/uploading.svelte';
+  import { semanticStore } from '../lib/semantics/store.svelte';
   import { allBlank, assemble, splitBody, withDeclared, type Section } from '../lib/markdown/sections';
 
   let {
@@ -228,6 +229,9 @@
           saveError = null;
           changed = true;
           savedVersion += 1;
+          // 存下去了：语义结论换一轮。去抖后重取投影，连续打字的自动保存合并成一次；
+          // 只改正文时投影的语义切片不变，结论对象原样沿用。
+          void semanticStore.saved();
         }
         if (detail.fields !== undefined) {
           const managed: Record<string, FieldValue> = {};
@@ -304,6 +308,8 @@
   function deleted(): void {
     deleteOpen = false;
     changed = true;
+    // 删掉了一篇：指着它的、它指着的都变了，立刻重取。
+    void semanticStore.removed();
     onClose();
   }
 

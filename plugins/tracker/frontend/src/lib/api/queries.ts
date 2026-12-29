@@ -6,7 +6,6 @@ import type {
   DocumentTrace,
   Facets,
   FieldValue,
-  JudgmentTypeOption,
   LibraryInfo,
   NodeTrace,
   PageResult,
@@ -35,19 +34,6 @@ export function fetchTypes(lang: string, refresh: boolean, signal?: AbortSignal)
   return getJson<TypeDef[]>('/api/types' + queryString({ lang, refresh: refresh ? '1' : undefined }), { signal });
 }
 
-// holder 是写这个判断字段的类型：带了它，每个类型另带它能配的锚点字段。
-export function fetchJudgmentOptions(
-  lang: string,
-  refresh: boolean,
-  holder?: string,
-  signal?: AbortSignal,
-): Promise<JudgmentTypeOption[]> {
-  return getJson<JudgmentTypeOption[]>(
-    '/api/judgments' + queryString({ lang, refresh: refresh ? '1' : undefined, holder }),
-    { signal },
-  );
-}
-
 // 呈现清单在启动时扫描一次，运行期间不变，不需要 refresh 参数。
 export function fetchPresentations(lang: string, signal?: AbortSignal): Promise<Presentations> {
   return getJson<Presentations>('/api/presentations' + queryString({ lang }), { signal });
@@ -70,23 +56,6 @@ export function fetchDocsWith(params: URLSearchParams, lang: string, refresh: bo
 export function fetchFacetsWith(params: URLSearchParams, refresh: boolean, signal?: AbortSignal): Promise<Facets> {
   if (refresh) params.set('refresh', '1');
   return getJson<Facets>('/api/collection/facets?' + params.toString(), { signal });
-}
-
-export function fetchDocs(
-  state: ListState,
-  lang: string,
-  refresh: boolean,
-  signal?: AbortSignal,
-  pageSize?: number,
-): Promise<PageResult> {
-  const params = listQuery(state);
-  // 看板每列只要 50 张，但要知道“还有多少”，所以 size 可调。
-  if (pageSize !== undefined) params.set('pageSize', String(pageSize));
-  return fetchDocsWith(params, lang, refresh, signal);
-}
-
-export function fetchFacets(state: ListState, refresh: boolean, signal?: AbortSignal): Promise<Facets> {
-  return fetchFacetsWith(listQuery(state), refresh, signal);
 }
 
 // 带请求体的查询（POST /api/query/docs、/api/query/facets）的一个条件。op 只有通用的五种，和 GET 的前缀同名；
@@ -113,6 +82,29 @@ export interface QueryBody {
   hasIssues?: boolean;
   page?: number;
   pageSize?: number;
+}
+
+// 列表状态的请求体：和地址栏的筛选参数是同一份条件，只是列表写成数组。语义条件不在这里，它算成的编号集由调用处
+// 经 ids 给：给了就带上这个键（空数组也带，引擎见到它就一篇都不列），不给就不按编号过滤。
+export function queryBodyOf(state: ListState, ids?: string[], pageSize?: number): QueryBody {
+  const body: QueryBody = { collection: state.collection };
+  if (state.q !== '') body.q = state.q;
+  if (state.tags.length > 0) body.tag = [...state.tags];
+  const conditions: QueryCondition[] = [];
+  for (const item of state.conditions) {
+    if (item.values.length > 0) conditions.push({ op: 'in', field: item.field, values: [...item.values] });
+    if (item.unset) conditions.push({ op: 'unset', field: item.field });
+    if (item.other) conditions.push({ op: 'other', field: item.field });
+    if (item.from !== '' || item.to !== '') conditions.push({ op: 'range', field: item.field, from: item.from, to: item.to });
+  }
+  if (conditions.length > 0) body.conditions = conditions;
+  if (state.folder) body.folder = state.folder;
+  const sort = state.sort.map((key) => (key.descending ? '-' : '') + key.field);
+  if (sort.length > 0) body.sort = sort;
+  if (state.page > 1) body.page = state.page;
+  if (pageSize !== undefined) body.pageSize = pageSize;
+  if (ids !== undefined) body.ids = ids;
+  return body;
 }
 
 export function queryDocs(body: QueryBody, lang: string, refresh: boolean, signal?: AbortSignal): Promise<PageResult> {
@@ -183,13 +175,12 @@ export function fetchTraces(
   return getJson<{ items: NodeTrace[] }>('/api/doc/traces?' + params.toString(), { signal }).then((body) => body.items);
 }
 
-// 整条关系：谁指向谁，按被指向的文档分组，带持有方的编号。矩阵视图的一条关系取一次。by 给了就带持有方
-// 按那个枚举字段的分布；cycles 只对 depends 的关系有用。relation 写“<类型>.<字段>”，字段也可以是 @children
-// 或 @links。行不带显示名，不要语言。
-// missingOnly 是给设置页查断链用的：只要解析不到的那一项，groups 是空的、不算分布，整条邻接不跟着出来。
+// 整条关系：谁指向谁，按被指向的文档分组，带持有方的编号。矩阵视图的一条关系取一次。
+// relation 写“<类型>.<字段>”，字段也可以是 @children 或 @links。行不带显示名，不要语言。
+// missingOnly 是给设置页查断链用的：只要解析不到的那一项，groups 是空的，整条邻接不跟着出来。
 export function fetchRelation(
   relation: string,
-  options: { by?: string; cycles?: boolean; missingOnly?: boolean },
+  options: { missingOnly?: boolean },
   refresh: boolean,
   signal?: AbortSignal,
 ): Promise<RelationTrace> {
@@ -197,8 +188,6 @@ export function fetchRelation(
     '/api/trace' +
       queryString({
         relation,
-        by: options.by,
-        cycles: options.cycles ? '1' : undefined,
         missingOnly: options.missingOnly ? '1' : undefined,
         refresh: refresh ? '1' : undefined,
       }),
@@ -260,4 +249,32 @@ export function renderDoc(id: string, markdown: string, signal?: AbortSignal): P
 
 export function uploadAttachment(doc: string, name: string, blob: Blob): Promise<{ path: string }> {
   return postBinary<{ path: string }>('/api/files' + queryString({ doc, name }), blob);
+}
+
+// ---- 列表和聚合：按有没有语义条件选接口。
+
+// ids 是语义条件算出来的编号集（lib/semantics/query）。不带这个参数走地址栏参数的接口；带了就走带请求体的接口，
+// 编号集放进请求体：空数组也是带了，引擎一篇都不列。null 表示条件在等语义结论，这次不发查询，给一个空页。
+const emptyPage = (pageSize: number): PageResult => ({ items: [], total: 0, page: 1, pageSize });
+
+// 看板每列只要 50 张，但要知道“还有多少”，所以 size 可调。
+export function fetchDocs(
+  state: ListState,
+  lang: string,
+  refresh: boolean,
+  signal?: AbortSignal,
+  pageSize?: number,
+  ids?: string[] | null,
+): Promise<PageResult> {
+  if (ids === null) return Promise.resolve(emptyPage(pageSize ?? 50));
+  if (ids !== undefined) return queryDocs(queryBodyOf(state, ids, pageSize), lang, refresh, signal);
+  const params = listQuery(state);
+  if (pageSize !== undefined) params.set('pageSize', String(pageSize));
+  return fetchDocsWith(params, lang, refresh, signal);
+}
+
+export function fetchFacets(state: ListState, refresh: boolean, signal?: AbortSignal, ids?: string[] | null): Promise<Facets> {
+  if (ids === null) return Promise.resolve({ total: 0, tags: [], fields: [] });
+  if (ids !== undefined) return queryFacets(queryBodyOf(state, ids), refresh, signal);
+  return fetchFacetsWith(listQuery(state), refresh, signal);
 }

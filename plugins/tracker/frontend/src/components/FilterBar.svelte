@@ -141,12 +141,12 @@
         : from !== ''
           ? messages.list.rangeFrom(field, from)
           : messages.list.rangeTo(field, to),
-    // “<类型>.<字段>”：说清是被哪个类型的哪个字段指向的。类型或字段读不到时退回名字。
-    ...judgedNaming(),
+    // 语义条件：“<类型>.<字段>”：说清是被哪个类型的哪个字段指向的、或者哪个字段没有来源。类型或字段读不到时退回名字。
+    semantic: judgedNaming(),
   });
 
-  // 按判断的几条在筛选条上的文字。关系里的类型和字段换成显示名；unmet 只写类型。
-  function judgedNaming(): Pick<FilterNaming, 'unreferenced' | 'unreached' | 'unmet'> {
+  // 语义条件在筛选条上的文字。关系里的类型和字段换成显示名；unmet 只写类型。
+  function judgedNaming(): FilterNaming['semantic'] {
     const labels = (relation: string) => {
       const parts = relationParts(relation);
       const holderName = parts?.holder ?? relation;
@@ -159,6 +159,10 @@
       unreferenced: (relation) => {
         const { holder, field } = labels(relation);
         return messages.list.unreferencedBy(holder, field);
+      },
+      unsourced: (relation) => {
+        const { holder, field } = labels(relation);
+        return messages.list.unsourcedBy(holder, field);
       },
       unreached: (relation) => {
         const { holder, field } = labels(relation);

@@ -14,6 +14,8 @@
   import { router } from '../lib/router/router.svelte';
   import { flushActive } from '../lib/save/active';
   import { refresh } from '../lib/state/refresh.svelte';
+  import { semanticStore } from '../lib/semantics/store.svelte';
+  import ExportDialog from '../components/ExportDialog.svelte';
 
   let { library }: { library: LibraryInfo | null } = $props();
 
@@ -25,6 +27,8 @@
   let copiedFor = $state('');
   let copyFailedFor = $state('');
   let lastKey = '';
+  // 导出关系的小窗开着时为 true。
+  let exporting = $state(false);
 
   // 类型和呈现清单都按语言重新取（label 在引擎里解析）。刷新按钮也走这里。
   $effect(() => {
@@ -78,6 +82,20 @@
 
   function openDocIssue(issue: Issue): void {
     const target = docIssueData.targets.get(issue);
+    if (target === undefined) return;
+    void router.navigate(collectionHref(withDoc('?col=' + encodeURIComponent(target.collection), { id: target.id, anchor: '' })));
+  }
+
+  // 追溯语义问题：类型声明上的（声明写错、没启用、关系的另一头没启用）和每一篇判断句的。全在本轮的语义结论里，
+  // 不另发请求；结论没到时是 null，页面上说一声。判断句的问题按文件找回文档，点得开。
+  const semantics = $derived(semanticStore.semantics);
+  const semanticData = $derived.by(() => {
+    if (semantics === null) return null;
+    const targets = new Map(semantics.projection.docs.map((doc) => [doc.path, { id: doc.id, collection: doc.collection }]));
+    return { declared: semantics.decl.issues, docs: semantics.docIssues(), targets };
+  });
+  function openSemanticIssue(issue: Issue): void {
+    const target = semanticData?.targets.get(issue.file);
     if (target === undefined) return;
     void router.navigate(collectionHref(withDoc('?col=' + encodeURIComponent(target.collection), { id: target.id, anchor: '' })));
   }
@@ -266,15 +284,21 @@
         <dd>{formatCount(overview.collectionCount, i18n.lang)}</dd>
       </dl>
       <p class="muted">{messages.settings.library.layout}</p>
-      <button
-        type="button"
-        class="button ghost"
-        onclick={async () => {
-          if (await flushActive()) refresh.bump();
-        }}
-      >
-        {messages.settings.library.reload}
-      </button>
+      <div class="actions">
+        <button
+          type="button"
+          class="button ghost"
+          onclick={async () => {
+            if (await flushActive()) refresh.bump();
+          }}
+        >
+          {messages.settings.library.reload}
+        </button>
+        <!-- 导出一条关系的追溯表：在浏览器里生成文件下载。类型读不到时没有关系可选，不给入口。 -->
+        {#if types !== null}
+          <button type="button" class="button ghost" onclick={() => (exporting = true)}>{messages.exporting.open}</button>
+        {/if}
+      </div>
     </section>
 
     <section class="settings-block">
@@ -304,6 +328,17 @@
       <IssueList issues={docIssueData.issues} lang={i18n.lang} onSelect={openDocIssue} />
       {#if documentIssues.error !== null}
         <p class="muted">{errorText(documentIssues.error, i18n.lang)}</p>
+      {/if}
+
+      <!-- 追溯语义问题：类型声明上的和每篇判断句的，都带类型文件或文档的路径和行号。 -->
+      <h3>{messages.settings.issueSummary.semanticTitle}</h3>
+      {#if semanticData === null}
+        <p class="muted">{messages.settings.issueSummary.semanticPending}</p>
+      {:else if semanticData.declared.length === 0 && semanticData.docs.length === 0}
+        <p class="muted">{messages.settings.issueSummary.semanticEmpty}</p>
+      {:else}
+        <IssueList issues={semanticData.declared} lang={i18n.lang} />
+        <IssueList issues={semanticData.docs} lang={i18n.lang} onSelect={openSemanticIssue} />
       {/if}
 
       <h3>{messages.settings.issueSummary.linksTitle}</h3>
@@ -484,6 +519,17 @@
     </section>
   {/if}
 </section>
+
+{#if exporting && library !== null && types !== null}
+  <ExportDialog
+    {types}
+    collections={library.collections}
+    {semantics}
+    libraryName={library.name}
+    engineVersion={presentations?.engine.version ?? ''}
+    onClose={() => (exporting = false)}
+  />
+{/if}
 
 <style>
   .links-list {

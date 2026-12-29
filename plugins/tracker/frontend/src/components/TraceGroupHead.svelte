@@ -4,6 +4,7 @@
   import { i18n } from '../lib/i18n/index.svelte';
   import { formatCount } from '../lib/format/format';
   import { router } from '../lib/router/router.svelte';
+  import type { Semantics } from '../lib/semantics/evaluate';
   import { definitionsOf, type TraceNode, typeLabelOf } from '../lib/trace/relations';
   import {
     groupTitle,
@@ -16,33 +17,38 @@
   } from '../lib/trace/head';
 
   // 追溯的一组的组头：方向标记、关系的名字、篇数、分布和判断，加上“在表格中查看”。文档下的面板和集合上的
-  // 追溯视图共用。组头上的操作（“新建”那一类）由用它的地方经 children 放进来；没有就不画。
+  // 追溯视图共用。组是引擎给的结构，判断由 lib/semantics 给（本轮的结论，按整条关系算，不看第一页）；
+  // 结论还没到时只有篇数。组头上的操作（“新建”那一类）由用它的地方经 children 放进来；没有就不画。
   let {
     group,
     node,
     types,
     collections,
+    semantics,
     children,
   }: {
     group: TraceGroup;
     node: TraceNode;
     types: TypeDef[];
     collections: Pick<Collection, 'name' | 'views'>[];
+    semantics: Semantics | null;
     children?: Snippet;
   } = $props();
 
   const messages = $derived(i18n.messages);
   const defs = $derived(definitionsOf(group, types));
+  // 这一组在本轮的结论：分布、进展和各项判断。
+  const concluded = $derived(semantics?.groupOf(node.id, group));
   // 这一篇自己的类型和它带着的状态：重合的文字要点明它上面比的是哪个字段，defs 里只有关系和列出来那一侧的
   // 类型；作废的判断看状态，作废的一篇不再给它下判断。
   const nodeType = $derived(types.find((item) => item.name === node.type) ?? null);
-  const view = $derived(headOf(group, defs, messages.doc.trace, nodeType, node.lifecycle ?? ''));
+  const view = $derived(headOf(group, concluded, defs, messages.doc.trace, nodeType, node.lifecycle ?? ''));
   const href = $derived(tableHref(group, node, types, collections, i18n.lang));
   // 未覆盖的组是空的：普通的那条链接带不出东西，另给一条到这个集合里所有没被指向的。无来源的组一样。
-  const uncoveredHref = $derived(uncoveredHrefOf(group, node, defs, types, collections, i18n.lang));
-  const unsourcedHref = $derived(unsourcedHrefOf(group, node, defs, types, collections, i18n.lang));
+  const uncoveredHref = $derived(uncoveredHrefOf(concluded, node, defs, types, collections, i18n.lang));
+  const unsourcedHref = $derived(unsourcedHrefOf(concluded, node, defs, types, collections, i18n.lang));
   // 没到的准则那一组也一样：另给一条到这个集合里所有没到的。
-  const unreachedHref = $derived(unreachedHrefOf(group, node, defs, types, collections, i18n.lang));
+  const unreachedHref = $derived(unreachedHrefOf(concluded, node, defs, types, collections, i18n.lang));
   // 方向标记是图形：读屏和悬停时说全称。
   const sideText = $derived(
     group.side === 'upstream'
@@ -85,7 +91,7 @@
   {#if view.unconcluded}
     <span class="badge trace-unjudged">{messages.doc.trace.noVerdict}</span>
   {/if}
-  <!-- 列的是指着这一篇的准则时：到了，或者没到和原因。引擎按此刻的库判，不写进文件；没到的徽章旁边给一条到清单的链接。 -->
+  <!-- 列的是指着这一篇的准则时：到了，或者没到和原因。按此刻的库判，不写进文件；没到的徽章旁边给一条到清单的链接。 -->
   {#if view.arrival !== ''}
     <span class="badge {view.arrivalReached ? 'enum ' : 'warn '}trace-arrival">{view.arrival}</span>
     {#if !view.arrivalReached && unreachedHref !== undefined}
@@ -118,7 +124,7 @@
   {#if view.pending > 0}
     <span class="badge warn">{messages.doc.trace.pending(view.pending)}</span>
   {/if}
-  <!-- 评审人也是作者这一类：引擎只认得字面一样，提醒人来看，同样不上危险色。 -->
+  <!-- 评审人也是作者这一类：只认得字面一样，提醒人来看，同样不上危险色。 -->
   {#if view.overlap !== ''}
     <span class="badge warn trace-overlap">{view.overlap}</span>
   {/if}

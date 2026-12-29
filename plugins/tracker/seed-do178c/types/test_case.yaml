@@ -1,5 +1,7 @@
 # 测试用例的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
 # 评审和分析不在这里：它们记在评审记录里。测试写成三步：用例说要验什么，规程说怎么做，结果说做出来什么。
+# semantics: trace/v1 启用追溯语义：状态上的 done、dropped 和 covers、objectives 上的 trace 才生效。
+semantics: trace/v1
 label: { zh-CN: 测试用例, en: Test case }
 sections: [目的, 前置条件与输入, 预期结果, 判定准则]
 fields:

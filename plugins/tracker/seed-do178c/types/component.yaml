@@ -1,5 +1,7 @@
 # 软件架构里一个组件的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
 # 组件可以分层：子组件放在和它同名的文件夹里（CMP-001 旁边是 CMP-001/），在树里“新建子项”，拿自己的编号。
+# semantics: trace/v1 启用追溯语义：状态上的 done 和 dropped 才生效；评审记录指向它的那条关系，两头都启用才下判断。
+semantics: trace/v1
 label: { zh-CN: 架构组件, en: Architecture component }
 sections: [职责与结构, 接口与数据流, 资源与调度, 设计决策, 沿用情况]
 fields:

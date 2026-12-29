@@ -2,12 +2,13 @@
 // 结论都是读的时候现算、不写进文件的。作废的文档照实列在组里，但不参与任何判断；判断的范围只有启用了 trace/v1 的类型。
 // 组头的统计一律按整组的边算，不能拿第一页的 items 去数，否则组里超过一页时比例就错了。
 
-import type { FieldFacet, FieldValue, Issue, JudgmentProblem, ReachedResult, TraceCycle, TraceGroup, TypeDef } from '../api/types';
+import type { FieldFacet, FieldValue, Issue, JudgmentProblem, ReachedResult, TraceGroup, TypeDef } from '../api/types';
 import type { Projection, ProjectionDoc } from './projection';
 import { type Declarations, type FieldDecl, type TypeDecl, isRefField, readDeclarations } from './declare';
 import { type JudgmentMismatch, type JudgmentSpec, conditionProblem, parseJudgment } from './condition';
 
-// 一篇的判断求值：met 是 true 满足、false 不满足、null 判不了；total 是查了多少篇，hit 是其中满足的篇数。
+// 一篇的判断求值：met 是 true 满足、false 不满足、null 判不了（没写、切不出一句话、锚点解析不出来、或者要查的一篇
+// 都没有）；total 是查了多少篇，hit 是其中满足的篇数。句子和类型声明对不上时另带 problem。
 export interface JudgmentResult {
   met: boolean | null;
   total: number;
@@ -26,7 +27,9 @@ export type Verdict = 'met' | 'unmet' | 'unjudged';
 
 // 依赖成环：members 是环上的文档，沿依赖顺序、从入口那一篇起、各一次；path 是从入口出发回到入口的那条走法，
 // 分量不是一条简单的环时中间的文档会重复出现。file 和 line 是入口那一篇 depends 字段的位置，报问题时用。
-export interface SemanticCycle extends TraceCycle {
+export interface SemanticCycle {
+  members: string[];
+  path: string[];
   file: string;
   line: number;
 }
@@ -233,6 +236,21 @@ export class Semantics {
     return semantics.unreached ?? [];
   }
 
+  // 四种语义条件各落在哪些类型的文档上：unreferenced、unreached 是关系的被指向方，unsourced、unmet 是持有方自己。
+  // 前提不满足时是空的。列表拿它核对条件是不是冲着这个集合的类型来的：不是就本地给空页，不发查询。
+  filterTargets(kind: SemanticFilter, target: string): string[] {
+    const dot = target.indexOf('.');
+    const holder = this.decl.byName.get(dot === -1 ? target : target.slice(0, dot));
+    if (holder === undefined || !holder.enabled) return [];
+    if (kind === 'unmet') return holder.judgment === undefined ? [] : [holder.def.name];
+    if (kind === 'unsourced') return holder.fields.some((item) => item.field.name === target.slice(dot + 1) && isRefField(item.field)) ? [holder.def.name] : [];
+    const field = holder.fields.find((item) => item.field.name === target.slice(dot + 1));
+    if (field === undefined || !isRefField(field.field)) return [];
+    const enabled = field.expectedTypes.every((name) => this.decl.byName.get(name)?.enabled === true);
+    if (!enabled || (kind === 'unreached' && holder.judgment === undefined)) return [];
+    return field.expectedTypes;
+  }
+
   relationOf(relation: string): RelationSemantics {
     let found = this.relations.get(relation);
     if (found === undefined) {
@@ -263,7 +281,12 @@ export class Semantics {
 
   // 全部的语义问题：类型声明上的，加上每一篇判断句的。带文件和行号，直接喂给问题列表。
   issues(): Issue[] {
-    const out: Issue[] = [...this.decl.issues];
+    return [...this.decl.issues, ...this.docIssues()];
+  }
+
+  // 每一篇判断句的问题：文件是那一篇的路径，行号是判断字段在 frontmatter 里的行。设置页按文件找回文档，点得开。
+  docIssues(): Issue[] {
+    const out: Issue[] = [];
     for (const type of this.decl.byName.values()) {
       const field = type.judgment?.field;
       if (field === undefined) continue;
@@ -286,8 +309,9 @@ export class Semantics {
 
   // 一组的关系级结论。成员从整条关系的边上取：按编号取的是这一篇的字段指到的，按条件取的是那个集合里指着这一篇的；
   // 两头都读的相关先自己指向的、再对面指过来的，同一篇只算一次。这一篇自己作废了就不下判断，分布和篇数照给。
-  // 子项、上级、正文链接三组没有 trace/v1 的判断，没有结论。
+  // 子项那一组只有篇数、分布和进展（见 childrenOf）；上级、正文链接两组没有 trace/v1 的判断，没有结论。
   groupOf(nodeId: string, group: TraceGroup): GroupSemantics | undefined {
+    if (group.kind === 'children') return this.childrenOf(nodeId, group);
     if (group.kind !== 'field') return undefined;
     const node = this.docById.get(nodeId);
     const holder = this.decl.byName.get(group.holderType);
@@ -386,6 +410,37 @@ export class Semantics {
         if (docValues.some((value) => (own ? mine : theirs).includes(value))) overlap += 1;
       }
       out.overlap = overlap;
+    }
+    return out;
+  }
+
+  // 子项那一组：同一集合里、所在文件夹以这一篇的编号命名的文档，只含这一层。文件夹里的层级不在投影的边里，
+  // 按投影的路径认：路径是“集合/文件夹/文件”，文件夹的最后一段是上级的编号。只有篇数、分布和进展，不下别的判断。
+  private childrenOf(nodeId: string, group: TraceGroup): GroupSemantics | undefined {
+    const node = this.docById.get(nodeId);
+    const collection = group.inbound[0]?.collection;
+    if (node === undefined || collection === undefined || node.number === '') return undefined;
+    const found = this.projection.docs.filter((doc) => doc.collection === collection && parentNumberIn(folderOf(doc)) === node.number).map((doc) => doc.id);
+    const type = this.typeOf(nodeId);
+    const lifecycle = type?.enabled === true ? type.lifecycle : undefined;
+    const nonDropped = found.filter((id) => !this.isDropped(id)).length;
+    const out: GroupSemantics = {
+      total: found.length,
+      nonDropped,
+      lifecycleDistribution: lifecycle === undefined ? null : this.distribution(lifecycle, found),
+      progress: [],
+      uncovered: false,
+      unsourced: false,
+    };
+    if (!this.isDropped(nodeId) && type?.enabled === true && found.length > 0) {
+      for (const field of type.progress) {
+        const done = field.done ?? [];
+        out.progress.push({
+          field: field.field.name,
+          total: nonDropped,
+          done: found.filter((id) => !this.isDropped(id) && this.takesValue(id, field, done)).length,
+        });
+      }
     }
     return out;
   }
@@ -673,6 +728,21 @@ function push(into: Map<string, string[]>, key: string, value: string): void {
   const list = into.get(key);
   if (list === undefined) into.set(key, [value]);
   else list.push(value);
+}
+
+// 投影里的路径是“集合/文件夹/文件”：去掉集合那一段和文件名，剩下的是文档所在的文件夹（相对集合根）。
+function folderOf(doc: ProjectionDoc): string {
+  const head = doc.collection + '/';
+  const rest = doc.path.startsWith(head) ? doc.path.slice(head.length) : doc.path;
+  const slash = rest.lastIndexOf('/');
+  return slash === -1 ? '' : rest.slice(0, slash);
+}
+
+// 这一篇的上级：所在文件夹的最后一段。它是不是某一篇的编号由调用处拿编号去比；编号够不够集合要求的位数，
+// 由被比的那一篇自己保证（它的编号就是引擎按那个集合的规矩认下来的）。
+function parentNumberIn(folder: string): string {
+  const slash = folder.lastIndexOf('/');
+  return slash === -1 ? folder : folder.slice(slash + 1);
 }
 
 function dedupe(list: string[]): void {

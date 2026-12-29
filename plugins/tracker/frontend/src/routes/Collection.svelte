@@ -39,6 +39,9 @@
   import { initialForCreate } from '../lib/state/draft';
   import { requestDraft } from '../lib/state/draftRequest';
   import { buildContextInitial } from '../lib/refs/context';
+  import type { ElsewhereCondition } from '../lib/semantics/query';
+  import { semanticQuery } from '../lib/semantics/query';
+  import { semanticStore } from '../lib/semantics/store.svelte';
 
   let {
     library,
@@ -96,6 +99,15 @@
     ),
   ]);
 
+  // 本轮的语义结论。地址栏里的语义条件在它上面算出一个编号集，随每一页和聚合的查询发出去；换了轮（保存、
+  // 重新读取）结论对象换了，编号集重算，列表跟着重取。没有语义条件时 ids 是 undefined，各处照常走地址栏参数。
+  const semantics = $derived(semanticStore.semantics);
+  const semantic = $derived(semanticQuery(semantics, queryState.semantic, collection?.type ?? null));
+  // ids 是 undefined 时各轮之间相等，不带语义条件的列表不会因为换轮而重取。
+  const ids = $derived(semantic.ids);
+  const noElsewhere: ElsewhereCondition[] = [];
+  const elsewhere = $derived(semantic.elsewhere.length === 0 ? noElsewhere : semantic.elsewhere);
+
   $effect(() => {
     const name = listCollection;
     const lang = i18n.lang;
@@ -119,17 +131,20 @@
     return () => controller.abort();
   });
 
-  // 看板的列计数也来自这份聚合，所以两种视图都取；条件用 base，和列查询保持一致。
+  // 看板的列计数也来自这份聚合，所以两种视图都取；条件用 base，和列查询保持一致。带语义条件时走编号集查询。
   $effect(() => {
     // 集合还没读到时 base 还不知道要按哪个维度归一（看板的 groupBy 在集合配置里），先不取。
     if (collection === null) return;
     const current = base;
+    const wanted = ids;
     const token = refresh.token;
     void dataVersion;
+    // 语义条件还没算出编号集：等结论到了这个效应重跑，手里那份聚合先留着。
+    if (wanted === null) return;
     const force = token !== lastFacetRefresh;
     lastFacetRefresh = token;
     const controller = new AbortController();
-    fetchFacets(current, force, controller.signal)
+    fetchFacets(current, force, controller.signal, wanted)
       .then((loaded) => {
         facets = loaded;
       })
@@ -143,6 +158,7 @@
   $effect(() => {
     const current = queryState;
     const which = view;
+    const wanted = ids;
     const token = refresh.token;
     void dataVersion;
     const force = token !== lastDocRefresh;
@@ -152,9 +168,14 @@
       listError = null;
       return;
     }
+    // 语义条件还没算出编号集：同上，先不查。
+    if (wanted === null) {
+      page = null;
+      return;
+    }
     const lang = i18n.lang;
     const controller = new AbortController();
-    fetchDocs(current, lang, force, controller.signal)
+    fetchDocs(current, lang, force, controller.signal, undefined, wanted)
       .then((loaded) => {
         page = loaded;
         listError = null;
@@ -401,6 +422,10 @@
       collections={library?.collections ?? []}
       {facets}
       {types}
+      {semantics}
+      {ids}
+      {elsewhere}
+      libraryName={library?.name ?? ''}
       resolve={resolveTitle}
       version={dataVersion}
       opened={opened?.id ?? null}

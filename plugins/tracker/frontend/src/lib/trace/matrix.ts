@@ -1,14 +1,16 @@
 // 矩阵视图的纯逻辑：行是列表的一页，列是关系的另一头的文档，格子是连接它们的持有方。数据来自整条关系
-// （GET /api/trace），这里只管把它们排成一张表：行是哪一头、列怎么排、超过上限怎么并、顶上的三个数各是哪些文档、
-// 格子是什么色调。判断只沿类型文件里声明过的关系下，同追溯面板。不认识 Svelte 和消息表。
+//（GET /api/trace，只有邻接）和 lib/semantics 在本轮投影上算的名单，这里只管把它们排成一张表：行是哪一头、列怎么排、
+// 超过上限怎么并、顶上的三个数各是哪些文档、格子是什么色调。不认识 Svelte 和消息表。
 import type { Collection, DocSummary, FieldDef, TraceGroup, TypeDef } from '../api/types';
 import { collectionsOfType } from '../refs/titles';
 import { soleTargetOf, targetsOf } from '../refs/targets';
+import { doneValuesOf, droppedValuesOf, judgmentFieldOf } from '../semantics/declare';
+import type { Semantics } from '../semantics/evaluate';
 import type { BoardTone, MatrixView } from '../views/config';
 import { relationNamed, type RelationDef, type RelationIndex } from './graph';
 import { tableViewHref, tableHref } from './head';
-import { judgmentFieldOf, type Verdict } from './judgments';
-import { unmetListState, unreferencedListState, unsetListState, type TraceNode } from './relations';
+import type { Verdict } from './judgments';
+import { unreferencedListState, unsourcedListState, unmetListState, type TraceNode } from './relations';
 
 // 最多画这么多列，多出来的并成一列。
 export const columnLimit = 100;
@@ -30,17 +32,14 @@ export interface MatrixLink {
   colors: Record<string, BoardTone>;
   // 要取的整条关系，每条一个请求：先是关系自己，再是对面那一头的。
   relations: RelationDef[];
-  // 持有方的类型里第一个 condition 字段。有它、并且响应带了 unmet 时这条关系按求值着色；没有是 undefined。
+  // 持有方的类型里唯一的判断字段。有它这条关系就按求值着色；没有是 undefined。
   condition: FieldDef | undefined;
 }
 
 // 关系所在的类型里，只指向那个类型的相关字段有几个。指向好几个类型的不算：分不清它指回来的是哪个。
 function relatedCount(holder: TypeDef, target: string): number {
   return holder.fields.filter(
-    (field) =>
-      (field.type === 'ref' || field.type === 'refs') &&
-      field.trace === 'related' &&
-      soleTargetOf(field, holder.name) === target,
+    (field) => (field.type === 'ref' || field.type === 'refs') && field.symmetric === true && soleTargetOf(field, holder.name) === target,
   ).length;
 }
 
@@ -65,9 +64,9 @@ export function linkOf(view: MatrixView, rowType: TypeDef | null, types: TypeDef
 
   const relations: RelationDef[] = [own];
   // 两头都写了的相关才并；指向好几个类型的不并，同 relatedCount。
-  if (field.trace === 'related' && target !== null && target.name !== holder.name && relatedCount(holder, target.name) === 1) {
+  if (field.symmetric === true && target !== null && target.name !== holder.name && relatedCount(holder, target.name) === 1) {
     for (const counterpart of target.fields) {
-      if (counterpart.trace !== 'related' || soleTargetOf(counterpart, target.name) !== holder.name) continue;
+      if (counterpart.symmetric !== true || soleTargetOf(counterpart, target.name) !== holder.name) continue;
       const def = relationNamed(`${target.name}.${counterpart.name}`, types);
       if (def !== undefined) relations.push(def);
     }
@@ -93,7 +92,7 @@ export interface MatrixRow {
   // 并进“其余”那一列的格子：列的编号 → 持有方。
   overflow: ReadonlyMap<string, readonly string[]>;
   // 行是被指向的一头、没有不作废的文档指向它（未覆盖）；行是持有方、字段没有设置（无来源）。
-  // 都只在 trace: derive 下判，读的是引擎算好的清单。
+  // 都只在 trace: derive 下判，读的是语义层算好的清单。
   uncovered: boolean;
   unlinked: boolean;
 }
@@ -120,9 +119,9 @@ export interface MatrixModel {
   uncovered: readonly string[];
   unlinked: readonly string[];
   broken: readonly BrokenLink[];
-  // 持有方里条件不满足的编号。关系不带条件、或者响应里没有时是空数组。
+  // 持有方里条件不满足的编号。关系不带条件时是空数组。
   unmet: readonly string[];
-  // 格子按求值着色：持有方的类型里有 condition 字段，并且引擎的响应带了 unmet。旧引擎不带，照旧按状态着色。
+  // 格子按求值着色：持有方的类型里有唯一的判断字段。
   judged: boolean;
   // 并成一列的格子上“在表格中查看”用的组：和接口给的组同一个形状，条件带不带得出来由追溯现成的规则定。
   mergedGroup: TraceGroup;
@@ -134,12 +133,13 @@ function push(into: Map<string, string[]>, key: string, value: string): void {
   else list.push(value);
 }
 
-// 把一页文档和取到的整条关系排成矩阵。indexes 和 link.relations 一一对应，都要已经取到。
+// 把一页文档、取到的整条关系排成矩阵。indexes 和 link.relations 一一对应，都要已经取到；名单从语义层来。
 export function buildMatrix(
   docs: readonly DocSummary[],
   link: MatrixLink,
   indexes: readonly RelationIndex[],
   collections: Pick<Collection, 'name' | 'type'>[],
+  semantics: Semantics,
 ): MatrixModel {
   // 一行的格子。行是持有方时读它指向的，是被指向的一头时读指向它的。自指的相关两头都是它，两头都读；
   // 自指的有向关系（依赖）只读持有方这一头，行里列出它指向的。关系指向好几个类型时，行所在的类型得在它们里面。
@@ -147,7 +147,7 @@ export function buildMatrix(
     const cells = new Map<string, string[]>();
     link.relations.forEach((def, at) => {
       const index = indexes[at];
-      const readsTarget = def.trace === 'related' || def.holder !== doc.type;
+      const readsTarget = def.symmetric || def.holder !== doc.type;
       if (def.holder === doc.type) {
         for (const column of index.byHolder.get(doc.id) ?? []) push(cells, column, doc.id);
       }
@@ -182,18 +182,17 @@ export function buildMatrix(
   const shown = new Set(sorted.slice(0, columnLimit));
   const columns = sorted.slice(0, columnLimit).map((id) => ({ id, count: counts.get(id) ?? 0 }));
 
-  const derive = link.field.trace === 'derive';
-  const own = indexes[0];
-  // 顶上的“不满足”读引擎算好的清单。只在关系写在带 condition 字段的类型上、响应里有 unmet 时才下判断；
-  // 旧引擎不带 unmet：格子照旧按状态着色，顶上没有这个数。
-  const condition = link.condition !== undefined ? own.unmet : undefined;
-  // 顶上的三个数是整条关系的。行旗标各看各的那一头，读引擎算好的清单，不按格子重算：
+  const derive = link.relations[0]?.trace === 'derive';
+  // 顶上的三个数是整条关系的，名单由语义层在整条关系的边上算。行旗标各看各的那一头，读同一份名单，不按格子重算：
   // 格子只看得见本页的列，作废的文档也不在其中。
-  // 未覆盖读引擎的那一份“没有被指向”的清单，只在 derive 的关系上这么叫它。
+  const own = semantics.relationOf(link.relations[0]?.key ?? '');
+  // 顶上的“不满足”只在关系写在带判断字段的类型上才有。
+  const condition = link.condition !== undefined ? (own.unmet ?? []) : undefined;
+  // 未覆盖读语义层的那一份“没有被指向”的清单，只在 derive 的关系上这么叫它。
   const uncoveredList = derive ? own.unreferenced : [];
-  const unlinkedList = derive ? own.unset : [];
+  const unlinkedList = derive ? own.unsourced : [];
   const rowUncovered = derive && !link.rowsHold ? own.unreferenced : [];
-  const rowUnlinked = derive && link.rowsHold ? own.unset : [];
+  const rowUnlinked = derive && link.rowsHold ? own.unsourced : [];
   const rows: MatrixRow[] = docs.map((doc, at) => {
     const rowCells = cells[at];
     const overflow = new Map([...rowCells].filter(([column]) => !shown.has(column)));
@@ -221,35 +220,30 @@ export function buildMatrix(
   }
 
   // 并成一列的格子上“在表格中查看”的组：行是持有方时是上游（按编号，ids 在调用时按行填），列是被指向的那一头时
-  // 是下游（按条件，落在持有方的各个集合里）。
+  // 是下游（按条件，落在持有方的各个集合里）。只有结构：组头上的判断不从这里取。
   const holderCollections = collectionsOfType(collections, link.holder.name);
+  const head: Pick<TraceGroup, 'key' | 'kind' | 'holderType' | 'field' | 'total' | 'items' | 'missing'> = {
+    key: 'matrix',
+    kind: 'field',
+    holderType: link.holder.name,
+    field: link.field.name,
+    total: 0,
+    items: [],
+    missing: [],
+  };
   const mergedGroup: TraceGroup =
     link.rowsHold && link.target !== null
       ? {
-          key: 'matrix',
+          ...head,
           side: 'upstream',
-          kind: 'field',
-          holderType: link.holder.name,
-          field: link.field.name,
           targetTypes: [link.target.name],
           collections: collectionsOfType(collections, link.target.name),
           inbound: [],
           ids: [],
-          total: 0,
-          nonDropped: 0,
-          items: [],
-          lifecycleDistribution: null,
-          progress: [],
-          uncovered: false,
-          unsourced: false,
-          missing: [],
         }
       : {
-          key: 'matrix',
+          ...head,
           side: 'downstream',
-          kind: 'field',
-          holderType: link.holder.name,
-          field: link.field.name,
           targetTypes: [link.holder.name],
           collections: [],
           inbound: holderCollections.map((name) => ({
@@ -258,14 +252,6 @@ export function buildMatrix(
             field: link.field.name,
           })),
           ids: null,
-          total: 0,
-          nonDropped: 0,
-          items: [],
-          lifecycleDistribution: null,
-          progress: [],
-          uncovered: false,
-          unsourced: false,
-          missing: [],
         };
 
   return {
@@ -299,14 +285,14 @@ export function mergedHref(
   return tableHref({ ...model.mergedGroup, ids, total: ids.length }, row.node, types, collections, lang);
 }
 
-// “无来源”的清单在表格里看：持有方的集合里第一个有表格视图的，带“字段未设置”的条件。
+// “无来源”的清单在表格里看：持有方的集合里第一个有表格视图的，带“无来源”的语义条件（作废的不算）。
 export function unlinkedHref(
   link: MatrixLink,
   types: TypeDef[],
   collections: Pick<Collection, 'name' | 'type' | 'views'>[],
   lang: string,
 ): string | undefined {
-  const state = (collection: string) => unsetListState(link, collection);
+  const state = (collection: string) => unsourcedListState(link, collection);
   return tableViewHref(collections, collectionsOfType(collections, link.holder.name), link.holder, types, lang, state);
 }
 
@@ -339,13 +325,14 @@ export type CellTone = BoardTone | 'none' | 'dropped';
 
 // 格子的色调：视图配置的 colors 里写了的用它。没写时 status 里声明成 done 的取值是 ok，声明成 dropped 的取值
 // 是 dropped，其余是 neutral：做完的和没做完的要一眼分得开，强调色和 ok 两个绿太近。取值表之外的是 danger
-// （那些文档本来就是错的），没有值是 none。
-export function toneOf(status: FieldDef | undefined, colors: Record<string, BoardTone>, value: string): CellTone {
+// （那些文档本来就是错的），没有值是 none。done 和 dropped 是字段上的声明，按持有方的类型读。
+export function toneOf(status: FieldDef | undefined, colors: Record<string, BoardTone>, value: string, holder: TypeDef | null): CellTone {
   const configured = colors[value];
   if (configured !== undefined) return configured;
   if (value === '') return 'none';
   if (status === undefined || !(status.values ?? []).includes(value)) return 'danger';
-  return status.dropped?.includes(value) === true ? 'dropped' : (status.done?.includes(value) === true ? 'ok' : 'neutral');
+  if (holder !== null && droppedValuesOf(holder, status)?.includes(value) === true) return 'dropped';
+  return holder !== null && doneValuesOf(holder, status)?.includes(value) === true ? 'ok' : 'neutral';
 }
 
 export interface LegendEntry {
@@ -360,10 +347,11 @@ export function legendOf(
   status: FieldDef | undefined,
   colors: Record<string, BoardTone>,
   used: ReadonlySet<string>,
+  holder: TypeDef | null,
 ): LegendEntry[] {
   if (status === undefined) return [];
   const declared = status.values ?? [];
-  const entries: LegendEntry[] = declared.map((value) => ({ kind: 'value', value, tone: toneOf(status, colors, value) }));
+  const entries: LegendEntry[] = declared.map((value) => ({ kind: 'value', value, tone: toneOf(status, colors, value, holder) }));
   if (used.has('')) entries.push({ kind: 'none', value: '', tone: 'none' });
   if ([...used].some((value) => value !== '' && !declared.includes(value))) {
     entries.push({ kind: 'outside', value: '', tone: 'danger' });

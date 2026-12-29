@@ -1,10 +1,13 @@
 // 追溯的组头上有什么：组叫什么、方向标记、分布和判断怎么画、“在表格中查看”落到哪。文档下的面板和集合上的
-// 追溯视图共用这一份。纯逻辑，不认识 Svelte。
-import type { Collection, JudgmentResult, ReachedResult, TraceGroup, TraceSide, TypeDef } from '../api/types';
+// 追溯视图共用这一份。组是引擎给的结构，判断是 lib/semantics 给的结论（GroupSemantics），这里只把两样合起来排。
+// 纯逻辑，不认识 Svelte。
+import type { Collection, ReachedResult, TraceGroup, TraceSide, TypeDef } from '../api/types';
 import type { Messages } from '../i18n/messages/zh-CN';
 import { collectionHref } from '../router/route';
 import { buildSearch, type ListState } from '../state/listState';
 import { implementedViews, parseViews, tableViewOf } from '../views/config';
+import { independenceOf } from '../semantics/declare';
+import type { GroupSemantics, JudgmentResult } from '../semantics/evaluate';
 import {
   arrivalOf,
   blockedOf,
@@ -27,9 +30,9 @@ import {
   tableCollectionsOf,
   tableSideOf,
   typeLabelOf,
+  unsourcedListState,
   unreachedListState,
   unreferencedListState,
-  unsetListState,
   type GroupDefs,
   type TraceNode,
 } from './relations';
@@ -81,27 +84,34 @@ export interface HeadView {
   unjudged: number;
   // 按条件取的组里一篇能判的都没有（比如准则全退役了）：显式显示“未判”，不留空。
   unconcluded: boolean;
-  // 列的是指着这一篇的准则时：到了，或者没到和原因（一条都没有、几条不满足、几条判不了）。引擎判的，按此刻的库算。
+  // 列的是指着这一篇的准则时：到了，或者没到和原因（一条都没有、几条不满足、几条判不了）。按此刻的库算。
   // 别的组、这一篇作废时是空串。
   arrival: string;
   arrivalReached: boolean;
 }
 
-// 组头的分布、进展和判断。nodeType 和 nodeLifecycle 是这一篇自己的类型和它在生命周期字段上的值：重合的文字
+// 组头的分布、进展和判断。semantics 是 lib/semantics 给这一组的结论，还没到（或者这一组没有结论）时是 undefined：
+// 那就只有篇数，判断都留空。nodeType 和 nodeLifecycle 是这一篇自己的类型和它在生命周期字段上的值：重合的文字
 // 要点明这一篇上比的是哪个字段（它不在 defs 里，defs 说的是关系和列出来那一侧）；这一篇作废了就不给它
 // 下判断——作废的文档不参与任何判断，组头的分布和“作废”的提醒照旧。
-// 判断都是引擎算好挂在组上的，这里只是取出来、配上文字。
-export function headOf(group: TraceGroup, defs: GroupDefs, trace: Trace, nodeType: TypeDef | null, nodeLifecycle = ''): HeadView {
+export function headOf(
+  group: TraceGroup,
+  semantics: GroupSemantics | undefined,
+  defs: GroupDefs,
+  trace: Trace,
+  nodeType: TypeDef | null,
+  nodeLifecycle = '',
+): HeadView {
   const lifecycleField = lifecycleFieldOf(defs.target);
-  const blocked = blockedOf(group);
-  const pending = pendingOf(group);
-  const cycle = cycleOf(group);
+  const blocked = blockedOf(semantics);
+  const pending = pendingOf(semantics);
+  const cycle = cycleOf(semantics);
   const judged = !isDropped(nodeLifecycle, nodeType);
-  const label = (type: TypeDef | null, name: string): string => type?.fields.find((item) => item.name === name)?.label ?? name;
+  const label = (type: TypeDef | null | undefined, name: string): string => type?.fields.find((item) => item.name === name)?.label ?? name;
   // 重合的文字要说清是哪两个字段：自己指向的比的是这一篇的 by 和列出来那篇的 from，对面指向这一篇的反过来。
   // 列出来那一侧的类型在 defs 里：自己指向的是被指向的那一头，对面指向的是持有方。
-  const rule = defs.field?.independent;
-  const overlap = overlapOf(group) ?? 0;
+  const rule = defs.holder === null || defs.field === null ? undefined : independenceOf(defs.holder, defs.field);
+  const overlap = overlapOf(semantics) ?? 0;
   let overlapText = '';
   if (rule !== undefined && overlap > 0 && judged) {
     const own = group.ids !== null;
@@ -110,15 +120,15 @@ export function headOf(group: TraceGroup, defs: GroupDefs, trace: Trace, nodeTyp
     const hereField = own ? rule.by : rule.from;
     overlapText = trace.overlap(overlap, label(listed, listedField), label(nodeType, hereField));
   }
-  // 判断的求值：引擎数好挂在组上。这一篇自己作废时同别的判断一样不提。
-  const counts = judged ? judgedOf(group) : undefined;
+  // 判断的求值。这一篇自己作废时同别的判断一样不提。
+  const counts = judged ? judgedOf(group, semantics) : undefined;
   // 未判的不进 N/M，有结论的才算数；全是未判时不说 0/0，只给“未判 N”。
   const concluded = counts === undefined ? 0 : counts.met + counts.unmet;
   const satisfied = counts !== undefined && concluded > 0 ? trace.satisfied(counts.met, concluded) : '';
   const unjudged = counts?.unjudged ?? 0;
   const unconcluded = counts !== undefined && concluded === 0 && unjudged === 0 && group.total > 0;
-  // 到了没到：引擎算好挂在组上，和求值一起给；这一篇作废时引擎不给，这里也不提。
-  const arrival = judged ? arrivalOf(group.reached) : undefined;
+  // 到了没到：和求值一起给；这一篇作废时不提。
+  const arrival = judged ? arrivalOf(semantics?.reached) : undefined;
   const arrivalText =
     arrival === undefined
       ? ''
@@ -127,12 +137,12 @@ export function headOf(group: TraceGroup, defs: GroupDefs, trace: Trace, nodeTyp
     values: (lifecycleField?.values ?? []).map((value) => ({
       value,
       label: lifecycleField?.labels?.[value] ?? value,
-      hits: countOf(group.lifecycleDistribution, value),
+      hits: countOf(semantics?.lifecycleDistribution, value),
     })),
-    progress: judged ? progressOf(group).map((entry) => trace.progress(label(defs.target, entry.field), entry.done, entry.total)) : [],
-    dropped: droppedOf(defs.target, group),
-    uncovered: judged && isUncovered(group),
-    unsourced: judged && isUnsourced(group),
+    progress: judged ? progressOf(semantics).map((entry) => trace.progress(label(defs.target, entry.field), entry.done, entry.total)) : [],
+    dropped: droppedOf(defs.target, semantics),
+    uncovered: judged && isUncovered(semantics),
+    unsourced: judged && isUnsourced(semantics),
     blocked: judged ? (blocked ?? 0) : 0,
     pending: judged ? (pending ?? 0) : 0,
     cycle: judged && cycle !== undefined ? trace.depCycle(cycle.members) : '',
@@ -187,7 +197,7 @@ export function tableHref(
 // “未覆盖”的徽章旁边的“在表格中查看”：这一篇所在的集合里所有没被指向的。组是空的，普通的“在表格中查看”
 // 带不出东西，所以另给一条：带着“没有被指向”的条件落回这个集合的表格视图。
 export function uncoveredHrefOf(
-  group: TraceGroup,
+  semantics: GroupSemantics | undefined,
   node: TraceNode,
   defs: GroupDefs,
   types: TypeDef[],
@@ -195,7 +205,7 @@ export function uncoveredHrefOf(
   lang: string,
 ): string | undefined {
   const { holder, field } = defs;
-  if (holder === null || field === null || !isUncovered(group)) return undefined;
+  if (holder === null || field === null || !isUncovered(semantics)) return undefined;
   return tableViewHref(collections, [node.collection], nodeTypeOf(node, types), types, lang, (name) =>
     unreferencedListState({ holder, field }, name),
   );
@@ -203,7 +213,7 @@ export function uncoveredHrefOf(
 
 // “没到”的徽章旁边的“在表格中查看”：这一篇所在的集合里所有没到的。准则都满足时清单是空的，不给链接。
 export function unreachedHrefOf(
-  group: TraceGroup,
+  semantics: GroupSemantics | undefined,
   node: TraceNode,
   defs: GroupDefs,
   types: TypeDef[],
@@ -212,7 +222,8 @@ export function unreachedHrefOf(
 ): string | undefined {
   const { holder, field } = defs;
   if (holder === null || field === null) return undefined;
-  if (group.reached === undefined || group.reached.reached) return undefined;
+  const reached = semantics?.reached;
+  if (reached === undefined || reached.reached) return undefined;
   return tableViewHref(collections, [node.collection], nodeTypeOf(node, types), types, lang, (name) =>
     unreachedListState({ holder, field }, name),
   );
@@ -224,9 +235,9 @@ function nodeTypeOf(node: TraceNode, types: TypeDef[]): TypeDef | null {
 }
 
 // “无来源”的徽章旁边的“在表格中查看”：这一篇所在的集合里所有没写这个字段的。组是空的，普通的
-// “在表格中查看”带不出东西，所以另给一条：带着“字段未设置”的条件落回这个集合的表格视图。
+// “在表格中查看”带不出东西，所以另给一条：带着“无来源”的语义条件落回这个集合的表格视图。
 export function unsourcedHrefOf(
-  group: TraceGroup,
+  semantics: GroupSemantics | undefined,
   node: TraceNode,
   defs: GroupDefs,
   types: TypeDef[],
@@ -234,9 +245,9 @@ export function unsourcedHrefOf(
   lang: string,
 ): string | undefined {
   const { holder, field } = defs;
-  if (holder === null || field === null || !isUnsourced(group)) return undefined;
+  if (holder === null || field === null || !isUnsourced(semantics)) return undefined;
   return tableViewHref(collections, [node.collection], holder, types, lang, (name) =>
-    unsetListState({ field }, name),
+    unsourcedListState({ holder, field }, name),
   );
 }
 
@@ -247,8 +258,7 @@ export function verdictText(verdict: Verdict, trace: Trace): string {
 
 // 徽章悬停时的解释：不满足时说查了几篇、几篇不满足；判不了时，句子和类型声明对不上的说对不上，
 // 其余（没写、切不出、锚点解析不出来、要查的一篇都没有）都是没有可查的。
-export function verdictDetailText(row: { judgment?: JudgmentResult }, trace: Trace): string {
-  const result = row.judgment;
+export function verdictDetailText(result: JudgmentResult | undefined, trace: Trace): string {
   if (result === undefined) return '';
   if (result.met === false) return trace.unsatisfied(result.total, result.total - result.hit);
   if (result.met === null && result.problem !== undefined) return trace.unfit;

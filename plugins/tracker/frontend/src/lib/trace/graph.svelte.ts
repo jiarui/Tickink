@@ -2,15 +2,10 @@
 // 之前取到的都算旧了，旧数据留到新的回来为止。取数的函数由调用方注入，测试里换成假的。
 // 认识 Svelte 的状态，不认识消息表。
 import type { RelationTrace, TraceRow } from '../api/types';
-import { indexRelation, type RelationIndex, type RelationRequest } from './graph';
+import { indexRelation, type RelationIndex } from './graph';
 
-// 一条关系一个请求。request 是要不要分布、要不要环；refresh 是不是强制重扫；signal 作废了就不再等结果。
-export type RelationLoader = (
-  key: string,
-  request: RelationRequest,
-  refresh: boolean,
-  signal: AbortSignal,
-) => Promise<RelationTrace>;
+// 一条关系一个请求。refresh 是不是强制重扫；signal 作废了就不再等结果。
+export type RelationLoader = (key: string, refresh: boolean, signal: AbortSignal) => Promise<RelationTrace>;
 export type RowsLoader = (ids: string[], refresh: boolean, signal: AbortSignal) => Promise<TraceRow[]>;
 
 interface Entry {
@@ -45,12 +40,12 @@ export function createTraceGraph(loadRelation: RelationLoader, loadRows: RowsLoa
     rowsLoading = null;
   };
 
-  async function fetchRelation(key: string, request: RelationRequest, force: boolean): Promise<void> {
+  async function fetchRelation(key: string, force: boolean): Promise<void> {
     const mine = generation;
     const controller = new AbortController();
     loading.set(key, controller);
     try {
-      const relation = await loadRelation(key, request, force, controller.signal);
+      const relation = await loadRelation(key, force, controller.signal);
       // 作废了的请求结果不要：它的那一轮已经过去了。
       if (controller.signal.aborted) return;
       relations = { ...relations, [key]: { generation: mine, index: indexRelation(relation), error: null } };
@@ -87,7 +82,7 @@ export function createTraceGraph(loadRelation: RelationLoader, loadRows: RowsLoa
 
   // 让这些关系都有这一轮的数据。reload 是文档改过、点了“重新读取”：轮数加一，之前取到的都算旧了，
   // 旧行也不再算在手里。在途的请求不跨轮：上一轮取回来也是旧的。
-  function sync(keys: readonly { key: string; request: RelationRequest }[], force: boolean, reload: boolean): void {
+  function sync(keys: readonly string[], force: boolean, reload: boolean): void {
     if (reload) {
       cancel();
       generation += 1;
@@ -95,11 +90,11 @@ export function createTraceGraph(loadRelation: RelationLoader, loadRows: RowsLoa
       asked = new Set();
       rowsError = null;
     }
-    for (const { key, request } of keys) {
+    for (const key of keys) {
       const have = relations[key];
       if (have !== undefined && have.generation === generation) continue;
       if (loading.has(key)) continue;
-      void fetchRelation(key, request, force);
+      void fetchRelation(key, force);
     }
   }
 

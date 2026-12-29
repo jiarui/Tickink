@@ -1,6 +1,8 @@
 # 评审和分析的记录的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
 # 验证的办法有三种：评审、分析和测试。测试记在测试用例、测试规程和测试结果里，评审和分析记在这里。
 # 一份记录可以评审好几篇，所以被评审对象是引用列表。
+# semantics: trace/v1 启用追溯语义：状态上的 dropped、结论上的 done 和 target 上的 trace、independent 才生效。
+semantics: trace/v1
 label: { zh-CN: 评审记录, en: Review record }
 sections: [评审依据, 检查记录, 意见与结论]
 fields:
@@ -47,7 +49,7 @@ fields:
     label: { zh-CN: 评审人, en: Reviewer }
   # 被评审的那几篇。of 列出可以被评审的类型：两种需求、架构组件、源码、测试的用例规程和结果、计划和标准。
   # trace: derive 让被评审的那一头判断有没有被评审过（没有有效评审记录指向它的需求是未覆盖的），并算评审的通过比例。
-  # independent 说的是评审人不该是被评审那一篇的作者。引擎只按字面比名字，同一个人换一种写法它认不出来，
+  # independent 说的是评审人不该是被评审那一篇的作者。只按字面比名字，同一个人换一种写法认不出来，
   # 所以只在组头上提醒，不拦也不记。
   target:
     type: refs

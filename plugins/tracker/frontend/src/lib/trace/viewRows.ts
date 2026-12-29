@@ -1,11 +1,12 @@
 // 把追溯视图拍平成行：列表的一页是根行，展开一根是它的各组，组里的每一篇展开来又是各组。
-// 组由引擎算好，这里只决定哪些行画出来、哪些节点的组还要取。和树形视图、追溯面板同一个做法：组件只管画行，
-// 不递归。纯逻辑，不认识 Svelte 和消息表。
+// 组由引擎算好，这里只决定哪些行画出来、哪些节点的组还要取；组头的判断和行上的徽章从本轮的语义结论取。
+// 和树形视图、追溯面板同一个做法：组件只管画行，不递归。纯逻辑，不认识 Svelte 和消息表。
 import type { DocSummary, TraceGroup, TraceRow, TypeDef } from '../api/types';
+import type { GroupSemantics, RowBadges, Semantics } from '../semantics/evaluate';
 import { blockedOf, cycleOf, isUncovered, isUnsourced, lifecycleOfFields } from './judgments';
 import type { TraceNode } from './relations';
 
-// 一个节点的组。只有组头时 full 是 false：篇数、分布和找不到的编号都在，行没有，够判断能不能展开。
+// 一个节点的组。只有组头时 full 是 false：篇数和找不到的编号都在，行没有，够判断能不能展开。
 // 展开着的行要全的组。error 不是 null 时这一节点的组没取到。
 export interface NodeEntry {
   groups: TraceGroup[];
@@ -22,12 +23,14 @@ export interface ViewModel {
   isOpen: (key: string) => boolean;
   // 下判断、认得出字段都要类型。
   types: TypeDef[];
+  // 本轮的语义结论。还没到时是 null：空的组先不画，判断留空，行上没有徽章。
+  semantics: Semantics | null;
 }
 
 export type ViewRow =
-  | { kind: 'root'; key: string; doc: DocSummary; expandable: boolean; expanded: boolean }
+  | { kind: 'root'; key: string; doc: DocSummary; expandable: boolean; expanded: boolean; badges?: RowBadges }
   // 组头一行：方向、关系、篇数、分布和判断都在它上面。depth 是它列的文档行的深度。
-  | { kind: 'group'; key: string; depth: number; node: TraceNode; group: TraceGroup }
+  | { kind: 'group'; key: string; depth: number; node: TraceNode; group: TraceGroup; semantics: GroupSemantics | undefined }
   // cycle：这一篇已经在展开路径上（从根到这里），只列出来、不再展开，免得绕回来。
   | {
       kind: 'doc';
@@ -38,6 +41,7 @@ export type ViewRow =
       expandable: boolean;
       expanded: boolean;
       cycle: boolean;
+      badges?: RowBadges;
     }
   // 引用指向的编号找不到：断链、指向别的类型的文档、缺上级。
   | { kind: 'missing'; key: string; depth: number; id: string; group: TraceGroup }
@@ -60,20 +64,19 @@ export function viewRows(model: ViewModel): ViewRows {
   const wantedFull = new Set<string>();
 
   // 这一组值不值得画：有文档、有找不到的编号，或者带着判断（未覆盖、无来源、阻塞、依赖成环）。
-  // 空的组不画：视图里每一行都列全了空的组，一路展开下去全是噪音。
-  const shows = (group: TraceGroup): boolean =>
-    group.total > 0 ||
-    group.missing.length > 0 ||
-    isUncovered(group) ||
-    isUnsourced(group) ||
-    (blockedOf(group) ?? 0) > 0 ||
-    cycleOf(group) !== undefined;
+  // 空的组不画：视图里每一行都列全了空的组，一路展开下去全是噪音。语义结论还没到时判不了，先不画空的。
+  const shows = (nodeId: string, group: TraceGroup): boolean => {
+    if (group.total > 0 || group.missing.length > 0) return true;
+    const semantics = model.semantics?.groupOf(nodeId, group);
+    if (semantics === undefined) return false;
+    return isUncovered(semantics) || isUnsourced(semantics) || (blockedOf(semantics) ?? 0) > 0 || cycleOf(semantics) !== undefined;
+  };
   // 一个节点底下有没有可画的。组头还没取到时先当有：展开的箭头先画着，取到了再说。组没取到的也当有：
   // 错误要画在它底下，箭头收了就画不出来。
   const expandable = (id: string): boolean => {
     const entry = model.nodeOf(id);
     if (entry === undefined || entry.error !== null) return true;
-    return entry.groups.some(shows);
+    return entry.groups.some((group) => shows(id, group));
   };
 
   // path 是从根到这个节点的路径（含两头），用来认出绕回来的文档。prefix 是这一条分支的地址：同一篇可以在
@@ -90,8 +93,8 @@ export function viewRows(model: ViewModel): ViewRows {
       return;
     }
     for (const group of entry.groups) {
-      if (!shows(group)) continue;
-      rows.push({ kind: 'group', key: `${prefix}${group.key}`, depth, node, group });
+      if (!shows(node.id, group)) continue;
+      rows.push({ kind: 'group', key: `${prefix}${group.key}`, depth, node, group, semantics: model.semantics?.groupOf(node.id, group) });
       for (const item of group.items) {
         const cycle = path.includes(item.id);
         // 引擎说这一篇没有组可展开的（类型上就没有），不必为它要组头。
@@ -118,14 +121,14 @@ export function viewRows(model: ViewModel): ViewRows {
 
   for (const doc of model.roots) {
     wantedHeads.add(doc.id);
-    // 根行的生命周期从手里的字段算：作废的一篇，它的组头上不再给它下判断。展开出来的行由引擎送生命周期。
+    // 根行的生命周期从手里的字段算：作废的一篇，它的组头上不再给它下判断。展开出来的行由徽章给。
     const node: TraceNode = {
       id: doc.id,
       type: doc.type,
       collection: doc.collection,
       folder: doc.folder,
       childFolder: doc.childFolder,
-      lifecycle: lifecycleOfFields(model.types.find((item) => item.name === doc.type) ?? null, doc.fields),
+      lifecycle: lifecycleOfFields(model.types.find((item) => item.name === doc.type), doc.fields),
     };
     const canOpen = expandable(node.id);
     const expanded = canOpen && model.isOpen(doc.id);
@@ -135,5 +138,16 @@ export function viewRows(model: ViewModel): ViewRows {
       walk(node, [doc.id], 1, `${doc.id}\n`);
     }
   }
-  return { rows, wantedHeads: [...wantedHeads], wantedFull: [...wantedFull] };
+
+  // 行上的徽章（状态、作废、判断、到了没到）一批算完：给文档行各挂一份，找不到的不挂。
+  const badges = new Map((model.semantics?.rowBadges(rows.flatMap((row) => (row.kind === 'root' ? [row.doc.id] : row.kind === 'doc' ? [row.node.id] : []))) ?? []).map((item) => [item.id, item]));
+  return {
+    rows: rows.map((row) => {
+      if (row.kind === 'root') return { ...row, badges: badges.get(row.doc.id) };
+      if (row.kind === 'doc') return { ...row, badges: badges.get(row.node.id) };
+      return row;
+    }),
+    wantedHeads: [...wantedHeads],
+    wantedFull: [...wantedFull],
+  };
 }

@@ -1,13 +1,14 @@
 // 差分测试：lib/semantics 在每个夹具场景的新格式投影上算出的结论，要和引擎（旧格式、C++ 求值）采出的黄金结果一致。
 // 黄金是引擎的真实输出；两处有意的差异在 notes.json 里登记过：切不出形状的句子 TS 报 syntax（旧引擎报 DOC_FIELD_INVALID
 // 错误、求值不带 problem），点名的类型不存在 TS 报 semantics（旧引擎报 target）。
-// 子项那一组（文件夹层级）不在投影里，组头的分布由界面另取，这里不比。
+// 子项那一组（文件夹层级）不在投影的边里，TS 按投影的路径认成员：篇数、分布和进展也和黄金比；上级和正文链接两组没有结论。
 import { describe, expect, it } from 'vitest';
-import type { Issue, JudgmentResult, ReachedResult, TraceCycle, TraceGroup, TypeDef } from '../api/types';
+import type { Issue, ReachedResult, TraceGroup, TypeDef } from '../api/types';
 import { traceKindOf } from './declare';
 import { exportCsv, exportMarkdown, exportRows } from './export';
-import { type RelationSemantics, type RowBadges, Semantics } from './evaluate';
+import { type JudgmentResult, type RelationSemantics, type RowBadges, Semantics } from './evaluate';
 import type { Projection } from './projection';
+import { projectionRequestOf } from './request';
 
 // 夹具按路径找（Vite 的 import.meta.glob，和种子测试一个办法）：新增一个场景目录不用改这里。
 const goldens = import.meta.glob<Golden>('./__fixtures__/*/golden.json', { eager: true, import: 'default' });
@@ -16,6 +17,11 @@ const scenarios = Object.keys(goldens)
   .map((path) => path.split('/')[2])
   .filter((name) => structural[`./__fixtures__/${name}/projection.json`] !== undefined)
   .sort();
+
+interface GoldenCycle {
+  members: string[];
+  path: string[];
+}
 
 interface GoldenRow {
   id: string;
@@ -32,12 +38,27 @@ interface Golden {
     unreferenced?: string[];
     unmet?: string[];
     unreached?: string[];
-    cycles?: TraceCycle[];
+    cycles?: GoldenCycle[];
     missing: { id: string; ref: string }[];
   }>;
   export: Record<string, { csv: string; markdown: string }>;
-  trace: Record<string, { groups: TraceGroup[] }>;
+  trace: Record<string, { groups: GoldenGroup[] }>;
   rows: { items: GoldenRow[] }[];
+}
+
+// 黄金里的组是旧引擎的形状：结构之外还带着算好的判断。这里只列出比对的那些。
+interface GoldenGroup extends TraceGroup {
+  nonDropped: number;
+  lifecycleDistribution: { field: string; unset: number; values: { value: string; count: number }[] } | null;
+  progress: { field: string; done: number; total: number }[];
+  uncovered: boolean;
+  unsourced: boolean;
+  blocked?: number;
+  pending?: number;
+  overlap?: number;
+  judged?: { met: number; unmet: number; unjudged: number };
+  reached?: ReachedResult;
+  cycle?: GoldenCycle;
 }
 
 function load(name: string): { golden: Golden; types: TypeDef[]; projection: Projection } {
@@ -60,7 +81,7 @@ function expectJudgment(id: string, golden: JudgmentResult | undefined, actual: 
   expect(actual.problem, `${id}: problem`).toBe(golden.problem);
 }
 
-function expectCycles(golden: TraceCycle[] | undefined, actual: { members: string[]; path: string[] }[] | undefined): void {
+function expectCycles(golden: GoldenCycle[] | undefined, actual: { members: string[]; path: string[] }[] | undefined): void {
   expect(actual?.map((cycle) => ({ members: cycle.members, path: cycle.path }))).toEqual(golden);
 }
 
@@ -104,7 +125,7 @@ describe.each(scenarios)('golden scenario %s', (name) => {
       for (const group of trace.groups) {
         const label = `${id} ${group.key}`;
         const computed = semantics.groupOf(id, group);
-        if (group.kind !== 'field') {
+        if (group.kind === 'links' || group.kind === 'parent') {
           expect(computed, label).toBeUndefined();
           continue;
         }
@@ -113,6 +134,19 @@ describe.each(scenarios)('golden scenario %s', (name) => {
         expect({ total: computed.total, nonDropped: computed.nonDropped }, label).toEqual({ total: group.total, nonDropped: group.nonDropped });
         expect(computed.lifecycleDistribution, `${label}: distribution`).toEqual(group.lifecycleDistribution);
         expect(computed.progress, `${label}: progress`).toEqual(group.progress);
+        // 子项那一组只有上面三样：文件夹里的层级没有关系，不下判断。
+        if (group.kind === 'children') {
+          expect(computed, `${label}: children carry no judgement`).toMatchObject({ uncovered: false, unsourced: false });
+          expect([computed.blocked, computed.pending, computed.overlap, computed.judged, computed.reached, computed.cycle], label).toEqual([
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+          ]);
+          continue;
+        }
         expect({ uncovered: computed.uncovered, unsourced: computed.unsourced }, label).toEqual({ uncovered: group.uncovered, unsourced: group.unsourced });
         expect({ blocked: computed.blocked, pending: computed.pending, overlap: computed.overlap }, label).toEqual({
           blocked: group.blocked,
@@ -154,5 +188,49 @@ describe.each(scenarios)('golden scenario %s', (name) => {
       expect(exportCsv(rows), `${relation}: csv`).toBe(texts.csv);
       expect(stripHead(exportMarkdown(rows, { relation, kind, library: '', exported: '', engine: '' })), `${relation}: markdown`).toBe(expected);
     }
+  });
+});
+
+// 夹具的投影是每个类型全部字段都采了的；界面真的发出去的是 projectionRequestOf 从声明收集的那一份。这里把采来的投影
+// 照那份请求裁一遍：只留请求的字段和关系、只留启用了类型的文档，边照引擎的规矩原样留着（边按库解析，不看目标在不在请求里）。
+// 裁完的结论必须一个不差——请求少要一个字段，某个徽章就会在界面上悄悄消失；多要一个类型上没有的字段，引擎直接拒掉整份请求。
+function cutToRequest(types: TypeDef[], projection: Projection): Projection {
+  const request = projectionRequestOf(types);
+  const byType = new Map(types.map((type) => [type.name, type]));
+  for (const [name, fields] of Object.entries(request.types)) {
+    for (const field of fields) expect(byType.get(name)?.fields.some((item) => item.name === field), `${name}.${field} is a field`).toBe(true);
+  }
+  return {
+    docs: projection.docs
+      .filter((doc) => request.types[doc.type] !== undefined)
+      .map((doc) => {
+        const wanted = new Set(request.types[doc.type]);
+        return { ...doc, fields: Object.fromEntries(Object.entries(doc.fields).filter(([key]) => wanted.has(key))) };
+      }),
+    relations: projection.relations.filter((relation) => request.relations.includes(relation.relation)),
+  };
+}
+
+// 一份语义结论的全部：每篇的判断、到了没到和行徽章，每条关系的名单和环，黄金里出现过的每个组头。
+function conclusionsOf(semantics: Semantics, golden: Golden): unknown {
+  const docs = Object.fromEntries(
+    Object.keys(golden.docs).map((id) => [id, { judgment: semantics.judgmentOf(id), reached: semantics.reachedOf(id), badges: semantics.rowBadges([id])[0] }]),
+  );
+  const relations = Object.fromEntries(
+    Object.keys(golden.relations)
+      .filter((key) => !key.endsWith('.@children'))
+      .map((key) => {
+        const computed: RelationSemantics = semantics.relationOf(key);
+        return [key, { unreferenced: computed.unreferenced, unsourced: computed.unsourced, unmet: computed.unmet, unreached: computed.unreached, cycles: computed.cycles }];
+      }),
+  );
+  const groups = Object.entries(golden.trace).flatMap(([id, trace]) => trace.groups.map((group) => ({ id, key: group.key, computed: semantics.groupOf(id, group) })));
+  return { docs, relations, groups };
+}
+
+describe('the projection request the interface sends', () => {
+  it.each(scenarios)('%s: names only fields the types have, and the golden projection cut down to it gives the same conclusions', (name) => {
+    const { golden, types, projection } = load(name);
+    expect(conclusionsOf(new Semantics(types, cutToRequest(types, projection)), golden)).toEqual(conclusionsOf(new Semantics(types, projection), golden));
   });
 });

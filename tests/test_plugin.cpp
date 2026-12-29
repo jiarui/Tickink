@@ -168,6 +168,18 @@ TEST_CASE("the tracker plugin's manifest and seed load cleanly") {
     CHECK(type->field("created")->managed == Managed::Created);
     // 里程碑和依赖都写明指向的类型，那两个类型也都在种子里：没有 of 的警告。
     CHECK(type->issues.empty());
+    // 种子的类型都启用了追溯语义：semantics: trace/v1 原样进 extensions，引擎不解释它（解释在呈现的语义层里）。
+    // 没有它，字段上的 done、dropped、trace 都不算数。
+    const std::string seeded[] = {"task", "requirement", "project", "milestone"};
+    for (const std::string& name : seeded) {
+        INFO(name);
+        // 按值返回的 TypeDef 先接住再取指针：从临时值里取的指针，这条语句一结束就失效了。
+        const std::optional<TypeDef> seededType = library.type(name, false);
+        REQUIRE(seededType.has_value());
+        const FieldValue* semantics = seededType->extensions.find("semantics");
+        REQUIRE(semantics != nullptr);
+        CHECK(semantics->text == "trace/v1");
+    }
     // 负责人是字符串列表，一个任务可以有多个人。
     const FieldDef* assignee = type->field("assignee");
     REQUIRE(assignee != nullptr);
@@ -415,9 +427,13 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
     REQUIRE(criterionState != nullptr);
     CHECK_FALSE(criterionState->done.has_value());
     CHECK(criterionState->dropped == std::vector<std::string>{"retired"});
-    // 条件是新的字段类型：值是“<判断> <对象>”，引擎切开、校验、求值。不必填：由人判的准则可以不写。
-    CHECK(fieldOf("criterion", "condition").type == FieldType::Judgment);
-    CHECK_FALSE(fieldOf("criterion", "condition").required);
+    // 判断是一句写在字符串字段上的话，字段上标 judgment: true：引擎只当字符串存、原样透传标记，求值在呈现的语义层里。
+    const FieldDef judgmentField = fieldOf("criterion", "condition");
+    CHECK(judgmentField.type == FieldType::String);
+    CHECK_FALSE(judgmentField.required);
+    const FieldValue* judgment = judgmentField.extensions.find("judgment");
+    REQUIRE(judgment != nullptr);
+    CHECK(judgment->text == "true");
     // 准则属于哪个里程碑：必填；不写 trace，没有准则的里程碑不是“未覆盖”。
     const FieldDef owner = fieldOf("criterion", "milestone");
     CHECK(owner.type == FieldType::Ref);
@@ -437,6 +453,22 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
     CHECK(fieldOf("task", "depends").trace == std::optional<Trace>(Trace::Depends));
     // 质量保证记录可以检查一个里程碑（比如一次符合性审查）。
     CHECK(fieldOf("sqa_record", "concerns").of == std::vector<std::string>{"plan", "standard", "milestone"});
+
+    // 这一套的每个类型都启用 trace/v1：写了 done、dropped、trace、independent、judgment 的要靠它才算数；被判断句点名的
+    // 类型（准则查的 task、hlr、load、objective 这些）和被判断关系指着的那一头（standard、sysreq）不启用就判不了。
+    // 漏一个，呈现的语义层就会在设置页上报一条 TYPE_SEMANTICS_MISSING。
+    const std::string enabled[] = {"code_unit", "component",  "criterion", "hlr",     "llr",          "milestone",
+                                   "objective", "plan",       "problem_report", "review", "sqa_record", "standard",
+                                   "sysreq",    "task",       "test_case", "test_procedure", "test_result", "load"};
+    for (const std::string& name : enabled) {
+        INFO(name);
+        // 同上：先接住按值返回的类型，再取指向它的指针。
+        const std::optional<TypeDef> enabledType = library.type(name, false);
+        REQUIRE(enabledType.has_value());
+        const FieldValue* semantics = enabledType->extensions.find("semantics");
+        REQUIRE(semantics != nullptr);
+        CHECK(semantics->text == "trace/v1");
+    }
 
     SECTION("the judgments come out of the declared relations") {
         // 一条链的头两环，外加五件要被看出来的事：没人落实的系统需求、评审人就是作者的评审、打开的问题报告，
@@ -553,8 +585,8 @@ TEST_CASE("the sample milestones and criteria are a starting point that loads cl
     for (std::size_t i = 0; i < milestones.size(); ++i) CHECK(milestones[i].id == "MS-" + padded(i + 1));
     for (std::size_t i = 0; i < criteria.size(); ++i) CHECK(criteria[i].id == "CRT-" + padded(i + 1));
 
-    // 每篇示例都没有问题：必填的都在，判断切得开、和全库的类型声明对得上（没有 DOC_CONDITION_INVALID），
-    // 每条准则的里程碑都指得到（没有 DOC_REF_NOT_FOUND）。正文的第一行是那句标记，说明它是起点。
+    // 每篇示例都没有问题：必填的都在，引用都指得到（没有 DOC_REF_NOT_FOUND）。判断句这里只看切不切得开：和类型声明
+    // 对不对得上由呈现的语义层查（前端的种子测试和差分测试），引擎把它当字符串存。正文的第一行是那句标记，说明它是起点。
     const std::string marker = "> 这是种子给的起点，按本项目的情况增删、改写。";
     const auto sample = [&](const DocRef& ref) {
         INFO(ref.id);
@@ -605,9 +637,8 @@ TEST_CASE("the sample milestones and criteria are a starting point that loads cl
     CHECK(where == 4);
     CHECK(scoped == 1);
 
-    // 准则分给六个里程碑：2、2、2、4、7、3。库里只有示例、没有别的数据项时，每条判断要查的范围里一篇都没有：
-    // 量词是 all 的全是未判，不会一上来就“满足”，也不会被说成“不满足”；唯一的 any（至少有一个加载件已发布）
-    // 说了“至少有一篇”，一篇都没有就是不满足。
+    // 准则分给六个里程碑：2、2、2、4、7、3。满足与否由呈现的语义层按句子算（前端有差分测试对着引擎采的黄金），
+    // 引擎只给结构：组头的篇数、第一页和分布照旧；判断字段是一个标了 judgment 的字符串字段，行和组上不再有求值这一项。
     const std::size_t expected[] = {2, 2, 2, 4, 7, 3};
     for (std::size_t i = 0; i < milestones.size(); ++i) {
         INFO(milestones[i].id);
@@ -618,17 +649,11 @@ TEST_CASE("the sample milestones and criteria are a starting point that loads cl
         CHECK(owned->total == expected[i]);
         CHECK(owned->nonDropped == expected[i]);
         REQUIRE(owned->items.size() == expected[i]);
-        const std::size_t unmet = i == 3 ? 1 : 0;
         for (const TraceRow& row : owned->items) {
             INFO(row.id);
-            REQUIRE(row.judgment.has_value());
-            CHECK(row.judgment->met == (row.id == "CRT-019" ? std::optional<bool>(false) : std::nullopt));
-            CHECK(row.judgment->total == 0);
+            CHECK_FALSE(row.judgment.has_value());
         }
-        REQUIRE(owned->judged.has_value());
-        CHECK(owned->judged->met == 0);
-        CHECK(owned->judged->unmet == unmet);
-        CHECK(owned->judged->unjudged == expected[i] - unmet);
+        CHECK_FALSE(owned->judged.has_value());
         // 准则有生命周期字段（全有效），没有哪个枚举字段写 done：生命周期分布有，进展是空的。
         REQUIRE(owned->lifecycleDistribution.has_value());
         CHECK(owned->lifecycleDistribution->field == "state");
@@ -650,11 +675,10 @@ TEST_CASE("the sample milestones and criteria are a starting point that loads cl
     CHECK(related.unset.empty());
     CHECK(related.unreferenced.empty());
     CHECK(related.missing.empty());
-    // 持有方的类型里有判断字段，所以有求值这一项；不满足的只有那一条 any。
-    REQUIRE(related.unmet.has_value());
-    CHECK(*related.unmet == std::vector<std::string>{"CRT-019"});
+    // 引擎不下判断：没有求值这一项。
+    CHECK_FALSE(related.unmet.has_value());
 
-    // 追溯视图只要组头（pageSize 为 0，走 traces）：求值在组头上。
+    // 追溯视图只要组头（pageSize 为 0，走 traces）。
     TraceRequest request;
     request.ids = {milestones[4].id, milestones[5].id};
     request.grouping = TraceGrouping::PerRelation;
@@ -664,6 +688,5 @@ TEST_CASE("the sample milestones and criteria are a starting point that loads cl
     const TraceGroup* head = groupFrom(heads[0].trace, TraceGroup::Side::Downstream, "criterion", "milestone");
     REQUIRE(head != nullptr);
     CHECK(head->items.empty());
-    REQUIRE(head->judged.has_value());
-    CHECK(head->judged->unjudged == 7);
+    CHECK_FALSE(head->judged.has_value());
 }

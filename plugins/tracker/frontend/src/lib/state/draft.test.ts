@@ -19,7 +19,7 @@ const task: TypeDef = {
   valid: true,
   issues: [],
   fields: [
-    field('title', { required: true, focus: true }),
+    field('title', { required: true, extensions: { focus: true } }),
     field('state', { type: 'enum', values: ['todo', 'done'], default: 'todo' }),
     field('assignee', { type: 'strings' }),
     field('created', { type: 'datetime', managed: 'created' }),
@@ -118,6 +118,12 @@ describe('what a draft starts with when the list is filtered', () => {
     expect(initialFromSingleRefFilters(linked, filtered('?in.project=P-0001&other.project=1'))).toEqual({});
     expect(initialFromSingleRefFilters(linked, filtered('?in.project=P-0001&from.project=2026-01-01'))).toEqual({});
     expect(initialFromSingleRefFilters(linked, filtered('?in.project='))).toEqual({});
+  });
+
+  // 语义条件的目标写成“类型.字段”：不是本集合的列，更不是初值。
+  it('ignores the semantic conditions: their target is a relation, never a field to carry', () => {
+    expect(initialFromSingleRefFilters(linked, filtered('?unreferenced.task.requirement=1&in.project=P-0001'))).toEqual({ project: 'P-0001' });
+    expect(initialFromSingleRefFilters(linked, filtered('?unsourced.task.requirement=1&unreached.criterion.milestone=1&unmet.task=1'))).toEqual({});
   });
 
   it('only looks at reference fields the type declares', () => {

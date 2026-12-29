@@ -8,10 +8,7 @@ const relationOf = (key: string): RelationTrace => {
   return {
     relation: { type: type ?? '', field: field ?? '', list: true, targetTypes: ['task'] },
     groups: [{ id: 'T-0001', total: 1, holders: ['T-0002'] }],
-    unset: [],
-    unreferenced: [],
     missing: [],
-    cycles: [],
   };
 };
 const rowOf = (id: string): TraceRow => ({
@@ -23,16 +20,12 @@ const rowOf = (id: string): TraceRow => ({
   type: 'task',
   collection: 'tasks',
   folder: '',
-  lifecycle: '',
-  dropped: false,
   hasErrors: false,
   expandable: true,
 });
 
 interface RelationCall {
   key: string;
-  by?: string;
-  cycles?: boolean;
   refresh: boolean;
 }
 interface RowsCall {
@@ -48,8 +41,8 @@ function fakeLoaders() {
   const failing = new Set<string>();
   let gated = false;
   const waiting: (() => void)[] = [];
-  const relations: RelationLoader = (key, request, refresh) => {
-    relationCalls.push({ key, by: request.by, cycles: request.cycles, refresh });
+  const relations: RelationLoader = (key, refresh) => {
+    relationCalls.push({ key, refresh });
     if (failing.has(key)) return Promise.reject(new Error('nope'));
     return Promise.resolve(relationOf(key));
   };
@@ -80,17 +73,17 @@ function fakeLoaders() {
 }
 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
-const keys = [{ key: 'task.depends', request: { by: 'state', cycles: true } }];
+const keys = ['task.depends'];
 
 describe('the state of the matrix view', () => {
-  it('fetches a relation once, with the distribution and the cycles it was asked for', async () => {
+  it('fetches a relation once: just the adjacency and the broken links, nothing judged', async () => {
     const fake = fakeLoaders();
     const graph = createTraceGraph(fake.relations, fake.rows);
     graph.sync(keys, false, false);
     expect(graph.relation('task.depends')).toBeUndefined(); // 还没回来
     expect(graph.failure('task.depends')).toBeNull();
     await settle();
-    expect(fake.relationCalls).toEqual([{ key: 'task.depends', by: 'state', cycles: true, refresh: false }]);
+    expect(fake.relationCalls).toEqual([{ key: 'task.depends', refresh: false }]);
     expect(graph.relation('task.depends')?.byTarget.get('T-0001')).toEqual(['T-0002']);
     graph.sync(keys, true, false);
     await settle();

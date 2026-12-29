@@ -1,6 +1,9 @@
 # 加载件的种子文件（DO-178C 那一套）：可执行目标码的一个版本，也就是加载进目标机的那一份。
 # tickink init 会把它拷进知识库，已有文件不覆盖。
 # 目标码本身不进知识库，这里记它的标识。测试结果用 load 字段指向这里的一篇，回答“测的是哪个版本”。
+# semantics: trace/v1 启用追溯语义。加载件自己不写 done、dropped、trace，声明它是为了判断句：
+# 有一条准则点名它（any load state in released），没启用的类型判不了。
+semantics: trace/v1
 label: { zh-CN: 加载件, en: Load }
 sections: [构建记录, 加载说明, 已知缺陷]
 fields:

@@ -37,6 +37,7 @@
     base,
     collection,
     types,
+    ids,
     version,
     resolve,
     tableId,
@@ -55,6 +56,8 @@
     collection: Collection;
     // 库里的全部类型：condition 这类字段显示文字时要用。
     types: TypeDef[];
+    // 地址栏里的语义条件算出的编号集（lib/semantics/query）：有它时带筛选的取法每一页都带上；null 是结论还没到，先不查。
+    ids?: string[] | null;
     // 文档弹窗里改过、删过、新建过东西就变：各层跟着重新取一遍。
     version: number;
     // 单个 ref 字段的“编号 → 标题”，拿不到就显示编号。
@@ -177,6 +180,7 @@
     if (!hasFilters(base)) return;
     const current = base;
     const lang = i18n.lang;
+    const wanted = ids;
     void version;
     const force = refresh.token !== lastRefresh;
     lastRefresh = refresh.token;
@@ -187,8 +191,8 @@
       const items: DocSummary[] = [];
       let total = 0;
       for (let page = 1; ; ++page) {
-        // 强制重扫只要第一次：之后几页沿用刚扫出来的那份快照。
-        const result = await fetchDocs({ ...current, page }, lang, force && page === 1, controller.signal, filterPage);
+        // 强制重扫只要第一次：之后几页沿用刚扫出来的那份快照。语义条件还没算出编号集时（null）fetchDocs 给空页，不会再翻。
+        const result = await fetchDocs({ ...current, page }, lang, force && page === 1, controller.signal, filterPage, wanted);
         total = result.total;
         items.push(...result.items);
         if (result.items.length === 0 || items.length >= total || items.length >= filterLimit) break;

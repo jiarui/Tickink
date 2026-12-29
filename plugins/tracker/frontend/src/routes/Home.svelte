@@ -12,7 +12,7 @@
   import { refresh } from '../lib/state/refresh.svelte';
   import { focusFieldOf } from '../lib/state/create';
   import { requestDraft } from '../lib/state/draftRequest';
-  import { lifecycleFieldOf } from '../lib/trace/judgments';
+  import { lifecycleFieldOf } from '../lib/semantics/declare';
   import Banner from '../components/Banner.svelte';
   import CollectionDialog from '../components/CollectionDialog.svelte';
   import IssueList from '../components/IssueList.svelte';

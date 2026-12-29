@@ -1,6 +1,8 @@
 # 追踪呈现的种子文件。tickink init 会把它拷进知识库，已有文件不覆盖。
 # 不带 bodyTemplate，小节改由 sections 声明：编辑器里各有一栏，写了内容才写进正文，空的不占地方。
 # 工作记录和另外两栏一样只是正文：里面怎么写由人定，引擎和界面都不解析，也不为它另做类型和接口。
+# semantics: trace/v1 启用追溯语义：下面字段上的 done 和 trace 才生效。没写它的类型，这些键只是原样保留，不参与任何判断。
+semantics: trace/v1
 label: { zh-CN: 任务, en: Task }
 sections: [描述, 验收标准, 工作记录]
 fields:

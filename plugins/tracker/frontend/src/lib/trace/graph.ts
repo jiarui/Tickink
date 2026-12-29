@@ -1,6 +1,8 @@
 // 矩阵视图的关系索引。整条关系（GET /api/trace）一条关系一个请求，这里把一份响应排成查得动的表。
+// 响应里只有原始的邻接和断链；未覆盖、无来源、不满足这些名单由 lib/semantics 按投影算，不在索引里。
 // 纯逻辑，不认识 Svelte 和消息表。
-import type { FieldDef, FieldFacet, RelationTrace, TraceCycle, TraceKind, TypeDef } from '../api/types';
+import type { FieldDef, RelationTrace, TypeDef } from '../api/types';
+import { type TraceKind, traceKindOf } from '../semantics/declare';
 import { targetsOf } from '../refs/targets';
 
 export interface RelationDef {
@@ -11,13 +13,9 @@ export interface RelationDef {
   // 指向哪些类型：写了 of 是它们，没写是字段所在的类型。
   targets: string[];
   list: boolean;
+  // 两头互相看得见的相关字段（symmetric: true）：读的时候两头的文档都算。
+  symmetric: boolean;
   trace?: TraceKind;
-}
-
-// 一次取这条关系要带的参数：by 是持有方类型显式声明的生命周期字段（有才带），cycles 只对 depends 的关系有用。
-export interface RelationRequest {
-  by?: string;
-  cycles?: boolean;
 }
 
 function isRef(field: FieldDef): boolean {
@@ -31,17 +29,11 @@ function defOf(holder: TypeDef, field: FieldDef): RelationDef {
     field: field.name,
     targets: targetsOf(field, holder.name),
     list: field.type === 'refs',
+    symmetric: field.symmetric === true,
   };
-    if (field.trace !== undefined) def.trace = field.trace;
-    return def;
-}
-
-export function requestOf(def: RelationDef, types: TypeDef[]): RelationRequest {
-  const state = types.find((item) => item.name === def.holder)?.fields.find((field) => field.role === 'lifecycle');
-  const request: RelationRequest = {};
-  if (state !== undefined) request.by = state.name;
-  if (def.trace === 'depends') request.cycles = true;
-  return request;
+  const trace = traceKindOf(holder, field);
+  if (trace !== undefined) def.trace = trace;
+  return def;
 }
 
 export interface RelationIndex {
@@ -51,15 +43,6 @@ export interface RelationIndex {
   byHolder: ReadonlyMap<string, readonly string[]>;
   // 持有方 → 它指向的、找不到的编号。
   missing: ReadonlyMap<string, readonly string[]>;
-  // 被指向的文档 → 持有方的分布。带了 by 才有。
-  distributions: ReadonlyMap<string, FieldFacet>;
-  // 只在 depends 的关系、带了 cycles 时有。
-  cycles: readonly TraceCycle[];
-  // 字段没设置的持有方，和被指向的类型里没有任何未作废文档指向的。文件夹里的层级两样都是空的。
-  unset: readonly string[];
-  unreferenced: readonly string[];
-  // 关系写在带 condition 字段的类型上时才有：持有方里条件不满足的编号，按编号排。响应里没有就没有（旧引擎）。
-  unmet?: readonly string[];
 }
 
 function push(into: Map<string, string[]>, key: string, value: string): void {
@@ -72,24 +55,12 @@ export function indexRelation(relation: RelationTrace): RelationIndex {
   const byTarget = new Map<string, readonly string[]>();
   const byHolder = new Map<string, string[]>();
   const missing = new Map<string, string[]>();
-  const distributions = new Map<string, FieldFacet>();
   for (const group of relation.groups) {
     byTarget.set(group.id, group.holders);
-    if (group.distribution !== undefined) distributions.set(group.id, group.distribution);
     for (const holder of group.holders) push(byHolder, holder, group.id);
   }
   for (const entry of relation.missing) push(missing, entry.id, entry.ref);
-  const index: RelationIndex = {
-    byTarget,
-    byHolder,
-    missing,
-    distributions,
-    cycles: relation.cycles,
-    unset: relation.unset,
-    unreferenced: relation.unreferenced,
-  };
-  if (relation.unmet !== undefined) index.unmet = relation.unmet;
-  return index;
+  return { byTarget, byHolder, missing };
 }
 
 // “类型.字段”写的那条关系。类型或字段读不到、字段不是引用字段时是 undefined。

@@ -1,15 +1,17 @@
 <script lang="ts">
-  import type { JudgmentResult, ReachedResult } from '../lib/api/types';
+  import type { ReachedResult } from '../lib/api/types';
   import { i18n } from '../lib/i18n/index.svelte';
+  import type { JudgmentResult } from '../lib/semantics/evaluate';
   import { arrivalText, verdictDetailText, verdictText } from '../lib/trace/head';
   import { verdictOf } from '../lib/trace/judgments';
 
   // 行上的两样判断：这一篇自己那句判断的求值（满足、不满足、未判）和它的到了没到（到了、没到）。
-  // 都是引擎按此刻的库算好挂在行上的，这里只是认出来、画出来；没有就不画。追溯里的行和列表里的行共用。
+  // 都是 lib/semantics 按此刻的库算好、跟着行走的（rowBadges），这里只是认出来、画出来；没有就不画。
+  // 追溯里的行和列表里的行共用。
   let { judgment, reached }: { judgment?: JudgmentResult; reached?: ReachedResult } = $props();
 
   const trace = $derived(i18n.messages.doc.trace);
-  const verdict = $derived(verdictOf({ judgment }));
+  const verdict = $derived(verdictOf(judgment));
 </script>
 
 <span class="judgment-badges">
@@ -24,7 +26,7 @@
   {#if verdict !== undefined}
     <span
       class="badge {verdict === 'met' ? 'enum ' : verdict === 'unmet' ? 'warn ' : ''}trace-{verdict}"
-      title={verdictDetailText({ judgment }, trace)}
+      title={verdictDetailText(judgment, trace)}
     >
       {verdictText(verdict, trace)}
     </span>

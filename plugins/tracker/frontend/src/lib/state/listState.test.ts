@@ -4,6 +4,7 @@ import {
   buildQuery,
   buildSearch,
   clearFilters,
+  clone,
   hasFilters,
   parseListState,
   removeFilter,
@@ -115,9 +116,12 @@ describe('active filters', () => {
     other: '其他',
     pair: (label, value) => `${label}：${value}`,
     range: (field, from, to) => `${field}：${from || '…'} 至 ${to || '…'}`,
-    unreferenced: (relation) => `没有被${relation}指向`,
-    unreached: (relation) => `没到：${relation}`,
-    unmet: (type) => `不满足：${type}`,
+    semantic: {
+      unreferenced: (target) => `没有被${target}指向`,
+      unsourced: (target) => `${target}没有来源`,
+      unreached: (target) => `没到：${target}`,
+      unmet: (target) => `不满足：${target}`,
+    },
   };
 
   it('lists every condition except the keyword', () => {
@@ -144,68 +148,74 @@ describe('active filters', () => {
     expect(removeFilter(state, filter.key).tags).toEqual([]);
   });
 
-  it('round-trips an unreferenced relation: the field is the relation, the value is not looked at', () => {
-    const search = '?col=requirements&unreferenced.task.requirement=1&in.state=draft';
-    const state = parseListState(search);
-    expect(state.conditions).toEqual([
-      { field: 'task.requirement', values: [], unset: false, other: false, from: '', to: '', unreferenced: true },
-      { field: 'state', values: ['draft'], unset: false, other: false, from: '', to: '' },
+  // 语义条件：地址栏里是“<种类>.<目标>=1”，前三种的目标是关系“<类型>.<字段>”，unmet 只写类型。
+  // 它们和普通结构条件分开存：结构条件照常发给引擎，语义条件由协调层算成编号集。
+  it('round-trips every semantic condition apart from the structural ones, the value not looked at', () => {
+    const state = parseListState('?col=requirements&unreferenced.task.requirement=1&unsourced.task.requirement=1&in.state=draft');
+    expect(state.semantic).toEqual([
+      { kind: 'unreferenced', target: 'task.requirement' },
+      { kind: 'unsourced', target: 'task.requirement' },
     ]);
-    expect(buildSearch(state)).toBe(search);
+    expect(state.conditions).toEqual([{ field: 'state', values: ['draft'], unset: false, other: false, from: '', to: '' }]);
+    // 拼回去：结构条件在前，语义条件按写的顺序排在后面。
+    expect(buildSearch(state)).toBe('?col=requirements&in.state=draft&unreferenced.task.requirement=1&unsourced.task.requirement=1');
     // 写两次只算一个；值不是 1 也算。
-    expect(parseListState('?col=x&unreferenced.task.requirement=1&unreferenced.task.requirement=0').conditions).toHaveLength(1);
-    // 没有这种条件的字段上不写这一项，地址栏和接口查询里也就没有这个参数。
-    expect(buildQuery(parseListState('?col=x&in.state=draft')).has('unreferenced.state')).toBe(false);
-    // 旧的 uncovered 条件没有了：地址栏里留着它也不再筛掉任何文档，和引擎认不认这个参数一样。
-    expect(parseListState('?col=x&uncovered.task.requirement=1').conditions).toEqual([]);
+    expect(parseListState('?col=x&unreferenced.task.requirement=1&unreferenced.task.requirement=0').semantic).toHaveLength(1);
+    // 发给引擎的查询参数里没有它们：引擎不解释判断。
+    const query = buildQuery(state);
+    expect(query.has('unreferenced.task.requirement')).toBe(false);
+    expect(query.has('unsourced.task.requirement')).toBe(false);
+    expect(query.has('in.state')).toBe(true);
+    // unreached 写在关系上，unmet 只写类型。
+    const judged = parseListState('?col=milestones&unreached.criterion.milestone=1&unmet.criterion=1');
+    expect(judged.semantic).toEqual([
+      { kind: 'unreached', target: 'criterion.milestone' },
+      { kind: 'unmet', target: 'criterion' },
+    ]);
+    expect(buildSearch(judged)).toBe('?col=milestones&unreached.criterion.milestone=1&unmet.criterion=1');
+    // 本期没做的种类（阻塞、成环、还没做完、重合）按未知参数忽略，旧写法的 uncovered 也一样。
+    expect(parseListState('?col=x&blocked.task.depends=1&cycle.task.depends=1&pending.report.affects=1&overlap.review.target=1&uncovered.task.requirement=1').semantic).toEqual([]);
+    // 没有目标的前缀不算。
+    expect(parseListState('?col=x&unmet.=1').semantic).toEqual([]);
   });
 
-  it('lists an unreferenced condition as one chip and removes it alone', () => {
+  it('counts a semantic condition as a filter and clears it with the rest', () => {
+    const state = parseListState('?col=x&unmet.criterion=1');
+    expect(hasFilters(state)).toBe(true);
+    expect(hasFilters(parseListState('?col=x'))).toBe(false);
+    expect(clearFilters(state).semantic).toEqual([]);
+    // 克隆带上一份，改动原件不影响副本。
+    const copy = clone(state);
+    copy.semantic.push({ kind: 'unreferenced', target: 'task.requirement' });
+    expect(state.semantic).toHaveLength(1);
+  });
+
+  it('lists each semantic condition as one chip and removes it alone', () => {
     const state = parseListState('?col=requirements&unreferenced.task.requirement=1&in.state=draft&page=2');
-    const [chip, other] = activeFilters(state, naming);
-    expect(chip).toEqual({ key: 'unreferenced:task.requirement', text: '没有被task.requirement指向' });
-    expect(other.key).toBe('in:state=draft');
+    const chips = activeFilters(state, naming);
+    const chip = chips.find((item) => item.key.startsWith('semantic:'))!;
+    expect(chip).toEqual({ key: 'semantic:unreferenced:task.requirement', text: '没有被task.requirement指向' });
+    expect(chips.map((item) => item.key)).toEqual(['in:state=draft', chip.key]);
     const removed = removeFilter(state, chip.key);
+    expect(removed.semantic).toEqual([]);
     expect(removed.conditions.map((item) => item.field)).toEqual(['state']);
     expect(removed.page).toBe(1);
     expect(buildSearch(removed)).toBe('?col=requirements&in.state=draft');
-  });
-
-  it('round-trips the two judgment conditions: unreached is written on a relation, unmet on a type alone', () => {
-    const search = '?col=milestones&unreached.criterion.milestone=1';
-    const state = parseListState(search);
-    expect(state.conditions).toEqual([
-      { field: 'criterion.milestone', values: [], unset: false, other: false, from: '', to: '', unreached: true },
-    ]);
-    expect(buildSearch(state)).toBe(search);
-    expect(buildQuery(state).get('unreached.criterion.milestone')).toBe('1');
-    const unmet = parseListState('?col=criteria&unmet.criterion=1&in.state=active');
-    expect(unmet.conditions).toEqual([
-      { field: 'criterion', values: [], unset: false, other: false, from: '', to: '', unmet: true },
-      { field: 'state', values: ['active'], unset: false, other: false, from: '', to: '' },
-    ]);
-    expect(buildSearch(unmet)).toBe('?col=criteria&unmet.criterion=1&in.state=active');
-    // 别的条件上不写这两项。
-    expect(buildQuery(parseListState('?col=x&in.state=draft')).has('unmet.state')).toBe(false);
-  });
-
-  it('lists each of them as one chip and removes it alone', () => {
-    // 同一条关系上既看没被指向又看没到：落在同一条上，各是一枚标签。
+    // 同一条关系上既看没被指向又看没到：两枚标签，各去各的。
     const both = parseListState('?col=milestones&unreferenced.criterion.milestone=1&unreached.criterion.milestone=1');
-    expect(both.conditions).toHaveLength(1);
-    expect(activeFilters(both, naming).map((item) => item.key)).toEqual([
-      'unreferenced:criterion.milestone',
-      'unreached:criterion.milestone',
+    expect(activeFilters(both, naming)).toEqual([
+      { key: 'semantic:unreferenced:criterion.milestone', text: '没有被criterion.milestone指向' },
+      { key: 'semantic:unreached:criterion.milestone', text: '没到：criterion.milestone' },
     ]);
-    const kept = removeFilter(both, 'unreached:criterion.milestone');
-    expect(kept.conditions[0]).toMatchObject({ field: 'criterion.milestone', unreferenced: true, unreached: false });
+    const kept = removeFilter(both, 'semantic:unreached:criterion.milestone');
+    expect(kept.semantic).toEqual([{ kind: 'unreferenced', target: 'criterion.milestone' }]);
     expect(buildSearch(kept)).toBe('?col=milestones&unreferenced.criterion.milestone=1');
-
+    // 无来源的标签说清是哪个类型的哪个字段。
+    const unsourced = parseListState('?col=tasks&unsourced.task.requirement=1');
+    expect(activeFilters(unsourced, naming)).toEqual([{ key: 'semantic:unsourced:task.requirement', text: 'task.requirement没有来源' }]);
     const unmet = parseListState('?col=criteria&unmet.criterion=1&page=2');
-    expect(activeFilters(unmet, naming)).toEqual([{ key: 'unmet:criterion', text: '不满足：criterion' }]);
-    const removed = removeFilter(unmet, 'unmet:criterion');
-    expect(removed.conditions).toEqual([]);
-    expect(buildSearch(removed)).toBe('?col=criteria');
+    expect(activeFilters(unmet, naming)).toEqual([{ key: 'semantic:unmet:criterion', text: '不满足：criterion' }]);
+    expect(buildSearch(removeFilter(unmet, 'semantic:unmet:criterion'))).toBe('?col=criteria');
   });
 
   it('removes one condition and keeps the rest', () => {

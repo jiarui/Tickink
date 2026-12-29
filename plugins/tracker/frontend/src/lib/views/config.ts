@@ -1,5 +1,6 @@
 import type { FieldDef, TypeDef } from '../api/types';
 import { localized } from '../i18n/localized';
+import { lifecycleFieldOf } from '../semantics/declare';
 import { targetsOf } from '../refs/targets';
 
 export interface ViewSort {
@@ -63,7 +64,7 @@ export interface TraceView extends ViewBase {
 
 // 矩阵视图：行是集合里的文档（列表的一页），列是另一个类型的文档，格子是连接它们的持有方。link 是关系，配置里写成
 // “类型.字段”；columns 是列的类型，只能是关系的另一头。status 是格子按持有方的哪个枚举字段着色：写了的是持有方
-// 类型的枚举字段，没写取它显式声明的生命周期字段；没有生命周期字段也没写时是空串并报配置问题。
+// 类型的枚举字段，没写取它推出来的生命周期字段（类型启用了 trace/v1 才有）；没有生命周期字段也没写时是空串并报配置问题。
 // colors 同看板，按 status 的取值配色。
 export interface MatrixView extends ViewBase {
   type: 'matrix';
@@ -361,7 +362,7 @@ function parseMatrix(
     return null;
   }
 
-  let status = holder.fields.find((entry) => entry.role === 'lifecycle');
+  let status = lifecycleFieldOf(holder);
   if (item.status !== undefined) {
     const wanted = holder.fields.find((entry) => entry.name === item.status);
     if (wanted?.type === 'enum') status = wanted;

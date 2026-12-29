@@ -12,7 +12,8 @@
   import type { ListState } from '../lib/state/listState';
   import { docHref } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
-  import { requestOf, type RelationIndex } from '../lib/trace/graph';
+  import type { Semantics } from '../lib/semantics/evaluate';
+  import type { RelationIndex } from '../lib/trace/graph';
   import { createTraceGraph } from '../lib/trace/graph.svelte';
   import { verdictOf, type Verdict } from '../lib/trace/judgments';
   import { verdictText } from '../lib/trace/head';
@@ -31,6 +32,7 @@
     type MatrixRow,
   } from '../lib/trace/matrix';
   import Banner from '../components/Banner.svelte';
+  import ExportDialog from '../components/ExportDialog.svelte';
   import PopupMenu from '../components/PopupMenu.svelte';
 
   let {
@@ -40,6 +42,8 @@
     base,
     collections,
     types,
+    semantics,
+    libraryName,
     version,
     resolve,
     current,
@@ -57,6 +61,10 @@
     collections: Collection[];
     // 全部类型：关系写在哪个类型的哪个字段上、格子的状态字段都从类型来。
     types: TypeDef[];
+    // 本轮的语义结论：顶上的三个数、行旗标和格子的求值从这里来；还没到时是 null，先不画。
+    semantics: Semantics | null;
+    // 库的名字，导出这条关系时写进 Markdown 的抬头。
+    libraryName: string;
     // 文档弹窗里改过、删过、新建过东西就变：关系和行都重取。
     version: number;
     resolve?: TitleResolver;
@@ -68,12 +76,15 @@
   } = $props();
 
   // 行上的状态要的是视图配置的那个枚举字段：按编号取行时带上它。关系和行的缓存、在途去重和作废同追溯视图。
-  const graph = createTraceGraph(fetchRelation, (ids, force, signal) =>
-    fetchTraceRows(ids, force, signal, view.status === '' ? undefined : view.status),
+  const graph = createTraceGraph(
+    (key, force, signal) => fetchRelation(key, {}, force, signal),
+    (ids, force, signal) => fetchTraceRows(ids, force, signal, view.status === '' ? undefined : view.status),
   );
   // 点开的那一个数：未覆盖、无来源、断链、不满足。一次只开一个。
   let opened = $state<'uncovered' | 'unlinked' | 'broken' | 'unmet' | null>(null);
-  // 清单一次最多列这么多篇，多出来的写明还有多少。
+  // 导出这条关系的小窗。
+  let exporting = $state(false);
+  // 清单一次最多列这么多篇，大出来的写明还有多少。
   const listLimit = 50;
 
   const messages = $derived(i18n.messages);
@@ -85,31 +96,20 @@
   const link = $derived(linkOf(view, type, types));
   const rows = $derived(page?.items ?? []);
 
-  // 要取的整条关系，每条一个请求。分布按格子的状态字段来，对面那一头的按它自己类型显式声明的生命周期字段。
-  const requests = $derived(
-    link === null
-      ? []
-      : link.relations.map((def, at) => {
-          const request = requestOf(def, types);
-          if (at === 0) {
-            if (view.status === '') delete request.by;
-            else request.by = view.status;
-          }
-          return { key: def.key, request };
-        }),
-  );
+  // 要取的整条关系，每条一个请求。
+  const wanted = $derived(link === null ? [] : link.relations.map((def) => def.key));
   // 关系都取到了才是排得好的矩阵；有一条没取到就先不画，免得画出来又变。
   const loaded = $derived.by(() => {
     const out: RelationIndex[] = [];
-    for (const item of requests) {
-      const index = graph.relation(item.key);
+    for (const key of wanted) {
+      const index = graph.relation(key);
       if (index === undefined) return null;
       out.push(index);
     }
     return out;
   });
-  const failure = $derived(requests.map((item) => graph.failure(item.key)).find((problem) => problem !== null) ?? null);
-  const model = $derived(link !== null && loaded !== null ? buildMatrix(rows, link, loaded, collections) : null);
+  const failure = $derived(wanted.map((key) => graph.failure(key)).find((problem) => problem !== null) ?? null);
+  const model = $derived(link !== null && loaded !== null && semantics !== null ? buildMatrix(rows, link, loaded, collections, semantics) : null);
 
   // 清单里的编号。断链的清单里同一篇会指向好几个找不到的编号：每篇一行，指向的都列出来。
   const listIds = $derived.by(() => {
@@ -140,7 +140,7 @@
     lastToken = refresh.token;
     const reload = data !== lastData;
     lastData = data;
-    graph.sync(requests, force, reload);
+    graph.sync(wanted, force, reload);
   });
 
   // 行：翻页、点开一个数就补一次请求。强制重扫跟着令牌走，同上。
@@ -202,13 +202,12 @@
     return typeof value === 'string' ? value : '';
   }
 
-  // 这条关系按求值着色：持有方的类型里有 condition 字段，并且引擎的响应带了 unmet（旧引擎不带，照旧按状态着色）。
+  // 这条关系按求值着色：持有方的类型里有唯一的判断字段。
   const verdictMode = $derived(model?.judged === true);
 
-  // 格子的求值：持有方就是行时手里是整篇的文档，没有求值，当未判；否则读按编号取回来的行，读不到也是未判。
-  function cellVerdict(holder: string, row: MatrixRow): Verdict {
-    const found = holder === row.doc.id ? undefined : graph.row(holder);
-    return found === undefined ? 'unjudged' : (verdictOf(found) ?? 'unjudged');
+  // 格子的求值：本轮语义结论里这一篇的判断，持有方就是行时也一样算得出；结论没到当未判。
+  function cellVerdict(holder: string): Verdict {
+    return (semantics !== null ? verdictOf(semantics.judgmentOf(holder)) : undefined) ?? 'unjudged';
   }
 
   // 格子的文档还没取到：先画一个没有颜色的，不先空心再填色闪一下。看取到的行本身，它是响应的；
@@ -225,7 +224,7 @@
   function cellText(holder: string, row: MatrixRow): string {
     const found = graph.row(holder);
     const title = holder === row.doc.id ? row.doc.title : (found?.title ?? '');
-    let note = verdictMode ? verdictText(cellVerdict(holder, row), messages.doc.trace) : stateLabel(stateOf(holder, row));
+    let note = verdictMode ? verdictText(cellVerdict(holder), messages.doc.trace) : stateLabel(stateOf(holder, row));
     return messages.matrix.cell(holder, title || messages.doc.noTitle, note);
   }
 
@@ -242,7 +241,7 @@
         }
       }
     }
-    const entries = legendOf(link?.status, view.colors, used);
+    const entries = legendOf(link?.status, view.colors, used, link?.holder ?? null);
     return entries;
   });
 
@@ -331,6 +330,10 @@
     >
       {messages.matrix.broken(model.broken.length)}
     </button>
+    <!-- 导出这条关系的追溯表：带上当前的关系打开导出的小窗。 -->
+    {#if link !== null}
+      <button type="button" class="button ghost small" onclick={() => (exporting = true)}>{messages.exporting.open}</button>
+    {/if}
     {#if legend.length > 0}
       <span class="matrix-legend" role="img" aria-label={messages.matrix.legend}>
         {#each legend as entry (entry.kind + entry.value)}
@@ -463,8 +466,8 @@
                 {#if holder !== undefined}
                   {@const value = stateOf(holder, row)}
                   {@const tone = model.judged
-                    ? verdictTone(cellVerdict(holder, row))
-                    : toneOf(link?.status, view.colors, value)}
+                    ? verdictTone(cellVerdict(holder))
+                    : toneOf(link?.status, view.colors, value, link?.holder ?? null)}
                   <!-- 格子的文档从行头、列头都能打开，这里不进 Tab 的顺序：一格一个的话有上万个落脚点。 -->
                   <a
                     class="matrix-dot"
@@ -511,4 +514,15 @@
       </tbody>
     </table>
   </div>
+{/if}
+
+{#if exporting && link !== null}
+  <ExportDialog
+    {types}
+    {collections}
+    {semantics}
+    {libraryName}
+    relation={link.relations[0]?.key ?? ''}
+    onClose={() => (exporting = false)}
+  />
 {/if}

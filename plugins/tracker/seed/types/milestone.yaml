@@ -1,5 +1,8 @@
 # 里程碑的种子文件。tickink init 会把它拷进知识库，已有文件不覆盖。
 # 任务用 milestone 字段指向这里的一篇，见 types/task.yaml。
+# semantics: trace/v1 启用追溯语义。里程碑自己没有 done、dropped，声明它是为了两头一致：判断句以它为锚点
+# （比如 all task of milestone state in done）时，锚点的类型也要启用，否则那条判断判不了。
+semantics: trace/v1
 label: { zh-CN: 里程碑, en: Milestone }
 fields:
   title:

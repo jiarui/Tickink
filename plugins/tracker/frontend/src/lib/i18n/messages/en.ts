@@ -93,8 +93,12 @@ export const en: Messages = {
     rangeTo: (field: string, to: string) => `${field}: until ${to}`,
     // 按判断的条件：没有任何文档沿这条关系指向它（需求没有被任务落实）。
     unreferencedBy: (holder: string, field: string) => `not pointed at by any ${holder} through “${field}”`,
+    // The reference field itself is unset (dropped documents do not count): derived requirements with no source.
+    unsourcedBy: (holder: string, field: string) => `${holder} with no source in “${field}”`,
     unreachedBy: (holder: string, field: string) => `pointed at by ${holder} through “${field}”, but not all met`,
     unmetBy: (type: string) => `${type} whose judgment is not met`,
+    // A semantic condition aimed at another type was pasted onto this collection's address: the list is empty by design.
+    semanticElsewhere: (types: string[]) => `This judgement filters ${types.join(', ')} documents, which are not in this collection: `,
   },
   doc: {
     saved: 'Saved',
@@ -333,6 +337,10 @@ export const en: Messages = {
       configEmpty: 'No configuration or view issues',
       docsTitle: 'Document issues',
       docsEmpty: 'No document issues found',
+      // Semantic issues (trace/v1): type declarations (no semantics, target not enabled, bad done/dropped) and every judgment sentence.
+      semanticTitle: 'Trace semantics issues',
+      semanticEmpty: 'No issues in type declarations or judgment sentences',
+      semanticPending: 'Semantic results are not in yet; cannot check for now.',
       linksTitle: 'Broken body links',
       linksCheck: 'Check body links',
       linksCollapse: 'Collapse body links',
@@ -382,7 +390,7 @@ export const en: Messages = {
       traceCopy: 'Copy trace configuration',
       copied: 'Copied',
       where: 'Paste it at the end of the views: list in <collection>/collection.yaml, indented two spaces.',
-      noEnum: 'This type has no enum field, so there is no field to group the kanban by.',
+      noEnum: 'This type has no derivable lifecycle field (its type file has no semantics: trace/v1, or no enum field at all), so there is no field to group the kanban by.',
       // 类型没有连着别的关系：追溯视图只能展开同名文件夹里的子项，不值得多加一个视图。
       noRelation:
         'This type is not linked to any other, so the trace view could only expand children in same-named folders. The tree view covers that.',
@@ -408,6 +416,20 @@ export const en: Messages = {
     cancel: 'Cancel',
     required: 'Fill in the required fields',
     refOption: (label: string) => `New ${label}…`,
+  },
+  // Exporting one relation's trace table (generated in the browser and downloaded; replaces the old CLI export).
+  exporting: {
+    open: 'Export…',
+    title: 'Export a relation',
+    hint: 'Exports the whole trace table of one reference relation: who points at whom, the unpointed, the unsourced, the unmet and the broken links. Same table as the old command-line export.',
+    relation: 'Relation',
+    format: 'Format',
+    csv: 'CSV (for spreadsheets)',
+    markdown: 'Markdown (for documents)',
+    download: 'Download',
+    cancel: 'Cancel',
+    failed: 'Export failed',
+    pending: 'Semantic results are not in yet; try again in a moment.',
   },
   upload: {
     hint: 'Paste an image, drop a file, or click to choose',

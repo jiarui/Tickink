@@ -2,14 +2,16 @@ import { describe, expect, it } from 'vitest';
 import type { TypeDef } from '../api/types';
 import { parseViews, pickView, tableViewOf, type ViewConfig } from './config';
 
+// 启用了 trace/v1 的类型：生命周期字段是语义层推出来的（仅有的那个枚举字段），不是声明。
 const type: TypeDef = {
   name: 'task',
   label: 'Task',
   valid: true,
   issues: [],
+  extensions: { semantics: 'trace/v1' },
   fields: [
     { name: 'title', type: 'string', required: true, label: 'Title' },
-    { name: 'state', type: 'enum', role: 'lifecycle', required: false, label: 'State', values: ['todo', 'done'] },
+    { name: 'state', type: 'enum', required: false, label: 'State', values: ['todo', 'done'], extensions: { done: ['done'] } },
     { name: 'due', type: 'date', required: false, label: 'Due' },
     { name: 'depends', type: 'refs', required: false, label: 'Depends' },
     { name: 'assignee', type: 'strings', required: false, label: 'Assignee' },
@@ -183,13 +185,14 @@ describe('view configuration', () => {
 
   describe('a matrix view', () => {
     const withMatrix = new Set([...implemented, 'matrix']);
-    // 行是需求、列是任务：关系写在任务的 requirement 字段上。任务另有一个枚举字段，给 status 换着用。
+    // 行是需求、列是任务：关系写在任务的 requirement 字段上。任务另有一个枚举字段，给 status 换着用；
+    // 两个枚举字段里只有 state 写了 done，生命周期字段还是它。
     const holder: TypeDef = {
       ...type,
       fields: [
         ...type.fields,
         { name: 'priority', type: 'enum', required: false, label: 'Priority', values: ['low', 'high'] },
-        { name: 'requirement', type: 'ref', required: false, label: 'Requirement', of: ['requirement'], trace: 'derive' },
+        { name: 'requirement', type: 'ref', required: false, label: 'Requirement', of: ['requirement'], extensions: { trace: 'derive' } },
       ],
     };
     const target: TypeDef = {
@@ -197,9 +200,10 @@ describe('view configuration', () => {
       label: 'Requirement',
       valid: true,
       issues: [],
+      extensions: { semantics: 'trace/v1' },
       fields: [
         { name: 'title', type: 'string', required: true, label: 'Title' },
-        { name: 'state', type: 'enum', role: 'lifecycle', required: false, label: 'State', values: ['draft', 'released'], done: ['released'] },
+        { name: 'state', type: 'enum', required: false, label: 'State', values: ['draft', 'released'], extensions: { done: ['released'] } },
       ],
     };
     const other: TypeDef = { ...target, name: 'note', label: 'Note' };

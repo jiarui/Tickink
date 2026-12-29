@@ -399,3 +399,8 @@ export function doneValuesOf(type: TypeDef | null | undefined, field: FieldDef):
 export function droppedValuesOf(type: TypeDef | null | undefined, field: FieldDef): string[] | undefined {
   return sole(type)?.fields.find((item) => item.field === field)?.dropped;
 }
+
+// 引用字段上的独立性声明（评审人不该是作者）：形状和两头的字段都对得上时才有。
+export function independenceOf(type: TypeDef | null | undefined, field: FieldDef): Independence | undefined {
+  return sole(type)?.fields.find((item) => item.field === field)?.independent;
+}

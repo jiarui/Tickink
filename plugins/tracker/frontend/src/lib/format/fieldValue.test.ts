@@ -4,18 +4,20 @@ import { en } from '../i18n/messages/en';
 import { zhCN } from '../i18n/messages/zh-CN';
 import { fieldText } from './fieldValue';
 
+// 启用了 trace/v1 的类型；判断句是字符串字段上标了 judgment 的那一个。
 const type: TypeDef = {
   name: 'task',
   label: 'Task',
   valid: true,
   issues: [],
+  extensions: { semantics: 'trace/v1' },
   fields: [
     { name: 'title', type: 'string', required: true, label: 'Title' },
     { name: 'state', type: 'enum', required: false, label: 'State', values: ['todo'], labels: { todo: 'To do' } },
     { name: 'milestone', type: 'ref', required: false, label: 'Milestone', of: ['milestone'] },
     { name: 'depends', type: 'refs', required: false, label: 'Depends', of: ['task'] },
     { name: 'assignee', type: 'strings', required: false, label: 'Assignee' },
-    { name: 'condition', type: 'judgment', required: false, label: 'Condition' },
+    { name: 'condition', type: 'string', required: false, label: 'Condition', extensions: { judgment: true } },
   ],
 };
 

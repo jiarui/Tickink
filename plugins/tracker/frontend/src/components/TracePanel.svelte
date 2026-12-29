@@ -21,6 +21,8 @@
     type TraceNode,
   } from '../lib/trace/relations';
   import { traceRows } from '../lib/trace/rows';
+  import { semanticStore } from '../lib/semantics/store.svelte';
+  import type { RowBadges } from '../lib/semantics/evaluate';
   import CreateDialog from './CreateDialog.svelte';
   import JudgmentBadges from './JudgmentBadges.svelte';
   import TraceGroupHead from './TraceGroupHead.svelte';
@@ -57,6 +59,8 @@
   const panel = createTracePanel(fetchTrace);
 
   const messages = $derived(i18n.messages);
+  // 本轮的语义结论：组头的判断和行上的徽章都从这里来。保存之后换一轮，结论对象换了，这里跟着重算。
+  const semantics = $derived(semanticStore.semantics);
   // 正在打开的这一篇。追溯由引擎按快照算，只用它的编号、类型和位置；状态从手里的字段算，作废的判断看它。
   const rootId = $derived(doc.id);
   const root: TraceNode = $derived({
@@ -98,6 +102,11 @@
   $effect(() => () => panel.close());
 
   const rows = $derived(traceRows({ root, nodes: panel.nodes, isOpen: panel.isOpen }));
+  // 行上的徽章（状态、作废、判断、到了没到）一批算完，按编号取。
+  const badges = $derived(
+    new Map((semantics?.rowBadges(rows.flatMap((row) => (row.kind === 'doc' ? [row.node.id] : []))) ?? []).map((item) => [item.id, item])),
+  );
+  const badgeOf = (id: string): RowBadges | undefined => badges.get(id);
 
   function sideText(side: TraceSide): string {
     const trace = messages.doc.trace;
@@ -160,21 +169,20 @@
     const { field, target } = quick;
     // 表单没问、但还缺值的必填字段带上占位值；引擎不接受缺必填字段的文档。
     const created = await createDoc(target.collection, target.folder, { ...target.placeholders, ...values }, i18n.lang);
-    // 字段当场设成新编号并保存；候选值重取。
+    // 字段当场设成新编号并保存；候选值重取，语义结论换一轮。
     refOptions.invalidate(target.type.name);
+    void semanticStore.saved();
     quick = null;
     onField?.(field.name, created.id);
     onRefCreated?.();
   }
 
-  // 行上的状态和结论：取值本身由引擎送，显示名按这一行自己的类型和对应角色字段排，不拿组的类型顶替。
-  function typeOf(node: TraceRow): TypeDef | null {
-    return types.find((item) => item.name === node.type) ?? null;
-  }
+  // 行上的状态：取值本身由徽章给，显示名按这一行自己的类型和它的生命周期字段排，不拿组的类型顶替。
   function lifecycleText(node: TraceRow): string {
-    const field = lifecycleFieldOf(typeOf(node));
-    if (field === undefined || node.lifecycle === '') return '';
-    return field.labels?.[node.lifecycle] ?? node.lifecycle;
+    const lifecycle = badgeOf(node.id)?.lifecycle ?? '';
+    if (lifecycle === '') return '';
+    const field = lifecycleFieldOf(types.find((item) => item.name === node.type));
+    return field?.labels?.[lifecycle] ?? lifecycle;
   }
 </script>
 
@@ -190,7 +198,7 @@
             {@const defs = definitionsOf(row.group, types)}
             {@const quickTarget = quickTargetFor(row.group, row.node)}
             {@const draftable = isDraftable(row.group, row.node)}
-            <TraceGroupHead group={row.group} node={row.node} {types} {collections}>
+            <TraceGroupHead group={row.group} node={row.node} {types} {collections} {semantics}>
               {#if quickTarget !== null}
                 <button
                   type="button"
@@ -210,6 +218,7 @@
           {:else if row.kind === 'doc'}
             {@const state = lifecycleText(row.node)}
             {@const title = row.node.title || messages.doc.noTitle}
+            {@const badges = badgeOf(row.node.id)}
             <div
               class="trace-doc"
               class:has-errors={row.node.hasErrors}
@@ -235,7 +244,7 @@
               <span class="trace-doc-id">{row.node.id}</span>
               {#if state !== ''}<span class="badge enum">{state}</span>{/if}
               <!-- 这一篇自己的判断求值（满足、不满足、未判）和它的到了没到（到了、没到）。都是这一行的性质，不管展开它的那一篇作废没作废。 -->
-              <JudgmentBadges judgment={row.node.judgment} reached={row.node.reached} />
+              <JudgmentBadges judgment={badges?.judgment} reached={badges?.reached} />
               {#if row.cycle}
                 <!-- 展开路径上已经有这一篇：只列出来，不再展开，免得绕回来。 -->
                 <span class="badge trace-cycle">{messages.doc.trace.loopBack}</span>
@@ -270,7 +279,7 @@
             {@const group = row.group}
             {@const defs = group === null ? null : definitionsOf(group, types)}
             {@const target = defs !== null && group !== null ? typeLabelOf(defs, group, ' / ') : ''}
-            {#if row.note === 'unset' && group !== null && isUnsourced(group)}
+            {#if row.note === 'unset' && group !== null && isUnsourced(semantics?.groupOf(row.node.id, group))}
               <!-- 无来源已经在组头上提醒了，不再画一遍“未设置”。 -->
             {:else}
               <p class="trace-note">

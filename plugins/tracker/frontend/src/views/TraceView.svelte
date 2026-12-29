@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import type { Collection, PageResult, TraceGroup, TraceRow, TypeDef } from '../lib/api/types';
+  import type { Collection, PageResult, TraceGroup, TypeDef } from '../lib/api/types';
   import type { TraceView as TraceViewConfig } from '../lib/views/config';
   import { fetchTrace, fetchTraces } from '../lib/api/queries';
   import { errorText, i18n } from '../lib/i18n/index.svelte';
@@ -12,6 +12,7 @@
   import type { ListState } from '../lib/state/listState';
   import { docHref } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
+  import type { Semantics } from '../lib/semantics/evaluate';
   import { lifecycleFieldOf } from '../lib/trace/judgments';
   import { linkMissingReasonText, markOf, tableHref } from '../lib/trace/head';
   import type { TraceNode } from '../lib/trace/relations';
@@ -29,6 +30,7 @@
     base,
     collections,
     types,
+    semantics,
     version,
     resolve,
     current,
@@ -46,6 +48,8 @@
     collections: Collection[];
     // 全部类型：连着哪个类型有哪些关系、判断和显示名都从类型来。
     types: TypeDef[];
+    // 本轮的语义结论：组头的判断和行上的徽章从这里来；还没到时是 null，先不画。
+    semantics: Semantics | null;
     // 文档弹窗里改过、删过、新建过东西就变：关系和行都重取。
     version: number;
     resolve?: TitleResolver;
@@ -72,7 +76,7 @@
   const openCount = $derived(Object.values(open).filter((isOpen) => isOpen).length);
 
   const roots = $derived(page?.items ?? []);
-  const flattened = $derived(viewRows({ roots, nodeOf: trace.nodeOf, isOpen: (key) => open[key] === true, types }));
+  const flattened = $derived(viewRows({ roots, nodeOf: trace.nodeOf, isOpen: (key) => open[key] === true, types, semantics }));
   const rows = $derived(flattened.rows);
   const wantedHeads = $derived(flattened.wantedHeads);
   const wantedFull = $derived(flattened.wantedFull);
@@ -145,14 +149,12 @@
     else onSort(key);
   }
 
-  // 行上的状态和结论：取值本身由引擎送，显示名按这一行自己的类型和对应角色字段排，不拿组的类型顶替。
-  function typeOf(node: TraceRow): TypeDef | null {
-    return types.find((item) => item.name === node.type) ?? null;
-  }
-  function lifecycleText(node: TraceRow): string {
-    const field = lifecycleFieldOf(typeOf(node));
-    if (field === undefined || node.lifecycle === '') return '';
-    return field.labels?.[node.lifecycle] ?? node.lifecycle;
+  // 行上的状态：取值本身由徽章给，显示名按这一行自己的类型和它的生命周期字段排，不拿组的类型顶替。
+  function lifecycleText(row: Extract<ViewRow, { kind: 'doc' }>): string {
+    const lifecycle = row.badges?.lifecycle ?? '';
+    if (lifecycle === '') return '';
+    const field = lifecycleFieldOf(types.find((item) => item.name === row.node.type));
+    return field?.labels?.[lifecycle] ?? lifecycle;
   }
 
   function sideText(side: TraceGroup['side']): string {
@@ -246,9 +248,9 @@
           {#if text !== ''}<span class="tree-field">{text}</span>{/if}
         {/each}
       {:else if row.kind === 'group'}
-        <TraceGroupHead group={row.group} node={row.node} {types} {collections} />
+        <TraceGroupHead group={row.group} node={row.node} {types} {collections} semantics={semantics} />
       {:else if row.kind === 'doc'}
-        {@const state = lifecycleText(row.node)}
+        {@const state = lifecycleText(row)}
         <span class="tree-toggle">
           {#if row.expandable}
             <button
@@ -270,7 +272,7 @@
         </a>
         {#if state !== ''}<span class="badge enum">{state}</span>{/if}
         <!-- 这一篇自己的判断求值（满足、不满足、未判）和它的到了没到（到了、没到）。都是这一行的性质，不管展开它的那一篇作废没作废。 -->
-        <JudgmentBadges judgment={row.node.judgment} reached={row.node.reached} />
+        <JudgmentBadges judgment={row.badges?.judgment} reached={row.badges?.reached} />
         {#if row.cycle}
           <!-- 展开路径上已经有这一篇：只列出来，不再展开，免得绕回来。 -->
           <span class="badge trace-cycle">{messages.doc.trace.loopBack}</span>
@@ -316,7 +318,8 @@
     </li>
   {/each}
 
-  {#if page === null}
+  {#if page === null || semantics === null}
+    <!-- 语义结论没到之前不画：哪些空组值得画（未覆盖、无来源）要看它才知道，先画再改会闪。 -->
     <li class="tree-empty" role="none">{messages.list.loading}</li>
   {:else if rows.length === 0}
     <li class="tree-empty" role="none">{messages.list.empty}</li>

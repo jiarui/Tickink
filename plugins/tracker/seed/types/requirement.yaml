@@ -1,5 +1,7 @@
 # 需求的种子文件。tickink init 会把它拷进知识库，已有文件不覆盖。
 # 不带 bodyTemplate，小节由 sections 声明：编辑器里各有一栏，写了内容才写进正文。
+# semantics: trace/v1 启用追溯语义：状态上的 done 和 dropped 才生效。没写它的类型，这些键只是原样保留，不参与任何判断。
+semantics: trace/v1
 label: { zh-CN: 需求, en: Requirement }
 sections: [背景与目标, 验收标准, 评审记录]
 fields:

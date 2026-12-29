@@ -9,6 +9,7 @@
   import { docHref } from '../lib/router/route';
   import { cardFocus } from '../lib/state/focus.svelte';
   import { parentOf } from '../lib/tree/children';
+  import type { Semantics } from '../lib/semantics/evaluate';
   import JudgmentBadges from '../components/JudgmentBadges.svelte';
 
   let {
@@ -18,6 +19,7 @@
     list,
     resolve,
     types,
+    semantics,
     onSort,
     onOpen,
   }: {
@@ -29,6 +31,8 @@
     resolve?: TitleResolver;
     // 库里的全部类型：condition 这类字段显示文字时要用。
     types: TypeDef[];
+    // 本轮的语义结论：行上的徽章从这里来；还没到时是 null，先不画徽章。
+    semantics: Semantics | null;
     onSort: (field: string) => void;
     onOpen: (id: string) => void;
   } = $props();
@@ -36,6 +40,10 @@
   const messages = $derived(i18n.messages);
   // condition 这类要靠全部类型和消息表排文字的字段，显示时带上。
   const fieldContext = $derived({ types, trace: messages.doc.trace });
+  // 这一页的徽章（判断、到了没到）一批算完，按编号取。
+  const badges = $derived(
+    new Map((semantics?.rowBadges(page?.items.map((doc) => doc.id) ?? []) ?? []).map((item) => [item.id, item])),
+  );
 
   // 文档弹窗关掉后把焦点还给那一行。改过东西时表格是重新取数之后才重建的，所以要跟着这一页看。
   $effect(() => {
@@ -129,8 +137,8 @@
                   {#if doc.hasErrors}
                     <span class="row-flag" title={messages.list.errorRow} aria-label={messages.list.errorRow}>!</span>
                   {/if}
-                  <!-- 这一篇自己的判断求值、它的到了没到：引擎给在列表的行上。 -->
-                  <span class="cell-badges"><JudgmentBadges judgment={doc.judgment} reached={doc.reached} /></span>
+                  <!-- 这一篇自己的判断求值、它的到了没到：本轮语义结论给在行上的。 -->
+                  <span class="cell-badges"><JudgmentBadges judgment={badges.get(doc.id)?.judgment} reached={badges.get(doc.id)?.reached} /></span>
                   {#if parent !== null}
                     {@render parentLink(parent)}
                   {/if}

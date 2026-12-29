@@ -27,8 +27,8 @@ export type PanelRow =
   | { kind: 'doc'; key: string; depth: number; node: TraceRow; group: TraceGroup; expandable: boolean; expanded: boolean; cycle: boolean }
   // 引用指向的编号找不到：断链、指向别的类型的文档、缺上级。
   | { kind: 'missing'; key: string; depth: number; id: string; group: TraceGroup }
-  // unset：上游的字段还没有值；none / noneChildren：下游、子项是空的；loading：这个节点还在取。
-  | { kind: 'note'; key: string; depth: number; note: TraceNote; group: TraceGroup | null }
+  // unset：上游的字段还没有值；none / noneChildren：下游、子项是空的；loading：这个节点还在取。node 是这一组挂在哪一篇下。
+  | { kind: 'note'; key: string; depth: number; note: TraceNote; group: TraceGroup | null; node: TraceNode }
   | { kind: 'error'; key: string; depth: number; error: unknown }
   // 一页装不下的篇数。
   | { kind: 'more'; key: string; depth: number; node: TraceNode; more: number; group: TraceGroup };
@@ -41,7 +41,7 @@ export function traceRows(model: RowsModel): PanelRow[] {
   const walk = (node: TraceNode, path: string[], prefix: string, depth: number): void => {
     const state = model.nodes[node.id];
     if (state === undefined) {
-      rows.push({ kind: 'note', note: 'loading', group: null, key: prefix + 'loading', depth });
+      rows.push({ kind: 'note', note: 'loading', group: null, node, key: prefix + 'loading', depth });
       return;
     }
     if (state.error !== null) {
@@ -57,7 +57,7 @@ export function traceRows(model: RowsModel): PanelRow[] {
       rows.push({ kind: 'group', key: prefix + group.key, depth, node, group });
       if (group.items.length === 0 && group.missing.length === 0) {
         const note = group.ids !== null ? 'unset' : group.kind === 'children' ? 'noneChildren' : 'none';
-        rows.push({ kind: 'note', note, group, key: `${prefix}${group.key}\nempty`, depth: depth + 1 });
+        rows.push({ kind: 'note', note, group, node, key: `${prefix}${group.key}\nempty`, depth: depth + 1 });
         continue;
       }
       for (const item of group.items) {

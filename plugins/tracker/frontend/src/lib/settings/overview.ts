@@ -1,6 +1,7 @@
 // 设置页的纯逻辑：把库、类型和呈现清单三份数据汇总成页面要显示的行与问题。
 // 不 import Svelte，也不发请求；这样跨集合汇总、片段生成都能在 Vitest 里覆盖。
 import type { Collection, LibraryInfo, Presentations, TypeDef } from '../api/types';
+import { lifecycleFieldOf } from '../semantics/declare';
 import { targetsOf } from '../refs/targets';
 import { implementedViews as frontendViews, parseViews, type ViewIssue } from '../views/config';
 
@@ -74,11 +75,11 @@ function declares(collection: Collection, kind: string): boolean {
   );
 }
 
-// groupBy 取显式声明的生命周期字段，order 列出它的全部取值。没有生命周期字段就不给片段。
+// groupBy 取推出来的生命周期字段（类型启用了 trace/v1 才有），order 列出它的全部取值。没有生命周期字段就不给片段。
 // 不写 show 和 sort：不同字段该显示什么差别太大，留空最不容易写错。
 export function boardSnippet(type: TypeDef | null): string | null {
   if (type === null) return null;
-  const field = type.fields.find((item) => item.role === 'lifecycle');
+  const field = lifecycleFieldOf(type);
   if (field === undefined || !field.values || field.values.length === 0) return null;
   return [
     '  - view: kanban',
@@ -92,7 +93,7 @@ export function boardSnippet(type: TypeDef | null): string | null {
 // 追溯视图的配置只有 show 和 sort：展开哪些关系由类型决定，不用写。show 取生命周期字段，没有就不写。
 export function traceSnippet(type: TypeDef | null): string | null {
   if (type === null) return null;
-  const state = type.fields.find((item) => item.role === 'lifecycle');
+  const state = lifecycleFieldOf(type);
   return [
     '  - view: trace',
     '    id: trace',

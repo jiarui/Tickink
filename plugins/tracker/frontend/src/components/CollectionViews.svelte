@@ -1,9 +1,12 @@
 <script lang="ts">
   import type { Collection, DocSummary, Facets, PageResult, TypeDef } from '../lib/api/types';
   import type { TitleResolver } from '../lib/format/fieldValue';
-  import { hasFilters, type ListState } from '../lib/state/listState';
+  import { buildSearch, hasFilters, type ListState } from '../lib/state/listState';
   import type { ViewConfig } from '../lib/views/config';
   import { errorText, i18n } from '../lib/i18n/index.svelte';
+  import { collectionHref } from '../lib/router/route';
+  import type { ElsewhereCondition } from '../lib/semantics/query';
+  import type { Semantics } from '../lib/semantics/evaluate';
   import Banner from './Banner.svelte';
   import Pagination from './Pagination.svelte';
   import TableView from '../views/TableView.svelte';
@@ -23,6 +26,10 @@
     collections,
     facets,
     types,
+    semantics,
+    ids,
+    elsewhere,
+    libraryName,
     resolve,
     version,
     opened,
@@ -49,6 +56,14 @@
     collections: Collection[];
     facets: Facets | null;
     types: TypeDef[];
+    // 本轮的语义结论：徽章、组头的判断从这里来；还没到时是 null。
+    semantics: Semantics | null;
+    // 地址栏里的语义条件算出的编号集：undefined 是没有这种条件，null 是结论还没到（视图先不查），数组是算出来的。
+    ids?: string[] | null;
+    // 冲着别的类型去的语义条件：有它时列表是空的，空态里说明并给去处。
+    elsewhere: ElsewhereCondition[];
+    // 库的名字：矩阵视图导出时写进抬头。
+    libraryName: string;
     resolve?: TitleResolver;
     version: number;
     opened: string | null;
@@ -66,6 +81,18 @@
   } = $props();
 
   const messages = $derived(i18n.messages);
+  // 空态里给冲着别的类型去的条件各一句：它筛的是哪些类型的文档，以及那些类型的第一个集合的链接（条件照带）。
+  const elsewhereHints = $derived(
+    elsewhere.map((item) => {
+      const target = collections.find((candidate) => item.types.includes(candidate.type));
+      return {
+        key: `${item.condition.kind}:${item.condition.target}`,
+        text: messages.list.semanticElsewhere(item.types.map((name) => types.find((entry) => entry.name === name)?.label ?? name)),
+        collection: target?.name ?? '',
+        href: target === undefined ? undefined : collectionHref(buildSearch({ ...list, collection: target.name, folder: undefined, page: 1 })),
+      };
+    }),
+  );
 </script>
 
 {#if listError !== null}
@@ -78,7 +105,7 @@
   <p class="muted">{messages.list.viewMissing}</p>
 {:else if view.type === 'table' || view.type === 'trace' || view.type === 'matrix'}
   {#if view.type === 'table'}
-    <TableView {type} {view} {page} list={queryState} {resolve} {types} {onSort} {onOpen} />
+    <TableView {type} {view} {page} list={queryState} {resolve} {types} {semantics} {onSort} {onOpen} />
   {:else if type !== null}
     <!-- 追溯视图和矩阵视图：行是列表的一页，筛选、排序、分页同表格；空状态和分页也共用下面那两段。 -->
     {#key view.id}
@@ -90,6 +117,7 @@
           base={queryState}
           {collections}
           {types}
+          {semantics}
           {version}
           {resolve}
           current={opened}
@@ -105,6 +133,8 @@
           base={queryState}
           {collections}
           {types}
+          {semantics}
+          {libraryName}
           {version}
           {resolve}
           current={opened}
@@ -118,7 +148,16 @@
 
   {#if page !== null && page.items.length === 0}
     <div class="empty">
-      {#if hasFilters(list)}
+      {#if elsewhereHints.length > 0}
+        <!-- 语义条件冲着别的类型的文档去：这一页本来就是空的，说清它筛的是谁，并给过去的路。 -->
+        {#each elsewhereHints as hint (hint.key)}
+          <p>
+            {hint.text}
+            {#if hint.href !== undefined}<a href={hint.href}>{hint.collection}</a>{/if}
+          </p>
+        {/each}
+        <button type="button" class="button ghost" onclick={onClear}>{messages.list.clear}</button>
+      {:else if hasFilters(list)}
         <p>{messages.list.empty}</p>
         <button type="button" class="button ghost" onclick={onClear}>{messages.list.clear}</button>
       {:else}
@@ -145,6 +184,7 @@
         base={queryState}
         {collection}
         {types}
+        {ids}
         {version}
         {resolve}
         {tableId}
@@ -165,6 +205,8 @@
         base={queryState}
         {facets}
         {types}
+        {semantics}
+        {ids}
         {version}
         {resolve}
         {tableId}

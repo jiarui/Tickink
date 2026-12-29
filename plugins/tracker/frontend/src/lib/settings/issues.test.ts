@@ -73,8 +73,9 @@ function library(collections: Collection[]): LibraryInfo {
 
 const taskType: TypeDef = {
   ...typeDef('task', { label: '任务' }),
+  extensions: { semantics: 'trace/v1' },
   fields: [
-    { name: 'state', type: 'enum', role: 'lifecycle', required: false, label: '状态', values: ['todo', 'doing', 'done'] },
+    { name: 'state', type: 'enum', required: false, label: '状态', values: ['todo', 'doing', 'done'] },
     { name: 'title', type: 'string', required: false, label: '标题' },
   ],
 };

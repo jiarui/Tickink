@@ -17,14 +17,16 @@ const field = (name: string, extra: Partial<FieldDef> = {}): FieldDef => ({
   ...extra,
 });
 
+// 启用了 trace/v1 的类型：生命周期字段由 done 推出来（两个枚举字段里写了 done 的那个）。
 const task: TypeDef = {
   name: 'task',
   label: 'Task',
   valid: true,
   issues: [],
+  extensions: { semantics: 'trace/v1' },
   fields: [
     field('title', { required: true }),
-    field('state', { type: 'enum', role: 'lifecycle', values: ['todo', 'done'] }),
+    field('state', { type: 'enum', values: ['todo', 'done'], extensions: { done: ['done'] } }),
     field('priority', { type: 'enum', values: ['low', 'high'] }),
     field('due', { type: 'date' }),
     field('milestone', { type: 'ref', of: ['milestone'] }),

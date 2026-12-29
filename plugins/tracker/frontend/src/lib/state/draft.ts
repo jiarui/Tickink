@@ -38,7 +38,7 @@ export function draftFields(type: TypeDef | null, initial: Record<string, FieldV
 
 // 列表上正好按一个引用值筛着时，新建的草稿带着它：从项目的“在表格中查看”进了任务列表再点“新建”，
 // 建出来的任务还在这个项目里。只认类型的引用字段上恰好一个取值的条件：多选、“未设置”和区间都分不清
-// 该带哪一个，不带。
+// 该带哪一个，不带。按判断的语义条件也不看：它的目标写成“类型.字段”，不是本集合的列，更不是初值。
 export function initialFromSingleRefFilters(type: TypeDef | null, state: ListState): Record<string, FieldValue> {
   const out: Record<string, FieldValue> = {};
   for (const condition of state.conditions) {

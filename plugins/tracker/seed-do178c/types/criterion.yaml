@@ -1,6 +1,8 @@
 # 准则的种子文件（DO-178C 那一套）。一条准则是里程碑要满足的一个条件，各是一篇文档。
 # condition 是一句话，写明查哪些文档、它们各自要满足什么；milestone 指向它属于哪个里程碑。
 # 这个引用不写 trace：没有准则的里程碑不是“未覆盖”。
+# semantics: trace/v1 启用追溯语义：状态上的 dropped 和 condition 上的 judgment 标记才生效。
+semantics: trace/v1
 label: { zh-CN: 准则, en: Criterion }
 sections: [说明]
 fields:
@@ -13,9 +15,11 @@ fields:
   # 一句话：“all <类型> [of <锚点>] [if] <P>”，比如 all hlr state in approved、
   # all test_case has test_procedure.cases where state in approved。all 是每一篇都满足才满足，any 是至少一篇满足就满足；
   # 作废的不算，一篇都没有是未判（any 是不满足），写了 if 算满足。
-  # 不写就是由人判，组头上算作未判。形状写错了是文档错误；和类型声明对不上是警告 DOC_CONDITION_INVALID。
+  # 不写就是由人判，组头上算作未判。
+  # judgment: true 写在字符串字段上，说明它是一句判断：引擎只当字符串存，界面按它出判断控件、把满足与否算出来
+  # （不存回这个字段）。一个类型至多标一个；标在别的类型的字段上或不是布尔值，是警告 TYPE_FIELD_JUDGMENT_INVALID。
+  # 句子切不开、点名的类型或字段不存在、类型没启用 trace/v1，都是警告 DOC_CONDITION_INVALID，这一条算未判。
   # 准则自己的生命周期：退役的准则留档，但不再计入里程碑的检查单。
-  # 满足与否始终由引擎按 condition 算出来，不存进这个字段。
   state:
     type: enum
     values: [active, retired]
@@ -26,7 +30,8 @@ fields:
       retired: { zh-CN: 已退役, en: Retired }
     label: { zh-CN: 状态, en: Status }
   condition:
-    type: judgment
+    type: string
+    judgment: true
     label: { zh-CN: 判断, en: Judgment }
   milestone:
     type: ref

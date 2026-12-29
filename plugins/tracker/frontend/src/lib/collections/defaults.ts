@@ -1,6 +1,7 @@
 // 新建集合：表单问什么、默认的视图是什么。纯逻辑，不认识 Svelte 和消息表。
 // 视图归呈现管：引擎只保证 views 是合法的 YAML，默认的一套由这里给出，和种子的写法一致。
 import type { FieldDef, FieldValue, TypeDef } from '../api/types';
+import { lifecycleFieldOf } from '../semantics/declare';
 
 export interface CollectionSpec {
   name: string;
@@ -68,7 +69,7 @@ export function defaultViews(type: TypeDef): unknown[] {
       sort: { by: 'id', dir: 'desc' },
     },
   ];
-  const lifecycle = type.fields.find((field) => field.role === 'lifecycle');
+  const lifecycle = lifecycleFieldOf(type);
   if (lifecycle !== undefined && lifecycle.type === 'enum') {
     views.push({
       view: 'kanban',

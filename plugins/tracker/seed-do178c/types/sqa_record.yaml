@@ -1,5 +1,7 @@
 # 质量保证记录的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
 # 过程审计、过程评审、会议纪要、批准的偏离和软件符合性审查合成一个类型，用 kind 区分。
+# semantics: trace/v1 启用追溯语义：状态上的 done 才生效。
+semantics: trace/v1
 label: { zh-CN: 质量保证记录, en: SQA record }
 sections: [审计范围, 检查记录, 发现与结论, 纠正措施]
 fields:

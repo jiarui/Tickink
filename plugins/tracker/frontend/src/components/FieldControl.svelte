@@ -2,6 +2,7 @@
   import type { FieldDef, FieldValue, TypeDef } from '../lib/api/types';
   import { formatDateTime } from '../lib/format/format';
   import { i18n } from '../lib/i18n/index.svelte';
+  import { judgmentFieldOf } from '../lib/semantics/declare';
   import { createOptionValue } from '../lib/refs/quickCreate';
   import ConditionControl from './ConditionControl.svelte';
   import TokenInput from './TokenInput.svelte';
@@ -27,10 +28,10 @@
     // 控件 id 的前缀。同一个页面上有两份字段时要错开，label 的 for 才指得准。
     idPrefix?: string;
     suggestions?: { value: string; label: string }[];
-    // 库里的全部类型。给了时 judgment 字段是几个下拉框；不给时（引用字段下拉框底部那个“新建…”的小窗）
+    // 库里的全部类型。给了时判断字段是几个下拉框；不给时（引用字段下拉框底部那个“新建…”的小窗）
     // 它落回文本框：原样能存能读，只是要自己写对形状。
     types?: TypeDef[];
-    // 字段所在的类型。judgment 字段按它取候选：范围能按哪个字段限定，只能从这个类型的字段里挑。
+    // 字段所在的类型。判断字段按它取候选：范围能按哪个字段限定，只能从这个类型的字段里挑。
     holder?: TypeDef;
     // 单个 ref 字段的全部候选值。给了就渲染成下拉框；不给（目标类型的文档取不全）就是输入框加补全。
     options?: { value: string; label: string }[];
@@ -43,6 +44,12 @@
     onInput?: (value: FieldValue) => void;
     onSuggest?: (text: string) => void;
   } = $props();
+
+  // 判断字段：字符串字段上标了 judgment 的那一个（lib/semantics 认）。给了全部类型时是几个下拉框；不给时
+  //（引用字段下拉框底部那个“新建…”的小窗）它落回文本框：原样能存能读，只是要自己写对形状。
+  const judgment = $derived(
+    types !== undefined && holder !== undefined && judgmentFieldOf(holder)?.name === field.name ? { types, holder } : undefined,
+  );
 
   const listId = $derived(`field-suggestions-${field.name}`);
   const inputId = $derived(`${idPrefix}-${field.name}`);
@@ -172,8 +179,8 @@
       {/each}
     </datalist>
   {/if}
-{:else if field.type === 'judgment' && types !== undefined}
-  <ConditionControl {value} {disabled} inputId={inputId} {holder} {onChange} />
+{:else if judgment !== undefined}
+  <ConditionControl {value} {disabled} inputId={inputId} holder={judgment.holder} types={judgment.types} {onChange} />
 {:else}
   <input
     type="text"

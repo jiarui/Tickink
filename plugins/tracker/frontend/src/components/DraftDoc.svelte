@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createDoc, createFolder, fetchTypes } from '../lib/api/queries';
+  import { semanticStore } from '../lib/semantics/store.svelte';
   import { isAbort } from '../lib/api/client';
   import type { Collection, Doc, Facets, FieldValue, TypeDef } from '../lib/api/types';
   import Banner from './Banner.svelte';
@@ -240,6 +241,8 @@
         const values = draftValues(fields);
         if (tags.length > 0) values.tags = [...tags];
         const created = await createDoc(draftCollection, draftTarget, values, i18n.lang, assemble(sections));
+        // 建出来了就是库里多了一篇：语义结论换一轮（它可能指着谁、也被准则查到）。
+        void semanticStore.saved();
         changed = true;
         draftSaved = true;
         return created.id;

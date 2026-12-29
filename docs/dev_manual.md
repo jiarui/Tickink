@@ -96,9 +96,9 @@ Get-CimInstance Win32_Process -Filter "name='tickink.exe'" | Select-Object Comma
 
 确认是上一轮留下的探针服务再停；停了之后记得在原端口起回来。链接时报 `LNK1104: cannot open file 'src\host\tickink.exe'`，也是有实例在运行，占着构建目录下的 exe。
 
-**改前端**用 `npm run dev`（在 `plugins/tracker/frontend` 下，地址是 http://127.0.0.1:5173/tracker/）。它把 `/api` 和 `/raw` 代理到固定的 127.0.0.1:7465，所以这时引擎要监听在 7465 上：不带 `--port`，而且 7465 没被别的实例占用。换端口要改 `vite.config.ts`。
+**改前端**用 `npm run dev`（在 `plugins/tracker/frontend` 下，地址是 http://127.0.0.1:5173/tracker/）。它把 `/api` 和 `/raw` 代理到固定的 127.0.0.1:7465，所以这时引擎要监听在 7465 上：不带 `--port`，而且 7465 没被别的实例占用。换端口要改 `vite.config.ts`。开发服务器只听 127.0.0.1（`server.host`）：Windows 上 `localhost` 先解析成 `::1`，不写这一项时上面这个地址打不开。
 
-经它代理出去的**写**请求会被引擎的请求守卫拒掉（`REQUEST_REJECTED`）：浏览器带来的 `Origin` 是 `http://127.0.0.1:5173`，到了引擎那里和 `Host`（`127.0.0.1:7465`）不同源。读请求不受影响，所以看界面、查数据可以用开发服务器；测新建、保存、拖拽这类操作，要用引擎自己提供的构建（直接开 `http://127.0.0.1:<端口>/tracker/`）。
+引擎的请求守卫要求写请求的 `Origin` 和 `Host` 同源（`design.md` 第 13 节）。代理把 `Host` 换成了引擎的地址，所以 `/api` 的代理配置同时把 `Origin` 也换成 `http://127.0.0.1:7465`（`headers`），不这么写的话 POST、PATCH 全被拒（`REQUEST_REJECTED`），保存、新建、拖拽、取投影都做不了，而读请求照常，很容易只当成界面没刷新。
 
 ## 4. 在 WSL 里构建 Linux
 

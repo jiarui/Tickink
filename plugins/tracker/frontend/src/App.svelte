@@ -12,6 +12,7 @@
   import { router } from './lib/router/router.svelte';
   import { lastCollection } from './lib/state/prefs';
   import { refresh } from './lib/state/refresh.svelte';
+  import { semanticStore } from './lib/semantics/store.svelte';
   import CollectionPage from './routes/Collection.svelte';
   import DocRedirect from './routes/DocRedirect.svelte';
   import Home from './routes/Home.svelte';
@@ -46,6 +47,15 @@
         if (!controller.signal.aborted) loading = false;
       });
     return () => controller.abort();
+  });
+
+  // 语义结论：启动时取一次，顶栏的“重新读取”带着强制重扫再取。保存、删除这些换轮的地方各自调 semanticStore。
+  let lastSemanticRefresh = 0;
+  $effect(() => {
+    const token = refresh.token;
+    const force = token !== lastSemanticRefresh;
+    lastSemanticRefresh = token;
+    void semanticStore.load(force);
   });
 
   // 集合名单或库路径变了（含重新读取带回的新快照）就重取文档问题；语言切换只重传 lang，问题集合本身与语言无关。

@@ -4,7 +4,7 @@ import type { Collection, FieldDef, TraceGroup, TypeDef } from '../api/types';
 import { quickCreateTarget, type QuickTarget } from '../refs/quickCreate';
 import { collectionsOfType } from '../refs/titles';
 import type { CreateTarget } from '../state/draft';
-import type { ConditionState, ListState } from '../state/listState';
+import type { ListState, SemanticCondition } from '../state/listState';
 import type { Numbering } from '../tree/tree';
 
 // 追溯只用到集合的这几样：名字、类型和编号方式。
@@ -52,33 +52,20 @@ export function typeLabelOf(defs: GroupDefs, group: TraceGroup, separator: strin
   return group.targetTypes.join(separator);
 }
 
-// 按判断的清单条件，落在被指向的那一头的集合里。字段写的是关系“<类型>.<字段>”。矩阵顶上的清单和追溯面板里的
-// 徽章都从这里进表格。
-function judgedListState(
-  relation: { holder: { name: string }; field: { name: string } },
-  collection: string,
-  judged: 'unreferenced' | 'unreached',
-): ListState {
-  const condition: ConditionState = { field: `${relation.holder.name}.${relation.field.name}`, values: [], unset: false, other: false, from: '', to: '' };
-  if (judged === 'unreferenced') condition.unreferenced = true;
-  else condition.unreached = true;
-  return {
-    collection,
-    q: '',
-    tags: [],
-    conditions: [condition],
-    folder: undefined,
-    sort: [],
-    page: 1,
-  };
+// 按判断的清单条件，落在 collection 这个集合里。四种都是前端的语义条件：协调层在本轮的语义结果上算出编号集再查，
+// 不发给引擎当查询参数。入口是矩阵顶上的清单和追溯里的徽章。
+function semanticListState(condition: SemanticCondition, collection: string): ListState {
+  return { collection, q: '', tags: [], conditions: [], semantic: [condition], folder: undefined, sort: [], page: 1 };
 }
+
+const relationOf = (relation: { holder: { name: string }; field: { name: string } }): string => `${relation.holder.name}.${relation.field.name}`;
 
 // “没被指向”的清单条件：没有任何未作废的文档沿这条关系指向它。界面上在 trace: derive 的关系上叫它“未覆盖”。
 export function unreferencedListState(
   relation: { holder: { name: string }; field: { name: string } },
   collection: string,
 ): ListState {
-  return judgedListState(relation, collection, 'unreferenced');
+  return semanticListState({ kind: 'unreferenced', target: relationOf(relation) }, collection);
 }
 
 // “没到”的清单条件：指着它的准则没有全部满足，或者一条都没有。
@@ -86,39 +73,21 @@ export function unreachedListState(
   relation: { holder: { name: string }; field: { name: string } },
   collection: string,
 ): ListState {
-  return judgedListState(relation, collection, 'unreached');
+  return semanticListState({ kind: 'unreached', target: relationOf(relation) }, collection);
 }
 
 // “不满足”的清单条件：这类文档里自己的判断不满足的。只写类型，落在它们自己的集合里。
 export function unmetListState(holder: { name: string }, collection: string): ListState {
-  const condition: ConditionState = { field: holder.name, values: [], unset: false, other: false, from: '', to: '' };
-  condition.unmet = true;
-  return {
-    collection,
-    q: '',
-    tags: [],
-    conditions: [condition],
-    folder: undefined,
-    sort: [],
-    page: 1,
-  };
+  return semanticListState({ kind: 'unmet', target: holder.name }, collection);
 }
 
-// “无来源”的清单条件：这个字段没有设置的。条件落在持有方的集合里。矩阵顶上的清单和追溯面板里的
-// “无来源”徽章都从这里进表格。
-export function unsetListState(
-  relation: { field: { name: string } },
+// “无来源”的清单条件：持有方的这个引用字段没有设置的，作废的不算。条件落在持有方的集合里。矩阵顶上的清单和
+// 追溯面板里的“无来源”徽章都从这里进表格。不用“字段未设置”的结构条件：那个把作废的文档也带进来。
+export function unsourcedListState(
+  relation: { holder: { name: string }; field: { name: string } },
   collection: string,
 ): ListState {
-  return {
-    collection,
-    q: '',
-    tags: [],
-    conditions: [{ field: relation.field.name, values: [], unset: true, other: false, from: '', to: '' }],
-    folder: undefined,
-    sort: [],
-    page: 1,
-  };
+  return semanticListState({ kind: 'unsourced', target: relationOf(relation) }, collection);
 }
 
 // 子项那一页：同一个集合里、放在这篇同名文件夹里的文档，按编号排。只含这一层。
@@ -128,6 +97,7 @@ export function childrenListState(node: Pick<TraceNode, 'childFolder' | 'collect
     q: '',
     tags: [],
     conditions: [],
+    semantic: [],
     folder: node.childFolder,
     sort: [{ field: 'id', descending: false }],
     page: 1,
@@ -218,7 +188,7 @@ export function groupListState(
   side: TableSide = group.ids !== null ? 'ids' : 'query',
 ): ListState | null {
   if (group.kind === 'links') return null;
-  const rest = (): Omit<ListState, 'collection' | 'conditions'> => ({ q: '', tags: [], folder: undefined, sort: [], page: 1 });
+  const rest = (): Omit<ListState, 'collection' | 'conditions'> => ({ q: '', tags: [], semantic: [], folder: undefined, sort: [], page: 1 });
   const condition = (field: string, values: string[]) => ({ field, values, unset: false, other: false, from: '', to: '' });
   if (group.kind === 'children') return childrenListState(node);
   if (side === 'ids') {

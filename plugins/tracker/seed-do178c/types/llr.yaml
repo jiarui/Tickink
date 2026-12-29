@@ -1,5 +1,7 @@
 # 低层需求的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
 # 低层需求可以有好几层：下一层放在上一层同名的子项文件夹里（LLR-001 旁边是 LLR-001/），在树里“新建子项”。
+# semantics: trace/v1 启用追溯语义：状态上的 done、dropped 和 source 上的 trace 才生效。没写它的类型，这些键只是原样保留，不参与任何判断。
+semantics: trace/v1
 label: { zh-CN: 低层需求, en: Low-level requirement }
 sections: [需求描述, 派生理由]
 fields:

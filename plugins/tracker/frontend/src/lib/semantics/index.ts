@@ -11,6 +11,7 @@ export {
   traceKindOf,
   doneValuesOf,
   droppedValuesOf,
+  independenceOf,
   expectedTypesOf,
   type TraceKind,
   type Independence,
@@ -51,13 +52,19 @@ export {
   exportRows,
   exportCsv,
   exportMarkdown,
+  exportText,
+  exportableRelations,
+  exportKindOf,
   csvCell,
   tableCell,
   type ExportRow,
   type ExportInput,
+  type ExportFormat,
+  type ExportChoice,
   type MarkdownHead,
 } from './export';
 export { projectionRequestOf } from './request';
+export { semanticQuery, type SemanticQuery, type ElsewhereCondition } from './query';
 export {
   SemanticSession,
   sameProjection,

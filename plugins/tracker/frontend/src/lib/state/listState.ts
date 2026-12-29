@@ -1,5 +1,6 @@
 // 列表状态就是地址栏。这里只有纯函数：解析、拼装、改一个维度。
-// 查询串的参数和接口的查询参数一一对应，不做中间映射。
+// 查询串的参数和接口的查询参数一一对应，不做中间映射；只有按判断的语义条件例外：它写在地址栏里，但不发给引擎，
+// 由 lib/semantics/query 在本轮的语义结果上算成编号集再查。
 
 export interface ConditionState {
   field: string;
@@ -9,15 +10,18 @@ export interface ConditionState {
   other: boolean;
   from: string;
   to: string;
-  // 按判断的条件。field 写的是关系“<类型>.<字段>”，不是本集合的列；只在有这种条件时才写这一项。
-  // 入口是矩阵顶上的清单和追溯里的徽章，不在筛选条上现加。
-  // 没有未作废的文档沿这条关系指向它。界面上在 trace: derive 的关系上叫“未覆盖”。
-  unreferenced?: boolean;
-  // 没到：沿着这条关系指着它的准则没有全部满足，或者一条都没有。
-  unreached?: boolean;
-  // 这一篇自己的判断不满足。field 只写类型，不是关系；入口是各处的“不满足”。
-  unmet?: boolean;
 }
+
+// 语义条件的四种，地址栏里的前缀就是它的名字。本期只做这四种：阻塞、依赖成环、还没做完、重合不做成列表筛选。
+export type SemanticKind = 'unreferenced' | 'unsourced' | 'unreached' | 'unmet';
+
+export interface SemanticCondition {
+  kind: SemanticKind;
+  // unreferenced、unsourced、unreached 是关系“<类型>.<字段>”，类型是持有方；unmet 只写类型。
+  target: string;
+}
+
+export const semanticKinds: readonly SemanticKind[] = ['unreferenced', 'unsourced', 'unreached', 'unmet'];
 
 export interface SortKeyState {
   field: string;
@@ -30,12 +34,14 @@ export interface ListState {
   q: string;
   tags: string[];
   conditions: ConditionState[];
+  // 按判断的条件。入口是矩阵顶上的清单和追溯里的徽章，不在筛选条上现加；常驻成片，点一下去掉。
+  semantic: SemanticCondition[];
   folder?: string;
   sort: SortKeyState[];
   page: number;
 }
 
-const prefixes = ['in.', 'unset.', 'other.', 'from.', 'to.', 'unreferenced.', 'unreached.', 'unmet.'];
+const prefixes = ['in.', 'unset.', 'other.', 'from.', 'to.'];
 
 function conditionFor(state: ListState, field: string): ConditionState {
   let condition = state.conditions.find((item) => item.field === field);
@@ -48,16 +54,7 @@ function conditionFor(state: ListState, field: string): ConditionState {
 
 // 五种条件都没有的字段，等于没有条件。
 function isEmpty(item: ConditionState): boolean {
-  return (
-    item.values.length === 0 &&
-    !item.unset &&
-    !item.other &&
-    item.from === '' &&
-    item.to === '' &&
-    !item.unreferenced &&
-    !item.unreached &&
-    !item.unmet
-  );
+  return item.values.length === 0 && !item.unset && !item.other && item.from === '' && item.to === '';
 }
 
 export function parseListState(search: string, collection = ''): ListState {
@@ -68,6 +65,7 @@ export function parseListState(search: string, collection = ''): ListState {
     q: params.get('q') ?? '',
     tags: params.getAll('tag'),
     conditions: [],
+    semantic: [],
     folder: params.get('folder') ?? undefined,
     sort: [],
     page: 1,
@@ -83,6 +81,13 @@ export function parseListState(search: string, collection = ''): ListState {
         const descending = value.startsWith('-');
         const field = descending ? value.slice(1) : value;
         if (field !== '') state.sort.push({ field, descending });
+      } else {
+        // 语义条件：键是“<前缀>.<目标>”，值不看（写 1 就行）。目标里还有点（类型.字段），所以整个键去掉前缀就是它。
+        const kind = semanticKinds.find((item) => key.startsWith(item + '.') && key.length > item.length + 1);
+        if (kind !== undefined) {
+          const target = key.slice(kind.length + 1);
+          if (!state.semantic.some((item) => item.kind === kind && item.target === target)) state.semantic.push({ kind, target });
+        }
       }
       continue;
     }
@@ -92,17 +97,14 @@ export function parseListState(search: string, collection = ''): ListState {
     else if (prefix === 'unset.') condition.unset = true;
     else if (prefix === 'other.') condition.other = true;
     else if (prefix === 'from.') condition.from = value;
-    else if (prefix === 'to.') condition.to = value;
-    else if (prefix === 'unreferenced.') condition.unreferenced = true;  // 值不看：写 1 就行
-    else if (prefix === 'unreached.') condition.unreached = true;
-    else if (prefix === 'unmet.') condition.unmet = true;
-    else condition.unreferenced = true;
+    else condition.to = value;
   }
 
   state.conditions = state.conditions.filter((item) => !isEmpty(item));
   return state;
 }
 
+// 发给引擎的筛选参数：只有普通结构条件。语义条件不在其中，它经不起引擎的解释。
 export function filterParams(state: ListState): URLSearchParams {
   const params = new URLSearchParams();
   if (state.q !== '') params.set('q', state.q);
@@ -113,9 +115,6 @@ export function filterParams(state: ListState): URLSearchParams {
     if (condition.other) params.set('other.' + condition.field, '1');
     if (condition.from !== '') params.set('from.' + condition.field, condition.from);
     if (condition.to !== '') params.set('to.' + condition.field, condition.to);
-    if (condition.unreferenced) params.set('unreferenced.' + condition.field, '1');
-    if (condition.unreached) params.set('unreached.' + condition.field, '1');
-    if (condition.unmet) params.set('unmet.' + condition.field, '1');
   }
   if (state.folder) params.set('folder', state.folder);
   for (const key of state.sort) params.append('sort', (key.descending ? '-' : '') + key.field);
@@ -123,9 +122,10 @@ export function filterParams(state: ListState): URLSearchParams {
   return params;
 }
 
-// 地址栏：集合和视图也在里面，刷新、后退、分享都能回到同一屏。
+// 地址栏：集合和视图也在里面，刷新、后退、分享都能回到同一屏。语义条件也写在这里。
 export function buildSearch(state: ListState): string {
   const params = filterParams(state);
+  for (const item of state.semantic) params.set(`${item.kind}.${item.target}`, '1');
   const search = new URLSearchParams();
   search.set('col', state.collection);
   if (state.view) search.set('view', state.view);
@@ -134,7 +134,7 @@ export function buildSearch(state: ListState): string {
   return text === '' ? '' : '?' + text;
 }
 
-// 接口查询：集合名是 name，筛选参数和地址栏相同。
+// 接口查询：集合名是 name，筛选参数和地址栏相同（语义条件除外）。
 export function buildQuery(state: ListState): URLSearchParams {
   const params = filterParams(state);
   params.set('name', state.collection);
@@ -142,7 +142,7 @@ export function buildQuery(state: ListState): URLSearchParams {
 }
 
 export function hasFilters(state: ListState): boolean {
-  return state.q !== '' || state.tags.length > 0 || state.conditions.length > 0 || state.folder !== undefined;
+  return state.q !== '' || state.tags.length > 0 || state.conditions.length > 0 || state.semantic.length > 0 || state.folder !== undefined;
 }
 
 export interface ActiveFilter {
@@ -158,10 +158,16 @@ export interface FilterNaming {
   other: string;
   pair: (label: string, value: string) => string;
   range: (field: string, from: string, to: string) => string;
-  // 按判断的条件，field 是关系“<类型>.<字段>”：文字要说清是被谁、沿哪个字段指向的。unmet 的 field 只是类型。
-  unreferenced: (relation: string) => string;
-  unreached: (relation: string) => string;
-  unmet: (type: string) => string;
+  // 语义条件的文字，按种类给。target 是关系“<类型>.<字段>”（unmet 只是类型）：文字要说清是被哪个类型的哪个字段
+  // 指向的、或者哪个字段没有来源。
+  semantic: Record<SemanticKind, (target: string) => string>;
+}
+
+const semanticKey = 'semantic:';
+
+// 语义条件在 activeFilters 里的键：种类加目标，点一下就去掉（见 removeFilter）。
+function semanticFilterKey(item: SemanticCondition): string {
+  return `${semanticKey}${item.kind}:${item.target}`;
 }
 
 // 收起时筛选条上列出的条件，一条一个，点一下就去掉（见 removeFilter）。关键字不在这里：搜索框一直在。
@@ -181,14 +187,8 @@ export function activeFilters(state: ListState, naming: FilterNaming): ActiveFil
     if (condition.from !== '' || condition.to !== '') {
       out.push({ key: 'range:' + condition.field, text: naming.range(group, condition.from, condition.to) });
     }
-    if (condition.unreferenced) {
-      out.push({ key: 'unreferenced:' + condition.field, text: naming.unreferenced(condition.field) });
-    }
-    if (condition.unreached) {
-      out.push({ key: 'unreached:' + condition.field, text: naming.unreached(condition.field) });
-    }
-    if (condition.unmet) out.push({ key: 'unmet:' + condition.field, text: naming.unmet(condition.field) });
   }
+  for (const item of state.semantic) out.push({ key: semanticFilterKey(item), text: naming.semantic[item.kind](item.target) });
   if (state.folder !== undefined) out.push({ key: 'folder', text: naming.pair(naming.group('folder'), state.folder) });
   return out;
 }
@@ -202,6 +202,9 @@ export function removeFilter(state: ListState, key: string): ListState {
   } else if (key.startsWith('tag:')) {
     const tag = decodeURIComponent(key.slice(4));
     next.tags = next.tags.filter((item) => item !== tag);
+  } else if (key.startsWith(semanticKey)) {
+    const [kind, target] = key.slice(semanticKey.length).split(':', 2) as [SemanticKind, string];
+    next.semantic = next.semantic.filter((item) => item.kind !== kind || item.target !== target);
   } else if (key.startsWith('in:')) {
     const at = key.indexOf('=', 3);
     const current = condition(key.slice(3, at));
@@ -221,15 +224,6 @@ export function removeFilter(state: ListState, key: string): ListState {
       current.from = '';
       current.to = '';
     }
-  } else if (key.startsWith('unreferenced:')) {
-    const current = condition(key.slice(13));
-    if (current) current.unreferenced = false;
-  } else if (key.startsWith('unreached:')) {
-    const current = condition(key.slice(10));
-    if (current) current.unreached = false;
-  } else if (key.startsWith('unmet:')) {
-    const current = condition(key.slice(6));
-    if (current) current.unmet = false;
   }
   next.page = 1;
   return dropEmpty(next);
@@ -263,6 +257,7 @@ export function clearFilters(state: ListState): ListState {
   next.q = '';
   next.tags = [];
   next.conditions = [];
+  next.semantic = [];
   next.folder = undefined;
   next.page = 1;
   return next;
@@ -346,6 +341,7 @@ export function clone(state: ListState): ListState {
     ...state,
     tags: [...state.tags],
     conditions: state.conditions.map((item) => ({ ...item, values: [...item.values] })),
+    semantic: state.semantic.map((item) => ({ ...item })),
     sort: state.sort.map((item) => ({ ...item })),
   };
 }

@@ -3,23 +3,25 @@
   import { i18n } from '../lib/i18n/index.svelte';
   import {
     formatJudgment,
+    judgmentOptionsOf,
     parseJudgment,
     quantifiers,
+    readDeclarations,
     settle,
     shapesOf,
     targetsOf,
     type JudgmentSpec,
-  } from '../lib/trace/condition';
-  import { ensureJudgmentOptions, judgmentOptionList } from '../lib/trace/options.svelte';
+  } from '../lib/semantics/index';
 
-  // judgment 字段的控件：一句话的级联下拉。查谁、量词、范围和空集一行，形状、字段或关系、取值一行。
-  // 候选只认引擎按持有方类型下发的一份，改一项就拼回一句话，交给 onChange 立即保存。
+  // 判断字段的控件：一句话的级联下拉。查谁、量词、范围和空集一行，形状、字段或关系、取值一行。
+  // 候选由类型声明在本地推（只列启用了 trace/v1 的类型），改一项就拼回一句话，交给 onChange 立即保存。
   // holder 是写这个字段的类型：范围能按哪个字段限定，只能从它的字段里挑。
   let {
     value,
     disabled,
     inputId,
     holder,
+    types,
     onChange,
   }: {
     value: FieldValue;
@@ -27,17 +29,16 @@
     // 查谁那个下拉的 id，属性的标签靠它对上。
     inputId: string;
     holder?: TypeDef;
+    // 库里的全部类型：候选按它们推。
+    types: TypeDef[];
     onChange: (value: FieldValue) => void;
   } = $props();
 
-  $effect(() => {
-    void ensureJudgmentOptions(holder?.name);
-  });
-
   const text = $derived(i18n.messages.doc.trace.condition);
-  const all = $derived(judgmentOptionList(holder?.name));
+  // 候选跟着类型走：换了语言、点了“重新读取”，类型重取回来，候选跟着重算。
+  const all = $derived(judgmentOptionsOf(readDeclarations(types), holder?.name));
   // 能查的类型：至少配得出一种形状的。
-  const types = $derived(all.filter((option) => shapesOf(option).length > 0));
+  const queryable = $derived(all.filter((option) => shapesOf(option).length > 0));
   const blank: JudgmentSpec = {
     quantifier: 'all',
     type: '',
@@ -105,7 +106,7 @@
     <!-- “不设”一直在：有判断的时候选它就清掉，不用到文件里删键。 -->
     <option value="">{text.none}</option>
     {#if spec !== null && chosen === undefined}<option value={current.type}>{current.type}</option>{/if}
-    {#each types as option (option.value)}
+    {#each queryable as option (option.value)}
       <option value={option.value}>{option.label}</option>
     {/each}
   </select>

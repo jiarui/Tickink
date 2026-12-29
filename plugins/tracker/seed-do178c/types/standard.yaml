@@ -1,5 +1,7 @@
 # 软件标准的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
 # 需求、设计、代码三种标准合成一个类型，用 kind 区分。
+# semantics: trace/v1 启用追溯语义：状态上的 done 和 dropped 才生效；评审记录指向它的那条关系两头都启用才下判断。
+semantics: trace/v1
 label: { zh-CN: 标准, en: Standard }
 sections: [范围, 约定与规则, 偏差处理]
 fields:

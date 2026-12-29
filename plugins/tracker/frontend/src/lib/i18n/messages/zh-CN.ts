@@ -93,8 +93,12 @@ export const zhCN = {
     rangeTo: (field: string, to: string) => `${field}：不晚于 ${to}`,
     // 按判断的条件：没有任何文档沿这条关系指向它（需求没有被任务落实）。
     unreferencedBy: (holder: string, field: string) => `没有被${holder}的“${field}”指向`,
+    // 这个引用字段没有设置（作废的不算）：派生需求没有写来处那一类。
+    unsourcedBy: (holder: string, field: string) => `${holder}的“${field}”没有来源`,
     unreachedBy: (holder: string, field: string) => `被${holder}的“${field}”指着，但没有全部满足`,
     unmetBy: (type: string) => `${type}的判断不满足`,
+    // 语义条件冲着别的类型的文档去，贴到了这个集合的地址上：列表本来就是空的，说清它筛的是谁。
+    semanticElsewhere: (types: string[]) => `这条判断条件筛的是${types.join('、')}的文档，不在当前集合里：`,
   },
   doc: {
     saved: '已保存',
@@ -335,6 +339,10 @@ export const zhCN = {
       configEmpty: '没有配置或视图问题',
       docsTitle: '文档问题',
       docsEmpty: '没有发现文档问题',
+      // 语义问题（trace/v1）：类型声明上的（没写 semantics、目标类型没启用、done/dropped 写错），和每篇判断句的。
+      semanticTitle: '追溯语义问题',
+      semanticEmpty: '类型声明和判断句都没有问题',
+      semanticPending: '语义结论还没到，暂时检查不了。',
       linksTitle: '正文断链',
       linksCheck: '检查正文断链',
       linksCollapse: '收起正文断链',
@@ -384,7 +392,7 @@ export const zhCN = {
       traceCopy: '复制追溯视图配置片段',
       copied: '已复制',
       where: '粘到 <集合>/collection.yaml 的 views: 列表末尾，缩进两个空格。',
-      noEnum: '这个类型没有显式声明的生命周期字段，看板的分组列没有可用的字段。',
+      noEnum: '这个类型没有推得出的生命周期字段（类型文件没写 semantics: trace/v1，或者一个枚举字段都没有），看板的分组列没有可用的字段。',
       // 类型没有连着别的关系：追溯视图只能展开同名文件夹里的子项，不值得多加一个视图。
       noRelation: '这个类型没有连着别的关系，追溯视图里只能展开同名文件夹里的子项；层级看树形视图就够了。',
       failed: '复制失败，请手动选中下面的文本复制。',
@@ -409,6 +417,20 @@ export const zhCN = {
     cancel: '取消',
     required: '请填写必填的字段',
     refOption: (label: string) => `新建${label}…`,
+  },
+  // 导出一条关系的追溯表（浏览器里生成文件下载，取代原命令行的 export）。
+  exporting: {
+    open: '导出…',
+    title: '导出关系',
+    hint: '按一条引用关系导出整张追溯表：谁指向谁、没有被指向的、没有来源的、不满足的和断链。内容同原来命令行导出的表格。',
+    relation: '关系',
+    format: '格式',
+    csv: 'CSV（表格软件打开）',
+    markdown: 'Markdown（贴进文档）',
+    download: '下载',
+    cancel: '取消',
+    failed: '导出失败',
+    pending: '语义结论还没到，稍等再导出。',
   },
   upload: {
     hint: '粘贴图片、拖入文件，或点这里选择',

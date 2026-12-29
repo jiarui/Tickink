@@ -1,4 +1,6 @@
 # 测试规程的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
+# semantics: trace/v1 启用追溯语义：状态上的 done、dropped 和 cases 上的 trace 才生效。
+semantics: trace/v1
 label: { zh-CN: 测试规程, en: Test procedure }
 sections: [测试环境, 操作步骤, 结果记录方法]
 fields:
