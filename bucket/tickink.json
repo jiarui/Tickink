@@ -1,5 +1,5 @@
 {
-    "version": "0.1.0",
+    "version": "0.2.0",
     "description": "Local-first Markdown knowledge base with task tracking",
     "homepage": "https://github.com/jiarui/Tickink",
     "license": "Apache-2.0",
@@ -7,9 +7,9 @@
         "Run 'tickink init <dir>' to create a library, then 'tickink browser <dir>' to start it.",
         "Stop the server (Ctrl+C) before 'scoop update tickink'."
     ],
-    "url": "https://github.com/jiarui/Tickink/releases/download/v0.1.0/tickink-0.1.0-windows.zip",
-    "hash": "d258aa4d9658b870ef74c1c53b0bc3f4bd914c8e0b526aea146015e365c1224d",
-    "extract_dir": "tickink-0.1.0-windows",
+    "url": "https://github.com/jiarui/Tickink/releases/download/v0.2.0/tickink-0.2.0-windows.zip",
+    "hash": "cc705791f820de305daa15bffe3a7b40feaf012a94497c1ed494846701b01986",
+    "extract_dir": "tickink-0.2.0-windows",
     "bin": "tickink.exe",
     "checkver": {
         "github": "https://github.com/jiarui/Tickink"
