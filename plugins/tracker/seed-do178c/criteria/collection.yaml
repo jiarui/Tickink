@@ -10,7 +10,8 @@ views:
     name: { zh-CN: 列表, en: List }
     columns: [id, title, milestone, condition, tags]
     sort: { by: id, dir: asc }
-  # 追溯视图：行是准则，展开一行是它属于的里程碑（上游）。准则没有状态字段，没有看板。
+  # 追溯视图：行是准则，展开一行是它属于的里程碑（上游）。准则的状态只有有效和已退役，是留档用的，所以不给看板：
+  # 满足、不满足、未判是算出来的结论，在 milestones 集合的矩阵里按它着色。
   - view: trace
     id: trace
     name: { zh-CN: 追溯, en: Trace }

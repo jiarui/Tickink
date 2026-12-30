@@ -5,7 +5,7 @@
     python tools/make-bench-library.py --path /tmp/tickink-10k --docs 10000 --folders 20
 
 生成的文件和种子一致：task、milestone、project 三个类型，tasks、milestones、projects 三个集合，
-类型文件写新格式（semantics: trace/v1，判断是 type: string 加 judgment: true）。另有种子没有的 criterion 类型和 criteria 集合：
+类型文件写新格式（semantics: trace/v1，判断是 type: string 加 judgment: true）。另有照 seed-do178c 的 criterion 写的类型和 criteria 集合：
 若干条准则各指着一个小节里程碑，判断句是 all / any task of milestone state in done，判断求值、到了没到和编号集筛选才有负载可量。
 任务分在若干子文件夹里，state / priority / due / assignee / tags / milestone / depends / project
 按比例分配，留出 2% 没有 state 的文档，让看板的“其他”一栏有内容。
@@ -115,8 +115,9 @@ fields:
   created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }
 """
 
-# 种子里没有准则这一类：判断句是语义里最贵的一条路（每句话按锚点扫一遍任务），基准库里要有它可量。
-# 写法照 seed-do178c 的 criterion，判断字段是新格式（type: string 加 judgment: true）。
+# 判断句是语义里最贵的一条路（每句话按锚点扫一遍任务），基准库里要有足够多的准则可量。
+# 写法照 seed-do178c 的 criterion：判断字段是新格式（type: string 加 judgment: true），锚点字段一样有三个，文档都不填。
+# 种子里还有一个锚点 component（指向架构组件），基准库没有那个类型，不带它。
 CRITERION_TYPE_YAML = """\
 # 性能核对用的准则类型：判断句指向任务，准则挂在里程碑上。
 label: { zh-CN: 准则, en: Criterion }
@@ -142,6 +143,14 @@ fields:
     of: milestone
     required: true
     label: { zh-CN: 里程碑, en: Milestone }
+  kind:
+    type: enum
+    values: [psac, sdp, svp, scm, sqa]
+    label: { zh-CN: 计划种类, en: Plan kind }
+  level:
+    type: enum
+    values: [a, b, c, d]
+    label: { zh-CN: 软件等级, en: Software level }
 """
 
 CRITERION_COLLECTION_YAML = """\

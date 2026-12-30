@@ -14,8 +14,8 @@
     editing,
     editable,
     sections,
+    declared,
     body,
-    type,
     anchor,
     fields,
     types,
@@ -34,8 +34,9 @@
     editing: boolean;
     editable: boolean;
     sections: Section[];
+    // 类型声明的小节，进编辑时按这一篇自己的取值挑好了：空栏和“删不掉”都认这一份。规则在 lib/markdown/declared.ts。
+    declared: readonly string[];
     body: string;
-    type: TypeDef | null;
     anchor: string;
     fields: Record<string, FieldValue>;
     types: TypeDef[];
@@ -62,7 +63,7 @@
   <!-- 草稿还没有文件，附件没处放：保存之后才能插。 -->
   <Editor
     {sections}
-    declared={type?.sections ?? []}
+    {declared}
     disabled={!editable}
     onChange={onSectionsChange}
     onUpload={showingDraft ? undefined : onUpload}

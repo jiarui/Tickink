@@ -1,9 +1,21 @@
 # 计划的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
-# 五种计划合成一个类型，用 kind 区分：它们的字段一模一样，分开写就是五份相同的类型文件。
-# semantics: trace/v1 启用追溯语义：状态上的 done 和 dropped 才生效；评审记录指向它的那条关系两头都启用才下判断，判断句也点名它。
+# 五种计划合成一个类型，用 kind 区分：字段的并集不大，小节则按种类各不相同（见下面的 sectionsBy）。
+# 修订一份计划就是改这一篇：每一版的内容在版本管理里，库里只留此刻的状态。改过之后把状态改回“评审中”，重新评审。
+# semantics: trace/v1 启用追溯语义：状态上的 done 才生效；评审记录指向它的那条关系两头都启用才下判断，判断句也点名它。
 semantics: trace/v1
 label: { zh-CN: 计划, en: Plan }
+# 还没选种类时先给一套通用的小节。选了种类，空栏换成那一种计划自己的（sectionsBy）；写了字的小节不动。
 sections: [目的与范围, 过程定义, 职责与独立性, 转换准则, 工具与环境]
+# 小节按种类变。引擎不认识这个键，原样透传给编辑器：打开一篇计划时按它的 kind 挑一组空栏，替换上面通用的一套。
+# 写错了只是不生效，回到通用的小节：field 得是这个类型的枚举字段，values 里得有这个取值。
+sectionsBy:
+  field: kind
+  values:
+    psac: [系统概述, 软件概述, 审定考虑, 软件生命周期, 软件生命周期数据, 进度, 附加考虑, 供应商监督]
+    sdp: [标准, 软件生命周期, 软件开发环境]
+    svp: [组织, 独立性, 验证方法, 验证环境, 转换准则, 分区考虑, 编译器假设, 再验证方法, 以前开发的软件, 多版本非相似软件]
+    scm: [环境, 活动, 转换准则, 构管数据, 供应商控制]
+    sqa: [环境, 权限, 活动, 转换准则, 时机, 质量保证记录, 供应商监督]
 fields:
   title:
     type: string
@@ -14,17 +26,14 @@ fields:
     focus: true
   state:
     type: enum
-    values: [draft, reviewing, approved, superseded]
+    values: [draft, reviewing, approved]
     default: draft
     # 追溯里的进展只认它：批准了才算做完。
     done: [approved]
-    # 被新版取代的那一份作废：不参与任何判断，进展的分母里没有它，也不算还没做完。
-    dropped: [superseded]
     labels:
       draft: { zh-CN: 草稿, en: Draft }
       reviewing: { zh-CN: 评审中, en: In review }
       approved: { zh-CN: 已批准, en: Approved }
-      superseded: { zh-CN: 已被取代, en: Superseded }
     label: { zh-CN: 状态, en: State }
   # 不写默认值：是哪一种计划由写的人定，不替他选一个。
   kind:
@@ -37,6 +46,31 @@ fields:
       scm: { zh-CN: 软件构管计划, en: SCM plan }
       sqa: { zh-CN: 软件质量保证计划, en: SQA plan }
     label: { zh-CN: 种类, en: Kind }
+  # 本项目的软件等级，由系统安全评估过程定，写在软件审定计划里。不写默认值：不替系统过程猜。
+  level:
+    type: enum
+    values: [a, b, c, d]
+    labels:
+      a: { zh-CN: A 级, en: Level A }
+      b: { zh-CN: B 级, en: Level B }
+      c: { zh-CN: C 级, en: Level C }
+      d: { zh-CN: D 级, en: Level D }
+    label: { zh-CN: 软件等级, en: Software level }
+  # 软件审定计划提交审定方并取得同意的进展。只有它填，其余四种计划空着。
+  # 内部批准是状态的事，审定方同意是另一件事：出了新的版本，要重新提交、重新取得同意。
+  agreement:
+    type: enum
+    values: [pending, submitted, agreed]
+    labels:
+      pending: { zh-CN: 未提交, en: Not submitted }
+      submitted: { zh-CN: 已提交, en: Submitted }
+      agreed: { zh-CN: 已同意, en: Agreed }
+    label: { zh-CN: 审定方同意, en: Authority agreement }
+  # 本项目采用的三种软件标准，软件开发计划要指明它们。修订了哪一份标准，顺着这条关系找得到受它的计划。
+  standards:
+    type: refs
+    of: standard
+    label: { zh-CN: 采用的标准, en: Standards }
   # 作者可以有好几位。评审记录上的独立性提醒拿它和评审人比：评审人不该是被评审那一篇的作者。
   author:
     type: strings

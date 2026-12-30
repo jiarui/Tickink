@@ -1,9 +1,19 @@
 # 软件标准的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
-# 需求、设计、代码三种标准合成一个类型，用 kind 区分。
-# semantics: trace/v1 启用追溯语义：状态上的 done 和 dropped 才生效；评审记录指向它的那条关系两头都启用才下判断。
+# 需求、设计、代码三种标准合成一个类型，用 kind 区分：字段一样，小节按种类各不相同（见下面的 sectionsBy）。
+# 修订一份标准就是改这一篇：每一版的内容在版本管理里，库里只留此刻的状态。改过之后把状态改回“评审中”，重新评审。
+# semantics: trace/v1 启用追溯语义：状态上的 done 才生效；评审记录指向它的那条关系两头都启用才下判断。
 semantics: trace/v1
 label: { zh-CN: 标准, en: Standard }
+# 还没选种类时先给一套通用的小节。选了种类，空栏换成那一种标准自己的（sectionsBy）；写了字的小节不动。
 sections: [范围, 约定与规则, 偏差处理]
+# 小节按种类变。引擎不认识这个键，原样透传给编辑器：打开一篇标准时按它的 kind 挑一组空栏，替换上面通用的一套。
+# 写错了只是不生效，回到通用的小节：field 得是这个类型的枚举字段，values 里得有这个取值。
+sectionsBy:
+  field: kind
+  values:
+    requirements: [方法, 记法, 工具约束, 派生需求的提供, 偏差处理]
+    design: [描述方法, 命名约定, 设计方法的条件与理由, 设计约束, 工具约束, 复杂度限制, 偏差处理]
+    code: [语言与子集, 展示与注释, 命名约定, 编码约定的条件, 工具约束, 偏差处理]
 fields:
   title:
     type: string
@@ -14,17 +24,14 @@ fields:
     focus: true
   state:
     type: enum
-    values: [draft, reviewing, approved, superseded]
+    values: [draft, reviewing, approved]
     default: draft
     # 追溯里的进展只认它：批准了才算做完。
     done: [approved]
-    # 被新版取代的那一份作废：不参与任何判断，进展的分母里没有它，也不算还没做完。
-    dropped: [superseded]
     labels:
       draft: { zh-CN: 草稿, en: Draft }
       reviewing: { zh-CN: 评审中, en: In review }
       approved: { zh-CN: 已批准, en: Approved }
-      superseded: { zh-CN: 已被取代, en: Superseded }
     label: { zh-CN: 状态, en: State }
   # 不写默认值：是哪一种标准由写的人定。
   kind:

@@ -3,11 +3,12 @@ import YAML from 'yaml';
 import manifest from '../../../../manifest.json';
 import type { ExtensionValue, FieldDef, FieldType, TypeDef } from '../api/types';
 import { readDeclarations } from '../semantics/declare';
+import { conditionProblem, parseJudgment } from '../semantics/condition';
 import { implementedViews, parseViews } from './config';
 
 // 种子的视图配置归呈现管，库只保证它是合法的 YAML：这里读每一套种子的原文，用集合页同一个解析器过一遍，
 // 默认视图写坏了 npm test 就过不了，不用等打开界面才发现。追溯语义（trace/v1）同理：声明都在类型文件里，
-// 用 lib/semantics 读一遍，漏了 semantics 或者写错了声明也在这里报。
+// 用 lib/semantics 读一遍，漏了 semantics 或者写错了声明也在这里报。示例准则的判断句和按取值变的小节一样在这里核。
 // 文件按路径找，新增一套种子、一个集合或类型时不用改这里。插件可以带好几套种子，各在一个目录里，
 // 比如 seed 和 seed-do178c；矩阵视图的 link 写在别的类型上，解析时要同一套种子里的全部类型。
 const pluginRoot = '../../../../';
@@ -17,6 +18,16 @@ const collectionFiles = import.meta.glob<string>('../../../../seed*/*/collection
   eager: true,
 });
 const typeFiles = import.meta.glob<string>('../../../../seed*/types/*.yaml', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
+const criterionFiles = import.meta.glob<string>('../../../../seed*/criteria/*.md', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
+const milestoneFiles = import.meta.glob<string>('../../../../seed*/milestones/*.md', {
   query: '?raw',
   import: 'default',
   eager: true,
@@ -56,6 +67,13 @@ function labelOf(value: unknown, fallback: string): string {
 // 一个文件属于哪套种子：路径上插件目录之后、下一个斜杠之前的那一段目录。
 function seedOf(path: string): string {
   return path.slice(0, path.indexOf('/', pluginRoot.length) + 1);
+}
+
+// 种子文档只取文件开头的 frontmatter：正文用不着。
+function frontmatterOf(raw: string): Record<string, unknown> {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw);
+  if (match === null) throw new Error('the seed document has no frontmatter');
+  return YAML.parse(match[1]) as Record<string, unknown>;
 }
 
 const seedDirs = [...new Set([...Object.keys(collectionFiles), ...Object.keys(typeFiles)].map(seedOf))].sort();
@@ -134,6 +152,38 @@ describe('the seeds that tickink init copies into a library', () => {
       const declarations = readDeclarations(types);
       expect(declarations.issues).toEqual([]);
       for (const type of types) expect(declarations.byName.get(type.name)?.enabled, `${seed}${type.name}`).toBe(true);
+    });
+
+    // 小节按取值变是引擎不认识的键，写错了引擎不报、界面只是回到通用的小节：那种文档打开就少了几栏，没人提醒。这里对着类型声明核一遍。
+    it('varies sections only by an enum field of the same type, with a list for each value it names', () => {
+      for (const type of types) {
+        const spec = type.extensions?.sectionsBy;
+        if (spec === undefined) continue;
+        const named = `${seed}${type.name}: sectionsBy`;
+        const { field, values } = spec as { field?: unknown; values?: unknown };
+        expect(typeof field, `${named}.field`).toBe('string');
+        const enumField = type.fields.find((item) => item.name === field);
+        expect(enumField?.type, `${named}.field`).toBe('enum');
+        expect(values, `${named}.values`).toBeTypeOf('object');
+        for (const [value, list] of Object.entries(values as Record<string, unknown>)) {
+          expect(enumField?.values, `${named}.values.${value}`).toContain(value);
+          expect(Array.isArray(list), `${named}.values.${value}`).toBe(true);
+          for (const title of list as unknown[]) expect(typeof title, `${named}.values.${value}`).toBe('string');
+        }
+      }
+    });
+
+    // 示例准则写错了同样要到打开界面才看得出（设置页报 DOC_CONDITION_INVALID、这一条算未判）：拿语义层的解析器和
+    // 这一套种子自己的类型对一遍，一句都不许对不上；指着的里程碑也得是种子里真有的那一篇。
+    it('states a judgment that the seed’s own types can resolve, for every sample criterion', () => {
+      const declarations = readDeclarations(types);
+      for (const [path, raw] of Object.entries(criterionFiles).filter(([path]) => path.startsWith(seed))) {
+        const front = frontmatterOf(raw);
+        const spec = parseJudgment(String(front.condition ?? ''));
+        expect(spec, path).not.toBeNull();
+        expect(conditionProblem(declarations, 'criterion', spec!), path).toBeUndefined();
+        expect(Object.keys(milestoneFiles), `${path}: milestone`).toContain(`${seed}milestones/${String(front.milestone)}.md`);
+      }
     });
 
     it.each(collections)('%s parses into usable views', (_path, raw) => {

@@ -291,6 +291,7 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
     };
 
     // 状态字段：工作型类型各有 done；记录型没有 done，但带 dropped 的作废出口。这些都原样透传，这里只看得到没到接口上。
+    // 计划和标准没有作废的取值：修订一份就是改这一篇，每一版的内容在版本管理里，库里只留此刻的状态。
     struct Status {
         const char* type;
         const char* field;
@@ -298,8 +299,8 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
         std::vector<std::string> dropped;
     };
     const Status statuses[] = {
-        {"plan", "state", {"approved"}, {"superseded"}},
-        {"standard", "state", {"approved"}, {"superseded"}},
+        {"plan", "state", {"approved"}, {}},
+        {"standard", "state", {"approved"}, {}},
         {"hlr", "state", {"approved"}, {"withdrawn"}},
         {"llr", "state", {"approved"}, {"withdrawn"}},
         {"component", "state", {"approved"}, {"withdrawn"}},
@@ -321,6 +322,18 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
         CHECK(field.type == FieldType::Enum);
         CHECK(listed(field.extensions, "done") == status.done);
         CHECK(listed(field.extensions, "dropped") == status.dropped);
+    }
+    // 计划和标准的小节按种类变：按取值的那一份写在引擎不认识的键里，原样透传并带着行号，由编辑器挑；
+    // 通用的小节照旧在 sections 上。引擎不解释它，这里只看它没在加载时丢掉。
+    for (const auto& [name, count] : {std::pair{"plan", 5u}, std::pair{"standard", 3u}}) {
+        INFO(name);
+        const std::optional<TypeDef> type = library.type(name, false);
+        REQUIRE(type.has_value());
+        CHECK(type->sections.size() == count);
+        REQUIRE(type->extensions.find("sectionsBy") != nullptr);
+        const auto line = type->extensionLines.find("sectionsBy");
+        REQUIRE(line != type->extensionLines.end());
+        CHECK(line->second > 0);
     }
     // 记录的判定字段在自己的 done 里写上 pass 算做完。
     for (const auto& [name, fieldName] : {std::pair{"test_result", "verdict"}, std::pair{"review", "result"}}) {
@@ -511,7 +524,7 @@ TEST_CASE("tickink init --seed do178c copies only that seed set") {
     CHECK(info.collections.size() == 18);
 }
 
-TEST_CASE("the sample milestones and criteria are a starting point that loads cleanly") {
+TEST_CASE("the sample documents are a starting point that loads cleanly") {
     const std::filesystem::path source = sourcePlugin();
     test::TempDir dir;
     // 同 tickink init 一样是整棵目录：示例文档也在种子里，一起拷进库。
@@ -520,17 +533,24 @@ TEST_CASE("the sample milestones and criteria are a starting point that loads cl
     Library library(dir.file("lib"));
     CHECK(library.info(true).issues.empty());
 
-    // 六个里程碑、二十条准则，编号是前缀加三位序号，连着排下来（没有缺号，也没有重复）。titles 只收编号正常的文档。
+    // 六个里程碑、二十四条准则、五份计划、三种标准，编号是前缀加三位序号，连着排下来（没有缺号，也没有重复）。
+    // titles 只收编号正常的文档。
     const std::vector<DocRef> milestones = library.titles("milestones", true);
     const std::vector<DocRef> criteria = library.titles("criteria", true);
+    const std::vector<DocRef> plans = library.titles("plans", true);
+    const std::vector<DocRef> standards = library.titles("standards", true);
     REQUIRE(milestones.size() == 6);
-    REQUIRE(criteria.size() == 20);
+    REQUIRE(criteria.size() == 24);
+    REQUIRE(plans.size() == 5);
+    REQUIRE(standards.size() == 3);
     const auto padded = [](std::size_t n) {
         const std::string digits = std::to_string(n);
         return std::string(3 - digits.size(), '0') + digits;
     };
     for (std::size_t i = 0; i < milestones.size(); ++i) CHECK(milestones[i].id == "MS-" + padded(i + 1));
     for (std::size_t i = 0; i < criteria.size(); ++i) CHECK(criteria[i].id == "CRT-" + padded(i + 1));
+    for (std::size_t i = 0; i < plans.size(); ++i) CHECK(plans[i].id == "PLN-" + padded(i + 1));
+    for (std::size_t i = 0; i < standards.size(); ++i) CHECK(standards[i].id == "STD-" + padded(i + 1));
 
     // 每篇示例都没有问题：必填的都在，引用都指得到（没有 DOC_REF_NOT_FOUND）。判断句对引擎只是一段字符串，
     // 和类型声明对不对得上由呈现的语义层查（前端的种子测试和差分测试）。正文的第一行是那句标记，说明它是起点。
@@ -550,6 +570,8 @@ TEST_CASE("the sample milestones and criteria are a starting point that loads cl
     };
     for (const DocRef& ref : milestones) sample(ref);
     for (const DocRef& ref : criteria) sample(ref);
+    for (const DocRef& ref : plans) sample(ref);
+    for (const DocRef& ref : standards) sample(ref);
 
     // 判断句是一段单行字符串，每篇准则都写了。
     for (const DocRef& ref : criteria) {
@@ -561,9 +583,9 @@ TEST_CASE("the sample milestones and criteria are a starting point that loads cl
         CHECK_FALSE(condition->text.empty());
     }
 
-    // 准则分给六个里程碑：2、2、2、4、7、3。满足与否由呈现的语义层按句子算（前端有黄金差分测试），
-    // 引擎只给结构：组头的篇数、第一页，行上不带求值。
-    const std::size_t expected[] = {2, 2, 2, 4, 7, 3};
+    // 准则分给六个里程碑：6、2、2、4、7、3（计划获同意那一个多了计划、标准和审定方同意的四条）。满足与否由呈现的
+    // 语义层按句子算（前端有黄金差分测试），引擎只给结构：组头的篇数、第一页，行上不带求值。
+    const std::size_t expected[] = {6, 2, 2, 4, 7, 3};
     for (std::size_t i = 0; i < milestones.size(); ++i) {
         INFO(milestones[i].id);
         const DocumentTrace trace = library.trace(milestones[i].id, 50, true);
@@ -578,7 +600,7 @@ TEST_CASE("the sample milestones and criteria are a starting point that loads cl
         CHECK(tasks->total == 0);
     }
 
-    // 整条关系：二十条准则都指得到，没有断链。六个里程碑都有准则指着。
+    // 整条关系：二十四条准则都指得到，没有断链。六个里程碑都有准则指着。
     const RelationTrace related = library.relation("criterion", "milestone", std::nullopt, true);
     REQUIRE(related.groups.size() == 6);
     for (std::size_t i = 0; i < related.groups.size(); ++i) {

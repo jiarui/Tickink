@@ -24,6 +24,7 @@
   import { refresh } from '../lib/state/refresh.svelte';
   import { loadRefOptions } from '../lib/refs/options.svelte';
   import { assemble, splitBody, withDeclared, type Section } from '../lib/markdown/sections';
+  import { declaredSections } from '../lib/markdown/declared';
 
   let {
     draftCollection,
@@ -58,6 +59,8 @@
   let loading = $state(true);
   let sections = $state<Section[]>([]);
   const body = $derived(assemble(sections));
+  // 草稿打开时按带进来的初值挑一次声明的小节；之后在属性面板里改了取值，空栏等保存后下一次进编辑才换。
+  let declared = $state<readonly string[]>([]);
   let fields = $state<Record<string, FieldValue>>({});
   let tags = $state<string[]>([]);
   let saveError = $state<unknown>(null);
@@ -187,7 +190,8 @@
     const initial = draftFields(loaded, request?.initial ?? {});
     fields = initial;
     tags = [];
-    sections = withDeclared(splitBody(''), loaded?.sections ?? []);
+    declared = declaredSections(loaded, initial);
+    sections = withDeclared(splitBody(''), declared);
     loadError = null;
     saveError = null;
     draftStart = { fields: initial, tags: [], body: '' };
@@ -324,8 +328,8 @@
         editing={true}
         editable={true}
         {sections}
+        {declared}
         {body}
-        {type}
         anchor=""
         {fields}
         {types}

@@ -1,5 +1,6 @@
 # standards 集合（DO-178C 那一套）：需求、设计和代码三种软件标准，前缀加三位序号。
 # 评审记录用 target 字段指向这里的一篇，问题报告用 affects 指向这里的一篇，质量保证记录用 concerns 指向这里的一篇。
+# 修订一份标准就是改这一篇，每一版的内容在版本管理里；所以状态只有草稿、评审中和已批准，没有“已被取代”的版本。
 type: standard
 idPrefix: STD
 idWidth: 3
@@ -14,9 +15,9 @@ views:
     id: board
     name: { zh-CN: 看板, en: Board }
     groupBy: state
-    order: [draft, reviewing, approved, superseded]
+    order: [draft, reviewing, approved]
     # colors 给取值配色，用在列头的计数上。色调只能是 neutral、accent、ok、warn、danger。
-    colors: { draft: neutral, reviewing: warn, approved: ok, superseded: neutral }
+    colors: { draft: neutral, reviewing: warn, approved: ok }
     show: [kind, author]
     sort: { by: id, dir: asc }
   # 追溯视图：行是标准，展开一行是它的评审记录、指出它缺陷的问题报告和以它为依据的质量保证记录（都是下游）。

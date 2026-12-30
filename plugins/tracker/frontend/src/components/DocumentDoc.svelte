@@ -19,6 +19,7 @@
   import { createUploader } from '../lib/upload/uploading.svelte';
   import { semanticStore } from '../lib/semantics/store.svelte';
   import { allBlank, assemble, splitBody, withDeclared, type Section } from '../lib/markdown/sections';
+  import { declaredSections } from '../lib/markdown/declared';
 
   let {
     id,
@@ -58,6 +59,9 @@
   // 正文按二级标题分成栏来编辑，拼回去就是保存的正文。规则在 lib/markdown/sections.ts。
   let sections = $state<Section[]>([]);
   const body = $derived(assemble(sections));
+  // 声明的小节在载入和每次进编辑时按当时的字段值挑一次，之后不动：编辑途中改了取值，空栏等下一次进编辑才换，
+  // 同正文不在打字的途中重新分栏。
+  let declared = $state<readonly string[]>([]);
   let fields = $state<Record<string, FieldValue>>({});
   let tags = $state<string[]>([]);
   let status = $state<SaveStatus>('idle');
@@ -112,7 +116,8 @@
       doc = loaded;
       types = loadedTypes;
       type = loadedTypes.find((item) => item.name === loaded.type) ?? null;
-      sections = withDeclared(splitBody(loaded.body ?? ''), type?.sections ?? []);
+      declared = declaredSections(type, loaded.fields);
+      sections = withDeclared(splitBody(loaded.body ?? ''), declared);
       fields = { ...loaded.fields };
       tags = [...loaded.tags];
       loadError = null;
@@ -290,7 +295,8 @@
     } else {
       // 每次进编辑都按现在的正文重新分栏：上一次在一栏里写下的二级标题，这时成为新的一栏。
       // 不在打字的途中拆，免得打断输入法。
-      sections = withDeclared(splitBody(body), type?.sections ?? []);
+      declared = declaredSections(type, fields);
+      sections = withDeclared(splitBody(body), declared);
       editing = true;
     }
   }
@@ -369,8 +375,8 @@
         {editing}
         {editable}
         {sections}
+        {declared}
         {body}
-        {type}
         {anchor}
         {fields}
         {types}
