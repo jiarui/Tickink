@@ -39,6 +39,17 @@ fields:
   safety:
     type: boolean
     label: { zh-CN: 安全相关, en: Safety-related }
+  # 派生需求（没挂来源的）是软件过程自己加出来的行为，系统过程和安全评估过程当初没算过它，所以要交给他们去评估。
+  # 标准对派生需求提了两半：写清为什么需要它（“派生理由”小节），和把它提供给系统过程。这里记后一半的进展：
+  # 送出去了、系统过程确认过了；不是派生的留空。矩阵顶上“无来源”的清单就是待送的那一份，集合的“交接”看板
+  # 按这个字段分列。判断句写不出“每一条派生需求都已送”（句子没法先筛出派生的那部分），这一项目前靠清单看。
+  handoff:
+    type: enum
+    values: [sent, accepted]
+    labels:
+      sent: { zh-CN: 已送出, en: Sent }
+      accepted: { zh-CN: 已确认, en: Acknowledged }
+    label: { zh-CN: 交给系统过程, en: Handoff }
   # 作者可以有好几位。评审记录上的独立性提醒拿它和评审人比：评审人不该是被评审那一篇的作者。
   author:
     type: strings

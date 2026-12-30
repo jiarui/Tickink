@@ -62,7 +62,9 @@ TEST_CASE("an original restored after deletion revives its identity; a different
     library.remove("T-0002", rev);
 
     // 指向已删除文档的引用报“已删除”，不是“不存在”。
-    const Issue* deleted = findIssue(library.document("T-0001", true)->issues, issue_code::kDocRefDeleted);
+    // document 每次返回新拼的一份摘要：先把整篇接住再在它的 issues 里找，从临时返回值里取指针，那条语句一结束它就悬空了。
+    const std::shared_ptr<const DocSummary> first = library.document("T-0001", true);
+    const Issue* deleted = findIssue(first->issues, issue_code::kDocRefDeleted);
     REQUIRE(deleted != nullptr);
     CHECK_FALSE(deleted->isError());
     CHECK(library.create("tasks", "", {{"title", text("第三篇")}}).data->id == "T-0003");

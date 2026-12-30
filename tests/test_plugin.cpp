@@ -533,14 +533,14 @@ TEST_CASE("the sample documents are a starting point that loads cleanly") {
     Library library(dir.file("lib"));
     CHECK(library.info(true).issues.empty());
 
-    // 六个里程碑、二十四条准则、五份计划、三种标准，编号是前缀加三位序号，连着排下来（没有缺号，也没有重复）。
+    // 七个里程碑、二十九条准则、五份计划、三种标准，编号是前缀加三位序号，连着排下来（没有缺号，也没有重复）。
     // titles 只收编号正常的文档。
     const std::vector<DocRef> milestones = library.titles("milestones", true);
     const std::vector<DocRef> criteria = library.titles("criteria", true);
     const std::vector<DocRef> plans = library.titles("plans", true);
     const std::vector<DocRef> standards = library.titles("standards", true);
-    REQUIRE(milestones.size() == 6);
-    REQUIRE(criteria.size() == 24);
+    REQUIRE(milestones.size() == 7);
+    REQUIRE(criteria.size() == 29);
     REQUIRE(plans.size() == 5);
     REQUIRE(standards.size() == 3);
     const auto padded = [](std::size_t n) {
@@ -583,9 +583,10 @@ TEST_CASE("the sample documents are a starting point that loads cleanly") {
         CHECK_FALSE(condition->text.empty());
     }
 
-    // 准则分给六个里程碑：6、2、2、4、7、3（计划获同意那一个多了计划、标准和审定方同意的四条）。满足与否由呈现的
-    // 语义层按句子算（前端有黄金差分测试），引擎只给结构：组头的篇数、第一页，行上不带求值。
-    const std::size_t expected[] = {6, 2, 2, 4, 7, 3};
+    // 准则分给七个里程碑：6、3、5、4、1、7、3（计划获同意那一个多了计划、标准和审定方同意的四条；开发过程的三个
+    // 转换点各多了评审记录那一条，低层需求与架构基线还多一条高层需求都有细化的）。满足与否由呈现的语义层按句子算
+    // （前端有黄金差分测试），引擎只给结构：组头的篇数、第一页，行上不带求值。
+    const std::size_t expected[] = {6, 3, 5, 4, 1, 7, 3};
     for (std::size_t i = 0; i < milestones.size(); ++i) {
         INFO(milestones[i].id);
         const DocumentTrace trace = library.trace(milestones[i].id, 50, true);
@@ -600,9 +601,9 @@ TEST_CASE("the sample documents are a starting point that loads cleanly") {
         CHECK(tasks->total == 0);
     }
 
-    // 整条关系：二十四条准则都指得到，没有断链。六个里程碑都有准则指着。
+    // 整条关系：二十九条准则都指得到，没有断链。七个里程碑都有准则指着。
     const RelationTrace related = library.relation("criterion", "milestone", std::nullopt, true);
-    REQUIRE(related.groups.size() == 6);
+    REQUIRE(related.groups.size() == 7);
     for (std::size_t i = 0; i < related.groups.size(); ++i) {
         INFO(related.groups[i].id);
         CHECK(related.groups[i].id == milestones[i].id);

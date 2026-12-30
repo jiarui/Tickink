@@ -38,6 +38,16 @@ fields:
     type: ref
     of: component
     label: { zh-CN: 所在组件, en: Component }
+  # 派生需求（没挂来源的，多半来自架构上的决定）要提供给系统过程和安全评估过程去评估，理由写在“派生理由”里，
+  # 这里记交出去的进展：送出去了、系统过程确认过了；不是派生的留空。矩阵顶上“无来源”的清单就是待送的那一份，
+  # 集合的“交接”看板按这个字段分列。判断句写不出“每一条派生需求都已送”，这一项目前靠清单看。
+  handoff:
+    type: enum
+    values: [sent, accepted]
+    labels:
+      sent: { zh-CN: 已送出, en: Sent }
+      accepted: { zh-CN: 已确认, en: Acknowledged }
+    label: { zh-CN: 交给系统过程, en: Handoff }
   # 作者可以有好几位。评审记录上的独立性提醒拿它和评审人比：评审人不该是被评审那一篇的作者。
   author:
     type: strings

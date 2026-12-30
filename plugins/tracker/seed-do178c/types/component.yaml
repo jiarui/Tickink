@@ -3,7 +3,16 @@
 # semantics: trace/v1 启用追溯语义：状态上的 done 和 dropped 才生效；评审记录指向它的那条关系，两头都启用才下判断。
 semantics: trace/v1
 label: { zh-CN: 架构组件, en: Architecture component }
-sections: [职责与结构, 接口与数据流, 资源与调度, 设计决策, 沿用情况]
+# 还没选开发方式时先给一套通用的小节。
+sections: [职责与结构, 接口与数据流, 资源与调度, 设计决策]
+# “沿用情况”只有沿用了以前开发的软件的组件才要写，所以小节按开发方式变：引擎不认识 sectionsBy，原样透传给编辑器，
+# 打开一篇组件时按它的 origin 挑一组空栏，替换上面通用的一套。写错了只是不生效，回到通用的小节。
+sectionsBy:
+  field: origin
+  values:
+    new: [职责与结构, 接口与数据流, 资源与调度, 设计决策]
+    reused: [职责与结构, 接口与数据流, 资源与调度, 设计决策, 沿用情况]
+    modified: [职责与结构, 接口与数据流, 资源与调度, 设计决策, 沿用情况]
 fields:
   title:
     type: string
@@ -26,10 +35,12 @@ fields:
       approved: { zh-CN: 已批准, en: Approved }
       withdrawn: { zh-CN: 已撤销, en: Withdrawn }
     label: { zh-CN: 状态, en: State }
-  # 组件是新开发的，还是沿用了以前开发好的软件。沿用的要在“沿用情况”里写明取自哪个基线。
+  # 组件是新开发的，还是沿用了以前开发好的软件。沿用的要在“沿用情况”里写明取自哪个基线，那个小节只在沿用时才有。
+  # 默认新开发：绝大多数组件是，新组件的草稿一打开就是它的小节。
   origin:
     type: enum
     values: [new, reused, modified]
+    default: new
     labels:
       new: { zh-CN: 新开发, en: New }
       reused: { zh-CN: 原样沿用, en: Reused as is }

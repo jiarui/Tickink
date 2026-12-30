@@ -8,7 +8,7 @@ views:
   - view: table
     id: list
     name: { zh-CN: 列表, en: List }
-    columns: [id, title, state, path, component, author, tags]
+    columns: [id, title, state, path, component, generated, author, tags]
     sort: { by: id, dir: asc }
   - view: kanban
     id: board
@@ -17,7 +17,7 @@ views:
     order: [todo, doing, done]
     # colors 给取值配色，用在列头的计数上。色调只能是 neutral、accent、ok、warn、danger。
     colors: { todo: neutral, doing: warn, done: ok }
-    show: [component]
+    show: [component, generated]
     sort: { by: id, dir: asc }
   # 追溯视图：行是源码单元，展开一行是它的上游（实现的需求、所在组件）、评审记录和指出它缺陷的问题报告（下游），
   # 每一篇都能再展开。

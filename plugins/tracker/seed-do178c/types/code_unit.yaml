@@ -44,6 +44,11 @@ fields:
   deactivated:
     type: boolean
     label: { zh-CN: 含停用代码, en: Contains deactivated code }
+  # 用自动代码生成器生成的单元。生成器要符合软件开发计划里写的约束；生成器要不要鉴定，看它的输出有没有另外被验证。
+  # 列表里按它筛出来，就是查生成器约束的那一份清单。
+  generated:
+    type: boolean
+    label: { zh-CN: 自动生成, en: Generated }
   # 作者可以有好几位。评审记录上的独立性提醒拿它和评审人比：评审人不该是被评审那一篇的作者。
   author:
     type: strings
