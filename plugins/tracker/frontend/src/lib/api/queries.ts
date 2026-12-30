@@ -243,6 +243,12 @@ export function deleteDoc(id: string, rev: string): Promise<void> {
   return deleteJson('/api/doc' + queryString({ id, rev }));
 }
 
+// 把一篇文档挪到同一集合里的另一个子文件夹。folder 相对集合根，空是集合根；文档自己的子项文件夹跟着走。
+// 响应和保存的同形：挪完的这一篇，不带正文。rev 和保存一样要带，冲突时引擎报 REV_CONFLICT。
+export function moveDoc(id: string, lang: string, rev: string, folder: string): Promise<DocSummary> {
+  return postJson<DocSummary>('/api/doc/move' + queryString({ id, rev, folder, lang }), {});
+}
+
 export function renderDoc(id: string, markdown: string, signal?: AbortSignal): Promise<Rendered> {
   return postJson<Rendered>('/api/render', { id, markdown }, { signal });
 }

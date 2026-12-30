@@ -1976,6 +1976,56 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK(plainEdit->status == 403);
     }
 
+    SECTION("a document can be moved under another document") {
+        const auto revOf = [&](const char* id) {
+            return json(client.Get(std::string("/api/doc?id=") + id))["rev"].get<std::string>();
+        };
+        const auto move = [&](const std::string& query) {
+            return client.Post("/api/doc/move?" + query, "{}", "application/json");
+        };
+
+        // 挪到 T-0002 下面：200，响应和保存的同形（挪完的这一篇，不带正文），rev 不变。
+        const std::string rev = revOf("T-0001");
+        const httplib::Result moved = move("id=T-0001&folder=T-0002&rev=" + rev);
+        REQUIRE(moved);
+        CHECK(moved->status == 200);
+        CHECK(json(moved)["id"] == "T-0001");
+        CHECK(json(moved)["folder"] == "T-0002");
+        CHECK(json(moved)["parentNumber"] == "T-0002");
+        CHECK(json(moved)["childFolder"] == "T-0002/T-0001");
+        CHECK(json(moved)["rev"] == rev);
+        CHECK_FALSE(json(moved).contains("body"));
+        CHECK_FALSE(std::filesystem::exists(dir.file("tasks/T-0001.md")));
+        CHECK(std::filesystem::exists(dir.file("tasks/T-0002/T-0001.md")));
+        // 不带 refresh 也读得到新位置：挪完就重扫过。
+        CHECK(json(get("/api/doc?id=T-0001"))["path"] == "tasks/T-0002/T-0001.md");
+
+        // folder 不写就是集合根。
+        const httplib::Result back = move("id=T-0001&rev=" + rev);
+        REQUIRE(back);
+        CHECK(back->status == 200);
+        CHECK(json(back)["folder"] == "");
+        CHECK(std::filesystem::exists(dir.file("tasks/T-0001.md")));
+
+        // 缺参数 400；rev 不对 409 并带当前的 rev；找不到 404；自己的子文件夹、不是 UTF-8 都是 400。都没动。
+        CHECK(move("folder=T-0002&rev=" + rev)->status == 400);
+        CHECK(move("id=T-0001")->status == 400);
+        const httplib::Result conflict = move("id=T-0001&folder=T-0002&rev=stale");
+        REQUIRE(conflict);
+        CHECK(conflict->status == 409);
+        CHECK(code(conflict) == errors::kRevConflict);
+        CHECK(json(conflict)["params"]["rev"] == rev);
+        CHECK(move("id=T-9999&folder=T-0002&rev=" + rev)->status == 404);
+        CHECK(move("id=T-0001&folder=T-0001&rev=" + rev)->status == 400);
+        CHECK(move("id=T-0001&folder=%FF&rev=" + rev)->status == 400);
+        CHECK(std::filesystem::exists(dir.file("tasks/T-0001.md")));
+
+        // 带请求体的写请求仍然要求 JSON。
+        const httplib::Result plain = client.Post("/api/doc/move?id=T-0001&rev=" + rev, "x", "text/plain");
+        REQUIRE(plain);
+        CHECK(plain->status == 403);
+    }
+
     SECTION("attachments can be uploaded and served back") {
         const auto upload = [&](const std::string& query, const std::string& body, const char* type) {
             return client.Post("/api/files?" + query, body, type);

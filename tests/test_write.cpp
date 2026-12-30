@@ -1076,6 +1076,155 @@ TEST_CASE("renameNoReplace refuses to overwrite an existing file") {
     CHECK_FALSE(std::filesystem::exists(dir.file("b.txt")));
 }
 
+TEST_CASE("renameNoReplace moves a directory and refuses to replace one") {
+    test::TempDir dir;
+    dir.write("from/inner.txt", "x");
+    dir.write("taken/inner.txt", "y");
+
+    // 目标已经是一个目录：不覆盖，两边都不动。
+    CHECK(platform::renameNoReplace(dir.file("from"), dir.file("taken")));
+    CHECK(dir.read("from/inner.txt") == "x");
+    CHECK(dir.read("taken/inner.txt") == "y");
+
+    CHECK_FALSE(platform::renameNoReplace(dir.file("from"), dir.file("elsewhere")));
+    CHECK_FALSE(std::filesystem::exists(dir.file("from")));
+    CHECK(dir.read("elsewhere/inner.txt") == "x");
+}
+
+TEST_CASE("move puts a document under another document, sub-folder and all") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    dir.write("tasks/T-0002.md", test::task("T-0002"));
+    dir.write("tasks/T-0001/T-0003.md", test::task("T-0003"));
+    Library library(dir.path);
+
+    const std::string rev = library.document("T-0001", true)->rev;
+    const Library::DocumentContent moved = library.move("T-0001", "T-0002", rev);
+    CHECK(moved.data->id == "T-0001");
+    CHECK(moved.data->number == "T-0001");
+    CHECK(moved.data->folder == "T-0002");
+    CHECK(moved.data->path == "tasks/T-0002/T-0001.md");
+    CHECK(moved.data->parentNumber == "T-0002");
+    CHECK(moved.data->childFolder == "T-0002/T-0001");
+    CHECK(moved.data->rev == rev);
+
+    // 盘上：文件进了另一篇的同名文件夹，自己的子项文件夹整个跟过去，内容一个字节没动。
+    CHECK_FALSE(std::filesystem::exists(dir.file("tasks/T-0001.md")));
+    CHECK(dir.read("tasks/T-0002/T-0001.md") == test::task("T-0001"));
+    CHECK_FALSE(std::filesystem::exists(dir.file("tasks/T-0001")));
+    CHECK(dir.read("tasks/T-0002/T-0001/T-0003.md") == test::task("T-0003"));
+
+    // 索引和重新起一个库看到的一样：子项的上级不变，旧路径不再在索引里。
+    Library reopened(dir.path);
+    CHECK(test::describeAll(library, "tasks") == test::describeAll(reopened, "tasks"));
+    CHECK(library.document("T-0003", true)->parentNumber == "T-0001");
+    CHECK(catchError([&] { library.document("~tasks/T-0001.md", true); })->code == errors::kDocNotFound);
+}
+
+TEST_CASE("move builds the missing level, and moves back to the root or into a group folder") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    dir.write("tasks/T-0002.md", test::task("T-0002"));
+    dir.write("tasks/归档/.keep", "");
+    Library library(dir.path);
+
+    // 另一篇的同名文件夹还没有：建一层。
+    const std::string rev = library.document("T-0001", true)->rev;
+    CHECK(library.move("T-0001", "T-0002", rev).data->folder == "T-0002");
+    CHECK(std::filesystem::is_directory(dir.file("tasks/T-0002")));
+
+    CHECK(library.move("T-0001", "", rev).data->folder.empty());
+    CHECK(std::filesystem::exists(dir.file("tasks/T-0001.md")));
+    CHECK_FALSE(std::filesystem::exists(dir.file("tasks/T-0002/T-0001.md")));
+
+    CHECK(library.move("T-0001", "归档", rev).data->path == "tasks/归档/T-0001.md");
+
+    // 父目录不在的不建：一次只建一层，和新建文件夹一样。
+    const std::string rev2 = library.document("T-0002", true)->rev;
+    CHECK(catchError([&] { library.move("T-0002", "没有/这一层", rev2); })->code == errors::kPathInvalid);
+    CHECK(std::filesystem::exists(dir.file("tasks/T-0002.md")));
+}
+
+TEST_CASE("move refuses what would break the tree") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    dir.write("tasks/T-0001/T-0002.md", test::task("T-0002"));
+    dir.write("tasks/T-0001/T-0002/T-0003.md", test::task("T-0003"));
+    dir.write("tasks/T-0001/分组/.keep", "");
+    dir.write("tasks/.藏/.keep", "");
+    dir.write("tasks/别的集合/collection.yaml", "type: task\nidPrefix: X\n");
+    Library library(dir.path);
+
+    const std::string rev = library.document("T-0001", true)->rev;
+    // 自己的子文件夹，和它里面的任何一层。
+    CHECK(catchError([&] { library.move("T-0001", "T-0001", rev); })->code == errors::kPathInvalid);
+    CHECK(catchError([&] { library.move("T-0001", "T-0001/分组", rev); })->code == errors::kPathInvalid);
+    CHECK(catchError([&] { library.move("T-0001", "T-0001/T-0002", rev); })->code == errors::kPathInvalid);
+    // 点开头的文件夹扫描时跳过，放进去文档就从库里消失。
+    CHECK(catchError([&] { library.move("T-0001", ".藏", rev); })->code == errors::kPathInvalid);
+    CHECK(catchError([&] { library.createFolder("tasks", "a/.b"); })->code == errors::kPathInvalid);
+    CHECK_FALSE(std::filesystem::exists(dir.file("tasks/a")));
+    // 别的集合里的不行：目标自己带着 collection.yaml，新建文件夹也不认它。
+    CHECK(catchError([&] { library.move("T-0001", "别的集合", rev); })->code == errors::kPathInvalid);
+    CHECK(catchError([&] { library.createFolder("tasks", "别的集合"); })->code == errors::kPathInvalid);
+    // 都没动。
+    CHECK(std::filesystem::exists(dir.file("tasks/T-0001.md")));
+    CHECK(std::filesystem::exists(dir.file("tasks/T-0001/T-0002.md")));
+}
+
+TEST_CASE("move checks rev, refuses documents without a number, and shrugs at the current folder") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    dir.write("tasks/会议记录.md", test::task("T-0001"));
+    Library library(dir.path);
+
+    // 在盘上改过：和保存、删除一样报冲突，带上当前的 rev，什么都不动。
+    const std::string stale = library.document("T-0001", true)->rev;
+    dir.write("tasks/T-0001.md", test::task("T-0001") + "\n改过了\n");
+    const auto conflict = catchError([&] { library.move("T-0001", "", stale); });
+    REQUIRE(conflict.has_value());
+    CHECK(conflict->code == errors::kRevConflict);
+    CHECK(paramOf(*conflict, "rev") == library.document("T-0001", true)->rev);
+
+    // 没有可用编号的文档：句柄就是路径，挪了就对不上。
+    const auto numbered = library.document("~tasks/会议记录.md", true);
+    CHECK(catchError([&] { library.move("~tasks/会议记录.md", "", numbered->rev); })->code == errors::kDocNotEditable);
+
+    // 目标就是现在所在的文件夹：不动盘，按成功返回。
+    const std::string rev = library.document("T-0001", true)->rev;
+    const auto same = library.move("T-0001", "", rev);
+    CHECK(same.data->path == "tasks/T-0001.md");
+    CHECK(dir.read("tasks/T-0001.md") == test::task("T-0001") + "\n改过了\n");
+
+    CHECK(catchError([&] { library.move("T-9999", "", rev); })->code == errors::kDocNotFound);
+}
+
+TEST_CASE("move puts the document back when its sub-folder cannot be moved") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    dir.write("tasks/T-0002.md", test::task("T-0002"));
+    dir.write("tasks/T-0001/T-0003.md", test::task("T-0003"));
+    // 目标里已经有一个叫 T-0001 的文件：子文件夹挪不进去。
+    dir.write("tasks/T-0002/T-0001", "占着");
+    Library library(dir.path);
+
+    const std::string rev = library.document("T-0001", true)->rev;
+    const auto failed = catchError([&] { library.move("T-0001", "T-0002", rev); });
+    REQUIRE(failed.has_value());
+    CHECK(failed->code == errors::kWriteFailed);
+    // 文件挪回去了，子项原地不动，占位的文件也没被盖掉。
+    CHECK(dir.read("tasks/T-0001.md") == test::task("T-0001"));
+    CHECK_FALSE(std::filesystem::exists(dir.file("tasks/T-0002/T-0001.md")));
+    CHECK(std::filesystem::exists(dir.file("tasks/T-0001/T-0003.md")));
+    CHECK(dir.read("tasks/T-0002/T-0001") == "占着");
+    CHECK(library.document("T-0001", true)->path == "tasks/T-0001.md");
+}
+
 TEST_CASE("a body is written with the file's dominant line endings") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);

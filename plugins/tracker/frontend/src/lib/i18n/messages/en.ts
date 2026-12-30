@@ -298,6 +298,24 @@ export const en: Messages = {
       'This folder is named after a document that is not beside it; the documents inside it have no parent.',
     tooMany: (shown: string, total: string) =>
       `${total} documents match; only the first ${shown} are placed in the tree.`,
+    // Moving: drop on another row, or pick a place from the "Move to" menu. Another document means its same-named
+    // sub-folder; a group folder and the collection root work too.
+    moveTo: 'Move to',
+    menu: (title: string) => `Actions for ${title}`,
+    rootFolder: 'Collection root',
+    dropOn: (title: string) => `Drop to move under “${title}”`,
+    dropRoot: 'Drop to move to the root',
+    rootZone: 'Drop here to move back to the top level',
+    dropNone: 'Drop on another document or on a folder',
+    moved: (title: string, target: string) => `${title} moved under ${target}`,
+    movedRoot: (title: string) => `${title} moved to the root`,
+    moveRetried: 'Moved again with what is on disk now.',
+    moveFailed: 'The move did not go through.',
+    conflictOne: (title: string) => `${title} changed elsewhere and was not moved.`,
+    conflictMany: (titles: string[]) => `${titles.join(', ')} changed elsewhere and were not moved.`,
+    reload: 'Reload',
+    moveAgain: 'Move again with what is on disk',
+    clearError: 'Clear',
   },
   matrix: {
     actions: 'Matrix actions',

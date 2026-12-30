@@ -300,6 +300,23 @@ export const zhCN = {
     orphanHint: '这个文件夹以一篇文档的编号命名，旁边却没有那一篇；放在里面的文档没有上级。',
       // 带筛选时命中的太多，树里只放进了前面一部分。
       tooMany: (shown: string, total: string) => `命中的文档有 ${total} 篇，树里只放了前 ${shown} 篇。`,
+    // 挪动：拖到另一行上，或者从“移到…”菜单里选。目标是另一篇时进它同名的子文件夹，也可以是一个分组文件夹或者根目录。
+    moveTo: '移到',
+    menu: (title: string) => `${title} 的操作`,
+    rootFolder: '根目录',
+    dropOn: (title: string) => `松开：移到“${title}”下面`,
+    dropRoot: '松开：移到根目录',
+    rootZone: '拖到这里移回顶层',
+    dropNone: '拖到另一篇或者一个文件夹的行上',
+    moved: (title: string, target: string) => `${title} 已移到 ${target} 下面`,
+    movedRoot: (title: string) => `${title} 已移到根目录`,
+    moveRetried: '已按磁盘上现在的内容重新挪过。',
+    moveFailed: '没有挪成。',
+    conflictOne: (title: string) => `${title} 在别处被改过，没有挪。`,
+    conflictMany: (titles: string[]) => `${titles.join('、')} 在别处被改过，没有挪。`,
+    reload: '重新读取',
+    moveAgain: '按现在的内容再挪一次',
+    clearError: '清除',
   },
   matrix: {
     // 排序菜单那一列操作的名字。

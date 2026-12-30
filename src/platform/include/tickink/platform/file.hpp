@@ -21,8 +21,9 @@ std::error_code writeFileAtomic(const std::filesystem::path& target, std::string
 // 独占创建：目标已存在时不覆盖，返回“文件已存在”。写到一半失败时会删掉残缺的文件。
 std::error_code createNewFile(const std::filesystem::path& target, std::string_view data);
 
-// 不覆盖的改名：目标已存在时失败，不覆盖。上传附件用它落盘。
+// 不覆盖的改名：目标已存在时失败，不覆盖。上传附件和挪动文档用它落盘，文件和目录都行。
 // std::filesystem::rename 在两个平台上都会覆盖，不能用在这种场合。
+// 目标被别的程序占着时改名会失败，所以失败后稍等重试几次再报错；目标已存在不重试。
 std::error_code renameNoReplace(const std::filesystem::path& from, const std::filesystem::path& to);
 
 std::error_code removeFile(const std::filesystem::path& path);

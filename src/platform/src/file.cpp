@@ -194,7 +194,10 @@ std::error_code createNewFile(const std::filesystem::path& target, std::string_v
     return ec;
 }
 
-std::error_code renameNoReplace(const std::filesystem::path& from, const std::filesystem::path& to) {
+namespace {
+
+// 一次不覆盖的改名，文件和目录都行。
+std::error_code renameOnce(const std::filesystem::path& from, const std::filesystem::path& to) {
 #ifdef _WIN32
     // 不带 MOVEFILE_REPLACE_EXISTING 时，目标已存在它自己就失败。
     if (!::MoveFileExW(from.c_str(), to.c_str(), 0)) {
@@ -211,12 +214,31 @@ std::error_code renameNoReplace(const std::filesystem::path& from, const std::fi
     if (reason == EEXIST) return errnoCode();
     if (reason != EINVAL && reason != ENOSYS && reason != ENOTSUP) return errnoCode();
 #endif
+    std::error_code ec;
+    if (std::filesystem::is_directory(from, ec) && !ec) {
+        // 目录不能 link()：链接数要变，内核不给。先看目标在不在再改名。两步之间别的进程建出同名目录时，
+        // rename 会悄悄换掉一个空目录，本机单用户的知识库里不为此再加锁。
+        if (std::filesystem::exists(to, ec)) return ec ? ec : std::make_error_code(std::errc::file_exists);
+        std::filesystem::rename(from, to, ec);
+        return ec;
+    }
     // 内核或文件系统不支持时退回 link() 加 unlink()：link 在目标已存在时失败，同样是一步完成的。
     if (::link(from.c_str(), to.c_str()) != 0) return errnoCode();
-    std::error_code ignored;
-    std::filesystem::remove(from, ignored);
+    std::filesystem::remove(from, ec);
     return {};
 #endif
+}
+
+}  // namespace
+
+std::error_code renameNoReplace(const std::filesystem::path& from, const std::filesystem::path& to) {
+    // 目标被云同步软件或编辑器占着时改名会失败，稍等重试几次再报错。目标已存在不重试：那不是等一等就会变的。
+    constexpr int kAttempts = 5;
+    for (int attempt = 0;; ++attempt) {
+        const std::error_code ec = renameOnce(from, to);
+        if (!ec || isFileExistsError(ec) || attempt + 1 >= kAttempts) return ec;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
 }
 
 std::error_code removeFile(const std::filesystem::path& path) {

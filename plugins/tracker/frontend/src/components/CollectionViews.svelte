@@ -44,6 +44,7 @@
     onNew,
     onCreateIn,
     onCreateChild,
+    onMoved,
   }: {
     view: ViewConfig | undefined;
     type: TypeDef | null;
@@ -78,6 +79,8 @@
     onNew: () => void;
     onCreateIn: (folder: string, mkdir: boolean) => void;
     onCreateChild: (doc: DocSummary, folder: string) => void;
+    // 树里挪动成功之后：换一版数据，各层和集合的文件夹树重取。
+    onMoved: () => void;
   } = $props();
 
   const messages = $derived(i18n.messages);
@@ -193,6 +196,7 @@
         {onOpen}
         {onCreateChild}
         {onCreateIn}
+        {onMoved}
         {onSort}
         {onResetSort}
       />

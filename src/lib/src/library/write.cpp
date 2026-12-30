@@ -488,31 +488,28 @@ std::string Library::resolveFolder(const CollectionDef& collection, const std::s
     return target;
 }
 
-std::string Library::createFolder(const std::string& collectionName, const std::string& folder) {
-    std::lock_guard<std::mutex> writeLock(writeMutex_);
-    // 先重扫：集合的配置和目录都以磁盘上的现状为准。
-    const std::shared_ptr<const LibraryState> state = fresh(true);
-    const CollectionDef* collection = state->collection(collectionName);
-    if (collection == nullptr) {
-        throwError(errors::kCollectionNotFound, "collection does not exist: " + collectionName,
-                   {{"collection", collectionName}});
-    }
-    if (collection->configError) {
-        throwError(errors::kConfigInvalid, "the collection has configuration errors, it is read-only",
-                   {{"collection", collectionName}});
-    }
-
+std::string Library::ensureFolder(const LibraryState& state, const CollectionDef& collection,
+                                  const std::string& folder) {
     // 逐段过一遍：越出集合、不可移植的名字（Windows 不认的字符、设备名、结尾的点）在这里就拒掉。
     const std::optional<std::string> relative = normalizeConfigPath(folder);
     if (!relative || relative->empty()) {
         throwError(errors::kPathInvalid, "invalid folder", {{"folder", folder}});
     }
+    // 点开头的目录扫描时跳过：建得出来，放进去的文档却从库里消失。
+    for (std::size_t start = 0; start < relative->size();) {
+        const std::size_t slash = relative->find('/', start);
+        if ((*relative)[start] == '.') {
+            throwError(errors::kPathInvalid, "folders starting with a dot are skipped by the scan", {{"folder", folder}});
+        }
+        if (slash == std::string::npos) break;
+        start = slash + 1;
+    }
     const std::size_t slash = relative->rfind('/');
     const std::string name = slash == std::string::npos ? *relative : relative->substr(slash + 1);
     const std::string parent = resolveFolder(
-        *collection, slash == std::string::npos ? std::string() : relative->substr(0, slash), folder);
+        collection, slash == std::string::npos ? std::string() : relative->substr(0, slash), folder);
     const std::string target = parent + "/" + name;
-    for (const std::string& attachments : allAttachmentDirectories(*state)) {
+    for (const std::string& attachments : allAttachmentDirectories(state)) {
         if (isUnderDirectory(target, attachments)) {
             throwError(errors::kPathInvalid, "folders cannot be created in an attachment directory",
                        {{"folder", folder}});
@@ -534,11 +531,32 @@ std::string Library::createFolder(const std::string& collectionName, const std::
         present = true;
     }
     if (ec) throwError(errors::kWriteFailed, "cannot read the folder: " + errorText(ec), {{"path", parent}});
+    // 目标已经在而且自己带着 collection.yaml：它是另一个集合，文档放进去会按那边的编号规则判错。
+    std::error_code nestedEc;
+    if (present && std::filesystem::exists(absolutePath(target) / "collection.yaml", nestedEc) && !nestedEc) {
+        throwError(errors::kPathInvalid, "the folder is another collection", {{"folder", folder}});
+    }
     if (!present && !std::filesystem::create_directory(absolutePath(target), ec)) {
         // 返回 false 而没有错误码，是别的进程刚刚建出了同一个目录：也算建成了。
         if (ec) throwError(errors::kWriteFailed, "cannot create the folder: " + errorText(ec), {{"path", target}});
     }
     return *relative;
+}
+
+std::string Library::createFolder(const std::string& collectionName, const std::string& folder) {
+    std::lock_guard<std::mutex> writeLock(writeMutex_);
+    // 先重扫：集合的配置和目录都以磁盘上的现状为准。
+    const std::shared_ptr<const LibraryState> state = fresh(true);
+    const CollectionDef* collection = state->collection(collectionName);
+    if (collection == nullptr) {
+        throwError(errors::kCollectionNotFound, "collection does not exist: " + collectionName,
+                   {{"collection", collectionName}});
+    }
+    if (collection->configError) {
+        throwError(errors::kConfigInvalid, "the collection has configuration errors, it is read-only",
+                   {{"collection", collectionName}});
+    }
+    return ensureFolder(*state, *collection, folder);
 }
 
 namespace {
@@ -908,6 +926,113 @@ void Library::remove(const DocId& id, const std::string& rev) {
     }
     forget(doc->path);
     fresh(true);
+}
+
+Library::DocumentContent Library::move(const DocId& id, const std::string& folder, const std::string& rev) {
+    std::lock_guard<std::mutex> writeLock(writeMutex_);
+
+    // 先重扫：文档在哪个文件夹、目标文件夹在不在，都以磁盘上的现状为准。
+    const std::shared_ptr<const LibraryState> state = fresh(true);
+    const auto found = state->skeleton->byId.find(id);
+    if (found == state->skeleton->byId.end()) {
+        throwError(errors::kDocNotFound, "document does not exist: " + id, {{"id", id}});
+    }
+    const std::shared_ptr<const DocumentData> doc = state->docs[found->second];
+    // 路径型句柄就是文档的路径：挪了句柄就变了，正开着它的界面会对不上。
+    if (doc->number.empty()) {
+        throwError(errors::kDocNotEditable, "a document without a usable number cannot be moved, its handle is its path",
+                   {{"id", id}});
+    }
+    const CollectionDef* collection = state->collection(doc->collection);
+    if (collection == nullptr) throwError(errors::kInternal, "the document's collection is gone: " + id);
+    if (collection->configError) {
+        throwError(errors::kConfigInvalid, "the collection has configuration errors, it is read-only",
+                   {{"collection", collection->name}});
+    }
+    const TypeDef* type = state->type(collection->typeName);
+    if (type == nullptr) {
+        throwError(errors::kConfigInvalid, "the collection's type is missing", {{"type", collection->typeName}});
+    }
+
+    // 挪动不改内容，rev 照样核：写请求都带读到的 rev，和别的写路径一个规矩。
+    std::string text;
+    if (std::error_code ec = platform::readFile(absolutePath(doc->path), text); ec) {
+        throwError(errors::kDocNotFound, "cannot read document: " + errorText(ec), {{"id", id}});
+    }
+    const std::string currentRev = revToString(hashContent(text));
+    if (currentRev != rev) {
+        throwError(errors::kRevConflict, "the document changed on disk", {{"id", id}, {"rev", currentRev}});
+    }
+
+    // 目标文件夹相对集合根，空是集合根。父目录必须在，最后一段不在就建一层。
+    const std::string target = folder.empty() ? std::string() : ensureFolder(*state, *collection, folder);
+    if (target == doc->folder) {
+        DocumentContent out;
+        out.data = summarizeDocument(*doc, type);
+        return out;
+    }
+    // 子项所在的文件夹就是“所在文件夹加编号”（summarizeDocument 里同一个式子）。放进去等于自己成为自己的上级。
+    const std::string own = doc->folder.empty() ? doc->number : doc->folder + "/" + doc->number;
+    if (target == own || target.starts_with(own + "/")) {
+        throwError(errors::kPathInvalid, "a document cannot be moved into its own sub-folder", {{"id", id}, {"folder", folder}});
+    }
+
+    const std::filesystem::path from = absolutePath(doc->path);
+    const std::string fileName = doc->path.substr(doc->path.rfind('/') + 1);
+    const std::string targetDir = collection->name + (target.empty() ? "" : "/" + target);
+    const std::filesystem::path to = absolutePath(targetDir) / platform::utf8ToPath(fileName);
+    const std::filesystem::path ownFrom = absolutePath(collection->name + "/" + own);
+    const std::filesystem::path ownTo = absolutePath(targetDir) / platform::utf8ToPath(doc->number);
+    std::error_code ec;
+    // 还没有子项文件夹是常态，不算读不出。
+    const bool hasChildren = std::filesystem::is_directory(ownFrom, ec);
+    if (ec && ec != std::errc::no_such_file_or_directory) {
+        throwError(errors::kWriteFailed, "cannot read the sub-folder: " + errorText(ec), {{"path", own}});
+    }
+
+    // 先挪文件再挪子文件夹：文件小、最容易成。子文件夹挪不动（同步软件占着里面的文件）就把文件挪回去，
+    // 不留“文档在这里、子项在那里”的两半。
+    if (std::error_code moveEc = platform::renameNoReplace(from, to)) {
+        throwError(errors::kWriteFailed, "cannot move the document: " + errorText(moveEc), {{"id", id}});
+    }
+    if (hasChildren) {
+        if (std::error_code subEc = platform::renameNoReplace(ownFrom, ownTo)) {
+            const std::error_code backEc = platform::renameNoReplace(to, from);
+            if (backEc && logger_) {
+                logger_("tickink: moved " + doc->path + " but could not move its sub-folder nor move it back: " +
+                        errorText(backEc));
+            }
+            throwError(errors::kWriteFailed,
+                       "cannot move the sub-folder: " + errorText(subEc) +
+                           (backEc ? "; the document is now at " + platform::pathToUtf8(to) : ""),
+                       {{"id", id}});
+        }
+    }
+
+    // 位置变了，骨架里路径到下标的索引要重建，和删除一样全量重扫。
+    forget(doc->path);
+    const std::shared_ptr<const LibraryState> moved = fresh(true);
+    const auto after = moved->skeleton->byId.find(id);
+    if (after != moved->skeleton->byId.end()) {
+        DocumentContent out;
+        out.data = summarizeDocument(*moved->docs[after->second], type);
+        return out;
+    }
+
+    // 新快照里找不到它：目标文件夹扫描时不看（上面的校验都该拦住，这里是兜底），挪回去再报错。
+    std::error_code backEc;
+    if (hasChildren) backEc = platform::renameNoReplace(ownTo, ownFrom);
+    if (!backEc) backEc = platform::renameNoReplace(to, from);
+    if (backEc && logger_) {
+        logger_("tickink: moved " + doc->path + " to a folder the scan skips, and could not move it back: " +
+                errorText(backEc));
+    }
+    fresh(true);
+    throwError(errors::kWriteFailed,
+               "the target folder is not part of the library" + (backEc ? std::string("; the document is now at ") +
+                                                                        platform::pathToUtf8(to)
+                                                                    : std::string()),
+               {{"id", id}, {"folder", folder}});
 }
 
 void Library::backupBeforeChange(const std::string& relPath, std::string_view content, bool deleting) {

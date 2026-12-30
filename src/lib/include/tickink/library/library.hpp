@@ -233,6 +233,13 @@ public:
     // 删除：带 rev，删除前留一份副本。文档已经不在索引里时抛 DOC_NOT_FOUND；
     // 文件在读取之后、删除之前被别人删掉不算错误。
     void remove(const DocId& id, const std::string& rev);
+    // 挪动：把一篇文档放进同一集合里的另一个子文件夹。folder 相对集合根，空是集合根；父目录必须已经存在，
+    // 最后一段还没有就建一层（放进另一篇的同名文件夹时多半还没有）。文档自己的同名子文件夹（它的子项）跟着走。
+    // 编号、内容和 rev 都不变；rev 和磁盘上的内容不一致时抛 REV_CONFLICT（带当前的 rev），什么都不动。
+    // 目标是它现在所在的文件夹时不动盘，按成功返回。
+    // 没有可用编号的文档抛 DOC_NOT_EDITABLE（它的句柄就是路径，挪了句柄就变了）；
+    // 目标不合法、在别的集合里、是它自己的子文件夹或在它里面抛 PATH_INVALID；挪不动抛 WRITE_FAILED，盘上的位置还原。
+    DocumentContent move(const DocId& id, const std::string& folder, const std::string& rev);
 
     // 上传附件：目录由文档所属类型决定（attachments 或知识库根的 files/），文件名清洗、
     // 重名加序号、不覆盖落盘。扩展名不在白名单抛 FILE_TYPE_NOT_ALLOWED，超过 20 MB
@@ -270,6 +277,10 @@ private:
     // reported 是报错时写进 folder 参数的值：新建文件夹时报调用方传来的整个路径，不是它的父目录。不写就是 folder。
     std::string resolveFolder(const CollectionDef& collection, const std::string& folder,
                               const std::string& reported = std::string()) const;
+    // 新建文件夹和挪动文档共用：folder 相对集合根，父目录必须已经存在并通过新建文档时的那套校验，
+    // 最后一段还没有就建一层，已经在了的按成功返回。返回规范化之后相对集合根的路径。
+    // 路径不合法抛 PATH_INVALID，建不出来抛 WRITE_FAILED。
+    std::string ensureFolder(const LibraryState& state, const CollectionDef& collection, const std::string& folder);
 
     std::filesystem::path root_;
     std::string rootName_;

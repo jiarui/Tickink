@@ -440,6 +440,7 @@
       onNew={() => openDraft({})}
       onCreateIn={(folder, mkdir) => openDraft({}, { folder, mkdir })}
       onCreateChild={createChild}
+      onMoved={dataChanged}
     />
 
     {#if opened !== null || drafting}

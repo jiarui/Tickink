@@ -517,6 +517,15 @@ void handleDelete(const httplib::Request& req, httplib::Response& res, Library& 
     res.status = 204;
 }
 
+// 挪动一篇文档。参数都在查询串里，请求体不读：和保存一样带 rev，但什么都不改写。
+// folder 不写就是集合根。响应和保存的同形：挪完的这一篇，不带正文。
+void handleMove(const httplib::Request& req, httplib::Response& res, Library& library) {
+    const std::string folder = req.get_param_value("folder");
+    if (!folder.empty()) requireUtf8(folder, "folder");
+    const Library::DocumentContent moved = library.move(requireParam(req, "id"), folder, requireParam(req, "rev"));
+    sendJson(res, 200, documentToJson(moved, normalizeLanguage(req.get_param_value("lang")), false));
+}
+
 // 上传附件：请求体是文件内容，doc 决定存到哪个目录，name 是原文件名。
 // 成功返回可以直接写进正文的根相对路径。
 void handleUpload(const httplib::Request& req, httplib::Response& res, Library& library) {
@@ -718,6 +727,10 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
         }
         if (req.method == "PATCH" && req.path == "/api/doc") {
             handlePatch(req, res, library);
+            return;
+        }
+        if (req.method == "POST" && req.path == "/api/doc/move") {
+            handleMove(req, res, library);
             return;
         }
         if (req.method == "DELETE" && req.path == "/api/doc") {

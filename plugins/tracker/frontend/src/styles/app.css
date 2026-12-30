@@ -1852,6 +1852,55 @@ a.tree-title:hover {
   opacity: 1;
 }
 
+/* 拖动文档时：目标行内描边加淡底，被拖的那一行和正在写的行变淡。 */
+.tree-row[draggable='true'] {
+  cursor: grab;
+}
+
+.tree-row.busy,
+.tree-row.dragging {
+  opacity: 0.5;
+}
+
+.tree-row.drop-over {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* 行里的“移到…”菜单：和“新建子项”一样，鼠标移到行上或者键盘聚焦时才出现。 */
+.tree-row .popup-button {
+  opacity: 0;
+}
+
+.tree-row:hover .popup-button,
+.tree-row .popup-button:focus-visible,
+.tree-row .popup-button[aria-expanded='true'] {
+  opacity: 1;
+}
+
+/* 拖动时列表顶上的根目录区。 */
+.tree-drop-root {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+  outline: 1px dashed var(--border);
+  outline-offset: -5px;
+}
+
+.tree-drop-root.drop-over {
+  color: var(--text);
+  outline: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.tree-drop-hint {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .tree-orphan {
   margin-left: 8px;
 }

@@ -5,14 +5,15 @@
   import { buildSearch, folderState, hasFilters, withView, type ListState } from '../lib/state/listState';
   import { collectionHref, docHref } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
-  import { fetchDoc, fetchDocs, fetchTitles } from '../lib/api/queries';
+  import { fetchDoc, fetchDocs, fetchTitles, moveDoc } from '../lib/api/queries';
   import { isAbort } from '../lib/api/client';
   import { errorText, i18n } from '../lib/i18n/index.svelte';
   import { formatCount } from '../lib/format/format';
   import { fieldText, type TitleResolver } from '../lib/format/fieldValue';
-  import { boardSortOptions, columnLimit } from '../lib/board/board';
+  import { boardSortOptions, canDrag, columnLimit } from '../lib/board/board';
   import { cardFocus } from '../lib/state/focus.svelte';
   import { refresh } from '../lib/state/refresh.svelte';
+  import { semanticStore } from '../lib/semantics/store.svelte';
   import {
     childFolderOf,
     folderNameProblem,
@@ -22,6 +23,7 @@
     type Numbering,
     type TreeRow,
   } from '../lib/tree/tree';
+  import { TreeMover, canMoveTo, targetFolderOf, type TreeMoverState } from '../lib/tree/mover';
   import Banner from '../components/Banner.svelte';
   import CreateDialog from '../components/CreateDialog.svelte';
   import PopupMenu from '../components/PopupMenu.svelte';
@@ -46,6 +48,7 @@
     onOpen,
     onCreateChild,
     onCreateIn,
+    onMoved,
     onSort,
     onResetSort,
   }: {
@@ -73,6 +76,8 @@
     onCreateChild: (doc: DocSummary, folder: string) => void;
     // 在这个文件夹里新建一篇；mkdir 为真时这个文件夹还没有，保存时才建。集合根是空串。
     onCreateIn: (folder: string, mkdir: boolean) => void;
+    // 树里挪动成功之后：各层和集合的文件夹树要重取，由集合页换一版。
+    onMoved: () => void;
     onSort: (field: string) => void;
     onResetSort: () => void;
   } = $props();
@@ -102,6 +107,21 @@
   // 新建文件夹时在哪个文件夹下面建，null 是没在问。问完不建文件夹，开一篇放进它的草稿，保存时才建。
   let newFolderParent = $state<string | null>(null);
   let lastRefresh = 0;
+
+  // 拖动和“移到…”菜单共用的一条写路径。拖着的是哪一篇、指针下是哪个目标（行的 key，根目录区是 rootKey）。
+  // 不做乐观覆盖：在途时那一行变暗，成功之后各层重取（lib/tree/mover.ts）。
+  let dragging = $state<DocSummary | null>(null);
+  let overKey = $state<string | null>(null);
+  let moverState = $state<TreeMoverState>({ busy: new Set(), conflicts: [], error: null });
+  let announcement = $state('');
+  const rootKey = '\u0000root';
+  const mover = new TreeMover({
+    send: (id, rev, folder) => moveDoc(id, i18n.lang, rev, folder),
+    onChange: (state) => {
+      moverState = state;
+    },
+  });
+  $effect(() => () => mover.dispose());
 
   const messages = $derived(i18n.messages);
   // condition 这类要靠全部类型和消息表排文字的字段，显示时带上。
@@ -148,6 +168,8 @@
     const stamp = JSON.stringify([current, version, collection.folders, refresh.token]);
     const fresh = stamp !== lastStamp;
     lastStamp = stamp;
+    // 数据换了，在途的和冲突的都作废；只是多展开了一个文件夹不算。
+    if (fresh) mover.reset();
     const paths = ['', ...open];
 
     const controller = new AbortController();
@@ -184,6 +206,7 @@
     void version;
     const force = refresh.token !== lastRefresh;
     lastRefresh = refresh.token;
+    mover.reset();
 
     const controller = new AbortController();
     matches = { items: [], total: 0, truncated: false, loading: true, error: null };
@@ -338,6 +361,137 @@
     onCreateIn(parent === '' ? name : parent + '/' + name, true);
     return Promise.resolve();
   }
+
+  // ---- 挪动：拖到另一行上，或者从“移到…”菜单里选一个地方，都走 move()。----
+
+  // 目标在提示和播报里叫什么：根目录是它自己的名字，别的取那一行的编号加标题。
+  function targetTitle(target: string): string {
+    if (target === '') return messages.tree.rootFolder;
+    const row = rows.find((candidate) => targetFolderOf(candidate) === target);
+    return row === undefined ? target : `${row.doc?.id ?? row.name ?? ''} ${rowTitle(row)}`;
+  }
+
+  async function move(doc: DocSummary, target: string): Promise<void> {
+    const moved = await mover.move(doc, target);
+    // 先认成功：冲突和错误是整个树共用的一格，可能是别的行刚留下的。
+    if (moved) {
+      announcement =
+        target === ''
+          ? messages.tree.movedRoot(doc.title || doc.id)
+          : messages.tree.moved(doc.title || doc.id, targetTitle(target));
+      // 挪过去的那一层多半还收着：展开它，结果看得见。然后换一版，各层和集合的文件夹树重取。
+      expand(target);
+      // 子项那一组的成员变了，语义结论换一轮。
+      void semanticStore.saved();
+      onMoved();
+      return;
+    }
+    const state = mover.state;
+    if (state.conflicts.some((item) => item.id === doc.id)) {
+      announcement = messages.tree.conflictOne(doc.title || doc.id);
+      return;
+    }
+    if (state.error !== null) announcement = messages.tree.moveFailed;
+  }
+
+  async function retryConflicts(): Promise<void> {
+    const targets = moverState.conflicts.map((item) => item.target);
+    const moved = await mover.retry();
+    const state = mover.state;
+    announcement = state.conflicts.length === 0 && state.error === null ? messages.tree.moveRetried : messages.tree.moveFailed;
+    if (!moved) return;
+    for (const target of targets) expand(target);
+    void semanticStore.saved();
+    onMoved();
+  }
+
+  function expand(target: string): void {
+    if (target !== '' && !open.has(target)) open = new Set(open).add(target);
+  }
+
+  function reload(): void {
+    mover.dismiss();
+    announcement = '';
+    refresh.bump();
+  }
+
+  function onDragStart(event: DragEvent, doc: DocSummary): void {
+    if (event.dataTransfer === null) return;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', doc.id);
+    dragging = doc;
+  }
+
+  function onDragEnd(): void {
+    dragging = null;
+    overKey = null;
+  }
+
+  // 指针下的目标收不收：拖着的那一篇已经在那里、或者要放进自己的子树里，都不收（引擎也会拒）。
+  function accepts(target: string): boolean {
+    return dragging !== null && canMoveTo(dragging, target);
+  }
+
+  function dragOver(event: DragEvent, target: string, key: string): void {
+    if (!accepts(target)) return;
+    event.preventDefault();
+    if (event.dataTransfer !== null) event.dataTransfer.dropEffect = 'move';
+    overKey = key;
+  }
+
+  function dragLeave(event: DragEvent, key: string): void {
+    // 在同一行里从子元素移到另一个子元素不算离开。
+    const related = event.relatedTarget as Node | null;
+    if (related !== null && (event.currentTarget as HTMLElement).contains(related)) return;
+    if (overKey === key) overKey = null;
+  }
+
+  function drop(event: DragEvent, target: string): void {
+    event.preventDefault();
+    overKey = null;
+    const doc = dragging;
+    dragging = null;
+    if (doc !== null) void move(doc, target);
+  }
+
+  // 根目录区只在拖着的这一篇不在根目录时出现。
+  const rootDrop = $derived(dragging !== null && dragging.folder !== '');
+  const overTarget = $derived.by(() => {
+    if (overKey === null) return null;
+    if (overKey === rootKey) return '';
+    const row = rows.find((candidate) => candidate.key === overKey);
+    return row === undefined ? null : (targetFolderOf(row) ?? null);
+  });
+  const dropHint = $derived(
+    dragging === null
+      ? ''
+      : overTarget === null
+        ? messages.tree.dropNone
+        : overTarget === ''
+          ? messages.tree.dropRoot
+          : messages.tree.dropOn(targetTitle(overTarget)),
+  );
+
+  // “移到…”菜单：根目录加上树里现在画得出来的目标，按目标文件夹去重。触屏和键盘用不了拖拽，走这里。
+  function moveItems(doc: DocSummary): { key: string; text: string; current?: boolean; disabled?: boolean }[] {
+    const busy = moverState.busy.has(doc.id);
+    const items = [
+      { key: '', text: messages.tree.rootFolder, current: doc.folder === '', disabled: doc.folder === '' || busy },
+    ];
+    const seen = new Set(['']);
+    for (const row of rows) {
+      const target = targetFolderOf(row);
+      if (target === undefined || seen.has(target)) continue;
+      seen.add(target);
+      items.push({
+        key: target,
+        text: `${row.doc?.id ?? row.name ?? ''} ${rowTitle(row)}`,
+        current: target === doc.folder,
+        disabled: busy || !canMoveTo(doc, target),
+      });
+    }
+    return items;
+  }
 </script>
 
 {#if failure !== null}
@@ -356,6 +510,29 @@
   </p>
 {/if}
 
+{#if moverState.conflicts.length > 0}
+  <Banner tone="warning" title={messages.doc.conflict}>
+    <p>
+      {moverState.conflicts.length === 1
+        ? messages.tree.conflictOne(moverState.conflicts[0].title || moverState.conflicts[0].id)
+        : messages.tree.conflictMany(moverState.conflicts.map((item) => item.title || item.id))}
+    </p>
+    <div class="actions">
+      <button type="button" class="button" onclick={reload}>{messages.tree.reload}</button>
+      <button type="button" class="button primary" onclick={() => void retryConflicts()}>{messages.tree.moveAgain}</button>
+    </div>
+  </Banner>
+{/if}
+
+{#if moverState.error !== null}
+  <Banner tone="error" title={messages.tree.moveFailed}>
+    <p>{errorText(moverState.error, i18n.lang)}</p>
+    <button type="button" class="button ghost small" onclick={() => mover.clearError()}>{messages.tree.clearError}</button>
+  </Banner>
+{/if}
+
+<p class="visually-hidden" aria-live="polite">{announcement}</p>
+
 <div class="tree-bar">
   <PopupMenu label={messages.tree.actions} title={messages.board.sort} items={sortItems()} onPick={pickSort} />
   {#if canCreate}
@@ -366,12 +543,29 @@
       {messages.tree.collapseAll}
     </button>
   {/if}
+  {#if dragging !== null}
+    <span class="tree-drop-hint" role="status">{dropHint}</span>
+  {/if}
 </div>
 
 <ul class="tree-rows" role="tree" aria-label={messages.list.views}>
+  <!-- 拖到根目录区就是移回顶层。只在拖着的这一篇不在根目录时出现，免得放下等于什么都没做。 -->
+  {#if rootDrop}
+    <li
+      class="tree-drop-root"
+      class:drop-over={overKey === rootKey}
+      role="none"
+      ondragover={(event) => dragOver(event, '', rootKey)}
+      ondragleave={(event) => dragLeave(event, rootKey)}
+      ondrop={(event) => drop(event, '')}
+    >
+      {messages.tree.dropRoot}
+    </li>
+  {/if}
   {#each rows as row (row.key)}
     {@const title = rowTitle(row)}
     {@const child = row.childFolder}
+    {@const target = targetFolderOf(row)}
     {#if row.kind === 'more'}
       <li class="tree-row tree-more-row" role="none" style="--depth: {row.depth}">
         <span class="tree-toggle" aria-hidden="true"></span>
@@ -390,12 +584,27 @@
         class:context={row.context}
         class:current={row.doc !== undefined && row.doc.id === current}
         class:has-errors={row.doc?.hasErrors ?? false}
+        class:drop-over={overKey === row.key}
+        class:busy={row.doc !== undefined && moverState.busy.has(row.doc.id)}
+        class:dragging={row.doc !== undefined && dragging?.id === row.doc.id}
         data-id={row.doc?.id}
+        draggable={row.doc !== undefined && canDrag(row.doc) && !moverState.busy.has(row.doc.id)}
         role="treeitem"
         aria-level={row.depth + 1}
         aria-selected={row.doc !== undefined && row.doc.id === current}
         aria-expanded={child !== undefined ? row.expanded : undefined}
         style="--depth: {row.depth}"
+        ondragstart={(event) => {
+          if (row.doc !== undefined) onDragStart(event, row.doc);
+        }}
+        ondragend={onDragEnd}
+        ondragover={(event) => {
+          if (target !== undefined) dragOver(event, target, row.key);
+        }}
+        ondragleave={(event) => dragLeave(event, row.key)}
+        ondrop={(event) => {
+          if (target !== undefined) drop(event, target);
+        }}
       >
         <span class="tree-toggle">
           {#if child !== undefined}
@@ -412,8 +621,8 @@
 
         {#if row.doc !== undefined}
           {@const doc = row.doc}
-          <a class="tree-id" href={docHref(doc.id)} onclick={(event) => openRow(event, doc.id)}>{doc.id}</a>
-          <a class="tree-title" href={docHref(doc.id)} onclick={(event) => openRow(event, doc.id)}>
+          <a class="tree-id" href={docHref(doc.id)} draggable="false" onclick={(event) => openRow(event, doc.id)}>{doc.id}</a>
+          <a class="tree-title" href={docHref(doc.id)} draggable="false" onclick={(event) => openRow(event, doc.id)}>
             {doc.title || messages.doc.noTitle}
           </a>
           {#if doc.hasErrors}
@@ -427,6 +636,14 @@
             <button type="button" class="tree-add" onclick={() => onCreateChild(doc, childFolderOf(doc))}>
               + {messages.tree.addChild}
             </button>
+          {/if}
+          {#if canDrag(doc)}
+            <PopupMenu
+              label={messages.tree.menu(doc.title || doc.id)}
+              title={messages.tree.moveTo}
+              items={moveItems(doc)}
+              onPick={(key) => void move(doc, key)}
+            />
           {/if}
         {:else if folderOpens(row)}
           <a class="tree-title" href={docHref(row.name ?? '')} onclick={(event) => openRow(event, row.name ?? '')}>
