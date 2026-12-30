@@ -7,6 +7,7 @@ import { Semantics } from '../semantics/evaluate';
 import { indexRelation } from './graph';
 import {
   buildMatrix,
+  columnLabels,
   columnLimit,
   legendOf,
   linkOf,
@@ -638,5 +639,29 @@ describe('coverage on a matrix', () => {
     );
     expect(model.derive).toBe(false);
     expect(model.uncovered).toEqual([]);
+  });
+});
+
+describe('the labels of the column heads', () => {
+  it('write the common prefix once and only the last segment in each head', () => {
+    expect(columnLabels(['TASK-0001', 'TASK-0002', 'TASK-0049'])).toEqual({
+      prefix: 'TASK-',
+      labels: ['0001', '0002', '0049'],
+    });
+  });
+
+  it('cut at the last hyphen, so an id with several segments keeps all but the last in the prefix', () => {
+    expect(columnLabels(['HLR-SRS-0012', 'HLR-SRS-0003'])).toEqual({
+      prefix: 'HLR-SRS-',
+      labels: ['0012', '0003'],
+    });
+  });
+
+  it('write the whole id when the prefixes differ, or there is nothing to cut', () => {
+    expect(columnLabels(['HLR-SRS-0001', 'HLR-IF-0002'])).toEqual({ prefix: '', labels: ['HLR-SRS-0001', 'HLR-IF-0002'] });
+    expect(columnLabels(['REQ-1', 'T-2'])).toEqual({ prefix: '', labels: ['REQ-1', 'T-2'] });
+    expect(columnLabels(['T2', 'T3'])).toEqual({ prefix: '', labels: ['T2', 'T3'] });
+    expect(columnLabels(['TASK-', 'TASK-'])).toEqual({ prefix: '', labels: ['TASK-', 'TASK-'] });
+    expect(columnLabels([])).toEqual({ prefix: '', labels: [] });
   });
 });

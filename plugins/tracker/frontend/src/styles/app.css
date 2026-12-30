@@ -2093,7 +2093,7 @@ a.matrix-dot:hover {
   font-size: 12px;
 }
 
-/* 网格：外面包一层横向滚动，表头吸顶、行头吸左。 */
+/* 矩阵是审计用的追溯表：读的是形状（空的行、空的列、格子的颜色）和按编号查格子。外面包一层横向滚动，表头吸顶、行头吸左。 */
 .matrix-note {
   margin: 12px;
 }
@@ -2113,11 +2113,11 @@ a.matrix-dot:hover {
   font-size: 12px;
 }
 
+/* 横线只画行和行之间的，淡淡的；竖线一根不画：格子是一个个小方块，每格四边都画线就只剩网格了。 */
 .matrix th,
 .matrix td {
   padding: 0;
-  border-right: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
 }
 
 .matrix thead th {
@@ -2125,28 +2125,38 @@ a.matrix-dot:hover {
   top: 0;
   z-index: 2;
   background: var(--surface);
-  vertical-align: bottom;
+  border-bottom-color: var(--border);
 }
 
-/* 左上角写的是列的类型。它要盖住从底下滚过去的列头：层级得压过上面那条给所有列头的。 */
+/* 左上角写的是列的类型，各列编号共用的前缀也写在这里。它要盖住从底下滚过去的列头：层级得压过上面那条给所有列头的。 */
 .matrix thead .matrix-corner {
   left: 0;
   z-index: 3;
   min-width: 300px;
   padding: 6px 12px;
+  border-right: 1px solid var(--border);
   text-align: left;
   color: var(--muted);
   font-weight: 500;
+  white-space: nowrap;
 }
 
-/* 行头：吸在左边，底色盖住从下面滚过去的格子。 */
+.matrix-corner-prefix {
+  margin-left: 8px;
+  font-family: var(--mono);
+  font-weight: 400;
+}
+
+/* 行头：吸在左边，底色盖住从下面滚过去的格子；右缘一道线，是它和网格的分界。 */
 .matrix .matrix-row {
   position: sticky;
   left: 0;
   z-index: 1;
+  width: 360px;
   min-width: 300px;
   max-width: 380px;
   padding: 0;
+  border-right: 1px solid var(--border);
   text-align: left;
   font-weight: normal;
   background: var(--surface);
@@ -2155,6 +2165,14 @@ a.matrix-dot:hover {
 .matrix-row-line {
   padding: 5px 12px;
   border-bottom: none;
+}
+
+/* 行头的标题只写一行：审计的矩阵一行是一篇，行矮一屏才看得下更多行；全文在悬停的说明里。 */
+.matrix-row-line .tree-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
 }
 
 .matrix tbody tr:hover .matrix-row,
@@ -2171,21 +2189,35 @@ a.matrix-dot:hover {
   background: color-mix(in srgb, var(--danger-surface) 55%, transparent);
 }
 
-/* 列头：竖排的编号和标题，顶上是这一列在本页的格子数。 */
+/* 悬停或键盘聚焦的是哪一列，这一列的列头和格子一起亮，格子才对得上列头；和悬停的、开着的那一行交叉的格子再深一层。 */
+.matrix-col.on .matrix-col-link {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.matrix-cell.on {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+
+.matrix tbody tr:hover .matrix-cell.on,
+.matrix tbody tr.current .matrix-cell.on {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+/* 列头只写编号：一列的宽跟着编号走，放得下编号和一个格子就够，一百列横着滚是常态。 */
 .matrix-col {
-  width: 30px;
+  width: 1%;
   min-width: 30px;
-  height: 176px;
+  white-space: nowrap;
+  text-align: center;
 }
 
 .matrix-col-link {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  height: 174px;
-  padding: 5px 0;
+  display: block;
+  padding: 6px;
   color: var(--text);
+  font-size: 11px;
+  font-weight: normal;
+  line-height: 18px;
   text-decoration: none;
 }
 
@@ -2193,39 +2225,77 @@ a.matrix-col-link:hover {
   background: var(--surface-2);
 }
 
+.matrix-col-id {
+  font-family: var(--mono);
+}
+
+/* 这一列在本页的格子数，写在编号下面；每列都一样时不画。 */
 .matrix-col-count {
-  flex: none;
+  display: block;
   color: var(--muted);
-  font-size: 11px;
-  line-height: 1;
+  line-height: 14px;
   font-variant-numeric: tabular-nums;
 }
 
-.matrix-col-text {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
+/* 悬停或聚焦这一列时的说明：整行的标题放不进一列，紧挨着列头展开，盖在格子上，不挤动表格。
+   靠两头的那几列往里侧展开，别伸到外框外被裁掉。 */
+.matrix-col-tip {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 50%;
+  z-index: 4;
+  width: max-content;
+  max-width: 320px;
+  padding: 5px 9px;
+  transform: translateX(-50%);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: normal;
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+  pointer-events: none;
 }
 
-.matrix-merged .matrix-col-text,
-.matrix-plus {
+.matrix-col-tip.start {
+  left: 0;
+  transform: none;
+}
+
+.matrix-col-tip.edge {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+/* 并成一列的“其余”要放得下“其余 18 列”，比编号宽；英文长，放不下就折。 */
+.matrix-merged {
+  min-width: 72px;
+  white-space: normal;
+}
+
+.matrix-merged .matrix-col-link {
+  padding: 6px 8px;
   color: var(--muted);
+  line-height: 1.3;
   font-variant-numeric: tabular-nums;
 }
 
 .matrix-cell {
-  width: 30px;
+  width: 1%;
   min-width: 30px;
-  height: 26px;
+  height: 28px;
   text-align: center;
   vertical-align: middle;
 }
 
 .matrix-plus {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
   text-decoration: none;
 }
 

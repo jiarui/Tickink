@@ -19,6 +19,7 @@
   import { verdictText } from '../lib/trace/head';
   import {
     buildMatrix,
+    columnLabels,
     legendOf,
     linkOf,
     mergedHref,
@@ -271,6 +272,25 @@
   const columnType = $derived(
     link === null ? '' : (link.rowsHold ? (link.target ?? link.holder) : link.holder).label,
   );
+  // 每列顶上的数是这一列在本页的格子数。每列都一样时它什么也没说（一个引用的关系永远是 1），不画。
+  const countsShown = $derived(
+    model !== null && model.columns.some((column) => column.count !== model.columns[0]?.count),
+  );
+  // 列头写的编号：共用前缀时前缀写到左上角，列头只剩最后一段。说明和读屏软件里照旧是全文。
+  const labels = $derived(columnLabels(model?.columns.map((column) => column.id) ?? []));
+
+  // 悬停或键盘聚焦的是哪一列：这一列的格子和列头一起亮，格子才对得上列头，列头的说明也跟着它走。
+  // 一个代理的监听就够：格子有上万个。
+  let activeCol = $state<number | null>(null);
+
+  function trackCol(event: Event): void {
+    const cell = (event.target as Element).closest<HTMLElement>('[data-col]');
+    activeCol = cell === null ? null : Number(cell.dataset.col);
+  }
+
+  function clearCol(): void {
+    activeCol = null;
+  }
 </script>
 
 {#if failure !== null}
@@ -399,30 +419,46 @@
   {/if}
 {:else if rows.length > 0}
   <div class="matrix-wrap">
-    <table class="matrix" aria-label={view.name}>
+    <!-- 悬停或聚焦落在哪一列由一个代理的监听看：列头和格子都带 data-col。 -->
+    <table
+      class="matrix"
+      aria-label={view.name}
+      onpointerover={trackCol}
+      onpointerleave={clearCol}
+      onfocusin={trackCol}
+      onfocusout={clearCol}
+    >
       <thead>
         <tr>
-          <th class="matrix-corner" scope="col">{columnType}</th>
-          {#each model.columns as column (column.id)}
+          <th class="matrix-corner" scope="col">
+            {columnType}
+            {#if labels.prefix !== ''}<span class="matrix-corner-prefix">{labels.prefix}</span>{/if}
+          </th>
+          {#each model.columns as column, at (column.id)}
             {@const title = graph.row(column.id)?.title ?? ''}
-            {@const text = title === '' ? column.id : messages.matrix.cell(column.id, title, '')}
-            <th class="matrix-col" scope="col" data-id={column.id}>
+            {@const text = messages.matrix.cell(column.id, title === '' ? messages.doc.noTitle : title, '')}
+            <th class="matrix-col" class:on={at === activeCol} scope="col" data-col={at} data-id={column.id}>
+              <!-- 列头只写编号：审计读的是形状和编号，标题放不进一列，挪到紧挨着列头的说明里；读屏软件从 aria-label 拿到全文。 -->
               <a
                 class="matrix-col-link"
                 href={docHref(column.id)}
-                title={`${text} · ${messages.matrix.columnCount(column.count)}`}
+                aria-label={text}
                 onclick={(event) => openDoc(event, column.id)}
               >
-                <span class="matrix-col-count">{column.count}</span>
-                <span class="matrix-col-text">{column.id} {title}</span>
+                <span class="matrix-col-id">{labels.labels[at] ?? column.id}</span>
+                {#if countsShown}<span class="matrix-col-count">{column.count}</span>{/if}
               </a>
+              {#if at === activeCol}
+                <!-- 说明盖在格子上，不挤动表格；靠两头的那几列往表里侧展开，别伸到外框外被裁掉。 -->
+                <span class="matrix-col-tip" class:start={at === 0} class:edge={at >= model.columns.length - 2} aria-hidden="true">
+                  {text} · {messages.matrix.columnCount(column.count)}
+                </span>
+              {/if}
             </th>
           {/each}
           {#if model.merged > 0}
             <th class="matrix-col matrix-merged" scope="col">
-              <span class="matrix-col-link matrix-col-plain">
-                <span class="matrix-col-text">{messages.matrix.others(model.merged)}</span>
-              </span>
+              <span class="matrix-col-link matrix-col-plain">{messages.matrix.others(model.merged)}</span>
             </th>
           {/if}
         </tr>
@@ -437,7 +473,12 @@
                 <a class="tree-id" href={docHref(row.doc.id)} onclick={(event) => openDoc(event, row.doc.id)}>
                   {row.doc.id}
                 </a>
-                <a class="tree-title" href={docHref(row.doc.id)} onclick={(event) => openDoc(event, row.doc.id)}>
+                <a
+                  class="tree-title"
+                  href={docHref(row.doc.id)}
+                  title={row.doc.title || undefined}
+                  onclick={(event) => openDoc(event, row.doc.id)}
+                >
                   {row.doc.title || messages.doc.noTitle}
                 </a>
                 {#if row.doc.hasErrors}
@@ -459,10 +500,10 @@
                 {/if}
               </div>
             </th>
-            {#each model.columns as column (column.id)}
+            {#each model.columns as column, at (column.id)}
               {@const holders = row.cells.get(column.id)}
               {@const holder = holders?.[0]}
-              <td class="matrix-cell" class:filled={holder !== undefined}>
+              <td class="matrix-cell" class:filled={holder !== undefined} class:on={at === activeCol} data-col={at}>
                 {#if holder !== undefined}
                   {@const value = stateOf(holder, row)}
                   {@const tone = model.judged

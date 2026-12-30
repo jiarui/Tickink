@@ -15,6 +15,19 @@ import { unreferencedListState, unsourcedListState, unmetListState, type TraceNo
 // 最多画这么多列，多出来的并成一列。
 export const columnLimit = 100;
 
+// 列头写的编号。各列的编号共用一个前缀时（同一类文档多半如此），前缀在左上角写一次，列头只写最后一段：
+// 列窄得下，一屏看得见更多列。前缀不一样、编号里没有连字符或者连字符在末尾的，照写全文。
+export function columnLabels(ids: readonly string[]): { prefix: string; labels: string[] } {
+  const split = (id: string): [string, string] => {
+    const at = id.lastIndexOf('-');
+    return at > 0 && at < id.length - 1 ? [id.slice(0, at + 1), id.slice(at + 1)] : ['', id];
+  };
+  const parts = ids.map(split);
+  const prefix = parts[0]?.[0] ?? '';
+  if (prefix === '' || parts.some(([head]) => head !== prefix)) return { prefix: '', labels: [...ids] };
+  return { prefix, labels: parts.map(([, tail]) => tail) };
+}
+
 // 矩阵上的那条关系。
 export interface MatrixLink {
   holder: TypeDef;

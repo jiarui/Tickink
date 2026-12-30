@@ -214,14 +214,6 @@ views:
     name: { zh-CN: 追溯, en: Trace }
     show: [state, health]
     sort: { by: id, dir: asc }
-  - view: matrix
-    id: matrix
-    name: { zh-CN: 矩阵, en: Matrix }
-    columns: task
-    link: task.project
-    status: state
-    show: [state, health]
-    sort: { by: id, dir: asc }
 """
 
 COLLECTION_YAML = """\
