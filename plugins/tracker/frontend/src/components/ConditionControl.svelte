@@ -13,7 +13,7 @@
     type JudgmentSpec,
   } from '../lib/semantics/index';
 
-  // 判断字段的控件：一句话的级联下拉。查谁、量词、范围和空集一行，形状、字段或关系、取值一行。
+  // 判断字段的控件：一句话的级联下拉。查谁、量词、范围、只看和空集一行，形状、字段或关系、取值一行。
   // 候选由类型声明在本地推（只列启用了 trace/v1 的类型），改一项就拼回一句话，交给 onChange 立即保存。
   // holder 是写这个字段的类型：范围能按哪个字段限定，只能从它的字段里挑。
   let {
@@ -43,6 +43,8 @@
     quantifier: 'all',
     type: '',
     scope: '',
+    filter: '',
+    filterValues: [],
     ifAny: false,
     shape: 'field',
     target: '',
@@ -56,6 +58,9 @@
   // 存着的类型在候选里找得到时才有下游的候选；找不到（类型后来删了，或者候选还没到）时下游只原样列出存着的名字。
   const chosen = $derived(spec === null ? undefined : all.find((option) => option.value === spec.type));
   const scopeOptions = $derived(chosen?.scopes ?? []);
+  // 只看：候选就是这个类型的枚举字段，和字段形状用的是同一批。
+  const filterOptions = $derived(chosen?.enums ?? []);
+  const filterField = $derived(filterOptions.find((item) => item.value === current.filter));
   const shapeOptions = $derived(chosen === undefined ? [] : shapesOf(chosen));
   const targetOptions = $derived(chosen === undefined ? [] : targetsOf(chosen, current.shape));
   const field = $derived(
@@ -68,8 +73,7 @@
   );
   const whereOptions = $derived(link?.wheres ?? []);
   const whereField = $derived(whereOptions.find((item) => item.value === current.where));
-  // 取值的复选框：字段形状勾的是自己的取值，其余形状勾的是附加条件的取值。
-  const valueList = $derived(current.shape === 'field' ? current.values : current.whereValues);
+  // 取值的复选框：字段形状勾的是自己的取值，其余形状勾的是附加条件的取值，只看勾的是筛选的取值。
 
   function change(patch: Partial<JudgmentSpec>): void {
     // 换了类型时下游按新类型的候选重配；新类型在候选里找不到（还没到，或者库里没有）时只把改动合进去。
@@ -83,13 +87,11 @@
     else change({ type: next });
   }
 
-  // 取值是多选：至少留一个，取消最后一个不算。
-  function toggleValue(item: string, on: boolean): void {
-    const rest = valueList.filter((kept) => kept !== item);
+  // 取值是多选：至少留一个，取消最后一个不算。list 是勾的哪一组取值。
+  function toggleValue(list: 'values' | 'whereValues' | 'filterValues', item: string, on: boolean): void {
+    const rest = current[list].filter((kept) => kept !== item);
     const next = on ? [...rest, item] : rest;
-    if (next.length === 0) return;
-    if (current.shape === 'field') change({ values: next });
-    else change({ whereValues: next });
+    if (next.length !== 0) change({ [list]: next });
   }
 
   const anchorLabel = (name: string): string => holder?.fields.find((item) => item.name === name)?.label ?? name;
@@ -136,6 +138,35 @@
         {#each scopeOptions as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
       </select>
     {/if}
+    <!-- 只看：这个类型一个枚举字段都没有、存的又是不限时不出这一栏。 -->
+    {#if filterOptions.length > 0 || current.filter !== ''}
+      <select
+        {disabled}
+        value={current.filter}
+        aria-label={text.filter}
+        title={text.filterHint}
+        onchange={(event) => change({ filter: event.currentTarget.value })}
+      >
+        <option value="">{text.filterAll}</option>
+        {#if current.filter !== '' && filterField === undefined}<option value={current.filter}>{current.filter}</option>{/if}
+        {#each filterOptions as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
+      </select>
+      {#if current.filter !== ''}
+        <span class="values" role="group" aria-label={text.filterValues}>
+          {#each filterField?.values ?? [] as option (option.value)}
+            <label>
+              <input
+                type="checkbox"
+                {disabled}
+                checked={current.filterValues.includes(option.value)}
+                onchange={(event) => toggleValue('filterValues', option.value, event.currentTarget.checked)}
+              />
+              {option.label}
+            </label>
+          {/each}
+        </span>
+      {/if}
+    {/if}
     <label class="when-empty" title={text.ifAnyHint}>
       <input
         type="checkbox"
@@ -174,7 +205,7 @@
               type="checkbox"
               {disabled}
               checked={current.values.includes(option.value)}
-              onchange={(event) => toggleValue(option.value, event.currentTarget.checked)}
+              onchange={(event) => toggleValue('values', option.value, event.currentTarget.checked)}
             />
             {option.label}
           </label>
@@ -201,7 +232,7 @@
                 type="checkbox"
                 {disabled}
                 checked={current.whereValues.includes(option.value)}
-                onchange={(event) => toggleValue(option.value, event.currentTarget.checked)}
+                onchange={(event) => toggleValue('whereValues', option.value, event.currentTarget.checked)}
               />
               {option.label}
             </label>

@@ -119,6 +119,45 @@ describe('judgments stay inside the enabled types', () => {
   });
 });
 
+describe('the subject filter narrows the documents that are checked', () => {
+  // 任务多一个没人填过的枚举字段：拿它筛出一篇都不剩的空集。
+  const prioTask: TypeDef = { ...task, fields: [...task.fields, field('priority', 'enum', { values: ['low', 'high'] })] };
+  const filtered: Projection = {
+    ...projection,
+    docs: [
+      ...projection.docs,
+      doc('C-8', 'criterion', { title: 'C-8', state: 'active', condition: 'all task where state in done and has milestone' }),
+      doc('C-9', 'criterion', { title: 'C-9', state: 'active', condition: 'all task where state in todo and has milestone' }),
+      doc('C-10', 'criterion', { title: 'C-10', state: 'active', condition: 'any task where state in todo and has milestone' }),
+      doc('C-11', 'criterion', { title: 'C-11', state: 'active', condition: 'all task where priority in low and state in done' }),
+      doc('C-12', 'criterion', { title: 'C-12', state: 'active', condition: 'any task where priority in low and state in done' }),
+      doc('C-13', 'criterion', { title: 'C-13', state: 'active', condition: 'all task where priority in low and if state in done' }),
+      doc('C-14', 'criterion', { title: 'C-14', state: 'active', condition: 'all task where nosuch in low and state in done' }),
+    ],
+  };
+  const semantics = new Semantics([prioTask, milestone, criterion, person, requirement], filtered);
+
+  it('documents outside the filter are neither checked nor counted; unset ones are out too', () => {
+    // 已完成的任务只有 T-1，它有里程碑。
+    expect(semantics.judgmentOf('C-8')).toEqual({ met: true, total: 1, hit: 1 });
+    // 待办的是 T-2 和 T-4；T-3 没有状态，不进分母；T-4 没有里程碑。
+    expect(semantics.judgmentOf('C-9')).toEqual({ met: false, total: 2, hit: 1 });
+    expect(semantics.judgmentOf('C-10')).toEqual({ met: true, total: 2, hit: 1 });
+  });
+
+  it('an empty filter set is judged like any empty set: all unjudged, any not met, with if met', () => {
+    expect(semantics.judgmentOf('C-11')).toEqual({ met: null, total: 0, hit: 0 });
+    expect(semantics.judgmentOf('C-12')).toEqual({ met: false, total: 0, hit: 0 });
+    expect(semantics.judgmentOf('C-13')).toEqual({ met: true, total: 0, hit: 0 });
+  });
+
+  it('a filter that does not fit the type is a sentence problem, never a pass', () => {
+    expect(semantics.judgmentOf('C-14')).toEqual({ met: null, total: 0, hit: 0, problem: 'target' });
+    const issues = semantics.issues().filter((issue) => issue.params.value === 'all task where nosuch in low and state in done');
+    expect(issues.map((issue) => [issue.code, issue.params.reason, issue.params.name])).toEqual([['DOC_CONDITION_INVALID', 'target', 'nosuch']]);
+  });
+});
+
 describe('relation conclusions need both ends enabled', () => {
   const semantics = new Semantics(types, projection);
 

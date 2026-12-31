@@ -533,6 +533,8 @@ export class Semantics {
     for (const candidate of this.docsByType.get(target.type) ?? []) {
       // 作废的文档不参与判断：不需要满足，也不进分母。
       if (this.isDropped(candidate.id)) continue;
+      // 主语筛选：字段没落在所选取值里的文档（没值的也一样）不查，也不进分母。一篇都不剩时按空集算。
+      if (target.filter !== '' && !this.takesValue(candidate.id, type.fields.find((item) => item.field.name === target.filter), target.filterValues)) continue;
       // 这一篇落在哪些范围里。归属是列表时落在几个范围里就各算一次；归属是断链的文档哪个范围都不属于：
       // 它是那一篇自己的问题，由它自己的引用警告去报，这里不替它猜归属。
       const keys: string[] = [];

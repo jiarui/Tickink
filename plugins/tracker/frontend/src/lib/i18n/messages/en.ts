@@ -203,6 +203,11 @@ export const en: Messages = {
         scopeAll: 'Whole library',
         scopeHint:
           'Only documents whose field of the same name has the same value as this document are checked; it is unjudged while this document has no such value or the scope is empty.',
+        filter: 'Only',
+        filterAll: 'All',
+        filterHint:
+          'Only documents whose field takes one of the chosen values are checked; the others are neither checked nor counted, and none left counts as none at all.',
+        filterValues: 'Only these values',
         ifAny: 'Met when there is none',
         ifAnyHint: 'With if: met, rather than unjudged, when there is no document to check.',
         shape: 'Condition',
@@ -215,6 +220,7 @@ export const en: Messages = {
         all: (type: string) => `Every ${type}`,
         any: (type: string) => `Any ${type}`,
         scoped: (head: string, anchor: string) => `${head} (limited by ${anchor})`,
+        filtered: (head: string, field: string, values: string) => `${head} (only ${field} is ${values})`,
         ifAnyText: (head: string) => `${head}, if any`,
         fieldIn: (field: string, values: string) => `${field} is ${values}`,
         hasLink: (field: string) => `has ${field}`,
@@ -576,7 +582,7 @@ export const en: Messages = {
       const head = `The judgment (${p.value ?? ''}) is wrong: `;
       switch (p.reason) {
         case 'syntax':
-          return `${head}it does not fit the shape "all/any <type> [of <anchor>] [if] <condition>", with exactly one space between the parts. ${tail}`;
+          return `${head}it does not fit the shape "all/any <type> [of <anchor>] [where <field> in <values> and] [if] <condition>", with exactly one space between the parts. ${tail}`;
         case 'semantics':
           return p.missing === '1'
             ? `${head}type ${p.name ?? ''} is not in this library. ${tail}`

@@ -13,9 +13,10 @@ fields:
     label: { zh-CN: 标题, en: Title }
     placeholder: { zh-CN: 无标题, en: Untitled }
     focus: true
-  # 一句话：“all <类型> [of <锚点>] [if] <P>”，比如 all hlr state in approved、
+  # 一句话：“all <类型> [of <锚点>] [where <字段> in <取值> and] [if] <P>”，比如 all hlr state in approved、
   # all test_case has test_procedure.cases where state in approved。all 是每一篇都满足才满足，any 是至少一篇满足就满足；
-  # 作废的不算，一篇都没有是未判（any 是不满足），写了 if 算满足。
+  # 作废的不算，一篇都没有是未判（any 是不满足），写了 if 算满足。主语后面的 where … and 只看其中一部分：
+  # 这个枚举字段取在这些值里的才查，其余的不进分母；它看的是查的这一篇，has 后面的 where 看的是对面那一篇。
   # 不写就是由人判，组头上算作未判。
   # judgment: true 写在字符串字段上，说明它是一句判断：引擎只当字符串存，界面按它出判断控件、把满足与否算出来
   # （不存回这个字段）。一个类型至多标一个；标在别的类型的字段上或不是布尔值，是警告 TYPE_FIELD_JUDGMENT_INVALID。

@@ -96,6 +96,16 @@ describe('conditionProblem names the six reasons', () => {
     expect(problem('all milestone of level state in reached')).toEqual({ problem: 'scope', name: 'level' });
   });
 
+  it('the subject filter must be an enum field of the checked type, with values from its table', () => {
+    expect(problem('all task where level in low and state in done')).toBeUndefined();
+    expect(problem('all task where nosuch in low and state in done')).toEqual({ problem: 'target', name: 'nosuch' });
+    // 引用字段筛不了：只看只认枚举。
+    expect(problem('all task where milestone in low and state in done')).toEqual({ problem: 'target', name: 'milestone' });
+    expect(problem('all task where level in nosuch and state in done')).toEqual({ problem: 'values', name: 'nosuch' });
+    // 类型不在判断的范围里时先报类型。
+    expect(problem('all person where role in admin and state in done')).toEqual({ problem: 'semantics', name: 'person' });
+  });
+
   it('the six kinds come out of the evaluator with the same classification', () => {
     // 切不出形状的在这里之前就挡住了：parseJudgment 给 null，evaluate 报 syntax。
     expect(parseJudgment('all  task state in done')).toBeNull();
@@ -157,5 +167,9 @@ describe('judgment options come from the declarations', () => {
     const incoming: JudgmentTypeOption = taskOption;
     const settled2 = settle(parseJudgment('all task has task.depends where priority in low')!, { shape: 'incoming' }, incoming);
     expect(settled2).toMatchObject({ shape: 'incoming', target: 'task.depends', where: 'priority', whereValues: ['low'] });
+    // 只看的字段换了类型就配不上：清掉。
+    const filtered = parseJudgment('all task where priority in high and state in done')!;
+    const settled3 = settle(filtered, { type: 'milestone' }, judgmentOptionsOf(decl, 'criterion').find((option) => option.value === 'milestone'));
+    expect(settled3).toMatchObject({ type: 'milestone', filter: '', filterValues: [], target: 'state', values: ['planned'] });
   });
 });

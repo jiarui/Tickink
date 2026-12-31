@@ -207,6 +207,10 @@ export const zhCN = {
         scope: '范围',
         scopeAll: '全库',
         scopeHint: '只看归属字段和这一篇的同名字段同值的文档；这一篇没有锚点的值、或者范围里一篇都没有时是未判。',
+        filter: '只看',
+        filterAll: '不限',
+        filterHint: '只查这个字段落在所选取值里的文档，其余的不查、也不进分母；一篇都不剩时按一篇都没有算。',
+        filterValues: '只看的取值',
         ifAny: '一篇都没有时算满足',
         ifAnyHint: '写了 if：要查的一篇都没有时算满足，而不是未判。',
         shape: '条件',
@@ -219,6 +223,7 @@ export const zhCN = {
         all: (type: string) => `全部${type}`,
         any: (type: string) => `任一${type}`,
         scoped: (head: string, anchor: string) => `${head}（按${anchor}限定）`,
+        filtered: (head: string, field: string, values: string) => `${head}（只看${field}在${values}的）`,
         ifAnyText: (head: string) => `${head}（如果有的话）`,
         fieldIn: (field: string, values: string) => `${field}在${values}`,
         hasLink: (field: string) => `有${field}`,
@@ -577,7 +582,7 @@ export const zhCN = {
       const head = `判断写错了（${p.value ?? ''}）：`;
       switch (p.reason) {
         case 'syntax':
-          return `${head}切不出“all/any <类型> [of <锚点>] [if] <条件>”的形状，各段之间只能有一个空格。${tail}`;
+          return `${head}切不出“all/any <类型> [of <锚点>] [where <字段> in <取值> and] [if] <条件>”的形状，各段之间只能有一个空格。${tail}`;
         case 'semantics':
           return p.missing === '1'
             ? `${head}类型 ${p.name ?? ''} 不在这个库里。${tail}`

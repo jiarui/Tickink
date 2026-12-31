@@ -59,6 +59,8 @@ const base: JudgmentSpec = {
   quantifier: 'all',
   type: 'task',
   scope: '',
+  filter: '',
+  filterValues: [],
   ifAny: false,
   shape: 'field',
   target: 'state',
@@ -101,6 +103,33 @@ describe('a judgment sentence', () => {
     expect(parseJudgment('all has state in done')).toEqual({ ...base, type: 'has' });
     expect(parseJudgment('all task of has state in done')).toEqual({ ...base, scope: 'has' });
     expect(parseJudgment('all task in in done')).toEqual({ ...base, target: 'in' });
+  });
+
+  it('cuts the subject filter where <字段> in <取值> and off the front of the sentence, after the scope and before if', () => {
+    expect(parseJudgment('any task where state in todo and has milestone')).toEqual({
+      ...base,
+      quantifier: 'any',
+      filter: 'state',
+      filterValues: ['todo'],
+      shape: 'link',
+      target: 'milestone',
+      values: [],
+    });
+    expect(parseJudgment('all task of milestone where state in todo,doing and if has review.target where result in pass')).toEqual({
+      ...base,
+      scope: 'milestone',
+      filter: 'state',
+      filterValues: ['todo', 'doing'],
+      ifAny: true,
+      shape: 'incoming',
+      target: 'review.target',
+      values: [],
+      where: 'result',
+      whereValues: ['pass'],
+    });
+    expect(parseJudgment('all task where state in todo and state in done')).toEqual({ ...base, filter: 'state', filterValues: ['todo'] });
+    // 后面接不上 and 的 where 照旧是字段：恰好叫 where 的枚举字段在第一种形状里还写得出。
+    expect(parseJudgment('all task where in done')).toEqual({ ...base, target: 'where' });
   });
 
   it('is null when the shape is off', () => {
@@ -154,6 +183,15 @@ describe('a judgment sentence', () => {
       'all task has milestone where state done',
       'all task has milestone where state in done extra',
       'all task has milestone where state in done where state in done',
+      // 主语筛选：where <字段> in <取值> and，五段齐全，后面还得有 P，只许一段。
+      'all task where state in todo',
+      'all task where state in todo and',
+      'all task where state todo and has milestone',
+      'all task where state in todo, and has milestone',
+      'all task where state in todo extra and has milestone',
+      'all task where state in todo and where state in todo and state in done',
+      'all task where _x in todo and state in done',
+      'all task where state in todo and and state in done',
     ]) {
       expect(parseJudgment(text), JSON.stringify(text)).toBeNull();
     }
@@ -167,10 +205,14 @@ describe('a judgment sentence', () => {
       { ...base, shape: 'link', target: 'milestone', values: [] },
       { ...base, shape: 'link', target: 'milestone', values: [], where: 'state', whereValues: ['planned', 'reached'] },
       { ...base, shape: 'incoming', target: 'review.target', values: [], where: 'result', whereValues: ['pass'] },
+      { ...base, quantifier: 'any', scope: 'milestone', filter: 'state', filterValues: ['todo', 'doing'], ifAny: true },
+      { ...base, filter: 'state', filterValues: ['todo'], shape: 'link', target: 'milestone', values: [] },
     ];
     for (const spec of samples) expect(parseJudgment(formatJudgment(spec)), formatJudgment(spec)).toEqual(spec);
     expect(formatJudgment(samples[1])).toBe('any task of milestone if state in done');
     expect(formatJudgment(samples[4])).toBe('all task has review.target where result in pass');
+    expect(formatJudgment(samples[5])).toBe('any task of milestone where state in todo,doing and if state in done');
+    expect(formatJudgment(samples[6])).toBe('all task where state in todo and has milestone');
   });
 });
 
@@ -254,6 +296,17 @@ describe('the cascade', () => {
       values: ['done'],
     });
   });
+
+  it('takes default values when the subject filter is chosen, and re-fits it when the type changes', () => {
+    const filtered: JudgmentSpec = { ...base, filter: 'state', filterValues: ['todo'] };
+    // 选了只看的字段还没选取值：取默认勾选。
+    expect(settle(base, { filter: 'state' }, task)).toEqual({ ...base, filter: 'state', filterValues: ['done'] });
+    // 勾的取值还在表里：留着；改回不限：取值清掉。
+    expect(settle(filtered, { filterValues: ['todo', 'doing'] }, task)).toEqual({ ...filtered, filterValues: ['todo', 'doing'] });
+    expect(settle(filtered, { filter: '' }, task)).toEqual(base);
+    // 换到字段同名、取值不同的类型：字段留着，取值回到那一头的默认勾选。
+    expect(settle(filtered, { type: 'other' }, other)).toEqual({ ...base, type: 'other', filter: 'state', filterValues: ['open'], values: ['open'] });
+  });
 });
 
 describe('a judgment shown as words', () => {
@@ -297,6 +350,9 @@ describe('a judgment shown as words', () => {
     expect(judgmentLabel('all task has review.target where result in pass', types, zhCN.doc.trace)).toBe(
       '全部任务 有评审的对象指向，且结论在通过',
     );
+    // 只看的字段在查的那个类型自己身上，不在对面。
+    expect(judgmentLabel('any task where state in todo and has milestone', types, zhCN.doc.trace)).toBe('任一任务（只看状态在待办的） 有里程碑');
+    expect(judgmentLabel('all task where state in todo and state in done', types, en.doc.trace)).toBe('Every 任务 (only 状态 is 待办) 状态 is 已完成');
   });
 
   it('says which field limits the scope, with the name from the type that holds the field', () => {

@@ -1,7 +1,8 @@
 // judgment 字段的文字：怎么切、怎么拼、怎么显示。值是一句话：
-//   all <类型> [of <锚点>] [if] <P>
-// any <类型> [of <锚点>] [if] <P>
+//   all <类型> [of <锚点>] [where <字段> in <取值> and] [if] <P>
+// any <类型> [of <锚点>] [where <字段> in <取值> and] [if] <P>
 // P 是三种形状之一：<字段> in <取值>、has <字段> [where <字段> in <取值>]、has <类型>.<字段> [where <字段> in <取值>]。
+// 主语后面那段 where 只查其中一部分：这个类型的文档里，枚举字段落在这些取值里的才查，其余的不进分母。
 // 这里是判断句唯一的解析器和格式化器：切词只认文字的形状；句子和类型声明对不对由 conditionProblem 看，求值在 evaluate。
 // 级联控件的规则（改了上游一项，下游跟着回到还配得上的第一项）和候选的推导也在这里，纯逻辑。
 import type {
@@ -28,11 +29,14 @@ export const quantifiers: readonly Quantifier[] = ['all', 'any'];
 // 三种形状的固定顺序：下拉按它排，配不上时退回的“第一种”也按它。
 export const shapes: readonly JudgmentShape[] = ['field', 'link', 'incoming'];
 
-// 一句话切开后的样子。scope、where 没写时是空串；values、whereValues 写了就至少一项。
+// 一句话切开后的样子。scope、filter、where 没写时是空串；values、filterValues、whereValues 写了就至少一项。
 export interface JudgmentSpec {
   quantifier: Quantifier;
   type: string;
   scope: string;
+  // 主语筛选：只查这个枚举字段落在 filterValues 里的文档。字段是查的那个类型自己的，和 where 看对面不是一回事。
+  filter: string;
+  filterValues: string[];
   ifAny: boolean;
   shape: JudgmentShape;
   // field 是枚举字段名；link 是自己的引用字段名；incoming 是对面的“类型.字段”。
@@ -44,6 +48,12 @@ export interface JudgmentSpec {
 
 function isQuantifier(text: string): boolean {
   return (quantifiers as readonly string[]).includes(text);
+}
+
+// at 指着主语后面那段：where <字段> in <取值> and，五段齐全、后面还有 P 才是主语筛选。和 where 只差一个 and 的
+// （all task where in done）照旧把 where 当字段读：恰好叫 where 的枚举字段在第一种形状里还写得出。
+function isFilter(words: string[], at: number): boolean {
+  return words[at] === 'where' && at + 4 < words.length && identifier.test(words[at + 1] ?? '') && words[at + 2] === 'in' && words[at + 4] === 'and';
 }
 
 // 按单个空格切词。两头的空格、连续的空格、制表符都会切出空的一段，直接不算。
@@ -66,6 +76,8 @@ export function parseJudgment(text: string): JudgmentSpec | null {
     quantifier: words[0] as Quantifier,
     type: words[1],
     scope: '',
+    filter: '',
+    filterValues: [],
     ifAny: false,
     shape: 'field',
     target: '',
@@ -78,6 +90,12 @@ export function parseJudgment(text: string): JudgmentSpec | null {
     ++at;
     if (at >= words.length || !identifier.test(words[at])) return null;
     spec.scope = words[at++];
+  }
+  if (isFilter(words, at)) {
+    spec.filter = words[at + 1];
+    spec.filterValues = valuesOf(words[at + 3]) ?? [];
+    if (spec.filterValues.length === 0) return null;
+    at += 5;
   }
   // if 说的是查的那一堆有没有东西：一篇都没有算满足。字段恰好叫 if 的，第一种形状就写不出来，不特殊处理。
   if (words[at] === 'if') {
@@ -116,6 +134,7 @@ export function parseJudgment(text: string): JudgmentSpec | null {
 export function formatJudgment(spec: JudgmentSpec): string {
   const words: string[] = [spec.quantifier, spec.type];
   if (spec.scope !== '') words.push('of', spec.scope);
+  if (spec.filter !== '') words.push('where', spec.filter, 'in', spec.filterValues.join(','), 'and');
   if (spec.ifAny) words.push('if');
   if (spec.shape === 'field') words.push(spec.target, 'in', spec.values.join(','));
   else words.push('has', spec.target);
@@ -180,6 +199,13 @@ export function conditionProblem(decl: Declarations, holder: string, target: Jud
   const type = decl.byName.get(target.type);
   if (type === undefined) return { problem: 'semantics', name: target.type, missing: true };
   if (!type.enabled) return { problem: 'semantics', name: target.type };
+  // 主语筛选的字段得是查的那个类型上的枚举，取值都在取值表里：对不上的话连查哪些都定不下来。
+  if (target.filter !== '') {
+    const field = type.fields.find((item) => item.field.name === target.filter);
+    if (field === undefined || field.field.type !== 'enum') return { problem: 'target', name: target.filter };
+    const missing = target.filterValues.find((value) => field.field.values?.includes(value) !== true);
+    if (missing !== undefined) return { problem: 'values', name: missing };
+  }
   let problem: JudgmentMismatch | undefined;
   if (target.shape === 'field') {
     const field = type.fields.find((item) => item.field.name === target.target);
@@ -238,6 +264,10 @@ export function settle(base: JudgmentSpec, patch: Partial<JudgmentSpec>, option:
   const available = option === undefined ? [] : shapesOf(option);
   if (option === undefined || available.length === 0) return next;
   if (patch.type !== undefined && !(option.scopes ?? []).some((item) => item.value === next.scope)) next.scope = '';
+  // 主语筛选的字段也得还是这个类型上的枚举字段：换了类型配不上就清掉；字段在而取值配不上，回到默认勾选。
+  const filter = next.filter === '' ? undefined : option.enums.find((item) => item.value === next.filter);
+  if (next.filter !== '' && filter === undefined) next.filter = '';
+  if (next.filter === '' || !fits(filter, next.filterValues)) next.filterValues = defaultValues(filter);
   if (!available.includes(next.shape)) next.shape = available[0];
 
   if (next.shape === 'field') {
@@ -283,6 +313,7 @@ export function judgmentLabel(text: string, types: TypeDef[], trace: Trace, hold
 
   let head = spec.quantifier === 'all' ? trace.condition.all(typeOf(spec.type)?.label ?? spec.type) : trace.condition.any(typeOf(spec.type)?.label ?? spec.type);
   if (spec.scope !== '') head = trace.condition.scoped(head, holder?.fields.find((item) => item.name === spec.scope)?.label ?? spec.scope);
+  if (spec.filter !== '') head = trace.condition.filtered(head, labelOf(spec.type, spec.filter), labelsOf(spec.type, spec.filter, spec.filterValues));
   if (spec.ifAny) head = trace.condition.ifAnyText(head);
 
   // where 的字段在对面那一篇上：字段形状没有对面；has <字段> 的对面是这个引用指向的类型；has <类型>.<字段> 的对面写明了类型。

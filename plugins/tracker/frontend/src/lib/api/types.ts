@@ -17,6 +17,7 @@ export type FieldType = 'string' | 'strings' | 'number' | 'boolean' | 'date' | '
 export type Quantifier = 'all' | 'any';
 
 // 判断句里 P 的三种形状：<字段> in <取值>；has <字段>；has <类型>.<字段>。后两种可以再带 where。
+// 主语后面还可以带一段 where <字段> in <取值> and，只查其中一部分文档；它的候选就是字段形状的那批枚举字段。
 export type JudgmentShape = 'field' | 'link' | 'incoming';
 
 // 判断句和类型声明对不上的原因。syntax 是切不出形状；semantics 是点名的类型不存在、或者没有声明 semantics: trace/v1
