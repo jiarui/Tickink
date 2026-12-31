@@ -136,10 +136,14 @@
     // 否则聚合一到就会把整板再取一遍（5000 篇上就是多四个请求）。
     const hint = untrack(() => facets);
     const known = untrack(() => type);
+    // 旧的一板留到新的到达：写后重取时卡片不清空、滚动不回顶，只标着在取。
+    // 条目键不在这一版配置里的（换了视图或集合）自然落掉。
+    const previous = untrack(() => snapshot);
     const next: Snapshot = {};
     for (const spec of specs) {
+      const kept = previous[spec.key];
       next[spec.key] = {
-        items: [],
+        items: kept?.items ?? [],
         total: facetCount(hint, view.groupBy, spec.value, known),
         loading: true,
         error: null,

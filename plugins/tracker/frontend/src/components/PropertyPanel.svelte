@@ -26,6 +26,7 @@
     facets = null,
     focusField = null,
     disabled,
+    hideField = null,
     onField,
     onFieldInput,
     onTags,
@@ -47,6 +48,8 @@
     // 打开后把焦点放到这个字段上并全选。刚新建的文档用它把占位的标题交到用户手里。
     focusField?: string | null;
     disabled: boolean;
+    // 标题字段在弹窗头部已经就地编辑了，这里不再列一次。
+    hideField?: string | null;
     onField: (name: string, value: FieldValue) => void;
     // 键入的文字每变一次调一次，由文档弹窗防抖保存；onField 是改完就保存的那一条。
     onFieldInput?: (name: string, value: FieldValue) => void;
@@ -172,6 +175,9 @@
   <h2 class="properties-title">{messages.doc.properties}</h2>
 
   {#each type.fields as field (field.name)}
+    {#if field.name === hideField}
+      <!-- 头部已经就地编辑这一项。 -->
+    {:else}
     {@const options = optionsFor(field)}
     {@const target = quickTargetFor(field)}
     <div class="property">
@@ -201,6 +207,7 @@
         onSuggest={(text) => suggest(field, text)}
       />
     </div>
+    {/if}
   {/each}
 
   <div class="property">

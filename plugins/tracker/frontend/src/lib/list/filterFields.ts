@@ -1,4 +1,5 @@
 import type { Facets, FieldDef, TypeDef } from '../api/types';
+import { judgmentFieldOf } from '../semantics/declare';
 
 // 筛选面板一行的形状，按字段的类型和聚合结果装配，不含任何业务的名字：
 // - values：值片，点击在条件里累积。枚举字段恒出；字符串、字符串列表和单个引用字段要聚合里有值才出。
@@ -17,8 +18,10 @@ export interface FilterRow {
 export function filterRows(type: TypeDef | null, facets: Facets | null, hiddenField?: string): FilterRow[] {
   const rows: FilterRow[] = [];
   if (type === null) return rows;
+  // 判断字段是一句话，不是可枚举的标签：列成取值片会是几十条长句子，它的结论走“按判断筛选”那一行。
+  const judgmentField = judgmentFieldOf(type)?.name;
   for (const field of type.fields) {
-    if (field.name === hiddenField) continue;
+    if (field.name === hiddenField || field.name === judgmentField) continue;
     if (field.type === 'enum') {
       rows.push({ kind: 'values', field });
       continue;

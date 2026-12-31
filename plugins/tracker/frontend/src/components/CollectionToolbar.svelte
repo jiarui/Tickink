@@ -3,8 +3,11 @@
   import type { TitleResolver } from '../lib/format/fieldValue';
   import type { ConditionState, ListState, SemanticCondition } from '../lib/state/listState';
   import type { ViewConfig } from '../lib/views/config';
+  import { i18n } from '../lib/i18n/index.svelte';
+  import { viewPrefs, type Density } from '../lib/state/viewPrefs.svelte';
   import FilterBar from './FilterBar.svelte';
   import ViewTabs from './ViewTabs.svelte';
+  import PopupMenu from './PopupMenu.svelte';
 
   let {
     views,
@@ -48,6 +51,19 @@
     onToggleSemantic: (condition: SemanticCondition) => void;
     onClear: () => void;
   } = $props();
+
+  const messages = $derived(i18n.messages);
+
+  // 行距的三档：存的是这台浏览器的偏好，不进地址栏。只有表格用它，别的视图不给这个菜单。
+  const densityItems = $derived([
+    { key: 'compact', text: messages.list.densityCompact, current: viewPrefs.density === 'compact' },
+    { key: 'normal', text: messages.list.densityNormal, current: viewPrefs.density === 'normal' },
+    { key: 'roomy', text: messages.list.densityRoomy, current: viewPrefs.density === 'roomy' },
+  ]);
+
+  function pickDensity(key: string): void {
+    viewPrefs.setDensity(key as Density);
+  }
 </script>
 
 <div class="collection-bar">
@@ -71,5 +87,15 @@
     {onRemove}
     {onToggleSemantic}
     {onClear}
-  />
+  >
+    {#if view?.type === 'table'}
+      <PopupMenu
+        label={messages.list.density}
+        title={messages.list.density}
+        text={messages.list.density}
+        items={densityItems}
+        onPick={pickDensity}
+      />
+    {/if}
+  </FilterBar>
 </div>

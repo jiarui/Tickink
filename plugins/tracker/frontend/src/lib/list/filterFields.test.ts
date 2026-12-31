@@ -87,4 +87,17 @@ describe('filterRows', () => {
   it('the board groupBy field is hidden', () => {
     expect(kinds(taskType, null, 'state')).not.toContain('values:state');
   });
+
+  it('a judgment sentence field never becomes a wall of value chips', () => {
+    const judged = typeOf([
+      ...taskType.fields,
+      field('condition', 'string', { extensions: { judgment: true } }),
+    ]);
+    judged.extensions = { semantics: 'trace/v1' };
+    const facets = facetsOf([
+      { field: 'condition', values: [{ value: 'all task state in done', count: 12 }] },
+    ]);
+    expect(kinds(judged, facets)).not.toContain('values:condition');
+    expect(kinds(judged, facets)).not.toContain('text:condition');
+  });
 });

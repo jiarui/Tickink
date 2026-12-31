@@ -59,3 +59,9 @@ export function placeholderFields(
 export function focusFieldOf(type: TypeDef | null): string | null {
   return type?.fields.find((field) => field.extensions?.focus === true && field.managed === undefined)?.name ?? null;
 }
+
+// 文档的标题字段：引擎把名为 title 的字段当文档的标题（列表行、弹窗抬头、窗口标题都是它）。
+// 类型声明了它，弹窗头部就把标题做成可编辑的输入框，写回走和属性面板同一条路。
+export function titleFieldOf(type: TypeDef | null | undefined): FieldDef | null {
+  return type?.fields.find((field) => field.name === 'title') ?? null;
+}

@@ -189,9 +189,9 @@
           <!-- 卡片的主体是进集合的链接，角上是到那个集合新建一篇的入口。两个都能点，所以卡片本身不是链接。 -->
           <div class="card">
             <a class="card-link" href={collectionHref('?col=' + encodeURIComponent(collection.name))} onclick={(event) => open(event, collection.name)}>
-              <span class="card-name">{collection.name}</span>
+              <span class="card-name">{typeLabel(collection.type)}</span>
               <span class="card-meta">{messages.home.count(collection.docCount)}</span>
-              <span class="card-type">{collection.type}</span>
+              <span class="card-type">{collection.name}</span>
               {#if collection.configError}
                 <span class="badge error">{messages.home.configError}</span>
               {/if}

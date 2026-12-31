@@ -13,6 +13,7 @@
     facets,
     focusField,
     disabled,
+    hideField = null,
     onField,
     onFieldInput,
     onTags,
@@ -29,6 +30,8 @@
     facets: Facets | null;
     focusField: string | null;
     disabled: boolean;
+    // 头部已经就地编辑这个字段时，属性面板不再画它第二遍。
+    hideField?: string | null;
     onField: (name: string, value: FieldValue) => void;
     onFieldInput: (name: string, value: FieldValue) => void;
     onTags: (tags: string[]) => void;
@@ -49,6 +52,7 @@
     {facets}
     {focusField}
     {disabled}
+    {hideField}
     {onField}
     {onFieldInput}
     {onTags}

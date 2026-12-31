@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import type { Collection, Facets } from '../lib/api/types';
+  import type { Collection, Facets, TypeDef } from '../lib/api/types';
   import type { CreateTarget } from '../lib/state/draft';
   import DocumentDoc from './DocumentDoc.svelte';
   import DraftDoc from './DraftDoc.svelte';
@@ -15,6 +15,7 @@
     anchor = '',
     libraryName = 'TickInk',
     collections = [],
+    types = [],
     facets = null,
     focusField = null,
     onClose,
@@ -37,6 +38,8 @@
     libraryName?: string;
     // 库里的集合。属性面板按 ref 字段的 of 从这里找出该去哪个集合里找候选值。
     collections: Collection[];
+    // 页面已经取好的类型：传下去，弹窗不用再取一遍。
+    types?: TypeDef[];
     // 文档所在集合的聚合。属性面板用它给字符串列表字段提候选值。
     facets?: Facets | null;
     // 打开后把焦点放到这个字段上。新建的草稿用它把光标交给标题栏，点完“新建”就能直接打字。
@@ -131,6 +134,7 @@
       {anchor}
       {libraryName}
       {collections}
+      {types}
       {facets}
       {focusField}
       {startEditing}

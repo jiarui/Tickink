@@ -23,6 +23,11 @@ export const en: Messages = {
     collection: 'Collection',
     collections: 'Collections',
   },
+  palette: {
+    placeholder: 'Jump to a document…',
+    empty: 'No matching document.',
+    keys: '↑↓ to move · Enter to open · Esc to close',
+  },
   home: {
     title: 'Collections',
     empty: 'This library has no collections yet. Run tickink init to copy the seed files, or click "New collection".',
@@ -81,6 +86,12 @@ export const en: Messages = {
     to: 'To',
     loading: 'Loading…',
     total: (n: number) => counted(n, 'en', '# document', '# documents'),
+    hits: (hits: number, whole: number) =>
+      `${counted(hits, 'en', '# match', '# matches')} of ${counted(whole, 'en', '# document', '# documents')}`,
+    density: 'Density',
+    densityCompact: 'Compact',
+    densityNormal: 'Normal',
+    densityRoomy: 'Roomy',
     viewMissing: 'The view configured for this collection has no implementation.',
     views: 'Views',
     viewIssues: 'The view configuration has problems',
@@ -142,6 +153,7 @@ export const en: Messages = {
       parent: 'Parent',
       children: 'Sub-items',
       none: (type: string) => `No ${type} points at this document yet.`,
+      empty: 'No trace entries yet.',
       noneChildren: 'No sub-items yet.',
       progress: (field: string, done: number, total: number) => `${field} ${formatCount(done, 'en')}/${formatCount(total, 'en')} done`,
       uncovered: (type: string) => `Not covered: no ${type} implements it yet`,

@@ -53,7 +53,32 @@ describe('the rows of the trace panel', () => {
 
   it('draws a node that is still loading as one line', () => {
     const rows = traceRows({ root, nodes: {}, isOpen: () => false });
-    expect(rows).toEqual([{ kind: 'note', note: 'loading', group: null, node: root, key: expect.any(String), depth: 0 }]);
+    expect(rows).toEqual([
+      { kind: 'note', note: 'loading', group: null, node: root, key: expect.any(String), depth: 0, side: null },
+    ]);
+  });
+
+  it('carries the side of the nearest group on every row, so tabs can pick their own', () => {
+    // 根的下游组里展开 T-0003，它的上游组也跟着展开：嵌套出来的行要挂在上游名下，
+    // 不能被它自己的面标记带偏，同一支里后面的下游组更不能。
+    const inner = filled('down:tasks:depends', [row('T-0003')]);
+    const after = filled('down:tasks:links', [row('T-0005')], { kind: 'links', field: '' });
+    const rows = traceRows({
+      root,
+      nodes: {
+        'T-0001': loaded([inner, filled('up:depends', [row('T-0002')], { field: 'depends' }), after]),
+        'T-0003': loaded([filled('up:depends', [row('T-0004')], { field: 'depends' })]),
+      },
+      isOpen: (id) => id === 'T-0003',
+    });
+    const sideOf = (row: PanelRow): string | null => (row.kind === 'side' ? null : row.side);
+    // 展开的 T-0003（下游）→ 它的上游嵌套行（上游）→ 根的上游组 → 根的下游 links 组。
+    expect(docRows(rows).map((doc) => [doc.node.id, sideOf(doc)])).toEqual([
+      ['T-0003', 'downstream'],
+      ['T-0004', 'upstream'],
+      ['T-0002', 'upstream'],
+      ['T-0005', 'downstream'],
+    ]);
   });
 
   it('draws a node that failed to load as its error, without its groups', () => {

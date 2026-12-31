@@ -1,5 +1,7 @@
 <script lang="ts">
-  import type { LibraryInfo } from '../lib/api/types';
+  import type { Collection, LibraryInfo, TypeDef } from '../lib/api/types';
+  import { fetchTypes } from '../lib/api/queries';
+  import { isAbort } from '../lib/api/client';
   import { i18n, type Lang } from '../lib/i18n/index.svelte';
   import { router } from '../lib/router/router.svelte';
   import { collectionHref, homeHref, settingsHref, type Route } from '../lib/router/route';
@@ -15,6 +17,31 @@
   const messages = $derived(i18n.messages);
   const collections = $derived(library?.collections ?? []);
   const current = $derived(route.kind === 'collection' ? route.collection : '');
+
+  // 下拉里写类型的标签，原始集合名跟在后面：标签来自类型文件，别的页面已经各取一份，这里也取一份。
+  let types = $state<TypeDef[]>([]);
+  let lastTypesRefresh = 0;
+  $effect(() => {
+    if (library === null) return;
+    const lang = i18n.lang;
+    const token = refresh.token;
+    const force = token !== lastTypesRefresh;
+    lastTypesRefresh = token;
+    const controller = new AbortController();
+    fetchTypes(lang, force, controller.signal)
+      .then((loaded) => {
+        if (!controller.signal.aborted) types = loaded;
+      })
+      .catch((problem) => {
+        if (!isAbort(problem) && !controller.signal.aborted) types = [];
+      });
+    return () => controller.abort();
+  });
+
+  function collectionLabel(collection: Collection): string {
+    const label = types.find((item) => item.name === collection.type)?.label;
+    return label === undefined ? collection.name : `${label} · ${collection.name}`;
+  }
 
   function goHome(event: MouseEvent): void {
     event.preventDefault();
@@ -79,7 +106,7 @@
     <select value={current} onchange={pickCollection}>
       <option value="">{messages.nav.collections}</option>
       {#each collections as collection (collection.name)}
-        <option value={collection.name}>{collection.name}</option>
+        <option value={collection.name}>{collectionLabel(collection)}</option>
       {/each}
     </select>
   </label>

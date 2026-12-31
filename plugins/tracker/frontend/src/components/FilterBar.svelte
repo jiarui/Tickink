@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { Collection, Facets, FieldDef, FieldFacet, TypeDef } from '../lib/api/types';
   import { i18n } from '../lib/i18n/index.svelte';
   import { formatCount } from '../lib/format/format';
@@ -35,6 +36,7 @@
     onRemove,
     onToggleSemantic,
     onClear,
+    children,
   }: {
     type: TypeDef | null;
     // 库里全部的类型：按判断的条件写的是别的关系“<类型>.<字段>”，片上的文字要用它们的显示名。
@@ -56,12 +58,31 @@
     // “按判断筛选”分组里的片：点一下把这条语义条件加进地址栏，再点一下去掉。
     onToggleSemantic: (condition: SemanticCondition) => void;
     onClear: () => void;
+    // 筛选条常驻一行右端的附加控件（表格的密度菜单）。放在这里才跟“筛选”排在一起。
+    children?: Snippet;
   } = $props();
 
   const messages = $derived(i18n.messages);
   // 默认收起：常驻的只有搜索框和已经启用的条件，地址栏里的条件不会看不见。点开才看到每一行的筛选片。
   let expanded = $state(false);
+  let searchInput = $state<HTMLInputElement | null>(null);
   let timer: ReturnType<typeof setTimeout> | null = null;
+
+  // 按 / 把光标交到搜索框：集合页的键盘入口。焦点已经在可输入的地方、或者在弹窗里时不抢，
+  // 输入法组字时也不响应。比 event.code 而不是 key：中文输入法的标点模式下按出来的是顿号。
+  $effect(() => {
+    const handler = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+      if (event.code !== 'Slash' || event.shiftKey) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"], dialog')) return;
+      event.preventDefault();
+      searchInput?.focus();
+      searchInput?.select();
+    };
+    addEventListener('keydown', handler);
+    return () => removeEventListener('keydown', handler);
+  });
 
   function onSearchInput(event: Event): void {
     const value = (event.currentTarget as HTMLInputElement).value;
@@ -223,10 +244,12 @@
 <div class="filter-compact">
   <div class="filter-search">
     <input
+      bind:this={searchInput}
       type="search"
       value={list.q}
       placeholder={messages.list.search}
       aria-label={messages.list.search}
+      aria-keyshortcuts="/"
       oninput={onSearchInput}
     />
   </div>
@@ -262,11 +285,12 @@
     {messages.list.filters}
     {#if active.length > 0}<span class="chip-count">{formatCount(active.length, i18n.lang)}</span>{/if}
   </button>
+  {@render children?.()}
 </div>
 
 {#if expanded}
   <div class="filters" id="filter-panel">
-    {#if showPanel}
+    {#if showPanel && (facets?.tags.length ?? 0) > 0}
       <div class="filter-row" role="group" aria-label={messages.list.tags}>
         <span class="filter-label">{messages.list.tags}</span>
         <div class="chips">

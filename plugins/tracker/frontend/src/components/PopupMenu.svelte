@@ -15,11 +15,14 @@
   let {
     label,
     title = '',
+    text,
     items,
     onPick,
   }: {
     label: string;
     title?: string;
+    // 给文字时按钮就写这几个字，不给保留原来的“⋯”。密度菜单要写出来才找得到。
+    text?: string;
     items: MenuItem[];
     onPick: (key: string) => void;
   } = $props();
@@ -90,6 +93,7 @@
   <button
     type="button"
     class="popup-button"
+    class:with-text={text !== undefined}
     bind:this={button}
     aria-label={label}
     aria-haspopup="menu"
@@ -97,7 +101,7 @@
     onclick={() => (open = !open)}
     onkeydown={onEscape}
   >
-    ⋯
+    {text ?? '⋯'}
   </button>
   {#if open}
     <div class="popup-list" role="menu" tabindex="-1" bind:this={list} onkeydown={onMenuKeydown}>

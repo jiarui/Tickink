@@ -22,6 +22,12 @@ export const zhCN = {
     collection: '集合',
     collections: '集合',
   },
+  // Ctrl/⌘+K 的命令面板：按编号或标题跳到一篇文档。
+  palette: {
+    placeholder: '跳到文档…',
+    empty: '没有命中的文档。',
+    keys: '↑↓ 选择 · Enter 打开 · Esc 关闭',
+  },
   home: {
     title: '集合',
     empty: '这个知识库还没有集合。运行 tickink init 拷入种子，或者点“新建集合”。',
@@ -82,6 +88,14 @@ export const zhCN = {
     to: '到',
     loading: '载入中…',
     total: (n: number) => `共 ${formatCount(n, 'zh-CN')} 篇`,
+    // 筛选生效时的命中计数：命中的是条件留下来的，共的是整个集合。
+    hits: (hits: number, whole: number) =>
+      `命中 ${formatCount(hits, 'zh-CN')} / 共 ${formatCount(whole, 'zh-CN')} 篇`,
+    // 表格行距的三档。跟列宽一样只记在这台浏览器里，不进知识库的文件。
+    density: '密度',
+    densityCompact: '紧凑',
+    densityNormal: '标准',
+    densityRoomy: '宽松',
     viewMissing: '集合配置里的视图没有可用的实现。',
     viewIssues: '视图配置有问题',
     views: '视图',
@@ -145,6 +159,7 @@ export const zhCN = {
       parent: '上级',
       children: '子项',
       none: (type: string) => `还没有${type}指向这一篇。`,
+      empty: '还没有追溯记录。',
       noneChildren: '还没有子项。',
       // 进展：列的文档的类型里每个写了 done 的枚举字段各一句，前面是字段的名字；分母是不作废的篇数。
       progress: (field: string, done: number, total: number) =>

@@ -84,6 +84,9 @@
   } = $props();
 
   const messages = $derived(i18n.messages);
+  // 筛选生效时在分页旁边报一声：条件留下多少篇、整个集合有多少篇。命中的数来自这一页的查询，
+  // 共的数是集合信息里的文档数，不用另取。
+  const hitsText = $derived(page !== null && hasFilters(list) ? messages.list.hits(page.total, collection.docCount) : null);
   // 空态里给冲着别的类型去的条件各一句：它筛的是哪些类型的文档，以及那些类型的第一个集合的链接（条件照带）。
   const elsewhereHints = $derived(
     elsewhere.map((item) => {
@@ -177,6 +180,9 @@
       pageSize={page?.pageSize ?? 50}
       {onPage}
     />
+    {#if hitsText !== null}
+      <p class="list-hits">{hitsText}</p>
+    {/if}
   {/if}
 {:else if type !== null}
   {#if view.type === 'tree'}

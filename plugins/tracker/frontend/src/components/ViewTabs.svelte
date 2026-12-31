@@ -14,6 +14,14 @@
   } = $props();
 
   const messages = $derived(i18n.messages);
+  // 页签名是用户起的，看不出这一项是表格、看板还是矩阵；用一个不抢眼的小记号标出种类。
+  const marks: Record<ViewConfig['type'], string> = {
+    table: '▦',
+    kanban: '▥',
+    tree: '▤',
+    trace: '⇄',
+    matrix: '⊞',
+  };
 
   function open(event: MouseEvent, id: string): void {
     event.preventDefault();
@@ -31,6 +39,7 @@
         aria-current={view.id === current ? 'page' : undefined}
         onclick={(event) => open(event, view.id)}
       >
+        <span class="view-tab-kind" aria-hidden="true">{marks[view.type]}</span>
         {view.name}
       </a>
     {/each}

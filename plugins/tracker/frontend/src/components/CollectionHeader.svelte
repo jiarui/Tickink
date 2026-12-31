@@ -23,10 +23,10 @@
 
 <header class="page-header">
   <div class="page-title">
-    <h1>{name}</h1>
+    <h1>{type?.label ?? collection?.type ?? name}</h1>
     {#if collection}
       <span class="muted">
-        {type?.label ?? collection.type}
+        {name}
         {#if total > 0}· {messages.list.total(total)}{/if}
       </span>
     {/if}

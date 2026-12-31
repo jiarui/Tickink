@@ -125,7 +125,7 @@ pre,
   max-width: 1240px;
 }
 
-/* 集合页占满剩余的高度，看板拿走表格和筛选条之外的那部分。
+/* 集合页占满剩余的高度，看板和表格拿走筛选条之外的那部分。
    不对着顶栏和筛选条的高度写死一个数：筛选条换行、标签换行之后那个数就不对了。 */
 .page.collection {
   flex: 1;
@@ -137,7 +137,7 @@ pre,
 
 /* 看板在场时把外框钉在视口高度上，看板才拿得到“剩下的高度”。
    外框只有最小高度不行：那样高度还是由内容决定，卡片多的那一列会把整页撑长。
-   其它页面和表格视图照旧由内容决定高度。 */
+   其它页面（包括表格）照旧由内容决定高度。 */
 .app:has(.board) {
   height: 100vh;
 }
@@ -400,6 +400,7 @@ a:focus-visible {
   color: var(--text);
   font-size: 12px;
   line-height: 1.5;
+  white-space: nowrap;
 }
 
 .badge.error {
@@ -414,6 +415,14 @@ a:focus-visible {
 
 .badge.enum {
   background: var(--surface-2);
+}
+
+/* “未判”在长列表里最常见，画成不加底色的弱文字，别让每一行挂一枚同样的灰药丸。 */
+.badge.trace-unjudged {
+  padding-left: 0;
+  padding-right: 0;
+  background: transparent;
+  color: var(--muted);
 }
 
 .empty {
@@ -601,11 +610,14 @@ a:focus-visible {
 }
 
 .chip {
+  display: inline-flex;
+  align-items: center;
   border: 1px solid var(--border);
   background: var(--surface);
   border-radius: 999px;
   padding: 2px 10px;
   font-size: 13px;
+  line-height: 1.5;
   cursor: pointer;
 }
 
@@ -642,8 +654,11 @@ a:focus-visible {
 
 /* 表格 */
 
+/* 表格框最高留出顶栏、页头、工具条和分页，长表在框里纵向滚动，表头才吸得住；
+   空集合时框只有表头那么高，不会撑出一块占满剩余高度的空白。横向滚动也在这个框里。 */
 .table-wrap {
-  overflow-x: auto;
+  overflow: auto;
+  max-height: max(220px, calc(100vh - 250px));
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -651,8 +666,15 @@ a:focus-visible {
 
 .table {
   width: 100%;
-  border-collapse: collapse;
+  /* 表头吸顶要 separate：collapse 的共享边框跟着内容卷走，吸起来的表头会没有下边线。 */
+  border-collapse: separate;
+  border-spacing: 0;
   min-width: 640px;
+}
+
+/* 存了列宽的表用固定布局：列的宽度才听话。没存过的照旧自动分。 */
+.table.fixed {
+  table-layout: fixed;
 }
 
 .table th,
@@ -663,12 +685,37 @@ a:focus-visible {
   vertical-align: top;
 }
 
+/* 行距的三档：密度记在这台浏览器里，表格画的时候带上。 */
+.table.dense th,
+.table.dense td {
+  padding: 4px 10px;
+}
+
+.table.roomy th,
+.table.roomy td {
+  padding: 12px 14px;
+}
+
 .table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   font-weight: 500;
   color: var(--muted);
   font-size: 13px;
   white-space: nowrap;
   background: var(--surface-2);
+}
+
+/* 列宽的手柄：贴在列头的右缘，占满高度。th 因为吸顶已经是定位元素，手柄拿它当锚。 */
+.col-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
 }
 
 .table tbody tr:last-child td {
@@ -765,6 +812,85 @@ a:focus-visible {
 .pagination-info {
   color: var(--muted);
   font-size: 13px;
+}
+
+.list-hits {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* 命令面板：窄窄一块贴在上方，像地址栏的补全，不像一个要读内容的对话框。
+   用 .dialog.palette 压过 .dialog 的宽度，外框的边框、圆角和阴影仍跟别的对话框一套。 */
+.dialog.palette {
+  width: min(560px, calc(100vw - 32px));
+  height: fit-content;
+  margin-top: 10vh;
+  padding: 10px;
+}
+
+.palette-input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.palette-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.palette-list {
+  max-height: 45vh;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+
+.palette-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.palette-item.on {
+  background: var(--surface-2);
+}
+
+.palette-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette-detail {
+  flex: none;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.palette-empty {
+  margin: 8px 10px;
+}
+
+.palette-keys {
+  margin: 8px 2px 0;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 /* 对话框和表单 */
@@ -905,6 +1031,33 @@ a:focus-visible {
   font-size: 18px;
 }
 
+/* 头部的标题输入框：样子跟 h1 一样，悬停和聚焦时露出一条虚线，提醒它可编辑。
+   选择器要压过全局的 input[type='text']，不然会画成普通的四边框输入框。 */
+.doc-dialog .doc-title-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  border-bottom: 1px dashed transparent;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 18px;
+  font-weight: 500;
+  word-break: break-word;
+}
+
+.doc-dialog .doc-title-input:hover {
+  border-bottom-color: var(--border);
+}
+
+.doc-dialog .doc-title-input:focus-visible {
+  outline: none;
+  border-bottom-color: var(--accent);
+}
+
 .doc-actions {
   display: flex;
   align-items: center;
@@ -937,7 +1090,8 @@ a:focus-visible {
 .doc-dialog .doc-body {
   flex: 1;
   min-height: 0;
-  grid-template-columns: minmax(0, 1fr) 280px;
+  /* 属性面板收起时这一列缩成一个小按钮：auto 让它跟着内容走。 */
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: stretch;
 }
 
@@ -945,6 +1099,72 @@ a:focus-visible {
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+
+/* 追溯按面分三页签：点开哪一面才取数。 */
+.trace-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.trace-tab {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.trace-tab:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.trace-tab.on {
+  border-color: var(--accent);
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* 属性面板这一列：收起时只剩右上角一个展开的按钮。 */
+.doc-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  width: 280px;
+}
+
+.doc-side.folded {
+  width: auto;
+}
+
+.doc-side-fold {
+  flex: none;
+  align-self: flex-end;
+  width: 26px;
+  height: 26px;
+  margin-bottom: 4px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.doc-side-fold:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.doc-dialog .doc-side .properties {
+  flex: 1;
 }
 
 /* 弹窗里正文区的高度是定下来的：编辑器和预览撑满它，在各自里面滚动，不再拿视口高度当最小高度。
@@ -1450,6 +1670,10 @@ a:focus-visible {
     overflow: visible;
   }
 
+  .doc-side {
+    width: auto;
+  }
+
   .doc-dialog .editor,
   .doc-dialog .preview,
   .doc-dialog .raw {
@@ -1490,6 +1714,12 @@ a:focus-visible {
   text-decoration: none;
   font-size: 13px;
   border-bottom: 2px solid transparent;
+}
+
+.view-tab-kind {
+  margin-right: 5px;
+  font-size: 11px;
+  opacity: 0.65;
 }
 
 .view-tab:hover {
@@ -2320,6 +2550,22 @@ a.matrix-plus:hover {
   line-height: 1;
   cursor: pointer;
   opacity: 0.45;
+}
+
+/* 写了字的触发器（密度菜单）：和筛选条的 ghost small 按钮一个样子，不再靠 ⋯ 藏着。 */
+.popup-button.with-text {
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  opacity: 1;
+}
+
+.popup-button.with-text:hover,
+.popup-button.with-text[aria-expanded='true'] {
+  background: var(--surface-2);
 }
 
 .board-card:hover .popup-button,

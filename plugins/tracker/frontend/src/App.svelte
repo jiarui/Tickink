@@ -1,5 +1,6 @@
 <script lang="ts">
   import Banner from './components/Banner.svelte';
+  import Palette from './components/Palette.svelte';
   import TopBar from './components/TopBar.svelte';
   import { untrack } from 'svelte';
   import { fetchLibrary, queryDocs } from './lib/api/queries';
@@ -11,6 +12,7 @@
   import { collectionHref, docOf, draftOpen, homeHref } from './lib/router/route';
   import { router } from './lib/router/router.svelte';
   import { lastCollection } from './lib/state/prefs';
+  import { viewPrefs } from './lib/state/viewPrefs.svelte';
   import { refresh } from './lib/state/refresh.svelte';
   import { semanticStore } from './lib/semantics/store.svelte';
   import CollectionPage from './routes/Collection.svelte';
@@ -56,6 +58,11 @@
     const force = token !== lastSemanticRefresh;
     lastSemanticRefresh = token;
     void semanticStore.load(force);
+  });
+
+  // 界面偏好按库分命名存：库信息回来了才知道路径，换库时换一份。
+  $effect(() => {
+    if (library !== null) viewPrefs.setLibrary(library.path);
   });
 
   // 集合名单或库路径变了（含重新读取带回的新快照）就重取文档问题；语言切换只重传 lang，问题集合本身与语言无关。
@@ -134,6 +141,9 @@
 
 <div class="app">
   <TopBar {library} {route} settingsError={hasGlobalIssueErrors} />
+
+  <!-- Ctrl/⌘+K 的命令面板：挂在应用层，各个页面它都够得着。 -->
+  <Palette {library} />
 
   <main class="main">
     {#if loadError !== null && library === null}

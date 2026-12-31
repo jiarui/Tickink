@@ -16,17 +16,21 @@
   import type { CreateTarget } from '../lib/state/draft';
   import { errorText, i18n } from '../lib/i18n/index.svelte';
   import { refresh } from '../lib/state/refresh.svelte';
+  import { viewPrefs } from '../lib/state/viewPrefs.svelte';
   import { loadRefOptions } from '../lib/refs/options.svelte';
   import { createUploader } from '../lib/upload/uploading.svelte';
   import { semanticStore } from '../lib/semantics/store.svelte';
   import { allBlank, assemble, splitBody, withDeclared, type Section } from '../lib/markdown/sections';
   import { declaredSections } from '../lib/markdown/declared';
+  import { titleFieldOf } from '../lib/state/create';
 
   let {
     id,
     anchor,
     libraryName = 'TickInk',
     collections,
+    // 集合页已经取好的类型：带来了就不发第二个请求，弹窗立刻拼得出属性面板。页面重新取类型时会跟着换。
+    types: providedTypes = [],
     facets,
     focusField,
     startEditing = false,
@@ -42,6 +46,7 @@
     // 库的名字，窗口标题的后半段。应用其余页面用的也是它。
     libraryName?: string;
     collections: Collection[];
+    types?: TypeDef[];
     facets: Facets | null;
     focusField: string | null;
     // 从刚保存的草稿换过来：第一次载入时留在编辑里，人还在写。
@@ -55,8 +60,13 @@
   } = $props();
 
   let doc = $state<Doc | null>(null);
-  let types = $state<TypeDef[]>([]);
-  let type = $state<TypeDef | null>(null);
+  // 类型八成是集合页带来的：带来了就不发第二个请求；自己取的那份只在没带来时用。
+  let fetchedTypes = $state<TypeDef[]>([]);
+  const types = $derived(providedTypes.length > 0 ? providedTypes : fetchedTypes);
+  const type = $derived.by(() => {
+    const name = doc?.type;
+    return name === undefined ? null : (types.find((item) => item.name === name) ?? null);
+  });
   let loadError = $state<unknown>(null);
   let loading = $state(true);
 
@@ -91,13 +101,34 @@
   let carriedFocus = $state<string | null>(null);
 
   const messages = $derived(i18n.messages);
-  const title = $derived(typeof fields['title'] === 'string' ? (fields['title'] as string) : (doc?.title ?? ''));
+  // 标题就地编辑：类型声明了标题字段时把它提到头部，值和属性面板是同一份。
+  const titleFieldDef = $derived(titleFieldOf(type));
+  const titleField = $derived(titleFieldDef?.name ?? null);
+  const title = $derived.by(() => {
+    const name = titleFieldDef?.name;
+    if (name !== undefined && typeof fields[name] === 'string') return fields[name] as string;
+    return doc?.title ?? '';
+  });
   const heading = $derived(title || messages.doc.noTitle);
   const editable = $derived(doc?.editability === 'editable');
+  // 属性面板收起没有，全局一个布尔，记在这台浏览器里（viewPrefs）。收起时只留一个展开的按钮。
+  const propsOpen = $derived(viewPrefs.propsOpen);
+  function toggleProps(): void {
+    viewPrefs.setPropsOpen(!propsOpen);
+  }
+  // 有焦点请求指向属性面板而面板收着时先把它展开：请求要用一次，不展开就没人收它。
+  $effect(() => {
+    const wanted = panelFocus;
+    if (wanted === null || propsOpen) return;
+    viewPrefs.setPropsOpen(true);
+  });
   // 焦点请求是给某一篇的。集合页在开草稿之前就记下“焦点放到标题上”，这时弹窗里可能还是上一篇：
   // 等草稿拼出来再交给属性面板，否则焦点会落在上一篇的标题上，随后界面一换就没了。
   // 从别的页面带来的草稿请求（首页卡片上的“新建”）把焦点请求一并带来：用一次就清，别的文档不该又跳过去。
   const focusFor = $derived(doc !== null && doc.id === id ? (carriedFocus ?? focusField) : null);
+  // 焦点请求指向标题字段时归头部（标题在那里就地编辑），其余的照旧给属性面板。
+  const titleFocus = $derived(focusFor !== null && focusFor === titleField ? focusFor : null);
+  const panelFocus = $derived(titleFocus !== null ? null : focusFor);
 
   $effect(() => {
     const docId = id;
@@ -116,13 +147,17 @@
     if (fromDraft) untrack(() => onStarted?.());
 
     (async () => {
-      const loaded = await fetchDoc(docId, lang, force, abort.signal);
-      const loadedTypes = await fetchTypes(lang, force, abort.signal);
+      // 类型已经带来了就不发第二个请求。untrack：集合页重新取类型不该把这一篇也跟着重取。
+      const known = untrack(() => types);
+      const [loaded, loadedTypes] = await Promise.all([
+        fetchDoc(docId, lang, force, abort.signal),
+        known.length > 0 ? Promise.resolve(known) : fetchTypes(lang, force, abort.signal),
+      ]);
       if (abort.signal.aborted) return;
       doc = loaded;
-      types = loadedTypes;
-      type = loadedTypes.find((item) => item.name === loaded.type) ?? null;
-      declared = declaredSections(type, loaded.fields);
+      fetchedTypes = loadedTypes;
+      const nextType = loadedTypes.find((item) => item.name === loaded.type) ?? null;
+      declared = declaredSections(nextType, loaded.fields);
       sections = withDeclared(splitBody(loaded.body ?? ''), declared);
       fields = { ...loaded.fields };
       tags = [...loaded.tags];
@@ -131,7 +166,7 @@
       uploader.clearError();
       showRaw = false;
       // 每一栏都是空的（只有标题也算），或者正文还是类型模板的原样，多半是刚新建的：直接进编辑。
-      const fromTemplate = type?.bodyTemplate !== undefined && body === type.bodyTemplate;
+      const fromTemplate = nextType?.bodyTemplate !== undefined && body === nextType.bodyTemplate;
       editing = fromDraft || allBlank(sections) || fromTemplate;
       setController(loaded);
     })()
@@ -295,6 +330,12 @@
     controller?.fieldsChanged({ [name]: value }, { debounce: true });
   }
 
+  // 头部的标题输入框：和属性面板的键入一样防抖保存。
+  function onTitleInput(value: string): void {
+    if (titleFieldDef === null) return;
+    onFieldInput(titleFieldDef.name, value);
+  }
+
   function onTags(next: string[]): void {
     tags = next;
     controller?.fieldsChanged({ tags: next.length === 0 ? null : next });
@@ -366,7 +407,7 @@
 {:else}
   <DocHeader
     {heading}
-    {doc}
+    doc={doc}
     showingDraft={false}
     {editable}
     {status}
@@ -375,6 +416,13 @@
     {uploading}
     {showRaw}
     {editing}
+    titleField={doc !== null && editable ? titleField : null}
+    titleValue={title}
+    titleLabel={titleFieldDef?.label ?? ''}
+    titlePlaceholder={messages.doc.noTitle}
+    {titleFocus}
+    onTitleInput={onTitleInput}
+    onTitleFocused={focused}
     onSave={() => void saveNow()}
     onToggleEditing={toggleEditing}
     onToggleRaw={() => (showRaw = !showRaw)}
@@ -383,7 +431,7 @@
   />
 
   <DocBanners
-    {doc}
+    doc={doc}
     {status}
     showingDraft={false}
     {saveError}
@@ -418,29 +466,44 @@
       />
     </div>
 
-    <DocProperties
-      {type}
-      values={fields}
-      {tags}
-      collection={doc.collection}
-      folder={doc.folder}
-      {collections}
-      {types}
-      {facets}
-      focusField={focusFor}
-      disabled={!editable}
-      {onField}
-      {onFieldInput}
-      {onTags}
-      onRefCreated={refCreated}
-      onFocused={focused}
-    />
+    <div class="doc-side" class:folded={!propsOpen}>
+      <button
+        type="button"
+        class="doc-side-fold"
+        aria-expanded={propsOpen}
+        aria-label={messages.doc.properties}
+        title={messages.doc.properties}
+        onclick={toggleProps}
+      >
+        {propsOpen ? '»' : '«'}
+      </button>
+      {#if propsOpen}
+        <DocProperties
+          {type}
+          values={fields}
+          {tags}
+          collection={doc.collection}
+          folder={doc.folder}
+          {collections}
+          {types}
+          {facets}
+          focusField={panelFocus}
+          disabled={!editable}
+          hideField={editable ? titleField : null}
+          {onField}
+          {onFieldInput}
+          {onTags}
+          onRefCreated={refCreated}
+          onFocused={focused}
+        />
+      {/if}
+    </div>
   </div>
 {/if}
 
 <DocDeleteDialog
   open={deleteOpen}
-  {doc}
+  doc={doc}
   onBeforeDelete={() => controller?.discard()}
   onDeleted={deleted}
   onClose={() => (deleteOpen = false)}

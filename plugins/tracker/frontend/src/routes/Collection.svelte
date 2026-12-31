@@ -460,6 +460,7 @@
         anchor={opened?.anchor ?? ''}
         libraryName={library?.name ?? 'TickInk'}
         collections={library?.collections ?? []}
+        {types}
         {facets}
         {focusField}
         onClose={closeDoc}

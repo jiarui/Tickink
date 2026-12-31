@@ -8,6 +8,7 @@
   import { fieldText, type TitleResolver } from '../lib/format/fieldValue';
   import { docHref } from '../lib/router/route';
   import { cardFocus } from '../lib/state/focus.svelte';
+  import { clampWidth, viewPrefs } from '../lib/state/viewPrefs.svelte';
   import { parentOf } from '../lib/tree/children';
   import type { Semantics } from '../lib/semantics/evaluate';
   import JudgmentBadges from '../components/JudgmentBadges.svelte';
@@ -80,6 +81,55 @@
     event.preventDefault();
     onOpen(id);
   }
+
+  // 列宽记在这台浏览器里，按集合加视图分。拖动手柄时改本地的一份，松手才落进偏好；
+  // 换了集合或视图，偏好里那一份换上来。
+  let widths = $state<Record<string, number>>({});
+  $effect(() => {
+    widths = viewPrefs.widthsOf(list.collection, view.id);
+  });
+  const hasWidths = $derived(Object.keys(widths).length > 0);
+
+  function widthStyle(column: string): string | undefined {
+    const width = widths[column];
+    return width === undefined ? undefined : `width: ${width}px`;
+  }
+
+  function startResize(event: PointerEvent, column: string): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const th = (event.currentTarget as HTMLElement).closest('th');
+    if (th === null) return;
+    // 第一下拖就把这张表切成固定布局：先把每一列的实测宽度记下来，别的列才不会跳到别的位置。
+    const table = th.closest('table');
+    const measured: Record<string, number> = {};
+    if (table !== null) {
+      table.querySelectorAll<HTMLTableCellElement>('thead th').forEach((cell, index) => {
+        const name = view.columns[index];
+        if (name !== undefined) measured[name] = widths[name] ?? Math.round(cell.getBoundingClientRect().width);
+      });
+    }
+    measured[column] = widths[column] ?? Math.round(th.getBoundingClientRect().width);
+    widths = measured;
+    const startWidth = measured[column];
+    const startX = event.clientX;
+    const move = (moveEvent: PointerEvent): void => {
+      widths = { ...widths, [column]: clampWidth(startWidth + moveEvent.clientX - startX) };
+    };
+    const up = (): void => {
+      // 整张表的宽度一起落进偏好，下次固定布局还是这个分配。
+      viewPrefs.setWidths(list.collection, view.id, widths);
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', up);
+    };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', up);
+  }
+
+  // 双击手柄：这一列回到自动宽度。
+  function resetWidth(column: string): void {
+    viewPrefs.setColumnWidth(list.collection, view.id, column, undefined);
+  }
 </script>
 
 {#snippet parentLink(id: string)}
@@ -87,7 +137,7 @@
 {/snippet}
 
 <div class="table-wrap">
-  <table class="table">
+  <table class="table" class:fixed={hasWidths} class:dense={viewPrefs.density === 'compact'} class:roomy={viewPrefs.density === 'roomy'}>
     <thead>
       <tr>
         {#each view.columns as column (column)}
@@ -95,6 +145,7 @@
           <th
             scope="col"
             aria-sort={sortOf(column) === 'asc' ? 'ascending' : sortOf(column) === 'desc' ? 'descending' : 'none'}
+            style={widthStyle(column)}
           >
             {#if sortable}
               <button
@@ -112,6 +163,13 @@
             {:else}
               {labelOf(column)}
             {/if}
+            <!-- 列宽的手柄：拖动改宽度，双击回到自动。 -->
+            <span
+              class="col-resize"
+              aria-hidden="true"
+              onpointerdown={(event) => startResize(event, column)}
+              ondblclick={() => resetWidth(column)}
+            ></span>
           </th>
         {/each}
       </tr>
@@ -146,10 +204,6 @@
                   <span class="tags">
                     {#each doc.tags as tag (tag)}<span class="tag">{tag}</span>{/each}
                   </span>
-                {:else if fieldOf(column)?.type === 'enum'}
-                  {#if textOf(doc, column) !== ''}
-                    <span class="badge enum">{textOf(doc, column)}</span>
-                  {/if}
                 {:else}
                   {textOf(doc, column)}
                 {/if}

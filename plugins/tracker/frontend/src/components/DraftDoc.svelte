@@ -22,9 +22,11 @@
   import { takeDraft, waitingForAnother } from '../lib/state/draftRequest';
   import { errorText, i18n } from '../lib/i18n/index.svelte';
   import { refresh } from '../lib/state/refresh.svelte';
+  import { viewPrefs } from '../lib/state/viewPrefs.svelte';
   import { loadRefOptions } from '../lib/refs/options.svelte';
   import { assemble, splitBody, withDeclared, type Section } from '../lib/markdown/sections';
   import { declaredSections } from '../lib/markdown/declared';
+  import { titleFieldOf } from '../lib/state/create';
 
   let {
     draftCollection,
@@ -88,12 +90,32 @@
 
   const messages = $derived(i18n.messages);
   const draftDirty = $derived(draftStart !== null && draftChanged(draftStart, fields, tags, body));
-  // 草稿还没有标题：抬头写“新”加类型的名字，不写“无标题”。
-  const heading = $derived(messages.doc.draftOf(type?.label ?? ''));
+  // 标题就地编辑：和已有文档一样提到头部。打了字窗口标题跟着它，还没打字写明是哪一类的草稿。
+  const titleFieldDef = $derived(titleFieldOf(type));
+  const titleField = $derived(titleFieldDef?.name ?? null);
+  const titleValue = $derived.by(() => {
+    const name = titleFieldDef?.name;
+    return name !== undefined && typeof fields[name] === 'string' ? (fields[name] as string) : '';
+  });
+  const heading = $derived(titleValue !== '' ? titleValue : messages.doc.draftOf(type?.label ?? ''));
   // 焦点请求是给某一篇的。集合页在开草稿之前就记下“焦点放到标题上”，这时弹窗里可能还是上一篇：
   // 等草稿拼出来再交给属性面板，否则焦点会落在上一篇的标题上，随后界面一换就没了。
   let carriedFocus = $state<string | null>(null);
   const focusFor = $derived(doc !== null ? (carriedFocus ?? focusField) : null);
+  // 指向标题字段的焦点请求归头部，其余的给属性面板。
+  const titleFocus = $derived(focusFor !== null && focusFor === titleField ? focusFor : null);
+  const panelFocus = $derived(titleFocus !== null ? null : focusFor);
+  // 属性面板收起没有，全局一个布尔，记在这台浏览器里（viewPrefs）。
+  const propsOpen = $derived(viewPrefs.propsOpen);
+  function toggleProps(): void {
+    viewPrefs.setPropsOpen(!propsOpen);
+  }
+  // 有焦点请求指向属性面板而面板收着时先把它展开：请求要用一次，不展开就没人收它。
+  $effect(() => {
+    const wanted = panelFocus;
+    if (wanted === null || propsOpen) return;
+    viewPrefs.setPropsOpen(true);
+  });
 
   $effect(() => {
     const lang = i18n.lang;
@@ -281,6 +303,12 @@
     fields = { ...fields, [name]: value };
   }
 
+  // 头部的标题输入框：草稿没有自动保存，改了就记在字段上。
+  function onTitleInput(value: string): void {
+    if (titleFieldDef === null) return;
+    onField(titleFieldDef.name, value);
+  }
+
   function onTags(next: string[]): void {
     tags = next;
   }
@@ -315,6 +343,13 @@
     uploading={false}
     showRaw={false}
     editing={true}
+    {titleField}
+    {titleValue}
+    titleLabel={titleFieldDef?.label ?? ''}
+    titlePlaceholder={messages.doc.noTitle}
+    {titleFocus}
+    onTitleInput={onTitleInput}
+    onTitleFocused={focused}
     onSave={() => void saveDraft()}
     {onClose}
   />
@@ -352,23 +387,38 @@
       />
     </div>
 
-    <DocProperties
-      {type}
-      values={fields}
-      {tags}
-      collection={doc.collection}
-      folder={doc.folder}
-      {collections}
-      {types}
-      {facets}
-      focusField={focusFor}
-      disabled={false}
-      {onField}
-      onFieldInput={onField}
-      {onTags}
-      onRefCreated={refCreated}
-      onFocused={focused}
-    />
+    <div class="doc-side" class:folded={!propsOpen}>
+      <button
+        type="button"
+        class="doc-side-fold"
+        aria-expanded={propsOpen}
+        aria-label={messages.doc.properties}
+        title={messages.doc.properties}
+        onclick={toggleProps}
+      >
+        {propsOpen ? '»' : '«'}
+      </button>
+      {#if propsOpen}
+        <DocProperties
+          {type}
+          values={fields}
+          {tags}
+          collection={doc.collection}
+          folder={doc.folder}
+          {collections}
+          {types}
+          {facets}
+          focusField={panelFocus}
+          disabled={false}
+          hideField={titleField}
+          {onField}
+          onFieldInput={onField}
+          {onTags}
+          onRefCreated={refCreated}
+          onFocused={focused}
+        />
+      {/if}
+    </div>
   </div>
 {/if}
 

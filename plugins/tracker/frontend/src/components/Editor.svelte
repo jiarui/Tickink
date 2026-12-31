@@ -15,6 +15,15 @@
   import { i18n } from '../lib/i18n/index.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import SectionBox from './SectionBox.svelte';
+  import {
+    continueList,
+    isBoldKey,
+    isItalicKey,
+    isPlainUrl,
+    linkSelection,
+    wrapWith,
+    type TextEdit,
+  } from '../lib/editor/text';
 
   let {
     sections,
@@ -149,18 +158,67 @@
     void insert((value, start, end) => ({ value: value.slice(0, start) + date + value.slice(end), caret: start + date.length }));
   }
 
+  // 把一次文本变换落到所在的栏，改完把焦点和光标还到原处。变换没什么可做（null）时不动。
+  async function applyTo(
+    textarea: HTMLTextAreaElement,
+    edit: (text: string, start: number, end: number) => TextEdit | null,
+  ): Promise<void> {
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const result = edit(textarea.value, start, end);
+    if (result === null) return;
+    const index = Number(textarea.dataset.section ?? 0);
+    onChange(setSectionText(sections, index, result.value));
+    await tick();
+    textarea.focus();
+    textarea.setSelectionRange(result.caret, result.caretEnd ?? result.caret);
+  }
+
   function onKeydown(event: KeyboardEvent): void {
-    // 只读的文档里文本框本来就禁用，这里再挡一道。
-    if (disabled || !isInsertDateKey(event)) return;
-    event.preventDefault();
-    insertDate();
+    if (disabled) return;
+    if (isInsertDateKey(event)) {
+      event.preventDefault();
+      insertDate();
+      return;
+    }
+    const textarea = event.currentTarget as HTMLTextAreaElement;
+    if (isBoldKey(event)) {
+      event.preventDefault();
+      void applyTo(textarea, (text, start, end) => wrapWith(text, start, end, '**'));
+      return;
+    }
+    if (isItalicKey(event)) {
+      event.preventDefault();
+      void applyTo(textarea, (text, start, end) => wrapWith(text, start, end, '*'));
+      return;
+    }
+    // 回车续列表。输入法组字时的回车是在选字，不是换行。
+    if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
+      const next = continueList(textarea.value, textarea.selectionStart);
+      if (next !== null) {
+        event.preventDefault();
+        void applyTo(textarea, () => next);
+      }
+      return;
+    }
   }
 
   async function onPaste(event: ClipboardEvent): Promise<void> {
-    const files = Array.from(event.clipboardData?.files ?? []);
-    if (files.length === 0) return;
+    const data = event.clipboardData;
+    const files = Array.from(data?.files ?? []);
+    if (files.length > 0) {
+      event.preventDefault();
+      await upload(files);
+      return;
+    }
+    // 选中了文字又粘进来一个光秃秃的地址：包成链接，不粘一个裸地址盖住选中的字。
+    const text = data?.getData('text/plain') ?? '';
+    const target = event.target;
+    if (text === '' || !isPlainUrl(text)) return;
+    if (!(target instanceof HTMLTextAreaElement) || target.selectionStart === target.selectionEnd) return;
+    const url = text.trim();
     event.preventDefault();
-    await upload(files);
+    void applyTo(target, (value, start, end) => linkSelection(value, start, end, url));
   }
 
   function onDragOver(event: DragEvent): void {

@@ -77,17 +77,24 @@
   // 展开和收起也要让下面的节点取数，但不动已经取到的。
   const openIds = $derived(panel.openIds);
 
+  // 追溯按面分页签，点开哪一面才取数：只是扫一眼的文档不付这次请求。保存、重新读取落在页签关着的时候，
+  // 数据留着不动，等再点开页签才重取。
+  let side = $state<TraceSide>('downstream');
+  let opened = $state(false);
+
   let lastBase = '';
   let seenRoot = '';
   let lastToken = 0;
 
-  // 根节点一打开就取；展开出来的节点点了才取，收起再展开用缓存，保存过才重取。效应只依赖上面几个字符串：
-  // 依赖整个文档对象的话，改一个标题也会重跑。重跑不作废在途的请求（同一个节点不重复发），
+  // 根节点在页签第一次点开时取；展开出来的节点点了才取，收起再展开用缓存，保存过才重取。效应只依赖上面几个
+  // 字符串：依赖整个文档对象的话，改一个标题也会重跑。重跑不作废在途的请求（同一个节点不重复发），
   // 请求只在换了一篇文档、换了一轮、面板关掉时作废。
   $effect(() => {
+    if (!opened) return;
     const base = baseStamp;
     void openIds;
-    // 强制重扫只在令牌变的那一次：之后保存、切换文档带来的重跑照常走引擎的节流。
+    // 强制重扫只在令牌变的那一次：之后保存、切换文档带来的重跑照常走引擎的节流。页签关着时攒下的
+    // 强制重扫，等点开的那一次带上。
     const force = refresh.token !== lastToken;
     lastToken = refresh.token;
     const rootChanged = rootId !== seenRoot;
@@ -101,17 +108,31 @@
   // 面板关掉时在途的请求都不要了。这个效应不读任何状态，只在销毁时收拾一次。
   $effect(() => () => panel.close());
 
-  const rows = $derived(traceRows({ root, nodes: panel.nodes, isOpen: panel.isOpen }));
+  const rows = $derived.by(() => {
+    // 页签只画自己这一面的行：面标题行去掉，行跟着最近挂着的组走（行上带着 side）。
+    // 根节点自己的 loading 和 error 没有 side，哪一面开着都画。
+    const all = traceRows({ root, nodes: panel.nodes, isOpen: panel.isOpen });
+    return all.filter((row) => row.kind !== 'side' && (row.side === null || row.side === side));
+  });
+  // 根取回来了、一面组都没有：给一句“没有”，不让点开的页签空着。
+  const rootData = $derived(panel.nodes[doc.id]);
+  const rootEmpty = $derived(rootData !== undefined && rootData.error === null && rootData.groups.length === 0);
   // 行上的徽章（状态、作废、判断、到了没到）一批算完，按编号取。
   const badges = $derived(
     new Map((semantics?.rowBadges(rows.flatMap((row) => (row.kind === 'doc' ? [row.node.id] : []))) ?? []).map((item) => [item.id, item])),
   );
   const badgeOf = (id: string): RowBadges | undefined => badges.get(id);
 
-  function sideText(side: TraceSide): string {
-    const trace = messages.doc.trace;
-    return side === 'upstream' ? trace.upstream : side === 'downstream' ? trace.downstream : trace.related;
+  function openSide(which: TraceSide): void {
+    side = which;
+    opened = true;
   }
+
+  const sides = $derived([
+    { id: 'upstream' as const, label: messages.doc.trace.upstream },
+    { id: 'downstream' as const, label: messages.doc.trace.downstream },
+    { id: 'related' as const, label: messages.doc.trace.related },
+  ]);
 
   function openTable(event: MouseEvent, href: string): void {
     event.preventDefault();
@@ -186,123 +207,146 @@
   }
 </script>
 
-{#if rows.length > 0}
+{#if rows.length > 0 || opened}
   <section class="trace" aria-label={messages.doc.trace.title}>
-    <h2 class="trace-title">{messages.doc.trace.title}</h2>
-    <ul class="trace-rows" role="tree" aria-label={messages.doc.trace.title}>
-      {#each rows as row (row.key)}
-        <li class="trace-row" role="none" style="--depth: {row.depth}">
-          {#if row.kind === 'side'}
-            <div class="trace-side">{sideText(row.side)}</div>
-          {:else if row.kind === 'group'}
-            {@const defs = definitionsOf(row.group, types)}
-            {@const quickTarget = quickTargetFor(row.group, row.node)}
-            {@const draftable = isDraftable(row.group, row.node)}
-            <TraceGroupHead group={row.group} node={row.node} {types} {collections} {semantics}>
-              {#if quickTarget !== null}
-                <button
-                  type="button"
-                  class="button ghost small"
-                  onclick={() => (quick = { field: quickTarget.field, target: quickTarget.target })}
-                >
-                  + {messages.create.refOption(quickTarget.target.type.label)}
-                </button>
-              {:else if draftable}
-                <button type="button" class="button ghost small" onclick={() => void draftFrom(row.group, row.node)}>
-                  + {row.group.kind === 'children'
-                    ? messages.doc.trace.createChild
-                    : messages.doc.trace.create(defs.target?.label ?? '')}
-                </button>
-              {/if}
-            </TraceGroupHead>
-          {:else if row.kind === 'doc'}
-            {@const state = lifecycleText(row.node)}
-            {@const title = row.node.title || messages.doc.noTitle}
-            {@const badges = badgeOf(row.node.id)}
-            <div
-              class="trace-doc"
-              class:has-errors={row.node.hasErrors}
-              role={row.expandable ? 'treeitem' : 'none'}
-              aria-level={row.depth + 1}
-              aria-expanded={row.expandable ? row.expanded : undefined}
-            >
-              <span class="trace-toggle">
-                {#if row.expandable}
-                  <button
-                    type="button"
-                    class="tree-toggle-button"
-                    aria-label={row.expanded ? messages.tree.collapse(title) : messages.tree.expand(title)}
-                    onclick={() => panel.toggle(row.node.id)}
-                  >
-                    {row.expanded ? '▾' : '▸'}
-                  </button>
-                {/if}
-              </span>
-              <a class="trace-doc-title" href={docHref(row.node.id)} onclick={(event) => openDocLink(event, row.node.id)}>
-                {title}
-              </a>
-              <span class="trace-doc-id">{row.node.id}</span>
-              {#if state !== ''}<span class="badge enum">{state}</span>{/if}
-              <!-- 这一篇自己的判断求值（满足、不满足、未判）和它的到了没到（到了、没到）。都是这一行的性质，不管展开它的那一篇作废没作废。 -->
-              <JudgmentBadges judgment={badges?.judgment} reached={badges?.reached} />
-              {#if row.cycle}
-                <!-- 展开路径上已经有这一篇：只列出来，不再展开，免得绕回来。 -->
-                <span class="badge trace-cycle">{messages.doc.trace.loopBack}</span>
-              {/if}
-              {#if row.node.hasErrors}
-                <span class="row-flag" title={messages.list.errorRow} aria-label={messages.list.errorRow}>!</span>
-              {/if}
-            </div>
-          {:else if row.kind === 'missing'}
-            <div class="trace-doc trace-missing">
-              <span class="trace-toggle" aria-hidden="true"></span>
-              {#if row.group.kind === 'links'}
-                <!-- 正文断链是原始链接地址，不是文档编号：只做文本展示，不能点去打开文档。 -->
-                <span class="trace-doc-id trace-link-ref">{row.id}</span>
-                <span class="trace-missing-text trace-link-reason">
-                  {linkMissingReasonText(row.group, row.id, messages.doc.trace)}
-                </span>
-              {:else}
-                <span class="trace-doc-id">{row.id}</span>
-                <span class="trace-missing-text">{messages.doc.trace.missing}</span>
-              {/if}
-            </div>
-          {:else if row.kind === 'more'}
-            {@const href = tableHref(row.group, row.node, types, collections, i18n.lang)}
-            <p class="trace-note">
-              {messages.board.more(formatCount(row.more, i18n.lang))}
-              {#if href !== undefined}
-                · <a href={href} onclick={(event) => openTable(event, href)}>{messages.board.showInTable}</a>
-              {/if}
-            </p>
-          {:else if row.kind === 'note'}
-            {@const group = row.group}
-            {@const defs = group === null ? null : definitionsOf(group, types)}
-            {@const target = defs !== null && group !== null ? typeLabelOf(defs, group, ' / ') : ''}
-            {#if row.note === 'unset' && group !== null && isUnsourced(semantics?.groupOf(row.node.id, group))}
-              <!-- 无来源已经在组头上提醒了，不再画一遍“未设置”。 -->
-            {:else}
-              <p class="trace-note">
-                {row.note === 'unset'
-                  ? messages.list.unset
-                  : row.note === 'loading'
-                    ? messages.list.loading
-                    : row.note === 'noneChildren'
-                      ? messages.doc.trace.noneChildren
-                      : messages.doc.trace.none(target)}
-              </p>
-            {/if}
-          {:else if row.kind === 'error'}
-            <p class="trace-note trace-error">
-              {errorText(row.error, i18n.lang)}
-              <button type="button" class="button ghost small" onclick={() => refresh.bump()}>{messages.app.retry}</button>
-            </p>
-          {/if}
-        </li>
+    <!-- 追溯按面分三页签：点开才取数，哪一面的行跟着组走。 -->
+    <div class="trace-tabs" role="tablist" aria-label={messages.doc.trace.title}>
+      {#each sides as item (item.id)}
+        <button
+          type="button"
+          role="tab"
+          id={`trace-tab-${item.id}`}
+          class="trace-tab"
+          class:on={opened && side === item.id}
+          aria-selected={opened && side === item.id}
+          aria-controls="trace-panel"
+          onclick={() => openSide(item.id)}
+        >
+          {item.label}
+        </button>
       {/each}
-    </ul>
-    {#if actionError !== null}
-      <p class="trace-note trace-error">{errorText(actionError, i18n.lang)}</p>
+    </div>
+
+    {#if opened}
+      <div id="trace-panel" role="tabpanel" aria-labelledby={`trace-tab-${side}`}>
+        {#if rootEmpty}
+          <p class="trace-note">{messages.doc.trace.empty}</p>
+        {:else}
+          <ul class="trace-rows" role="tree" aria-label={messages.doc.trace.title}>
+            {#each rows as row (row.key)}
+              <li class="trace-row" role="none" style="--depth: {row.depth}">
+                {#if row.kind === 'group'}
+                  {@const defs = definitionsOf(row.group, types)}
+                  {@const quickTarget = quickTargetFor(row.group, row.node)}
+                  {@const draftable = isDraftable(row.group, row.node)}
+                  <TraceGroupHead group={row.group} node={row.node} {types} {collections} {semantics}>
+                    {#if quickTarget !== null}
+                      <button
+                        type="button"
+                        class="button ghost small"
+                        onclick={() => (quick = { field: quickTarget.field, target: quickTarget.target })}
+                      >
+                        + {messages.create.refOption(quickTarget.target.type.label)}
+                      </button>
+                    {:else if draftable}
+                      <button type="button" class="button ghost small" onclick={() => void draftFrom(row.group, row.node)}>
+                        + {row.group.kind === 'children'
+                          ? messages.doc.trace.createChild
+                          : messages.doc.trace.create(defs.target?.label ?? '')}
+                      </button>
+                    {/if}
+                  </TraceGroupHead>
+                {:else if row.kind === 'doc'}
+                  {@const state = lifecycleText(row.node)}
+                  {@const title = row.node.title || messages.doc.noTitle}
+                  {@const badges = badgeOf(row.node.id)}
+                  <div
+                    class="trace-doc"
+                    class:has-errors={row.node.hasErrors}
+                    role={row.expandable ? 'treeitem' : 'none'}
+                    aria-level={row.depth + 1}
+                    aria-expanded={row.expandable ? row.expanded : undefined}
+                  >
+                    <span class="trace-toggle">
+                      {#if row.expandable}
+                        <button
+                          type="button"
+                          class="tree-toggle-button"
+                          aria-label={row.expanded ? messages.tree.collapse(title) : messages.tree.expand(title)}
+                          onclick={() => panel.toggle(row.node.id)}
+                        >
+                          {row.expanded ? '▾' : '▸'}
+                        </button>
+                      {/if}
+                    </span>
+                    <a class="trace-doc-title" href={docHref(row.node.id)} onclick={(event) => openDocLink(event, row.node.id)}>
+                      {title}
+                    </a>
+                    <span class="trace-doc-id">{row.node.id}</span>
+                    {#if state !== ''}<span class="badge enum">{state}</span>{/if}
+                    <!-- 这一篇自己的判断求值（满足、不满足、未判）和它的到了没到（到了、没到）。都是这一行的性质，不管展开它的那一篇作废没作废。 -->
+                    <JudgmentBadges judgment={badges?.judgment} reached={badges?.reached} />
+                    {#if row.cycle}
+                      <!-- 展开路径上已经有这一篇：只列出来，不再展开，免得绕回来。 -->
+                      <span class="badge trace-cycle">{messages.doc.trace.loopBack}</span>
+                    {/if}
+                    {#if row.node.hasErrors}
+                      <span class="row-flag" title={messages.list.errorRow} aria-label={messages.list.errorRow}>!</span>
+                    {/if}
+                  </div>
+                {:else if row.kind === 'missing'}
+                  <div class="trace-doc trace-missing">
+                    <span class="trace-toggle" aria-hidden="true"></span>
+                    {#if row.group.kind === 'links'}
+                      <!-- 正文断链是原始链接地址，不是文档编号：只做文本展示，不能点去打开文档。 -->
+                      <span class="trace-doc-id trace-link-ref">{row.id}</span>
+                      <span class="trace-missing-text trace-link-reason">
+                        {linkMissingReasonText(row.group, row.id, messages.doc.trace)}
+                      </span>
+                    {:else}
+                      <span class="trace-doc-id">{row.id}</span>
+                      <span class="trace-missing-text">{messages.doc.trace.missing}</span>
+                    {/if}
+                  </div>
+                {:else if row.kind === 'more'}
+                  {@const href = tableHref(row.group, row.node, types, collections, i18n.lang)}
+                  <p class="trace-note">
+                    {messages.board.more(formatCount(row.more, i18n.lang))}
+                    {#if href !== undefined}
+                      · <a href={href} onclick={(event) => openTable(event, href)}>{messages.board.showInTable}</a>
+                    {/if}
+                  </p>
+                {:else if row.kind === 'note'}
+                  {@const group = row.group}
+                  {@const defs = group === null ? null : definitionsOf(group, types)}
+                  {@const target = defs !== null && group !== null ? typeLabelOf(defs, group, ' / ') : ''}
+                  {#if row.note === 'unset' && group !== null && isUnsourced(semantics?.groupOf(row.node.id, group))}
+                    <!-- 无来源已经在组头上提醒了，不再画一遍“未设置”。 -->
+                  {:else}
+                    <p class="trace-note">
+                      {row.note === 'unset'
+                        ? messages.list.unset
+                        : row.note === 'loading'
+                          ? messages.list.loading
+                          : row.note === 'noneChildren'
+                            ? messages.doc.trace.noneChildren
+                            : messages.doc.trace.none(target)}
+                    </p>
+                  {/if}
+                {:else if row.kind === 'error'}
+                  <p class="trace-note trace-error">
+                    {errorText(row.error, i18n.lang)}
+                    <button type="button" class="button ghost small" onclick={() => refresh.bump()}>{messages.app.retry}</button>
+                  </p>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        {#if actionError !== null}
+          <p class="trace-note trace-error">{errorText(actionError, i18n.lang)}</p>
+        {/if}
+      </div>
     {/if}
   </section>
 {/if}
