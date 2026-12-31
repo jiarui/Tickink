@@ -1229,7 +1229,7 @@ a:focus-visible {
   min-height: 0;
 }
 
-/* 追溯按面分三页签：点开哪一面才取数。 */
+/* 追溯的页签：全部加三面，当前那一面高亮。 */
 .trace-tabs {
   display: flex;
   gap: 4px;
@@ -1256,6 +1256,15 @@ a:focus-visible {
   background: var(--surface-2);
   color: var(--text);
   font-weight: 600;
+}
+
+/* 页签的角标：这一面直接列出几行。数字小一点，标签才是主角；没有行的不画。 */
+.trace-tab-count {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
 }
 
 /* 属性面板这一列：收起时只剩右上角一个展开的按钮。 */

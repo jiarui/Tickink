@@ -103,3 +103,11 @@ export function traceRows(model: RowsModel): PanelRow[] {
   walk(model.root, [model.root.id], '', 0, null);
   return rows;
 }
+
+// 页签的角标：根节点每一面直接列出几行。按组里的总数算，一页装不下的也算进来；找不到的编号也算，
+// 它们在面板里各占一行。空组是 0。
+export function sideCounts(groups: TraceGroup[]): Record<TraceSide, number> {
+  const counts: Record<TraceSide, number> = { upstream: 0, downstream: 0, related: 0 };
+  for (const group of groups) counts[group.side] += group.total + group.missing.length;
+  return counts;
+}

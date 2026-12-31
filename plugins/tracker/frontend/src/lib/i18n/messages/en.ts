@@ -153,6 +153,7 @@ export const en: Messages = {
       upstream: 'Upstream',
       downstream: 'Downstream',
       related: 'Related',
+      all: 'All',
       group: (type: string, field: string) => `${type} · ${field}`,
       parent: 'Parent',
       children: 'Sub-items',

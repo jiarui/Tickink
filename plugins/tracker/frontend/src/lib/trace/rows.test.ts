@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TraceGroup, TraceRow } from '../api/types';
 import type { TraceNode } from './relations';
-import { traceRows, type PanelRow } from './rows';
+import { sideCounts, traceRows, type PanelRow } from './rows';
 
 // 照引擎送来的样子搭行和组。行是紧凑的，能不能展开由引擎给。
 const row = (id: string, extra: Partial<TraceRow> = {}): TraceRow => ({
@@ -251,6 +251,17 @@ describe('the rows of the trace panel', () => {
     expect(missing.map((row) => row.id)).toEqual(['T-9999.md', 'T-9999.md']);
     expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length);
     expect(missing[0].key).not.toBe(missing[1].key);
+  });
+
+  it('counts for each side what it lists directly: past the first page, missing references too, empty groups not', () => {
+    const pages = filled('down:tasks:depends', [row('T-0003')], { total: 63, missing: ['T-0008'] });
+    const links = filled('rel:tasks:links', [row('T-0004')], { side: 'related', kind: 'links' });
+    const counts = sideCounts([upstream, pages, group('down:@children'), links]);
+    expect(counts).toEqual({ upstream: 2, downstream: 64, related: 1 });
+  });
+
+  it('counts nothing for a node that has no groups at all', () => {
+    expect(sideCounts([])).toEqual({ upstream: 0, downstream: 0, related: 0 });
   });
 
   it('treats an empty links group with ids null as none rather than unset', () => {

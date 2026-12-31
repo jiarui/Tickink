@@ -158,6 +158,8 @@ export const zhCN = {
       upstream: '上游',
       downstream: '下游',
       related: '相关',
+      // 追溯页签的“全部”：三面连着画。
+      all: '全部',
       // 关系的名字：组里列的文档的类型 · 关系所在的字段。
       group: (type: string, field: string) => `${type} · ${field}`,
       // 文件夹里的层级：上级和子项不落在字段上。
