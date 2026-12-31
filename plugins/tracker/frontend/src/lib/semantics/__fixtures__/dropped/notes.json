@@ -1,5 +1,5 @@
 {
-  "source": "tests/test_trace.cpp:374",
+  "source": "tests/test_trace.cpp",
   "covers": [
     "作废由枚举字段上的 dropped 声明决定（这里 state: doing 算作废）：作废的文档照列进各组，但不参与任何判断。",
     "整条依赖关系：作废的目标不算被覆盖——T-0002、T-0006 只被作废的指着、T-0004 谁也没指，三篇都进 unreferenced（[T-0002, T-0004, T-0006]）；T-0003 自己作废，不在清单里。",

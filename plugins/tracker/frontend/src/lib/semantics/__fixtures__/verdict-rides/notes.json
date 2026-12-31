@@ -1,5 +1,5 @@
 {
-  "source": "tests/test_trace.cpp:1654",
+  "source": "tests/test_trace.cpp",
   "covers": [
     "MS-0001 的 down:criteria:milestone 组 judged 是 1,2,1：CRT-0002 满足、CRT-0001/CRT-0006 不满足、CRT-0003 没写判断句算未判；三个数只数不作废的（CRT-0005 作废，挂在 MS-0002 名下）。",
     "行上的求值：CRT-0001 false（total 2、hit 1：全库两篇任务只有 TSK-0002 做完）、CRT-0002 true（any）、CRT-0003 unjudged、CRT-0006 false——CRT-0006 和 CRT-0001 是同一句话，同一个结果。",

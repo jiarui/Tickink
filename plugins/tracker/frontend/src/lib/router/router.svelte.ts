@@ -7,6 +7,7 @@ let search = $state(typeof location === 'undefined' ? '' : location.search);
 let guard: Guard | null = null;
 let started = false;
 let settling = false;  // 有一轮 popstate 还在等守卫
+let going = false;  // 有一次 navigate() 还在等守卫
 
 // 文档页有未保存内容时注册一个守卫：解决冲突或保存成功之前不离开这一页。
 export function setNavigationGuard(next: Guard | null): void {
@@ -14,20 +15,28 @@ export function setNavigationGuard(next: Guard | null): void {
 }
 
 async function go(url: string, replace: boolean): Promise<boolean> {
-  if (guard) {
-    let allowed = false;
-    try {
-      allowed = await guard();
-    } catch {
-      allowed = false;
+  // 已经有一次导航在等守卫时不再起一次：守卫可能要等保存落定，这期间连点两下，两次都会过守卫、各压一条历史，
+  // 守卫要是弹确认框，还会开两个。和 popstate 那边的 settling 同一个规矩，后到的这次不作数。
+  if (going) return false;
+  going = true;
+  try {
+    if (guard) {
+      let allowed = false;
+      try {
+        allowed = await guard();
+      } catch {
+        allowed = false;
+      }
+      if (!allowed) return false;
     }
-    if (!allowed) return false;
+    if (replace) history.replaceState(null, '', url);
+    else history.pushState(null, '', url);
+    pathname = location.pathname;
+    search = location.search;
+    return true;
+  } finally {
+    going = false;
   }
-  if (replace) history.replaceState(null, '', url);
-  else history.pushState(null, '', url);
-  pathname = location.pathname;
-  search = location.search;
-  return true;
 }
 
 // 前进后退和 go() 一样要过守卫：被拒绝就把当前页重新压回历史，地址栏停在原地。

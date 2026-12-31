@@ -1,5 +1,5 @@
 {
-  "source": "tests/test_trace.cpp:328",
+  "source": "tests/test_trace.cpp",
   "covers": [
     "trace: affects 的持有方那一头和不写 trace 的有向引用一样：PR-0001 的追溯里是上游组 up:items，ids [REQ-0001, REQ-0009]、missing [REQ-0009]、items [REQ-0001]；组键只有 up:items 和 down:@children。",
     "被指向的那一头是下游组：REQ-0001 的追溯里 down:reports:items 列出指向它的报告，total==2，分布按报告类型的第一个枚举字段 state：open=1, closed=1, unset=0。",

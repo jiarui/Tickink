@@ -135,7 +135,7 @@ ctest --preset linux-release --output-on-failure
 | 文档 | 内容 |
 |---|---|
 | [docs/design.md](docs/design.md) | 设计文档：文件格式、类型系统、引擎、接口、安全、前端 |
-| [docs/adr/](docs/adr/part-1.md) | 技术决策记录，分四个文件：为什么这么做，代价是什么，哪些决定被推翻过 |
+| [docs/adr/](docs/adr/) | 技术决策记录，分四个文件：为什么这么做，代价是什么，哪些决定被推翻过 |
 | [docs/dev_manual.md](docs/dev_manual.md) | 开发手册：环境、构建、测试、调试、性能测量、发布 |
 | [AGENTS.md](AGENTS.md) | 给代理的工作说明：必须遵守的规则 |
 | [plugins/tracker/README.md](plugins/tracker/README.md) | 追踪插件（`tracker`）：构建、开发，以及已有的库怎么跟上种子的变化 |

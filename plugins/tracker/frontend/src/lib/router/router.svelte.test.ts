@@ -141,4 +141,26 @@ describe('go() keeps consulting the guard', () => {
     expect(moved).toBe(true);
     expect(router.pathname).toBe('/home');
   });
+
+  it('ignores a second navigate() while the first is still waiting for the guard', async () => {
+    let calls = 0;
+    let release: (allowed: boolean) => void = () => {};
+    setNavigationGuard(
+      () =>
+        new Promise<boolean>((resolve) => {
+          calls += 1;
+          release = resolve;
+        }),
+    );
+    const first = router.navigate('/home');
+    const second = router.navigate('/settings'); // 守卫还没返回（比如在等保存落定）又点了一下
+    await vi.waitFor(() => expect(calls).toBe(1));
+    release(true);
+    expect(await first).toBe(true);
+    expect(await second).toBe(false); // 后到的这次不作数：不压第二条历史，也不把守卫再问一遍
+    expect(router.pathname).toBe('/home');
+    expect(pushState).toHaveBeenCalledTimes(1);
+    setNavigationGuard(async () => true);
+    expect(await router.navigate('/settings')).toBe(true); // 上一轮落定之后的导航照常
+  });
 });

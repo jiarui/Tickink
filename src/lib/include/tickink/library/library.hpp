@@ -232,6 +232,7 @@ public:
     DocumentContent patch(const DocId& id, const DocEdit& edit, const std::string& rev);
     // 删除：带 rev，删除前留一份副本。文档已经不在索引里时抛 DOC_NOT_FOUND；
     // 文件在读取之后、删除之前被别人删掉不算错误。
+    // 故意不看可编辑性和集合的配置状态：把只读的、结构损坏的、集合配置出了错的文档删掉，正是在应用里清掉坏文档的办法。
     void remove(const DocId& id, const std::string& rev);
     // 挪动：把一篇文档放进同一集合里的另一个子文件夹。folder 相对集合根，空是集合根；父目录必须已经存在，
     // 最后一段还没有就建一层（放进另一篇的同名文件夹时多半还没有）。文档自己的同名子文件夹（它的子项）跟着走。

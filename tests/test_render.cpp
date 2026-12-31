@@ -198,6 +198,33 @@ TEST_CASE("link targets are resolved by the engine when rendering") {
         }
     }
 
+    SECTION("schemes that run code in the page are blocked") {
+        // 浏览器认协议前会把地址里的空白和控制字符剥掉，实体又已经被还原成字符：
+        // 写成 java&#9;script: 的照样是 javascript:，大小写也一样，都得拦下。
+        for (const char* markdown : {"[x](javascript:alert(1))", "[x](JaVaScRiPt:alert(1))", "[x](java&#9;script:alert(1))",
+                                     "[x](vbscript:msgbox)"}) {
+            INFO(markdown);
+            const Rendered out = renderDoc("T-0001", markdown);
+            CHECK(contains(out.html, "data-tickink-unavailable=\"1\""));
+            // href 整个不给：引擎的输出在插进页面前不保证有消毒，自己就得是安全的。
+            CHECK_FALSE(contains(out.html, "javascript:"));
+            CHECK_FALSE(contains(out.html, "vbscript:"));
+            REQUIRE(out.warnings.size() == 1);
+            CHECK(out.warnings[0].code == issue_code::kLinkUnavailable);
+        }
+        const Rendered plain = renderDoc("T-0001", "[x](javascript:alert(1))");
+        CHECK(plain.html == "<p><a data-tickink-unavailable=\"1\">x</a></p>\n");
+        CHECK(plain.warnings[0].target == "javascript:alert(1)");
+
+        // data: 不拦：CSP 允许的 data: 图片要照常渲染。
+        CHECK(renderDoc("T-0001", "![x](data:image/png;base64,AAAA)").html ==
+              "<p><img src=\"data:image/png;base64,AAAA\" alt=\"x\" /></p>\n");
+
+        // 抽链接不做解析：拦下的目标按原文照收，图上照样是一条断链。
+        CHECK(render::extractMarkdownLinks("[x](javascript:alert(1))", false) ==
+              std::vector<std::string>{"javascript:alert(1)"});
+    }
+
     SECTION("a number that does not exist is unavailable") {
         // 形如“编号.md”但编号不存在：接着按相对路径解析，也不是附件。
         const Rendered out = renderDoc("T-0001", "[a](T-0042.md)");

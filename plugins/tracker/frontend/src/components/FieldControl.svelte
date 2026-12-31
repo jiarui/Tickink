@@ -80,6 +80,7 @@
     {/each}
   </select>
 {:else if field.type === 'boolean'}
+  <!-- 对错号是刻意的中性符号，两种语言显示一样，不进消息表。 -->
   <select
     id={inputId}
     {disabled}
@@ -92,12 +93,13 @@
     <option value="false">—</option>
   </select>
 {:else if field.type === 'date'}
+  <!-- 日期用 change 不用 input：输完整之前 value 一直是空的，按 input 走会把“清空”当一次改动立刻写盘。选完就定，和下拉一样。 -->
   <input
     type="date"
     id={inputId}
     {disabled}
     value={asText(value)}
-    oninput={(event) => onChange(event.currentTarget.value === '' ? null : event.currentTarget.value)}
+    onchange={(event) => onChange(event.currentTarget.value === '' ? null : event.currentTarget.value)}
   />
 {:else if field.type === 'number'}
   <input

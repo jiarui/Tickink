@@ -1,5 +1,5 @@
 {
-  "source": "tests/test_trace.cpp:216",
+  "source": "tests/test_trace.cpp",
   "covers": [
     "单篇追溯的组顺序：上游按字段的声明顺序（requirement、depends），下游按持有方类型名再按集合名（notes:task、archive:depends、tasks:depends），子项组 down:@children 在下游之后，相关组自己字段在前（rel:conflict、rel:linked）、只在对面写的在后（rel:notes:blocking）——整条键序是 up:requirement, up:depends, down:notes:task, down:archive:depends, down:tasks:depends, down:@children, rel:conflict, rel:linked, rel:notes:blocking。",
     "找不到的编号单独报：T-0001 的 depends 写了 T-0009，进 up:depends 的 missing；ids 照写 [T-0002, T-0009]，但 T-0009 不占篇数（total==1，items 只有 T-0002）。",

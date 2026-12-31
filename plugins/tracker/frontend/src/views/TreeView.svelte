@@ -230,11 +230,14 @@
   });
 
   // 祖先行的标题：这个集合的全部标题，一次取全。集合换了、重新读取了、里面的文档变了就重取。
+  // 强制重扫的令牌自己记一份：上面两个效应排在前面，先跑就把共用的那个记号追平了，这里读它永远算“不用强制”。
+  let lastTitlesRefresh = 0;
   $effect(() => {
     const name = collection.name;
     void version;
     void collection.folders;
-    const force = refresh.token !== lastRefresh;
+    const force = refresh.token !== lastTitlesRefresh;
+    lastTitlesRefresh = refresh.token;
     const controller = new AbortController();
     void fetchTitles(name, force, controller.signal)
       .then((entries) => {

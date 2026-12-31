@@ -83,9 +83,13 @@ export type SemanticFilter = 'unreferenced' | 'unsourced' | 'unreached' | 'unmet
 // 独立性声明比的字符串字段里，它是每一项。
 export function rawIds(value: FieldValue | undefined): string[] {
   const out: string[] = [];
+  const seen = new Set<string>();
   const add = (text: string): void => {
     const trimmed = text.replace(/^[ \t]+|[ \t]+$/g, '');
-    if (trimmed !== '' && !out.includes(trimmed)) out.push(trimmed);
+    if (trimmed !== '' && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      out.push(trimmed);
+    }
   };
   if (typeof value === 'string') add(value);
   else if (Array.isArray(value)) for (const item of value) if (typeof item === 'string') add(item);
@@ -133,6 +137,8 @@ export class Semantics {
   private readonly pendingFilters = new Map<string, string[]>();
   private readonly cycleFilters = new Map<string, string[]>();
   private readonly overlapFilters = new Map<string, string[]>();
+  // 子项组按（集合，上级编号）建的索引，第一次查子项组才建：文档在构造时都齐了，不用每次过滤整个投影。
+  private childrenBy: Map<string, string[]> | undefined;
 
   constructor(types: TypeDef[], readonly projection: Projection) {
     this.decl = readDeclarations(types);
@@ -413,8 +419,9 @@ export class Semantics {
     return this.relationOf(relation).cycles;
   }
 
-  // 把全部结论算一遍：每篇的判断和到了没到、每条关系的名单和环、全部语义问题。结论本来是按需现算、算过就缓存的，
-  // 这里只是先焐热：设置页的问题汇总、基准计时和换轮时要整体比对的地方用。
+  // 把全部结论算一遍：每篇的判断和到了没到、每条关系的名单和环、全部语义问题，加上启用类型的各条列表筛选
+  // （unreferenced、unsourced、unreached 在 relationOf 里，其余四种和 unmet 是懒的，这里各焐一遍）。结论本来是按需
+  // 现算、算过就缓存的，这里只是先焐热：设置页的问题汇总、基准计时和换轮时要整体比对的地方用。
   warm(): void {
     for (const doc of this.projection.docs) {
       this.isDropped(doc.id);
@@ -422,7 +429,18 @@ export class Semantics {
       this.reachedOf(doc.id);
     }
     for (const type of this.decl.byName.values()) {
-      for (const field of type.refFields) this.relationOf(`${type.def.name}.${field.field.name}`);
+      for (const field of type.refFields) {
+        const relation = `${type.def.name}.${field.field.name}`;
+        this.relationOf(relation);
+        // 列表发筛选走的就是 filterSet：没写前提的关系在里面判成空集，和懒算的口径一致。
+        if (type.enabled) {
+          this.filterSet('blocked', relation);
+          this.filterSet('pending', relation);
+          this.filterSet('cycle', relation);
+          this.filterSet('overlap', relation);
+        }
+      }
+      if (type.enabled) this.filterSet('unmet', type.def.name);
     }
     this.issues();
   }
@@ -568,7 +586,7 @@ export class Semantics {
     const node = this.docById.get(nodeId);
     const collection = group.inbound[0]?.collection;
     if (node === undefined || collection === undefined || node.number === '') return undefined;
-    const found = this.projection.docs.filter((doc) => doc.collection === collection && parentNumberIn(folderOf(doc)) === node.number).map((doc) => doc.id);
+    const found = this.childrenIndex().get(`${collection}\u0000${node.number}`) ?? [];
     const type = this.typeOf(nodeId);
     const lifecycle = type?.enabled === true ? type.lifecycle : undefined;
     const nonDropped = found.filter((id) => !this.isDropped(id)).length;
@@ -591,6 +609,17 @@ export class Semantics {
       }
     }
     return out;
+  }
+
+  // 子项索引：键是“集合\u0000上级编号”，值按投影顺序。整份投影只扫一遍，之后每次查询是一眼取。
+  private childrenIndex(): Map<string, string[]> {
+    let index = this.childrenBy;
+    if (index === undefined) {
+      index = new Map();
+      for (const doc of this.projection.docs) push(index, `${doc.collection}\u0000${parentNumberIn(folderOf(doc))}`, doc.id);
+      this.childrenBy = index;
+    }
+    return index;
   }
 
   private issue(doc: ProjectionDoc, line: number, field: string, value: string, mismatch: JudgmentMismatch): Issue {
@@ -638,7 +667,7 @@ export class Semantics {
     const target = parseJudgment(value);
     // 切不出一句话也是判不了，但是句子本身的问题。
     if (target === null) return { met: null, total: 0, hit: 0, problem: 'syntax' };
-    const plan = this.planFor(doc.type, value, target);
+    const plan = this.planFor(doc.type, target);
     if (plan.problem !== undefined) return { met: null, total: 0, hit: 0, problem: plan.problem.problem };
     // 作用域随锚点变；锚点解析不出来也是判不了，不说成满足。
     const anchor = target.scope === '' ? '' : this.anchorOf(doc, target);
@@ -653,9 +682,10 @@ export class Semantics {
     return { met, total: bucket.total, hit: bucket.hit };
   }
 
-  // 一句话的求值计划：对不对得上类型声明，和按锚点分好的桶。同一段文字只算一遍。
-  private planFor(holder: string, text: string, target: JudgmentSpec): Plan {
-    const key = `${holder}\u0000${text}`;
+  // 一句话的求值计划：对不对得上类型声明，和按锚点分好的桶。计划只读句子的结构——量词和 if 不在内，它们只改桶
+  // 怎么解读——键就按结构拼：结构相同的话共用一次扫描，写出来的文字无所谓。名字和取值都是标识符，分隔符不会撞。
+  private planFor(holder: string, target: JudgmentSpec): Plan {
+    const key = [holder, target.type, target.scope, target.filter, target.filterValues.join('\u0001'), target.shape, target.target, target.values.join('\u0001'), target.where, target.whereValues.join('\u0001')].join('\u0000');
     let plan = this.plans.get(key);
     if (plan === undefined) {
       plan = { buckets: new Map() };
@@ -907,9 +937,10 @@ function dedupe(list: string[]): void {
   list.length = at;
 }
 
+// 关系写作“类型.字段”。没有点的串不是关系，切不出两段就给空的对：调用处按类型查不到、字段找不到收场。
 function splitRelation(relation: string): [string, string] {
   const dot = relation.indexOf('.');
-  return [relation.slice(0, dot), relation.slice(dot + 1)];
+  return dot === -1 ? ['', ''] : [relation.slice(0, dot), relation.slice(dot + 1)];
 }
 
 // 强连通分量，迭代写法：一万篇排成一条链也不爆栈。只要非平凡的分量：多于一篇的，和自己指向自己的。
@@ -1020,7 +1051,5 @@ function walk(edges: number[][], part: number[], entry: number): number[] {
   }
   const back = nextStep(entry);
   for (let at = 1; at < back.length; at += 1) path.push(back[at]);
-  // 只有一篇、它指向自己：从它出发回到它就是它自己那一条边。
-  if (back.length === 0 && current === entry) path.push(entry);
   return path;
 }

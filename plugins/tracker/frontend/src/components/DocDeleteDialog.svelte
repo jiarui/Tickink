@@ -1,5 +1,6 @@
 <script lang="ts">
   import { deleteDoc, fetchCollection } from '../lib/api/queries';
+  import { ApiError } from '../lib/api/client';
   import type { Doc } from '../lib/api/types';
   import { i18n } from '../lib/i18n/index.svelte';
   import { formatCount } from '../lib/format/format';
@@ -23,6 +24,9 @@
   const messages = $derived(i18n.messages);
   let deleting = $state(false);
   let error = $state<unknown>(null);
+  // 删除撞上 rev 冲突时服务器给的那个 rev：用户再点一次删除，就按磁盘上现在的样子删。和另外三条写路径一样，
+  // 不让用户对着一句原始的冲突错误没有下一步。
+  let conflictRev = $state<string | null>(null);
   // 这篇文档的子项有几篇：子项放在和它同名的文件夹里。打开删除确认时现取，null 表示还不知道。
   let childCount = $state<number | null>(null);
 
@@ -31,6 +35,7 @@
   $effect(() => {
     if (!open) return;
     error = null;
+    conflictRev = null;
     childCount = null;
     const current = doc;
     if (current === null) return;
@@ -56,10 +61,15 @@
     error = null;
     onBeforeDelete();
     try {
-      await deleteDoc(doc.id, doc.rev);
+      await deleteDoc(doc.id, conflictRev ?? doc.rev);
       onDeleted();
     } catch (problem) {
-      error = problem;
+      if (problem instanceof ApiError && problem.code === 'REV_CONFLICT') {
+        conflictRev = problem.params.rev ? problem.params.rev : null;
+        error = messages.doc.deleteConflict;
+      } else {
+        error = problem;
+      }
     } finally {
       deleting = false;
     }

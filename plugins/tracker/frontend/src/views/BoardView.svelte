@@ -289,7 +289,7 @@
       class="board-column tone-{column.tone}"
       class:other={column.value === null}
       class:over={overKey === column.key}
-      aria-label={`${column.title} ${column.total}`}
+      aria-label={`${column.title} ${formatCount(column.total, i18n.lang)}`}
       ondragover={(event) => onDragOver(event, column)}
       ondragleave={(event) => onDragLeave(event, column.key)}
       ondrop={(event) => onDrop(event, column)}

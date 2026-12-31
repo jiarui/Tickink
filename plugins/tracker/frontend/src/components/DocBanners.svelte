@@ -13,6 +13,7 @@
     uploadError,
     onReload,
     onOverwrite,
+    onDiscard,
   }: {
     doc: Doc;
     status: SaveStatus;
@@ -21,6 +22,9 @@
     uploadError: unknown;
     onReload: () => void;
     onOverwrite: () => void;
+    // 保存失败（不是冲突）时给的一条出路：丢掉没存下去的改动并关掉弹窗。离开守卫在错误状态下挡着导航，
+    // 没有它用户只能刷新页面。草稿不给：草稿的离开守卫自己会问。
+    onDiscard?: () => void;
   } = $props();
 
   const messages = $derived(i18n.messages);
@@ -47,6 +51,11 @@
 {#if saveError !== null && (status === 'error' || showingDraft)}
   <Banner tone="error" title={messages.doc.failed}>
     <p>{errorText(saveError, i18n.lang)}</p>
+    {#if status === 'error' && onDiscard !== undefined}
+      <div class="actions">
+        <button type="button" class="button" onclick={onDiscard}>{messages.doc.discardAndClose}</button>
+      </div>
+    {/if}
   </Banner>
 {/if}
 

@@ -1,5 +1,5 @@
 {
-  "source": "tests/test_cli.cpp:197",
+  "source": "tests/test_cli.cpp",
   "covers": [
     "task.depends 关系（refs、of: task、trace: depends）摆出导出的四种行：T-0001 的 depends 写了 T-0002 和不存在的 T-0009，T-0002、T-0003 没写 depends，T-0002 的 state 是 done，T-0003 的标题含竖线、逗号、双引号且以等号开头",
     "Markdown 表六行，行序 link、unreferenced、unreferenced、unset、unset、missing：link T-0002（Other 是持有方 T-0001）；unreferenced T-0001、T-0003（没人指着）；unset T-0002、T-0003（自己的 depends 没设置）；missing T-0001（Other T-0009，指向不存在的编号）",

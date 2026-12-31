@@ -46,16 +46,19 @@ export function fetchCollection(name: string, refresh: boolean, signal?: AbortSi
   );
 }
 
-// 查询参数由调用方给好的两个通用形。
+// 查询参数由调用方给好的两个通用形。lang 和 refresh 加在拷贝上，不改调用方给的那份：
+// 这两个函数看起来只管取数，悄悄改传进来的参数是个坑，调用方再拿它发第二个请求就会多出一个 refresh。
 export function fetchDocsWith(params: URLSearchParams, lang: string, refresh: boolean, signal?: AbortSignal): Promise<PageResult> {
-  params.set('lang', lang);
-  if (refresh) params.set('refresh', '1');
-  return getJson<PageResult>('/api/collection/docs?' + params.toString(), { signal });
+  const query = new URLSearchParams(params);
+  query.set('lang', lang);
+  if (refresh) query.set('refresh', '1');
+  return getJson<PageResult>('/api/collection/docs?' + query.toString(), { signal });
 }
 
 export function fetchFacetsWith(params: URLSearchParams, refresh: boolean, signal?: AbortSignal): Promise<Facets> {
-  if (refresh) params.set('refresh', '1');
-  return getJson<Facets>('/api/collection/facets?' + params.toString(), { signal });
+  const query = new URLSearchParams(params);
+  if (refresh) query.set('refresh', '1');
+  return getJson<Facets>('/api/collection/facets?' + query.toString(), { signal });
 }
 
 // 带请求体的查询（POST /api/query/docs、/api/query/facets）的一个条件。op 只有通用的五种，和 GET 的前缀同名；

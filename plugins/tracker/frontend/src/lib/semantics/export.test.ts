@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TypeDef } from '../api/types';
 import { Semantics } from './evaluate';
-import { csvCell, exportCsv, exportMarkdown, exportRows, tableCell } from './export';
+import { csvCell, exportCsv, exportKindOf, exportMarkdown, exportRows, tableCell } from './export';
 import type { Projection } from './projection';
 
 const task: TypeDef = {
@@ -106,5 +106,24 @@ describe('export formatting', () => {
     ]);
     // 被指向的那一头是任务：类型里没有判断字段，第六格是空的。
     expect(rows.find((row) => row.kind === 'unreferenced')?.met).toBe('');
+  });
+});
+
+describe('the kind written into the export head', () => {
+  const peer: TypeDef = {
+    ...task,
+    name: 'peer',
+    fields: [
+      { name: 'title', label: 'title', required: false, symmetric: false, type: 'string', extensions: {}, extensionLines: {} },
+      { name: 'ally', label: 'ally', required: false, symmetric: true, type: 'refs', of: ['peer'], extensions: {}, extensionLines: {} },
+      { name: 'blocks', label: 'blocks', required: false, symmetric: true, type: 'refs', of: ['peer'], extensions: { trace: 'depends' }, extensionLines: {} },
+    ],
+  };
+
+  it('a declared trace wins; a symmetric field without trace is symmetric; anything else is directed', () => {
+    expect(exportKindOf('peer.blocks', [peer])).toBe('depends');
+    expect(exportKindOf('peer.ally', [peer])).toBe('symmetric');
+    expect(exportKindOf('peer.title', [peer])).toBe('directed');
+    expect(exportKindOf('ghost.nonesuch', [peer])).toBe('directed');
   });
 });

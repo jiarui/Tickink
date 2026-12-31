@@ -1,5 +1,5 @@
 {
-  "source": "tests/test_trace.cpp:1946",
+  "source": "tests/test_trace.cpp",
   "covers": [
     "CRT-0003：句子里的 test_result.result 字段不存在 → problem 是 target，met 空。",
     "CRT-0004：取值 nosuch 不在 verdict 的取值表里 → problem 是 values。",

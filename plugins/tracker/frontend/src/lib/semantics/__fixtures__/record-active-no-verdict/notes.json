@@ -1,5 +1,5 @@
 {
-  "source": "tests/test_trace.cpp:1946",
+  "source": "tests/test_trace.cpp",
   "covers": [
     "TR-0003 有效（active）但没写 verdict：CRT-0001 回到 met false——有效记录不能因为“没填结论”被放过，没填不算通过。",
     "P-0001 的 down:test_results:procedure 组（带生命周期）：total 3、nonDropped 2；生命周期分布 active=2、superseded=1、withdrawn=0、unset=0（含作废的）；进展 verdict:1/2——分母是不作废的 2 篇。",

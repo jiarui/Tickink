@@ -1,5 +1,5 @@
 {
-  "source": "tests/test_trace.cpp:532",
+  "source": "tests/test_trace.cpp",
   "covers": [
     "independent: { by: reviewer, from: author }，持有方那一头：列出的每一篇拿它的 author 和这一篇的 reviewer 比，overlap 数有共同取值的篇数。R-0001 overlap==1（I-0001 的 alice 也是评审人；I-0002 的 bob 不是；I-0009 找不到不算）；R-0002 overlap==1（dave 在 I-0003 的作者里）；R-0003 没有评审人，overlap==0。",
     "被指向的那一头反过来：指向这一篇的每篇，拿它的 reviewer 和这一篇的 author 比。I-0001 overlap==1（R-0001 有 alice、R-0003 没有）；I-0003 overlap==1；I-0002 overlap==0；I-0004 没有作者，overlap==0。",

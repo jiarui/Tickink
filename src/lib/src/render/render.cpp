@@ -317,9 +317,13 @@ public:
             case MD_SPAN_A: {
                 const auto* info = static_cast<MD_SPAN_A_DETAIL*>(detail);
                 const LinkTarget target = resolveLink(info->href);
-                out_ += "<a href=\"";
-                escapeHtml(out_, target.href);
-                out_ += '"';
+                // href 为空是被拦下的执行脚本的协议：属性整个不写，地址一个字节也不进 HTML。
+                out_ += "<a";
+                if (!target.href.empty()) {
+                    out_ += " href=\"";
+                    escapeHtml(out_, target.href);
+                    out_ += '"';
+                }
                 titleAttribute(info->title);
                 out_ += markers(target);
                 out_ += '>';
@@ -328,9 +332,13 @@ public:
             case MD_SPAN_IMG: {
                 const auto* info = static_cast<MD_SPAN_IMG_DETAIL*>(detail);
                 const LinkTarget target = resolveLink(info->src);
-                out_ += "<img src=\"";
-                escapeHtml(out_, target.href);
-                out_ += "\" alt=\"";
+                out_ += "<img";
+                if (!target.href.empty()) {
+                    out_ += " src=\"";
+                    escapeHtml(out_, target.href);
+                    out_ += '"';
+                }
+                out_ += " alt=\"";
                 ++imageDepth_;
                 imageMarkers_ = markers(target);
                 break;

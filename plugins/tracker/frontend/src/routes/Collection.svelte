@@ -458,6 +458,7 @@
         draftType={collection.type}
         draftFolder={list.folder ?? ''}
         anchor={opened?.anchor ?? ''}
+        libraryName={library?.name ?? 'TickInk'}
         collections={library?.collections ?? []}
         {facets}
         {focusField}

@@ -205,6 +205,7 @@ export class SemanticSession {
   }
 }
 
+// 类型声明按结构比，不按序列化的文字比：键的顺序不影响结论，声明换一种键序写不该整轮重算。
 function sameTypes(a: TypeDef[], b: TypeDef[]): boolean {
-  return a === b || JSON.stringify(a) === JSON.stringify(b);
+  return a === b || sameValue(a, b);
 }

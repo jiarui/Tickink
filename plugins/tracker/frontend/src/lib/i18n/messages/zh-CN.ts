@@ -131,6 +131,8 @@ export const zhCN = {
     // 这一篇还有子项（放在和它同名的文件夹里）时用这一句。
     deleteBodyWithChildren: (n: string) =>
       `它还有 ${n} 篇子项。删除后这些子项就没有上级了，树里会标成“缺上级”。删除后应用里无法撤销，删除前的内容会在 .tickink/backup/ 里留一份，其余靠你自己的备份。`,
+    // 删除撞上 rev 冲突：磁盘上的内容变了。再点一次删除按它现在的样子删。
+    deleteConflict: '这一篇在磁盘上被改过，没有按旧的内容删它。再点一次“删除”就按它现在的样子删；想先看看变了什么，就取消、关掉再打开。',
     // 追溯：正文下面按上游、下游、相关列出和这一篇连着的文档，每一篇都能再展开。
     trace: {
       title: '追溯',
@@ -255,6 +257,10 @@ export const zhCN = {
     discardBody: '它还没有写进文件，离开之后填的内容就没了。',
     discard: '放弃',
     keepEditing: '继续编辑',
+    // 已有文档保存失败（不是冲突）时的出路：离开守卫在错误状态下挡着导航，没有这一条只能刷新页面。
+    discardFailedTitle: '放弃没存下去的改动？',
+    discardFailedBody: '保存没有成功。放弃之后这些改动就没了，文件里还是上一次存下去的内容。',
+    discardAndClose: '放弃改动并关闭',
     attach: '添加文件',
     insertDate: '插入今天的日期',
     loading: '载入中…',
@@ -508,7 +514,7 @@ export const zhCN = {
     TYPE_FIELD_OF_INVALID: (p) =>
       `字段 ${p.field ?? ''} 的 of 不可用（${p.of ?? ''}）：它只能写在 ref 和 refs 字段上，并且要是一个存在的类型名。只影响选值时的补全。`,
     TYPE_FIELD_TRACE_INVALID: (p) =>
-      `字段 ${p.field ?? ''} 的 trace 不可用：它只能写在 ref 和 refs 字段上，取值只能是 derive、depends、related 或 affects。只影响追溯里的判断。`,
+      `字段 ${p.field ?? ''} 的 trace 不可用：它只能写在 ref 和 refs 字段上，取值只能是 derive、depends 或 affects。不分上下游的双向关系改写 symmetric: true。只影响追溯里的判断。`,
     TYPE_FIELD_SYMMETRIC_INVALID: (p) =>
       `字段 ${p.field ?? ''} 的 symmetric 不可用：它只能写在 ref 和 refs 字段上，并且是 true 或 false。只影响追溯里的分组。`,
     TYPE_FIELD_INDEPENDENT_INVALID: (p) =>

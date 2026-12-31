@@ -328,6 +328,18 @@ TEST_CASE("a broken document reports the line the parser pointed at") {
     CHECK_FALSE(issue->detail.empty());
 }
 
+TEST_CASE("a value indented with a tab is a continuation, not a structural error") {
+    // yaml-cpp 把行首的 tab 当缩进空白吃掉，和空格一样：值成了下一行的文字，frontmatter 读得回来。
+    // 今天不报结构问题；将来要把它当成坏结构，得先改这里的预期。
+    const frontmatter::Parsed parsed = frontmatter::parseFrontmatter("---\ntitle:\n\tvalue\n---\n正文\n", "a.md");
+    CHECK(parsed.split.ok);
+    CHECK(parsed.issues.empty());
+    CHECK_FALSE(parsed.broken());
+    REQUIRE(parsed.blocks.size() == 1);
+    CHECK(parsed.blocks[0].key == "title");
+    CHECK(parsed.blocks[0].value.text == "value");
+}
+
 TEST_CASE("standard yaml tags on plain data are allowed") {
     const frontmatter::Parsed parsed = frontmatter::parseFrontmatter("---\na: !!str 1\nb: !!int 2\n---\n", "a.md");
     CHECK_FALSE(hasCode(parsed.issues, issue_code::kDocYamlTag));

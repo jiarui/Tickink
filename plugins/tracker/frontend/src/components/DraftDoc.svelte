@@ -30,6 +30,7 @@
     draftCollection,
     draftType,
     draftFolder,
+    libraryName = 'TickInk',
     collections,
     facets,
     focusField,
@@ -42,6 +43,8 @@
     draftCollection: string;
     draftType: string;
     draftFolder: string;
+    // 库的名字，窗口标题的后半段。应用其余页面用的也是它。
+    libraryName?: string;
     collections: Collection[];
     facets: Facets | null;
     focusField: string | null;
@@ -76,6 +79,9 @@
   let draftOpenFor = '';
   let discardOpen = $state(false);
   let discardAnswer: ((leave: boolean) => void) | null = null;
+  // 等着回答的那个等待。确认框开着时再来一次导航，共用同一个等待：各建各的话，后一个会把前一个的回答者覆盖掉，
+  // 前一个导航就永远落不了定。
+  let discardWaiter: Promise<boolean> | null = null;
   // 保存这个动作在途：挡住重复点击，离开守卫也等它。它结果是新文档的编号，失败是 null。
   let creation: Promise<string | null> | null = null;
   let creating = $state(false);
@@ -138,7 +144,7 @@
   });
 
   $effect(() => {
-    document.title = heading + ' · TickInk';
+    document.title = heading + ' · ' + libraryName;
   });
 
   // 刷新或关掉标签页时，动过的草稿没有文件可恢复，让浏览器问一声。
@@ -215,10 +221,13 @@
     if (draftSaved) return Promise.resolve(true);
     if (creation !== null) return creation.then((created) => created !== null);
     if (!draftDirty) return Promise.resolve(true);
-    discardOpen = true;
-    return new Promise((resolve) => {
-      discardAnswer = resolve;
-    });
+    if (discardWaiter === null) {
+      discardOpen = true;
+      discardWaiter = new Promise<boolean>((resolve) => {
+        discardAnswer = resolve;
+      });
+    }
+    return discardWaiter;
   }
 
   // 确认框关掉就是回答了：确认是“放弃”，别的关法（取消、Esc）都是“留下”。
@@ -226,6 +235,7 @@
     discardOpen = false;
     const answer = discardAnswer;
     discardAnswer = null;
+    discardWaiter = null;
     answer?.(leave);
   }
 

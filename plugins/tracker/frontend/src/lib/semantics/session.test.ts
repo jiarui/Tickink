@@ -98,6 +98,25 @@ describe('rounds', () => {
     expect(h.session.current.semantics?.projection.docs[0].fields.state).toBe('done');
   });
 
+  it('a superseded fetch is aborted, and its rejection is swallowed by the newer round', async () => {
+    const h = harness();
+    const first = h.session.load();
+    const second = h.session.load();
+    expect(h.calls).toHaveLength(2);
+    // 换轮就把还在飞的旧取数中止：不等它自己回来。
+    expect(h.calls[0].signal.aborted).toBe(true);
+    expect(h.calls[1].signal.aborted).toBe(false);
+    // 被中止的取数以失败收场：错误不落到任何一轮上，新轮照常就绪。
+    h.fail(0, new Error('aborted'));
+    h.answer(1, load({ 'T-1': 'done' }));
+    expect(await second).toMatchObject({ index: 2, state: 'ready', reused: false });
+    // 被顶掉的等待者拿顶掉当时的那一轮回去。
+    expect((await first).index).toBe(2);
+    await Promise.resolve();
+    expect(h.session.current).toMatchObject({ index: 2, state: 'ready' });
+    expect(h.session.current.semantics?.projection.docs[0].fields.state).toBe('done');
+  });
+
   it('while a new round loads the old conclusions stay on display', async () => {
     const h = harness();
     const first = h.session.load();

@@ -33,6 +33,7 @@ export class SaveController {
   private inflight: Promise<void> | null = null;
   private queued = false;
   private conflictRev: string | null = null;
+  private keepaliveSent = false;
   private disposed = false;
   private readonly debounceMs: number;
 
@@ -137,6 +138,8 @@ export class SaveController {
 
   // 离开页面时的尽力而为：正文或字段超过 60 KB 就不发，交给 800 ms 的自动保存。
   // 已有一笔保存在路上时也不发：再发只会带着同一个 rev，多半换来 409，把最后的改动丢掉。
+  // 发出去了就撤掉等着的定时器：页面要是从往返缓存里原样回来，那个定时器会把同一份内容带着旧 rev 再发一次，
+  // 换来一个假的冲突。回来之后怎么办由调用处按 sentKeepalive 决定。
   flushKeepalive(): void {
     if (this.disposed || this.inflight !== null || !this.hasPending || this.status === 'conflict') return;
     const payload: SaveRequest = { rev: this.rev };
@@ -144,9 +147,16 @@ export class SaveController {
     if (Object.keys(this.pendingFields).length > 0) payload.fields = { ...this.pendingFields };
     const size = new TextEncoder().encode(JSON.stringify(payload)).length;
     if (size > keepaliveLimit) return;
+    this.clearTimer();
+    this.keepaliveSent = true;
     void this.options.send(payload, { keepalive: true }).catch(() => {
       // 页面已经不在了，没有人能处理这个失败。
     });
+  }
+
+  // 离开页面时是不是真的用 keepalive 发出去了什么。
+  get sentKeepalive(): boolean {
+    return this.keepaliveSent;
   }
 
   dispose(): void {

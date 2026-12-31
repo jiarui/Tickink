@@ -1,4 +1,4 @@
-# 构建与测试：Linux 和 Windows 各一个任务，跑完各自打一个发布用的压缩包。
+# 构建与测试：Linux 和 Windows 各一个任务，跑完各自打一个发布用的压缩包；Windows 再多跑一个 Debug，只测引擎。
 # 推送 tag 时再多一个任务：两个平台都通过之后，把两个压缩包连同 sha256 挂成 GitHub Release。
 # 仓库没有 remote 时工作流不会执行；第一次 push 之后到 Actions 页看结果。
 
@@ -19,8 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     env:
       VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+      # 二进制缓存要放在 actions/cache 存得到的路径上；vcpkg 默认放用户缓存目录，CI 上一轮结束就没了。
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg/archives
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # vcpkg 的引导脚本和一部分端口脚本要用 zip、unzip 和 pkg-config；运行器镜像里一般都有，写明了才不靠运气。
       - name: Install build dependencies
@@ -29,17 +31,28 @@ jobs:
           sudo apt-get install -y ninja-build zip unzip pkg-config
 
       - name: Set up Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: plugins/tracker/frontend/package-lock.json
 
       - name: Set up vcpkg
-        uses: lukka/run-vcpkg@v11
+        uses: lukka/run-vcpkg@c44e6faf1a63061f4191a7cca2814d3873963165 # v11.7
         with:
           # vcpkg.json 的 builtin-baseline 决定依赖版本；vcpkg 由这个 action 拉取。
           runVcpkgInstall: false
+
+      # 五个依赖每次都从源码编一遍要占大半构建时间，二进制缓存按 vcpkg.json 的内容做键，依赖没变就直接取。
+      - name: Cache vcpkg binaries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/vcpkg/archives
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}
+
+      # vcpkg 只往已存在的目录里写缓存，没命中时目录还不存在，先建出来。
+      - name: Create the vcpkg binary cache directory
+        run: mkdir -p "$VCPKG_ROOT/archives"
 
       - name: Configure
         run: cmake --preset linux-release
@@ -50,10 +63,10 @@ jobs:
       - name: Test (Catch2 via CTest)
         run: ctest --preset linux-release --output-on-failure
 
+      # 前端依赖在构建里装过了（npm.stamp 跑 npm ci），这里只跑检查和测试。
       - name: Front-end checks
         working-directory: plugins/tracker/frontend
         run: |
-          npm ci --no-audit --no-fund
           npm run check
           npm test
 
@@ -62,7 +75,19 @@ jobs:
         working-directory: build/linux-release
         run: cpack --config CPackConfig.cmake
 
-      - uses: actions/upload-artifact@v4
+      # 拆包自检加冒烟：该在的文件都在，exe 拉起来能报版本，别等用户解压才发现包是坏的。
+      - name: Verify package
+        run: |
+          zip=$(ls build/linux-release/tickink-*.zip)
+          tmp=$(mktemp -d)
+          unzip -q "$zip" -d "$tmp"
+          dir="$tmp/$(basename "${zip%.zip}")"
+          test -f "$dir/LICENSE"
+          test -n "$(ls "$dir/licenses")"
+          test -f "$dir/plugins/tracker/manifest.json"
+          "$dir/tickink" --version | grep -q '^tickink '
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tickink-linux
           path: build/linux-release/*.zip
@@ -75,20 +100,34 @@ jobs:
         shell: cmd
     env:
       VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+      # 二进制缓存要放在 actions/cache 存得到的路径上；vcpkg 默认放用户缓存目录，CI 上一轮结束就没了。
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg/archives
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: plugins/tracker/frontend/package-lock.json
 
       - name: Set up vcpkg
-        uses: lukka/run-vcpkg@v11
+        uses: lukka/run-vcpkg@c44e6faf1a63061f4191a7cca2814d3873963165 # v11.7
         with:
           runVcpkgInstall: false
+
+      # 五个依赖每次都从源码编一遍要占大半构建时间，二进制缓存按 vcpkg.json 的内容做键，依赖没变就直接取。
+      # Debug 和 Release 的二进制包按各自的 ABI 分开存，同一个缓存目录里互不干扰。
+      - name: Cache vcpkg binaries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/vcpkg/archives
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}
+
+      # vcpkg 只往已存在的目录里写缓存，没命中时目录还不存在，先建出来。
+      - name: Create the vcpkg binary cache directory
+        run: if not exist "%VCPKG_ROOT%\archives" mkdir "%VCPKG_ROOT%\archives"
 
       # 预设用的是 Ninja 生成器。运行器镜像里一般自带，缺了就装一个。
       - name: Make sure Ninja is on PATH
@@ -104,10 +143,10 @@ jobs:
       - name: Test (Catch2 via CTest)
         run: ctest --preset windows-release --output-on-failure
 
+      # 前端依赖在构建里装过了（npm.stamp 跑 npm ci），这里只跑检查和测试。
       - name: Front-end checks
         working-directory: plugins/tracker/frontend
         run: |
-          npm ci --no-audit --no-fund
           npm run check
           npm test
 
@@ -115,11 +154,79 @@ jobs:
         working-directory: build/windows-release
         run: cpack --config CPackConfig.cmake
 
-      - uses: actions/upload-artifact@v4
+      # 同 Linux 任务：拆包自检加冒烟。Windows 自带 bsdtar，用它解 zip；cmd 靠 for 的通配符找 zip，不写死版本号。
+      - name: Verify package
+        run: |
+          for %%z in (build\windows-release\tickink-*.zip) do set "ZIP=%%z"
+          if not defined ZIP exit /b 1
+          set "PKG=%TEMP%\tickink-pkg"
+          if exist "%PKG%" rmdir /s /q "%PKG%"
+          mkdir "%PKG%"
+          tar -xf "%ZIP%" -C "%PKG%"
+          for %%d in ("%ZIP%") do set "PKG=%PKG%\%%~nd"
+          if not exist "%PKG%\LICENSE" exit /b 1
+          dir /b "%PKG%\licenses" >nul
+          if errorlevel 1 exit /b 1
+          if not exist "%PKG%\plugins\tracker\manifest.json" exit /b 1
+          "%PKG%\tickink.exe" --version | findstr /b /c:"tickink " >nul
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tickink-windows
           path: build/windows-release/*.zip
           if-no-files-found: error
+
+  # Debug 也过一遍才放心：断言（assert）和 STL 的迭代器调试只在 Debug 里开，越界、失效迭代器这类问题
+  # Release 抓不住。只跑引擎的构建和测试；前端的检查和打包跟构建类型无关，Release 任务里已经做过了。
+  windows-debug:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: cmd
+    env:
+      VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+      # 二进制缓存要放在 actions/cache 存得到的路径上；vcpkg 默认放用户缓存目录，CI 上一轮结束就没了。
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg/archives
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: plugins/tracker/frontend/package-lock.json
+
+      - name: Set up vcpkg
+        uses: lukka/run-vcpkg@c44e6faf1a63061f4191a7cca2814d3873963165 # v11.7
+        with:
+          runVcpkgInstall: false
+
+      # 五个依赖每次都从源码编一遍要占大半构建时间，二进制缓存按 vcpkg.json 的内容做键，依赖没变就直接取。
+      # Debug 和 Release 的二进制包按各自的 ABI 分开存，同一个缓存目录里互不干扰。
+      - name: Cache vcpkg binaries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/vcpkg/archives
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}
+
+      # vcpkg 只往已存在的目录里写缓存，没命中时目录还不存在，先建出来。
+      - name: Create the vcpkg binary cache directory
+        run: if not exist "%VCPKG_ROOT%\archives" mkdir "%VCPKG_ROOT%\archives"
+
+      # 预设用的是 Ninja 生成器。运行器镜像里一般自带，缺了就装一个。
+      - name: Make sure Ninja is on PATH
+        run: where ninja || pip install ninja
+
+      # Ninja 要在 Visual Studio 的开发者环境里跑：msvc-env.cmd 用 vswhere 找到它，再执行后面的命令。
+      - name: Configure
+        run: tools\msvc-env.cmd cmake --preset windows-debug
+
+      - name: Build
+        run: tools\msvc-env.cmd cmake --build --preset windows-debug
+
+      - name: Test (Catch2 via CTest)
+        run: ctest --preset windows-debug --output-on-failure
 
   # 只有推送 tag 才跑。tag 必须是 v 加 project() 里的版本：压缩包的名字来自 project()，对不上就在这里失败，
   # 不会挂出一个名字对不上的 Release。等两个构建任务都通过才发布，挂出去的就是这一轮测过的那两个包。
@@ -130,7 +237,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: tickink-*
           path: dist

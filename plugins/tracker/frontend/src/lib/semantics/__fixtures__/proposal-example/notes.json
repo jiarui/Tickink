@@ -1,5 +1,5 @@
 {
-  "source": "docs/proposals/minimal_model.md:494",
+  "source": "docs/proposals/minimal_model.md",
   "covers": [
     "四个类型全部声明 semantics: trace/v1，互相之间的 trace 关系和判断才生效：task（state 枚举 todo/doing/done 配 done: [done]；requirement ref 指向 requirement 配 trace: derive；milestone ref 指向 milestone；depends refs 指向 task 配 trace: depends）、requirement（state 枚举 draft/reviewing/accepted/released/rejected 配 done: [released] 和 dropped: [rejected]）、milestone 只有 title、criterion（state 枚举 active/retired 配 dropped: [retired]；condition 是判断字段；milestone ref 必填）",
     "原始图七条字段边：task.requirement 是 T-0001→REQ-001、T-0002→REQ-001；task.milestone 是 T-0001→MS-001、T-0002→MS-001；task.depends 是 T-0002→T-0001、T-0003→T-0002；criterion.milestone 是 CRT-001→MS-001",

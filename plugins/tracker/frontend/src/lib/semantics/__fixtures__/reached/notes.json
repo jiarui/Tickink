@@ -1,5 +1,5 @@
 {
-  "source": "tests/test_trace.cpp:1788",
+  "source": "tests/test_trace.cpp",
   "covers": [
     "MS-0004：唯一的 CRT-0005 满足（TSK-0004 done）→ 组上和行上都是 true,1,1,0——至少一条准则指着它且全部满足才算到了。",
     "MS-0001：CRT-0001（all）不满足、CRT-0002（any）满足 → false,2,1,0——有一篇不满足就没到。",

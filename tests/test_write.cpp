@@ -19,6 +19,7 @@
 #include "tickink/model/error.hpp"
 #include "tickink/model/issue.hpp"
 #include "tickink/model/scalar.hpp"
+#include "tickink/model/utf8.hpp"
 #include "tickink/platform/file.hpp"
 #include "tickink/platform/path.hpp"
 
@@ -1261,6 +1262,24 @@ TEST_CASE("a body with a single newline follows the file's line endings") {
           "---\r\ntype: task\r\ntitle: 任务\r\n---\r\n正文\r\n新行");
 }
 
+TEST_CASE("a mixed-ending body that did not change is kept byte for byte") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    // 正文混着 CRLF 和 LF：只改字段、正文原样（被浏览器统一成了 LF）送回的保存，
+    // 按归一后的形式比出内容没变，整段正文按原字节写回，行尾一处也不动。
+    dir.write("tasks/T-0001.md",
+              "---\ntype: task\ntitle: 任务 T-0001\nstate: todo\n---\n\n第一行\r\n第二行\n第三行\r\n");
+    Library library(dir.path);
+
+    const std::string rev = library.document("T-0001", true)->rev;
+    const std::string sent = "\n第一行\n第二行\n第三行\n";
+    const Library::DocumentContent saved =
+        library.patch("T-0001", Library::DocEdit{sent, {{"state", text("done")}}, true}, rev);
+    CHECK(withoutManagedTimes(dir.read("tasks/T-0001.md")) ==
+          "---\ntype: task\ntitle: 任务 T-0001\nstate: done\n---\n\n第一行\r\n第二行\n第三行\r\n");
+    CHECK(saved.body == "\n第一行\r\n第二行\n第三行\r\n");
+}
+
 TEST_CASE("attachments are uploaded to files/ with a unique name") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);
@@ -1331,6 +1350,42 @@ TEST_CASE("uploads reject what they cannot serve") {
 
     // 失败不建目录、不留文件。
     CHECK_FALSE(std::filesystem::exists(dir.file("files")));
+}
+
+TEST_CASE("uploads accept mixed-case extensions and long names, but not a bare extension") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    Library library(dir.path);
+
+    // 只剩扩展名的名字没有“文件名”可言，落盘还会是隐藏文件：按缺名字拒绝，而不是报扩展名不许可。
+    const auto bare = catchError([&] { library.uploadAttachment("T-0001", ".png", "x"); });
+    REQUIRE(bare);
+    CHECK(bare->code == errors::kBadRequest);
+    CHECK(paramOf(*bare, "param") == "name");
+    CHECK_FALSE(std::filesystem::exists(dir.file("files")));
+
+    // 扩展名不分大小写：清洗保住大写，按小写的扩展名判类型，落盘的名字原样带着 .PNG。
+    const std::string photo = library.uploadAttachment("T-0001", "photo.PNG", "png");
+    CHECK(photo.compare(photo.size() - std::string("/photo.PNG").size(), std::string::npos, "/photo.PNG") == 0);
+    CHECK(dir.read(photo.substr(1)) == "png");
+
+    // 大写的 exe 照样拦下。
+    const auto exe = catchError([&] { library.uploadAttachment("T-0001", "run.EXE", "x"); });
+    REQUIRE(exe);
+    CHECK(exe->code == errors::kFileTypeNotAllowed);
+
+    // 超长的多字节名字截到上限，不切断 UTF-8 序列，扩展名保住。
+    std::string longName;
+    for (int i = 0; i < 21; ++i) longName += "\xE6\x88\xAA\xE5\x9B\xBE";  // 截图
+    longName += ".png";
+    REQUIRE(longName.size() >= 130);
+    const std::string longPath = library.uploadAttachment("T-0001", longName, "png");
+    const std::string fileName = longPath.substr(longPath.rfind('/') + 1);
+    CHECK(fileName.size() <= 120);
+    CHECK(isValidUtf8(fileName));
+    CHECK(fileName.ends_with(".png"));
+    CHECK(dir.read(longPath.substr(1)) == "png");
 }
 
 TEST_CASE("concurrent uploads of the same name all get their own file") {

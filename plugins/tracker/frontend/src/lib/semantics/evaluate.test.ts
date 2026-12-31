@@ -119,6 +119,28 @@ describe('judgments stay inside the enabled types', () => {
   });
 });
 
+describe('judgment plans are keyed on the sentence structure, not its wording', () => {
+  const wording: Projection = {
+    ...projection,
+    docs: [
+      ...projection.docs,
+      doc('C-20', 'criterion', { title: 'C-20', state: 'active', condition: 'all task state in done' }, { condition: 4 }),
+      doc('C-21', 'criterion', { title: 'C-21', state: 'active', condition: 'any task state in done' }, { condition: 4 }),
+      doc('C-22', 'criterion', { title: 'C-22', state: 'active', condition: 'all task if state in done' }, { condition: 4 }),
+    ],
+  };
+  const semantics = new Semantics(types, wording);
+
+  it('sentences that differ only in quantifier or the empty-set marker share one plan and read the same buckets', () => {
+    // 同一个结构：total 和 hit 一样，量词和 if 只改 met 的读法。
+    expect(semantics.judgmentOf('C-20')).toEqual({ met: false, total: 4, hit: 1 });
+    expect(semantics.judgmentOf('C-21')).toEqual({ met: true, total: 4, hit: 1 });
+    expect(semantics.judgmentOf('C-22')).toEqual({ met: false, total: 4, hit: 1 });
+    // 三句话共用一个计划：一个计划就是候选类型的一次扫描，看的是计划缓存的大小。
+    expect((semantics as unknown as { plans: Map<string, unknown> }).plans.size).toBe(1);
+  });
+});
+
 describe('the subject filter narrows the documents that are checked', () => {
   // 任务多一个没人填过的枚举字段：拿它筛出一篇都不剩的空集。
   const prioTask: TypeDef = { ...task, fields: [...task.fields, field('priority', 'enum', { values: ['low', 'high'] })] };
@@ -233,6 +255,46 @@ describe('relation conclusions need both ends enabled', () => {
     expect(semantics.groupOf('T-2', group)?.cycle).toMatchObject({ members: ['T-2', 'T-3'], path: ['T-2', 'T-3', 'T-2'] });
     // T-3 不在 depends 的持有方位置上时没有环：这里它在，所以也有；M-1 没有 depends 字段，组不算。
     expect(semantics.groupOf('T-1', group)?.cycle).toBeUndefined();
+  });
+});
+
+describe('a component made of two edge-disjoint cycles sharing one node', () => {
+  // T-1→T-2→T-1 和 T-1→T-3→T-1：三篇一个分量。走法把每个没到过的成员都走到，中间要重复经过 T-1。
+  const doubled: Projection = {
+    docs: [
+      doc('T-1', 'task', { state: 'todo', depends: ['T-2', 'T-3'] }, { depends: 4 }),
+      doc('T-2', 'task', { state: 'todo', depends: ['T-1'] }, { depends: 4 }),
+      doc('T-3', 'task', { state: 'todo', depends: ['T-1'] }, { depends: 4 }),
+    ],
+    relations: [{ relation: 'task.depends', edges: [['T-1', 'T-2'], ['T-1', 'T-3'], ['T-2', 'T-1'], ['T-3', 'T-1']] }],
+  };
+  const semantics = new Semantics(types, doubled);
+  const group: TraceGroup = {
+    key: 'up:depends',
+    side: 'upstream',
+    kind: 'field',
+    holderType: 'task',
+    field: 'depends',
+    targetTypes: ['task'],
+    collections: [],
+    inbound: [],
+    ids: ['T-3'],
+    total: 1,
+    missing: [],
+    items: [],
+  };
+
+  it('members are listed once each, and the closed walk repeats the shared node', () => {
+    expect(semantics.cyclesOf('task.depends')).toEqual([
+      { file: 'tasks/T-1.md', line: 4, members: ['T-1', 'T-2', 'T-3'], path: ['T-1', 'T-2', 'T-1', 'T-3', 'T-1'] },
+    ]);
+    // 入口换成 T-3：同一个分量，走法从它出发，回头路上再过一次 T-1。
+    expect(semantics.groupOf('T-3', group)?.cycle).toEqual({
+      file: 'tasks/T-3.md',
+      line: 4,
+      members: ['T-3', 'T-1', 'T-2'],
+      path: ['T-3', 'T-1', 'T-2', 'T-1', 'T-3'],
+    });
   });
 });
 

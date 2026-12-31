@@ -1,5 +1,5 @@
 {
-  "source": "tests/test_trace.cpp:1615",
+  "source": "tests/test_trace.cpp",
   "covers": [
     "判断句的三种形状：<字段> in <取值>；has <字段>（自己的引用字段，至少一条有效链接）；has <类型>.<字段>（对面至少一篇有效地指过来）",
     "两个量词：all 和 any；if 让空范围算满足",

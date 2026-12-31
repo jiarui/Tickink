@@ -1,5 +1,5 @@
 {
-  "source": "tests/test_trace.cpp:2169",
+  "source": "tests/test_trace.cpp",
   "covers": [
     "MS-0002 回到 reached：CRT-0019 变 false——has milestone where 跟着被指文档的当前取值走。",
     "MS-0001 的准则组 judged 是 2,3,1：满足 CRT-0013、CRT-0015；不满足 CRT-0001、CRT-0003、CRT-0016；CRT-0010（锚点对不上）是那 1 个判不了的。",

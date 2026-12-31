@@ -13,6 +13,7 @@
     draftType = '',
     draftFolder = '',
     anchor = '',
+    libraryName = 'TickInk',
     collections = [],
     facets = null,
     focusField = null,
@@ -32,6 +33,8 @@
     // 没有别的指定时，草稿放进正在浏览的那个子文件夹。
     draftFolder?: string;
     anchor?: string;
+    // 库的名字，写进窗口标题的后半段。和应用其余页面用同一个来源，弹窗开着时标题不在两个名字之间跳。
+    libraryName?: string;
     // 库里的集合。属性面板按 ref 字段的 of 从这里找出该去哪个集合里找候选值。
     collections: Collection[];
     // 文档所在集合的聚合。属性面板用它给字符串列表字段提候选值。
@@ -112,6 +115,7 @@
       {draftCollection}
       {draftType}
       {draftFolder}
+      {libraryName}
       {collections}
       {facets}
       {focusField}
@@ -125,6 +129,7 @@
     <DocumentDoc
       {id}
       {anchor}
+      {libraryName}
       {collections}
       {facets}
       {focusField}

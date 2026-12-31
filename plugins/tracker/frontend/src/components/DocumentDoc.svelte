@@ -4,6 +4,7 @@
   import { isAbort } from '../lib/api/client';
   import type { Collection, Doc, Facets, FieldValue, TypeDef } from '../lib/api/types';
   import Banner from './Banner.svelte';
+  import ConfirmDialog from './ConfirmDialog.svelte';
   import DocBanners from './DocBanners.svelte';
   import DocDeleteDialog from './DocDeleteDialog.svelte';
   import DocHeader from './DocHeader.svelte';
@@ -24,6 +25,7 @@
   let {
     id,
     anchor,
+    libraryName = 'TickInk',
     collections,
     facets,
     focusField,
@@ -37,6 +39,8 @@
   }: {
     id: string;
     anchor: string;
+    // 库的名字，窗口标题的后半段。应用其余页面用的也是它。
+    libraryName?: string;
     collections: Collection[];
     facets: Facets | null;
     focusField: string | null;
@@ -72,6 +76,8 @@
   let editing = $state(false);
   let showRaw = $state(false);
   let deleteOpen = $state(false);
+  // 保存失败之后用户选了“放弃改动并关闭”：先问一声，和草稿一样。
+  let discardOpen = $state(false);
   // 这次打开期间保存成功过几次：追溯面板靠它知道该重取了。下游和相关取决于别的文档，也取决于这一篇存下去的样子。
   let savedVersion = $state(0);
   const uploader = createUploader();
@@ -162,7 +168,7 @@
   });
 
   $effect(() => {
-    document.title = heading + ' · TickInk';
+    document.title = heading + ' · ' + libraryName;
   });
 
   // 弹窗里的文档可能来自别的集合，比如从需求的追溯面板里点开一个任务。后面那个集合页只为它自己类型的
@@ -194,6 +200,18 @@
     const handler = (): void => controller?.flushKeepalive();
     addEventListener('pagehide', handler);
     return () => removeEventListener('pagehide', handler);
+  });
+
+  // 从往返缓存里原样回来（persisted）：离开前用 keepalive 发出去的那次保存，服务器多半已经收下，手里的 rev
+  // 却还是旧的，下一次保存会带着它换来一个假的冲突。重新取一遍文档。keepalive 没发出去（太大、在途）就什么都不做，
+  // 等着的改动照常由自动保存发出。
+  $effect(() => {
+    const handler = (event: PageTransitionEvent): void => {
+      if (!event.persisted || controller?.sentKeepalive !== true) return;
+      void reload();
+    };
+    addEventListener('pageshow', handler);
+    return () => removeEventListener('pageshow', handler);
   });
 
   $effect(() => {
@@ -310,6 +328,14 @@
     await controller?.overwrite();
   }
 
+  // 保存失败（不是冲突）时的出路。守卫看的是控制器的状态，错误不动它就一直挡着导航；放弃之后状态回到 idle，
+  // 关闭这一次导航才放行。没存下去的改动就此丢掉，所以先过确认框。
+  function discardAndClose(): void {
+    discardOpen = false;
+    controller?.discard();
+    onClose();
+  }
+
   // 删掉之后后面的列表要重取，弹窗跟着关掉。
   function deleted(): void {
     deleteOpen = false;
@@ -364,6 +390,7 @@
     {uploadError}
     onReload={() => void reload()}
     onOverwrite={() => void overwrite()}
+    onDiscard={() => (discardOpen = true)}
   />
 
   <div class="doc-body">
@@ -417,4 +444,16 @@
   onBeforeDelete={() => controller?.discard()}
   onDeleted={deleted}
   onClose={() => (deleteOpen = false)}
+/>
+
+<!-- 保存失败后选择放弃：确认了才丢掉没存下去的改动并关掉弹窗。 -->
+<ConfirmDialog
+  open={discardOpen}
+  title={messages.doc.discardFailedTitle}
+  body={messages.doc.discardFailedBody}
+  confirmLabel={messages.doc.discardAndClose}
+  cancelLabel={messages.doc.keepEditing}
+  danger={true}
+  onConfirm={discardAndClose}
+  onCancel={() => (discardOpen = false)}
 />

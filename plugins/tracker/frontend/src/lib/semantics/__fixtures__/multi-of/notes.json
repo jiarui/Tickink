@@ -1,5 +1,5 @@
 {
-  "source": "tests/test_trace.cpp:445",
+  "source": "tests/test_trace.cpp",
   "covers": [
     "of 列了好几个类型（[item, note]）时在每一个里找目标：持有方一组 up:items，按字段里的顺序列出两个类型的文档 [I-0001, N-0001]，collections [items, notes]，missing [I-0009]。",
     "类型混杂的组不下判断：up:items 没有生命周期分布；行上的生命周期按行自己文档的类型给——I-0001 是 new，N-0001 为空。",

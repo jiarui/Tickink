@@ -1,5 +1,5 @@
 {
-  "source": "tests/test_cli.cpp:210",
+  "source": "tests/test_cli.cpp",
   "covers": [
     "持有方 criterion 带 judgment 字段（condition 拆成 type: string 加单独一行 judgment: true）和 ref 字段 milestone；milestone 只有 title 和 state（枚举 planned/reached，done: [reached]）",
     "三个准则三种判断结局：CRT-0001 的 all milestone state in reached 指着 MS-0001，两个里程碑都已到达，满足；CRT-0002 的 any milestone state in planned 没有任何 planned 可指，不满足；CRT-0003 没写判断句、指着不存在的 MS-0009，判不了",

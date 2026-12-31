@@ -21,7 +21,8 @@ std::optional<ProcessIdentity> queryProcess(std::uint64_t pid) {
     const long nativePid = static_cast<long>(pid);
     if (nativePid <= 0) return std::nullopt;
 
-    // kill(pid, 0) 不发信号，只检查进程在不在。EPERM 表示在，只是属于别的用户。
+    // kill(pid, 0) 不发信号，只检查进程在不在。失败一律当作查不到（EPERM 也一样：进程在，只是看不见）。
+    // 真正拦住第二个实例的是实例文件上的 flock，这里只影响给用户看的提示措辞。
     if (::kill(static_cast<pid_t>(nativePid), 0) != 0) return std::nullopt;
 
     ProcessIdentity identity;

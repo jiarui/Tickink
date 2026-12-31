@@ -91,8 +91,8 @@
   <label class="topbar-language">
     <span class="visually-hidden">{messages.nav.language}</span>
     <select value={i18n.lang} onchange={pickLanguage}>
-      <option value="zh-CN">中文</option>
-      <option value="en">English</option>
+      <option value="zh-CN">{messages.settings.language.chinese}</option>
+      <option value="en">{messages.settings.language.english}</option>
     </select>
   </label>
 </header>

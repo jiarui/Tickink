@@ -12,6 +12,7 @@
     onRemove,
     onFocus,
     onKeyDown,
+    registerTextarea,
   }: {
     section: Section;
     // 这一栏在整篇分栏里的位置：改动都按它报回去。
@@ -23,6 +24,8 @@
     onFocus: (index: number) => void;
     // 文本框里的按键。快捷键归编辑器管，文本框只负责把按键报上去。
     onKeyDown?: (event: KeyboardEvent) => void;
+    // 把文本框交给编辑器：改名、加栏之后编辑器要把焦点放回去，它得拿到这一栏的文本框。栏卸载时报 null。
+    registerTextarea?: (index: number, element: HTMLTextAreaElement | null) => void;
   } = $props();
 
   const messages = $derived(i18n.messages);
@@ -51,6 +54,11 @@
   $effect(() => {
     void text;
     fit();
+  });
+
+  // 文本框挂上、换掉、卸下都报给编辑器一次；卸下时 bind:this 已经是 null。
+  $effect(() => {
+    registerTextarea?.(index, textarea);
   });
 
   $effect(() => {

@@ -1,5 +1,5 @@
 {
-  "source": "tests/test_trace.cpp:374",
+  "source": "tests/test_trace.cpp",
   "covers": [
     "建依赖图时作废的文档不在里面：T-0005（state: doing，声明 dropped）与 T-0006 互相依赖，作废那篇一走环就散——要环也不给，cycles 为空。",
     "对照组：两篇都没作废的环 T-0010 ↔ T-0011 照常报一条，path T-0010 -> T-0011 -> T-0010、members [T-0010, T-0011]。",

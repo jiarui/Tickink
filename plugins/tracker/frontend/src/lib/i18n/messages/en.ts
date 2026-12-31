@@ -130,6 +130,9 @@ export const en: Messages = {
       'This cannot be undone in the app. A copy of the previous content is kept under .tickink/backup/; everything else relies on your own backups.',
     deleteBodyWithChildren: (n: string) =>
       `It still has ${n} ${n === '1' ? 'child' : 'children'}. After the delete they have no parent and are marked "No parent" in the tree. This cannot be undone in the app. A copy of the previous content is kept under .tickink/backup/; everything else relies on your own backups.`,
+    // The delete hit a rev conflict: the file changed on disk. Clicking Delete again deletes it as it is now.
+    deleteConflict:
+      'This document changed on disk, so it was not deleted with the old content. Click "Delete" again to delete it as it is now; to see what changed first, cancel and reopen it.',
     trace: {
       title: 'Trace',
       upstream: 'Upstream',
@@ -252,6 +255,11 @@ export const en: Messages = {
     discardBody: 'Nothing has been written to a file yet; what you typed is lost when you leave.',
     discard: 'Discard',
     keepEditing: 'Keep editing',
+    // The way out when saving an existing document fails for a reason other than a conflict.
+    discardFailedTitle: 'Discard the changes that could not be saved?',
+    discardFailedBody:
+      'The save did not succeed. If you discard them, these changes are gone and the file keeps the content that was last saved.',
+    discardAndClose: 'Discard changes and close',
     attach: 'Attach a file',
     insertDate: 'Insert today\'s date',
     loading: 'Loading…',
@@ -508,7 +516,7 @@ export const en: Messages = {
     TYPE_FIELD_OF_INVALID: (p) =>
       `The 'of' of ${p.field ?? ''} cannot be used (${p.of ?? ''}): it only belongs on ref and refs fields and must name an existing type. Only suggestions are affected.`,
     TYPE_FIELD_TRACE_INVALID: (p) =>
-      `The 'trace' of ${p.field ?? ''} cannot be used: it only belongs on ref and refs fields and must be derive, depends, related or affects. Only the judgments in the trace are affected.`,
+      `The 'trace' of ${p.field ?? ''} cannot be used: it only belongs on ref and refs fields and must be derive, depends or affects. A two-way relation with no direction is written as symmetric: true. Only the judgments in the trace are affected.`,
     TYPE_FIELD_SYMMETRIC_INVALID: (p) =>
       `The 'symmetric' of ${p.field ?? ''} cannot be used: it only belongs on ref and refs fields and must be true or false. Only the grouping in the trace is affected.`,
     TYPE_FIELD_INDEPENDENT_INVALID: (p) =>

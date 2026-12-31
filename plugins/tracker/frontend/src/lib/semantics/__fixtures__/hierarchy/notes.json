@@ -1,5 +1,5 @@
 {
-  "source": "tests/test_trace.cpp:589",
+  "source": "tests/test_trace.cpp",
   "covers": [
     "合并自三个层级用例（test_trace.cpp:589、:808、:1218）。上级关系：文档所在的文件夹以某篇的编号命名时那篇是上级；T-0002（tasks/T-0001/）的 up:@parent 是一组——kind Parent、field 空、ids [T-0001]、collections [tasks]、total==1——排在字段的上游组之后、下游之前。",
     "缺上级：文件夹名是编号但那篇不在——T-0003（tasks/T-0042/）和 T-0007（tasks/backlog/T-0042/）的 up:@parent total==0、items 空、missing [T-0042]；普通分组文件夹（backlog 直下）里的 T-0004 根本没有 up:@parent 组。",

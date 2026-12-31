@@ -72,6 +72,20 @@
     }, 250);
   }
 
+  // 地址栏里的关键字变了（点了清除、去掉一个片），等着的这次输入就作废：不然它会在那次导航之后
+  // 把刚清掉的关键字再写回去。只认关键字本身变了，别的条件变了不动它。
+  let seenQuery: string | undefined;
+  $effect(() => {
+    const q = list.q;
+    const previous = seenQuery ?? q;
+    seenQuery = q;
+    if (q === previous) return;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  });
+
   $effect(() => () => {
     if (timer !== null) clearTimeout(timer);
   });
@@ -184,9 +198,10 @@
   }
 
   const active = $derived(activeFilters(list, naming));
-  // 面板里有没有东西可筛：标签或者装配出来的任何一行，一样都没有就不画筛选片。
+  // 面板里有没有东西可筛：标签、装配出来的任何一行，或者按判断筛选的那一行。一样都没有就不画筛选片；
+  // 只有 refs 关系和判断字段、没有枚举的类型就只剩后一行，漏了它整个面板都打不开。
   const showPanel = $derived(
-    list.tags.length > 0 || (facets !== null && facets.tags.length > 0) || rows.length > 0,
+    list.tags.length > 0 || (facets !== null && facets.tags.length > 0) || rows.length > 0 || judgedFilters.length > 0,
   );
 
   interface FolderRow {

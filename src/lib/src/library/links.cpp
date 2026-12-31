@@ -34,6 +34,27 @@ bool hasScheme(std::string_view target) {
     return i < target.size() && target[i] == ':';
 }
 
+// 去掉全部 ASCII 空白和控制字符后的目标。浏览器认协议之前会把地址里的这些字符剥掉，
+// md4c 又把实体还原成字符递过来，所以判断协议要在剥过的形式上做：java&#9;script: 到了浏览器就是 javascript:。
+std::string strippedForScheme(std::string_view target) {
+    std::string out;
+    out.reserve(target.size());
+    for (const char c : target) {
+        if (static_cast<unsigned char>(c) < 0x21) continue;
+        out.push_back(c);
+    }
+    return out;
+}
+
+// 剥过的目标是不是 javascript、vbscript 这两个协议。能在打开它的页面里执行脚本的只有它们，
+// 其余的（data:、mailto:、自定义协议）没有这个能力，照旧放行。
+bool runsScriptInPage(std::string_view stripped) {
+    if (!hasScheme(stripped)) return false;
+    std::string scheme(stripped.substr(0, stripped.find(':')));
+    for (char& c : scheme) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return scheme == "javascript" || scheme == "vbscript";
+}
+
 std::string percentEncodePath(std::string_view path) {
     static const char* kHex = "0123456789ABCDEF";
     std::string out;
@@ -107,7 +128,13 @@ LinkResolution resolveLink(const LibraryState& state, const DocumentData& doc, s
         return found;
     }
 
-    // 1. 带协议的，当作绝对地址。
+    // 1. 带协议的，当作绝对地址。会在页面里执行脚本的协议（javascript、vbscript）拦下，按不可用处理，
+    // 而且 href 一个字节也不给：渲染的结果在插进页面前不一定有消毒，引擎自己的输出就得是安全的。
+    if (runsScriptInPage(strippedForScheme(target))) {
+        out.kind = render::LinkTarget::Kind::Unavailable;
+        out.reason = "notFound";
+        return out;
+    }
     if (hasScheme(target)) {
         out.href = std::string(target);
         return out;

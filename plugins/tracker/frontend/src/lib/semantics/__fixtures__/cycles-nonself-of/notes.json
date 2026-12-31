@@ -1,8 +1,8 @@
 {
-  "source": "src/lib/src/library/trace.cpp:620",
+  "source": "src/lib/src/library/trace.cpp",
   "covers": [
     "depends 的 of 不含持有方自己的类型（这里指向 requirement）时根本不建依赖图：哪怕跨关系能走出一个圈（T-0001 → R-0001 → T-0002 → R-0002 → T-0001，走的是 depends 和对面 tasks 两条关系），relation(task, depends, 要环) 的 cycles 也是空的。",
     "单篇 T-0001 的 up:depends 列出 R-0001，没有 cycle。",
-    "这是 ADR-293 记的前置（docs/adr/part-1.md:126）：非自指的 depends 底层返回空图，cycle 判断因此“判不了”而不是假绿地满足——dependenciesOf 只在 pointsAt(type, field, 自己的类型) 时建图。"
+    "这是 ADR-293 记的前置：非自指的 depends 底层返回空图，cycle 判断因此“判不了”而不是假绿地满足——dependenciesOf 只在 pointsAt(type, field, 自己的类型) 时建图。"
   ]
 }

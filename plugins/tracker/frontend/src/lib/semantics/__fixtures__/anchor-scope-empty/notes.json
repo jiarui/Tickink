@@ -1,5 +1,5 @@
 {
-  "source": "tests/test_trace.cpp:2169",
+  "source": "tests/test_trace.cpp",
   "covers": [
     "范围里一篇任务/组件都没有：all 的 CRT-0001/0002/0003/0004/0007/0008 全是判不了（met 空）——空范围不说满足。",
     "any 的 CRT-0013/0014 在空范围里是不满足（false）。",

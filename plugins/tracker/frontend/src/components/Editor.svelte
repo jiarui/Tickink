@@ -53,8 +53,17 @@
   let pendingRemove = $state<number | null>(null);
   const taken = $derived(sections.some((section) => section.title === draft.trim()));
 
+  // 每一栏的文本框由栏自己登记上来：改名、加栏之后要把焦点放回去，编辑器得拿到那一栏的文本框。
+  // 不按 data-section 去查 DOM：那要靠栏的模板长什么样，模板一改焦点就悄悄丢了。
+  const textareas = new Map<number, HTMLTextAreaElement>();
+
+  function registerTextarea(index: number, element: HTMLTextAreaElement | null): void {
+    if (element === null) textareas.delete(index);
+    else textareas.set(index, element);
+  }
+
   function textareaOf(index: number): HTMLTextAreaElement | null {
-    return root?.querySelector<HTMLTextAreaElement>(`[data-section="${index}"]`) ?? null;
+    return textareas.get(index) ?? null;
   }
 
   function change(index: number, text: string): void {
@@ -212,6 +221,7 @@
         onRemove={requestRemove}
         onFocus={(index) => (active = index)}
         onKeyDown={onKeydown}
+        {registerTextarea}
       />
     {/each}
   </div>

@@ -778,8 +778,15 @@ Library::DocumentContent Library::patch(const DocId& id, const DocEdit& edit, co
     const std::string_view oldBody(text.data() + parsed.split.bodyStart, text.size() - parsed.split.bodyStart);
     // 正文按这个文件的主导行尾写：浏览器把 textarea 的行尾统一成 LF，CRLF 文件不回写的话，
     // 界面上改一个字就是整篇 diff。归一要在“正文有没有变”的比较之前做，否则每次都认为变了。
+    // 内容没变（比的是归一后的形式）就按原字节写回：混合行尾的正文只改字段的保存不动它。
     std::optional<std::string> body;
-    if (edit.body) body = normalizeEol(*edit.body, dominantCrlf(oldBody, text));
+    if (edit.body) {
+        if (normalizeEol(*edit.body, false) == normalizeEol(oldBody, false)) {
+            body = std::string(oldBody);
+        } else {
+            body = normalizeEol(*edit.body, dominantCrlf(oldBody, text));
+        }
+    }
     const bool bodyChanged = body && *body != oldBody;
 
     std::string base = text;

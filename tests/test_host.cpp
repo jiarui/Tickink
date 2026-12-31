@@ -1482,8 +1482,12 @@ TEST_CASE("a port that is already taken cannot be bound again, and the next port
     CHECK_FALSE(b.bindPort(port));
 
     // 默认端口被占用时要能接着试下一个。HTTP 库的服务对象绑定失败一次就不再接受绑定，所以要能重建。
-    const int next = port + 1;
-    REQUIRE(b.bindPort(next));
+    // 紧挨着的端口也可能被别的进程占着：依次往下试，绑上哪一个都算。
+    int next = 0;
+    for (int candidate = port + 1; candidate <= port + 10 && next == 0; ++candidate) {
+        if (b.bindPort(candidate)) next = candidate;
+    }
+    REQUIRE(next != 0);
     b.setPort(next);
     std::thread serving([&b] { b.raw().listen_after_bind(); });
 
@@ -1961,6 +1965,14 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK(restored->status == 200);
         const std::string finalRev = json(restored)["rev"];
 
+        // 旧 rev 删除也是冲突，响应里带当前的 rev，文件不动。
+        const httplib::Result staleDelete = client.Delete("/api/doc?id=T-0003&rev=" + rev);
+        REQUIRE(staleDelete);
+        CHECK(staleDelete->status == 409);
+        CHECK(code(staleDelete) == errors::kRevConflict);
+        CHECK(json(staleDelete)["params"]["rev"] == finalRev);
+        CHECK(std::filesystem::exists(dir.file("tasks/T-0003.md")));
+
         // 删除不带 Content-Type 也能过这一关，响应没有内容。
         const httplib::Result removed = client.Delete("/api/doc?id=T-0003&rev=" + finalRev);
         REQUIRE(removed);
@@ -2123,6 +2135,14 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK(image->status == 200);
         CHECK(image->get_header_value("Content-Type") == "image/png");
         CHECK(image->body == "png");
+
+        // 扩展名不分大小写：大写的 .PNG 照样按图片内联提供，不带下载头。
+        dir.write("files/PIC.PNG", "png");
+        const httplib::Result upper = get("/raw/files/PIC.PNG");
+        REQUIRE(upper);
+        CHECK(upper->status == 200);
+        CHECK(upper->get_header_value("Content-Type").rfind("image/png", 0) == 0);
+        CHECK_FALSE(upper->has_header("Content-Disposition"));
 
         // svg 不在提供白名单里：取得到，但只能下载。
         const httplib::Result svg = get("/raw/files/doc.svg");

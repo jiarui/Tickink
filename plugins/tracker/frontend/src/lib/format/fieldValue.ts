@@ -35,6 +35,7 @@ export function fieldText(
   const field = type?.fields.find((item) => item.name === name);
   const value = doc.fields[name];
   if (value === null || value === undefined || value === '') return '';
+  // 布尔的对错号是刻意的中性符号，两种语言显示一样，不进消息表；和属性面板里的下拉选项同一个写法。
   if (typeof value === 'boolean') return value ? '✓' : '—';
   if (typeof value === 'number') return formatNumber(value, lang);
   if (Array.isArray(value)) return value.join(', ');

@@ -246,6 +246,36 @@ describe('the autosave controller', () => {
     controller.dispose();
   });
 
+  it('disarms the pending debounce timer once a keepalive save went out', async () => {
+    vi.useFakeTimers();
+    const sent: SaveRequest[] = [];
+    const send = async (request: SaveRequest): Promise<SaveResponse> => {
+      sent.push(request);
+      return { rev: 'rev-2', fields: {} };
+    };
+    const { controller } = makeController(send);
+
+    // 停输之后、定时器到点之前离开了页面：keepalive 发出去了，等着的定时器不能再发一次。
+    // 页面从往返缓存里原样回来时它会带着旧 rev 再发，换来一个假的冲突。
+    controller.bodyChanged('typed');
+    controller.flushKeepalive();
+    expect(sent).toHaveLength(1);
+    expect(controller.sentKeepalive).toBe(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sent).toHaveLength(1);
+
+    // 太大没发出去的：定时器照常，改动还是由自动保存发出。
+    const other = makeController(send);
+    other.controller.bodyChanged('x'.repeat(61 * 1024));
+    other.controller.flushKeepalive();
+    expect(other.controller.sentKeepalive).toBe(false);
+    await vi.advanceTimersByTimeAsync(801);
+    expect(sent).toHaveLength(2);
+    controller.dispose();
+    other.controller.dispose();
+    vi.useRealTimers();
+  });
+
   it('does not call back after being disposed', async () => {
     const pending = deferred();
     const statuses: SaveStatus[] = [];

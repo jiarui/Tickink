@@ -23,7 +23,8 @@ inline constexpr std::size_t kNoDoc = static_cast<std::size_t>(-1);
 // 所以“预览里能点开的”和“图上连着的”永远是同一批。
 struct LinkResolution {
     render::LinkTarget::Kind kind = render::LinkTarget::Kind::External;
-    std::string href;   // 最终写进 HTML 的地址
+    // 最终写进 HTML 的地址。空（只在被拦下的 javascript、vbscript 上出现）表示渲染器不写 href/src 属性。
+    std::string href;
     std::string docId;  // Kind::Document：目标文档的句柄
     std::size_t doc = kNoDoc;  // Kind::Document：目标在快照 docs 里的下标
     std::string anchor;  // Kind::Document：# 后面的部分，没有 # 时为空

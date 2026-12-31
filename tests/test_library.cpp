@@ -1150,7 +1150,8 @@ TEST_CASE("attachments are only served from the attachment directories") {
     CHECK(std::filesystem::equivalent(library.attachmentPath("tasks/assets/a.png"), dir.file("tasks/assets/a.png")));
 
     for (const char* bad : {"../secret.txt", "tasks/T-0001.md", "tasks/T-0001.md.bak", "secret.txt", "/files/截图.png",
-                            "files/../secret.txt", "files/../../secret.txt", "files/a.png:x", "types/task.yaml"}) {
+                            "files/../secret.txt", "files/../../secret.txt", "files/a.png:x", "types/task.yaml",
+                            "files\\..\\secret.txt", "files\\..\\..\\types\\task.yaml"}) {
         INFO(bad);
         try {
             library.attachmentPath(bad);
@@ -1185,6 +1186,34 @@ TEST_CASE("a link inside an attachment directory cannot lead somewhere else in t
 
     removeDirectoryLink(dir.file("files/inside"));
 }
+
+#ifndef _WIN32
+TEST_CASE("a symlink in an attachment directory cannot lead out of the library or into other library files") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("files/a.png", "png");
+    // 库外的临时目录里放一个文件，files/ 下的符号链接指过去。
+    test::TempDir outside;
+    outside.write("escape.png", "png");
+    std::filesystem::create_symlink(outside.file("escape.png"), dir.file("files/escape.png"));
+    // 库内的 types/task.yaml 不在附件目录里，链接过去同样不行。
+    std::filesystem::create_symlink(dir.file("types/task.yaml"), dir.file("files/task.yaml"));
+
+    Library library(dir.path);
+    CHECK(std::filesystem::equivalent(library.attachmentPath("files/a.png"), dir.file("files/a.png")));
+    for (const char* bad : {"files/escape.png", "files/task.yaml"}) {
+        INFO(bad);
+        try {
+            library.attachmentPath(bad);
+            FAIL("a symlink that leaves the attachment directories must be rejected");
+        } catch (const tickink::Error& e) {
+            CHECK(e.code == errors::kPathInvalid);
+        }
+    }
+    std::filesystem::remove(dir.file("files/escape.png"));
+    std::filesystem::remove(dir.file("files/task.yaml"));
+}
+#endif
 
 // 判断句对引擎只是普通字符串：不解析、不和类型声明对、不挡保存。句子对不对由界面按类型声明自己报。
 TEST_CASE("a judgment sentence is an ordinary string to the engine: never parsed, never checked against the types") {

@@ -1,5 +1,5 @@
 {
-  "source": "tests/test_trace.cpp:2169",
+  "source": "tests/test_trace.cpp",
   "covers": [
     "CRT-0016（has task.depends where state in todo）：T-0001 被 todo 的 T-0007 依赖、T-0002 只被 done 的 T-0008 依赖 → false——where 的取值在指过来的那一篇身上比，done 的依赖者不算。"
   ]

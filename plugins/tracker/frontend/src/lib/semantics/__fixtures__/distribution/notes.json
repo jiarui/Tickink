@@ -1,5 +1,5 @@
 {
-  "source": "tests/test_trace.cpp:698",
+  "source": "tests/test_trace.cpp",
   "covers": [
     "组带的是第一个枚举字段在整组文档上的分布，不是第一页：T-0001 的 down:tasks:depends 以页大小 2 读，total==4、items 只有第一页 [T-0002, T-0003]，分布却是整组的 todo=1, doing=0, done=1, paused=1, unset=1——四篇依赖者正好超过一页，这条才看得出来。",
     "分布含没设置的（unset=1）和取值表之外的取值（paused=1）；表外取值的行带错误（hasErrors）。",

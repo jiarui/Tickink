@@ -4,7 +4,7 @@
   import type { MatrixView as MatrixViewConfig } from '../lib/views/config';
   import { fetchRelation, fetchTraceRows } from '../lib/api/queries';
   import { errorText, i18n } from '../lib/i18n/index.svelte';
-  import { formatCount } from '../lib/format/format';
+  import { formatCount, formatList } from '../lib/format/format';
   import { fieldText, type TitleResolver } from '../lib/format/fieldValue';
   import { boardSortOptions } from '../lib/board/board';
   import { cardFocus } from '../lib/state/focus.svelte';
@@ -255,10 +255,11 @@
   }
 
   function brokenRefsOf(id: string): string {
-    return (model?.broken ?? [])
-      .filter((entry) => entry.holder === id)
-      .map((entry) => entry.ref)
-      .join('、');
+    // 按当前语言排版，别写死一种顿号：英文界面里它也是英文的列表分隔符。
+    return formatList(
+      (model?.broken ?? []).filter((entry) => entry.holder === id).map((entry) => entry.ref),
+      i18n.lang,
+    );
   }
 
   const unlinkedTable = $derived(link === null ? undefined : unlinkedHref(link, types, collections, i18n.lang));
@@ -509,6 +510,7 @@
                   {@const tone = model.judged
                     ? verdictTone(cellVerdict(holder))
                     : toneOf(link?.status, view.colors, value, link?.holder ?? null)}
+                  {@const text = cellText(holder, row)}
                   <!-- 格子的文档从行头、列头都能打开，这里不进 Tab 的顺序：一格一个的话有上万个落脚点。 -->
                   <a
                     class="matrix-dot"
@@ -521,8 +523,8 @@
                     class:tone-dropped={tone === 'dropped'}
                     tabindex="-1"
                     href={docHref(holder)}
-                    title={cellText(holder, row)}
-                    aria-label={cellText(holder, row)}
+                    title={text}
+                    aria-label={text}
                     onclick={(event) => openDoc(event, holder)}
                   >
                     <span aria-hidden="true"></span>

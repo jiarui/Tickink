@@ -88,8 +88,10 @@ std::string sanitizeName(std::string_view raw) {
         if (end != dot) out.erase(end, dot - end);
     }
 
-    // 开头的点和替换出来的 - 都去掉：../../etc.png 变成 etc.png。
-    while (!out.empty() && (out.front() == '.' || out.front() == '-')) out.erase(out.begin());
+    // 开头的 - 都去掉。点只在前面的部分还带得动扩展名时才剥：../../etc.png 变成 etc.png，
+    // 而 .png 这种只剩扩展名的名字保留原样，调用方认得出它没有名字，不会落成隐藏文件。
+    while (!out.empty() && out.front() == '-') out.erase(out.begin());
+    while (!out.empty() && out.front() == '.' && out.find('.', 1) != std::string::npos) out.erase(out.begin());
     while (!out.empty() && (out.back() == '.' || out.back() == '-')) out.pop_back();
     return out;
 }
@@ -172,6 +174,11 @@ std::string Library::uploadAttachment(const DocId& id, std::string_view name, st
         throwError(errors::kFileTypeNotAllowed, "this file type cannot be uploaded", {{"extension", extension}});
     }
 
+    // 只剩扩展名的名字（.png）落盘会是隐藏文件：按没有名字拒绝，目录也不能建。
+    const std::string suffix = "." + extension;
+    const std::string base = clean.substr(0, clean.size() - suffix.size());
+    if (base.empty()) throwError(errors::kBadRequest, "the attachment needs a file name", {{"param", "name"}});
+
     // 类型声明了 attachments 就存那里，否则存知识库根的 files/。
     const std::string dir = type->attachments ? *type->attachments : std::string("files");
     std::error_code ec;
@@ -180,9 +187,6 @@ std::string Library::uploadAttachment(const DocId& id, std::string_view name, st
         throwError(errors::kWriteFailed, "cannot create the attachment directory: " + errorText(ec),
                    {{"path", dir}});
     }
-
-    const std::string suffix = "." + extension;
-    const std::string base = clean.substr(0, clean.size() - suffix.size());
 
     for (int attempt = 0; attempt < kMaxNameAttempts; ++attempt) {
         const std::string candidate =

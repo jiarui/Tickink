@@ -1,5 +1,5 @@
 {
-  "source": "tests/test_trace.cpp:1946",
+  "source": "tests/test_trace.cpp",
   "covers": [
     "CRT-0001（all test_result verdict in pass）：TR-0001 还挂着有效的 fail → met false——一条有效失败就压住全部，TR-0002 的 pass 不掩盖它。",
     "CRT-0002 state: retired：作废的准则留档在 MS-0001 的组里（total 2）但不进 judged 计数（nonDropped 1，judged 0,1,0）。",

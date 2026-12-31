@@ -1,5 +1,5 @@
 {
-  "source": "tests/test_trace.cpp:2169",
+  "source": "tests/test_trace.cpp",
   "covers": [
     "归属是引用列表，任一项和锚点相等就在范围里：T-0005 写 [MS-0002, MS-0003]，CRT-0002（MS-0002）的范围变成 T-0003、T-0005 两篇（total 2、hit 1：T-0005 todo）→ false。",
     "T-0005 同时让 MS-0003 名下不再是空的（CRT-0004 的范围多了一篇 todo）。"
