@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(TickInk VERSION 0.3.0 LANGUAGES CXX)
+project(TickInk VERSION 0.3.1 LANGUAGES CXX)
 
 # 库和 CRT 都静态链接，得到不依赖 VC 运行库的单个 exe。依赖用的是 x64-windows-static 三元组，
 # 它们也是 /MT，这里必须和它们一致。要在定义任何目标之前设。

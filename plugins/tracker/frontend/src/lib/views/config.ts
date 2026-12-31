@@ -37,10 +37,13 @@ export interface LaneConfig {
 export interface KanbanView extends ViewBase {
   type: 'kanban';
   groupBy: string;
-  // 已完成补全：order 里没写到的取值按取值表顺序接在后面，兜底条目“其他”（null）若不写就排在最后。
+  // 按枚举字段分组，还是按单个引用字段分组。条目从哪来、兜底栏用哪个条件，都看它（见 board.ts）。
+  groupKind: 'enum' | 'ref';
+  // 枚举看板已经补全：order 里没写到的取值按取值表顺序接在后面，兜底条目“其他”（null）若不写就排在最后。
+  // 引用看板的 order 只有点名的编号和 null：其余条目跟着被引用的文档走，画的时候才拼进来。
   order: (string | null)[];
   show: string[];
-  // 取值 → 色调，用在列头的计数上。没写的取值是中性。
+  // 取值 → 色调，用在列头的计数上。没写的取值是中性。引用看板的键是编号。
   colors: Record<string, BoardTone>;
   // 每个取值条目的呈现，按取值查。没写的取值用默认。
   lanes: Record<string, LaneConfig>;
@@ -197,10 +200,11 @@ function parseTable(
 
 // order 可以是全部取值，也可以只写一部分：没写到的按取值表顺序补在后面。
 // 未知取值和重复都会让这个视图不可用——分不清是本意还是笔误时，报出来比悄悄改顺序好。
+// 按引用字段分组时没有取值表（values 是 null）：编号存不存在要画的时候对着文档才知道，这里不查，也不补。
 function parseOrder(
   raw: unknown,
   head: ViewHead,
-  field: { values: string[] },
+  values: readonly string[] | null,
   issues: ViewIssue[],
 ): (string | null)[] | null {
   const order: (string | null)[] = [];
@@ -225,7 +229,7 @@ function parseOrder(
         issues.push({ code: 'VIEW_ORDER_INVALID', params: { id: head.id } });
         return null;
       }
-      if (!field.values.includes(entry)) {
+      if (values !== null && !values.includes(entry)) {
         issues.push({ code: 'VIEW_ORDER_UNKNOWN', params: { id: head.id, value: entry } });
         ok = false;
         continue;
@@ -239,7 +243,7 @@ function parseOrder(
     }
   }
 
-  for (const value of field.values) {
+  for (const value of values ?? []) {
     if (!order.includes(value)) order.push(value);
   }
   if (!order.includes(null)) order.push(null);
@@ -303,9 +307,10 @@ function parseTrace(item: Record<string, unknown>, head: ViewHead, type: TypeDef
 }
 
 // colors 给取值配色：看板用来看板列头的计数，矩阵看来矩阵的格子。和 show 一样，认得的留着，认不得的只报不丢整个视图。
+// values 是 null 时是引用看板：键是编号，存不存在要画的时候才知道，这里只查色调。
 function parseColors(
   raw: unknown,
-  values: readonly string[],
+  values: readonly string[] | null,
   id: string,
   issues: ViewIssue[],
 ): Record<string, BoardTone> {
@@ -316,7 +321,10 @@ function parseColors(
     return colors;
   }
   for (const [value, tone] of Object.entries(raw)) {
-    const known = values.includes(value) && typeof tone === 'string' && (boardTones as readonly string[]).includes(tone);
+    const known =
+      (values === null || values.includes(value)) &&
+      typeof tone === 'string' &&
+      (boardTones as readonly string[]).includes(tone);
     if (known) colors[value] = tone as BoardTone;
     else issues.push({ code: 'VIEW_COLOR_INVALID', params: { id, entry: `${value}: ${String(tone)}` } });
   }
@@ -395,18 +403,21 @@ function parseKanban(
   }
   const groupBy = item.groupBy;
   const field = type?.fields.find((candidate) => candidate.name === groupBy);
-  if (field === undefined || field.type !== 'enum') {
-    issues.push({ code: 'VIEW_GROUPBY_NOT_ENUM', params: { id: head.id, field: groupBy } });
+  // 单个引用字段也能分组：条目跟着被引用的文档走。引用列表做不成一栏一个值，不行。
+  if (field === undefined || (field.type !== 'enum' && field.type !== 'ref')) {
+    issues.push({ code: 'VIEW_GROUPBY_FIELD_INVALID', params: { id: head.id, field: groupBy } });
     return null;
   }
+  const groupKind: KanbanView['groupKind'] = field.type === 'ref' ? 'ref' : 'enum';
+  const values = groupKind === 'enum' ? (field.values ?? []) : null;
 
-  const order = parseOrder(item.order, head, { values: field.values ?? [] }, issues);
+  const order = parseOrder(item.order, head, values, issues);
   if (order === null) return null;
 
   const show = parseShow(item, head, type, issues);
 
   // 和 show 一样，认得的留着，认不得的只报不丢整个视图。
-  const colors = parseColors(item.colors, field.values ?? [], head.id, issues);
+  const colors = parseColors(item.colors, values, head.id, issues);
 
   // 条目的呈现：lanes 按取值写，other 是兜底条目。键不是 groupBy 的取值时只报，它不是任何一个条目。
   const lanes: Record<string, LaneConfig> = {};
@@ -415,7 +426,7 @@ function parseKanban(
       issues.push({ code: 'VIEW_LANE_INVALID', params: { id: head.id, lane: '', entry: String(item.lanes) } });
     } else {
       for (const [value, raw] of Object.entries(item.lanes)) {
-        if (!(field.values ?? []).includes(value)) {
+        if (values !== null && !values.includes(value)) {
           issues.push({ code: 'VIEW_LANE_INVALID', params: { id: head.id, lane: value, entry: '' } });
           continue;
         }
@@ -425,7 +436,7 @@ function parseKanban(
   }
   const other = item.other === undefined ? {} : parseLane(item.other, head.id, 'other', lang, issues);
 
-  return { type: 'kanban', ...head, groupBy, order, show, colors, lanes, other };
+  return { type: 'kanban', ...head, groupBy, groupKind, order, show, colors, lanes, other };
 }
 
 function isRef(field: FieldDef): boolean {

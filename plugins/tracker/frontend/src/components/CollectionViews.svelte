@@ -216,6 +216,7 @@
         base={queryState}
         {list}
         {facets}
+        {collections}
         {types}
         {semantics}
         {ids}

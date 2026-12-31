@@ -1,4 +1,5 @@
 import type { DocSummary, Facets, FieldDef, FieldValue, TypeDef } from '../api/types';
+import type { TitleResolver } from '../format/fieldValue';
 import { clone, type ListState } from '../state/listState';
 import { boardTones, type BoardTone, type KanbanView, type LaneDisplay } from '../views/config';
 
@@ -16,16 +17,34 @@ export interface ColumnSpec {
   value: string | null;
 }
 
-// 条目的顺序在解析视图配置时已经补全过（config.ts 的 parseOrder）：每个取值一个，加上兜底的 null。
-export function columnSpecs(view: KanbanView): ColumnSpec[] {
-  return view.order.map((value) => ({ key: columnKey(value), value }));
+// 条目的清单。枚举看板的顺序在解析视图配置时已经补全过（config.ts 的 parseOrder）：每个取值一个，加上兜底的 null。
+// 引用看板的 order 只有点名的编号：点了名却不存在的编号不成条目（missingOrder 报给界面），没点名的在 extra 里
+// （候选值，加上聚合里出现过的编号），按编号排在点名的之后、兜底的 null 之前。
+export function columnSpecs(view: KanbanView, extra: readonly string[] = []): ColumnSpec[] {
+  const specs: ColumnSpec[] = view.order.map((value) => ({ key: columnKey(value), value }));
+  if (view.groupKind !== 'ref') return specs;
+  const known = new Set(extra);
+  const kept = specs.filter((spec) => spec.value === null || known.has(spec.value));
+  const named = new Set(kept.map((spec) => spec.value));
+  const rest = [...new Set(extra)].filter((value) => !named.has(value)).sort();
+  const at = kept.findIndex((spec) => spec.value === null);
+  const insert = at === -1 ? kept.length : at;
+  return [...kept.slice(0, insert), ...rest.map((value) => ({ key: value, value })), ...kept.slice(insert)];
 }
 
-export function columnTitle(view: KanbanView, value: string | null, type: TypeDef | null, otherLabel: string): string {
+export function columnTitle(
+  view: KanbanView,
+  value: string | null,
+  type: TypeDef | null,
+  otherLabel: string,
+  resolve?: TitleResolver,
+): string {
   if (value === null) return view.other.label ?? otherLabel;
   const own = view.lanes[value]?.label;
   if (own !== undefined) return own;
   const field = type?.fields.find((item) => item.name === view.groupBy);
+  // 引用看板的条目是被指向的文档：名字是它的标题，拿不到就显示编号。
+  if (view.groupKind === 'ref') return resolve?.(value) ?? value;
   return field?.labels?.[value] ?? value;
 }
 
@@ -44,14 +63,15 @@ export function laneDisplay(view: KanbanView, value: string | null): LaneDisplay
 
 // 一栏的查询状态：在基础筛选上再加一个条件。取值条目是“等于这个值”；兜底条目用 other 条件
 // （没有值，或者值不在取值表里），这样几个条目合起来正好把文档分完。
-export function columnState(base: ListState, groupBy: string, value: string | null): ListState {
+// 按引用字段分组时没有取值表，兜底只剩“没有值”：引擎的 other 只对枚举合法，这时改用 unset。
+export function columnState(base: ListState, groupBy: string, value: string | null, unsetOnly = false): ListState {
   const next = clone(base);
   next.conditions = next.conditions.filter((item) => item.field !== groupBy);
   next.conditions.push({
     field: groupBy,
     values: value === null ? [] : [value],
-    unset: false,
-    other: value === null,
+    unset: value === null && unsetOnly,
+    other: value === null && !unsetOnly,
     from: '',
     to: '',
   });
@@ -101,6 +121,13 @@ export interface ColumnView extends ColumnSpec {
 
 const emptyColumn: ColumnData = { items: [], total: 0, loading: true, error: null };
 
+export interface ColumnContext {
+  // 条目的清单。引用看板的清单跟着文档走，由 planLanes 算好传进来；不传时按配置里的 order。
+  specs?: ColumnSpec[];
+  // 引用看板的列头要拿被指向文档的标题。
+  resolve?: TitleResolver;
+}
+
 // 快照加覆盖层：快照只被“服务端响应”和“重新读取”改写，移动中的卡片在这里搬。
 // 失败时丢掉覆盖层就回到原样，不需要记住原位置再搬回去。
 export function boardColumns(
@@ -110,10 +137,12 @@ export function boardColumns(
   moved: Readonly<Record<string, MovedCard>>,
   otherLabel: string,
   limit = columnLimit,
+  context: ColumnContext = {},
 ): ColumnView[] {
   const entries = Object.values(moved);
+  const specs = context.specs ?? columnSpecs(view);
 
-  return columnSpecs(view).map((spec) => {
+  return specs.map((spec) => {
     const base = snapshot[spec.key] ?? emptyColumn;
     const incoming = entries.filter((entry) => entry.to === spec.key);
     const outgoing = entries.filter((entry) => entry.from === spec.key && entry.to !== spec.key);
@@ -126,7 +155,7 @@ export function boardColumns(
     const total = base.total + incoming.length - outgoing.length;
     return {
       ...spec,
-      title: columnTitle(view, spec.value, type, otherLabel),
+      title: columnTitle(view, spec.value, type, otherLabel, context.resolve),
       tone: columnTone(view, spec.value),
       display: laneDisplay(view, spec.value),
       items,
@@ -136,6 +165,42 @@ export function boardColumns(
       error: base.error,
     };
   });
+}
+
+export interface LanePlan {
+  specs: ColumnSpec[];
+  // 不用发查询的条目：聚合已经说了这一栏是空的。
+  skip: ReadonlySet<string>;
+  // 全部条目查或不查，压成一个字符串。看板拿它当取数的依赖：它没变就不重取。
+  key: string;
+}
+
+// 还没有清单时用：候选值没到、一条都取不了的时候。
+export const emptyPlan: LanePlan = { specs: [], skip: new Set(), key: '' };
+
+// 看板要取哪些条目。候选值多半没有卡片（做完的里程碑、还没排任务的项目），每栏一次查询太浪费：
+// 聚合说这一栏是 0 篇的就不查，直接画空的。聚合里没有这个字段时（不同取值超过引擎的上限）每一栏都查。
+// 枚举看板的条目是配置的一部分，没有可跳过的，给一份固定的清单。
+export function planLanes(view: KanbanView, facets: Facets | null, extra: readonly string[]): LanePlan {
+  const specs = columnSpecs(view, extra);
+  const entry = view.groupKind === 'ref' ? facets?.fields.find((item) => item.field === view.groupBy) : undefined;
+  const skip = new Set<string>();
+  if (entry !== undefined) {
+    for (const spec of specs) {
+      const count = spec.value === null ? entry.unset : (entry.values.find((item) => item.value === spec.value)?.count ?? 0);
+      if (count === 0) skip.add(spec.key);
+    }
+  }
+  const key = specs.map((spec) => (skip.has(spec.key) ? '-' : '+') + spec.key).join('\u0001');
+  return { specs, skip, key };
+}
+
+// order 里点了名、库里却没有的编号：文档删了，或者写错了。枚举看板在解析时就拒了这种配置（取值表里没有），
+// 引用看板的编号存不存在只有画的时候才知道，由调用方忽略它们并提一句。
+export function missingOrder(view: KanbanView, extra: readonly string[]): string[] {
+  if (view.groupKind !== 'ref') return [];
+  const known = new Set(extra);
+  return view.order.filter((value): value is string => value !== null && !known.has(value));
 }
 
 // 要画的条目（每栏的 display 已由 boardColumns 算好）：show 的一直画，空着也占一整栏；auto 的有卡片才画，
@@ -168,8 +233,10 @@ export interface OutOfRange {
 }
 
 export function outOfRange(facets: Facets | null, field: FieldDef | undefined): OutOfRange {
-  const entry = facets?.fields.find((item) => item.field === field?.name);
-  if (entry === undefined || field === undefined) return { count: 0, values: [] };
+  // 只有枚举有取值表。引用字段的每个编号都是合法取值：指向已删文档的那些各成一栏，不算进“其他”。
+  if (field?.type !== 'enum') return { count: 0, values: [] };
+  const entry = facets?.fields.find((item) => item.field === field.name);
+  if (entry === undefined) return { count: 0, values: [] };
   const known = field.values ?? [];
   const values: string[] = [];
   let count = 0;

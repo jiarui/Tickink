@@ -390,6 +390,7 @@ describe('view configuration', () => {
       type: 'kanban',
       name: 'Board',
       groupBy: 'state',
+      groupKind: 'enum',
       order: [null],
       show: [],
       colors: {},
@@ -414,6 +415,8 @@ const kanbanType: TypeDef = {
     { name: 'title', type: 'string', required: true, label: 'Title' },
     { name: 'state', type: 'enum', required: false, label: 'State', values: ['todo', 'doing', 'done'] },
     { name: 'due', type: 'date', required: false, label: 'Due' },
+    { name: 'milestone', type: 'ref', required: false, label: 'Milestone', of: ['milestone'] },
+    { name: 'depends', type: 'refs', required: false, label: 'Depends on', of: ['task'] },
   ],
 };
 
@@ -434,6 +437,7 @@ describe('kanban view configuration', () => {
       type: 'kanban',
       id: 'board',
       groupBy: 'state',
+      groupKind: 'enum',
       order: ['done', null, 'todo', 'doing'],
       show: ['due'],
       sort: [{ field: 'due', descending: false }],
@@ -455,18 +459,71 @@ describe('kanban view configuration', () => {
     expect(parsed.views[0]).toMatchObject({ order: ['todo', 'doing', 'done', null], show: [] });
   });
 
-  it('drops the view when groupBy is missing or not an enum field', () => {
+  it('drops the view when groupBy is missing, unknown, or neither an enum nor a single ref field', () => {
     const missing = parseViews([{ view: 'kanban', id: 'board' }], kanbanType, bothViews, 'en');
     expect(missing.views).toHaveLength(0);
     expect(missing.issues.map((issue) => issue.code)).toEqual(['VIEW_GROUPBY_REQUIRED']);
 
     const notEnum = parseViews([{ ...base, groupBy: 'due' }], kanbanType, bothViews, 'en');
     expect(notEnum.views).toHaveLength(0);
-    expect(notEnum.issues[0]).toEqual({ code: 'VIEW_GROUPBY_NOT_ENUM', params: { id: 'board', field: 'due' } });
+    expect(notEnum.issues[0]).toEqual({ code: 'VIEW_GROUPBY_FIELD_INVALID', params: { id: 'board', field: 'due' } });
 
     const unknown = parseViews([{ ...base, groupBy: 'nope' }], kanbanType, bothViews, 'en');
     expect(unknown.views).toHaveLength(0);
-    expect(unknown.issues[0].code).toBe('VIEW_GROUPBY_NOT_ENUM');
+    expect(unknown.issues[0].code).toBe('VIEW_GROUPBY_FIELD_INVALID');
+
+    // 引用列表做不成一栏一个值。
+    const list = parseViews([{ ...base, groupBy: 'depends' }], kanbanType, bothViews, 'en');
+    expect(list.views).toHaveLength(0);
+    expect(list.issues[0]).toEqual({ code: 'VIEW_GROUPBY_FIELD_INVALID', params: { id: 'board', field: 'depends' } });
+  });
+
+  it('groups by a single ref field and keeps only the order entries that were written', () => {
+    const named = parseViews([{ ...base, groupBy: 'milestone', order: ['M-0002', null, 'M-0001'] }], kanbanType, bothViews, 'en');
+    expect(named.issues).toEqual([]);
+    expect(named.views[0]).toMatchObject({ groupBy: 'milestone', groupKind: 'ref', order: ['M-0002', null, 'M-0001'] });
+
+    // 其余条目跟着被引用的文档走，画的时候才拼进来：解析时不补任何编号，只把兜底的 null 补在末尾。
+    const bare = parseViews([{ ...base, groupBy: 'milestone' }], kanbanType, bothViews, 'en');
+    expect(bare.issues).toEqual([]);
+    expect(bare.views[0]).toMatchObject({ groupKind: 'ref', order: [null] });
+  });
+
+  it('does not check a ref board against a value list, but still wants a list without repeats', () => {
+    // 编号存不存在要对着文档才知道；在这里查，删一个文档就能让整个看板消失。
+    const anyId = parseViews([{ ...base, groupBy: 'milestone', order: ['whatever'] }], kanbanType, bothViews, 'en');
+    expect(anyId.issues).toEqual([]);
+    expect(anyId.views[0]).toMatchObject({ order: ['whatever', null] });
+
+    expect(parseViews([{ ...base, groupBy: 'milestone', order: 'M-0001' }], kanbanType, bothViews, 'en').issues[0].code).toBe(
+      'VIEW_ORDER_INVALID',
+    );
+    const repeated = parseViews([{ ...base, groupBy: 'milestone', order: ['M-0001', 'M-0001'] }], kanbanType, bothViews, 'en');
+    expect(repeated.views).toHaveLength(0);
+    expect(repeated.issues[0]).toEqual({ code: 'VIEW_ORDER_DUPLICATE', params: { id: 'board', value: 'M-0001' } });
+  });
+
+  it('takes any lane or color key on a ref board, and still checks the tone and the lane shape', () => {
+    const parsed = parseViews(
+      [{ ...base, groupBy: 'milestone', lanes: { 'M-0001': { display: 'hidden' } }, colors: { 'M-0001': 'ok' } }],
+      kanbanType,
+      bothViews,
+      'en',
+    );
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.views[0]).toMatchObject({ lanes: { 'M-0001': { display: 'hidden' } }, colors: { 'M-0001': 'ok' } });
+
+    const bad = parseViews(
+      [{ ...base, groupBy: 'milestone', lanes: { 'M-0001': { width: 3 } }, colors: { 'M-0001': 'nope' } }],
+      kanbanType,
+      bothViews,
+      'en',
+    );
+    expect(bad.views).toHaveLength(1);
+    expect(bad.issues).toEqual([
+      { code: 'VIEW_COLOR_INVALID', params: { id: 'board', entry: 'M-0001: nope' } },
+      { code: 'VIEW_LANE_INVALID', params: { id: 'board', lane: 'M-0001', entry: 'width' } },
+    ]);
   });
 
   it('drops the view when order is not a list, has an unknown value or repeats one', () => {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import type { DocSummary, Facets, TypeDef } from '../lib/api/types';
+  import type { Collection, DocSummary, Facets, TypeDef } from '../lib/api/types';
   import type { KanbanView } from '../lib/views/config';
   import { buildSearch, withView, type ListState } from '../lib/state/listState';
   import { collectionHref } from '../lib/router/route';
@@ -12,14 +12,18 @@
   import type { TitleResolver } from '../lib/format/fieldValue';
   import { cardFocus } from '../lib/state/focus.svelte';
   import { refresh } from '../lib/state/refresh.svelte';
+  import { loadRefOptions, refOptions } from '../lib/refs/options.svelte';
+  import { optionsOf, targetsOf } from '../lib/refs/targets';
   import {
     boardColumns,
     boardSortOptions,
     columnKey,
     columnLimit,
-    columnSpecs,
     columnState,
+    emptyPlan,
     facetCount,
+    missingOrder,
+    planLanes,
     planMove,
     visibleLanes,
     type ColumnView,
@@ -39,6 +43,7 @@
     base,
     list,
     facets,
+    collections,
     types,
     semantics,
     ids,
@@ -57,6 +62,8 @@
     // 地址栏里的状态：相对日期条件还是关键字。查询用 base（已经展开成区间），写回地址栏的链接用它，链接里留着关键字。
     list: ListState;
     facets: Facets | null;
+    // 库里的全部集合：按引用字段分组时条目是 of 指向的类型的全部文档，候选值按集合来取。
+    collections: Pick<Collection, 'name' | 'type'>[];
     // 库里的全部类型：condition 这类字段显示文字时要用。
     types: TypeDef[];
     // 本轮的语义结论：卡片上的徽章从这里来；还没到时是 null，先不画。
@@ -86,9 +93,37 @@
 
   const messages = $derived(i18n.messages);
   const groupField = $derived(type?.fields.find((item) => item.name === view.groupBy));
+  // 按引用字段分组：条目是被指向的文档，不是配置里写死的。
+  const byRef = $derived(view.groupKind === 'ref');
+  const refTargets = $derived(byRef && groupField !== undefined ? targetsOf(groupField, type?.name ?? '') : []);
+
+  // 候选值自己取：没写 of 的引用指向自己所在的类型，集合页不会替它加载。有缓存，和集合页重复调用无害。
+  $effect(() => {
+    const stops = refTargets.map((target) => loadRefOptions(target, collections));
+    return () => {
+      for (const stop of stops) stop();
+    };
+  });
+
+  // 条目的主体是候选值（of 指向的类型的全部文档）；聚合里出现、候选里没有的编号是指向已删文档的引用，也各成一栏。
+  const extra = $derived.by(() => {
+    if (!byRef || groupField === undefined) return [];
+    const options = optionsOf(groupField, type?.name ?? '', refOptions).map((option) => option.value);
+    const seen = facets?.fields.find((item) => item.field === view.groupBy)?.values.map((item) => item.value) ?? [];
+    return [...new Set([...options, ...seen])];
+  });
+  // 候选值没到时条目还不全，每一个都会像不存在：先不画。聚合到了才知道哪些栏是空的。
+  const ready = $derived(!byRef || (refTargets.every((target) => refOptions.loaded(target)) && facets !== null));
+  // 要画哪些条目、哪些不发查询。枚举看板的条目是配置的一部分，这份清单不随聚合变；引用看板的跟着候选值和聚合走。
+  const lanes = $derived(byRef ? (ready ? planLanes(view, facets, extra) : emptyPlan) : planLanes(view, null, []));
+  const lanesKey = $derived(lanes.key);
+  // order 里点了名、库里却没有的编号：不成条目，顶上提一句。
+  const missing = $derived(byRef && ready ? missingOrder(view, extra) : []);
 
   // 全部条目。“移到…”菜单用这一份：藏起来的条目也能把卡片移进去。
-  const columns = $derived(boardColumns(view, type, snapshot, moverState.moved, messages.list.other));
+  const columns = $derived(
+    boardColumns(view, type, snapshot, moverState.moved, messages.list.other, columnLimit, { specs: lanes.specs, resolve }),
+  );
   const targets = $derived(columns.map((column) => ({ key: column.key, title: column.title, value: column.value })));
   // 画出来的条目由各自的显示方式决定（见 board.ts 的 visibleLanes）。
   const visible = $derived(visibleLanes(columns));
@@ -123,10 +158,12 @@
 
   $effect(() => () => mover.dispose());
 
-  // 每个条目一条查询：条目是配置的一部分，不是查询结果，所以空着的也要发（拿到 0 和 total），
+  // 每个条目一条查询：枚举看板的条目是配置的一部分，不是查询结果，空着的也要发（拿到 0 和 total），
   // 设成 auto 的条目更要靠它才知道该不该画。
   $effect(() => {
-    const specs = columnSpecs(view);
+    // 取数只认这个字符串：条目清单和哪些栏要查都没变就不重取。枚举看板它恒定，聚合不再是依赖；
+    // 引用看板保存后 version 和聚合各触发一次，只有空栏的集合变了才取第二遍。
+    void lanesKey;
     const current = base;
     const lang = i18n.lang;
     const wanted = ids;
@@ -135,20 +172,26 @@
     lastRefresh = refresh.token;
 
     mover.reset();
-    // 聚合只是数据到达前的一个占位计数：用 untrack 读，别让它成为这次取数的依赖，
-    // 否则聚合一到就会把整板再取一遍（5000 篇上就是多四个请求）。
+    // 聚合只是数据到达前的一个占位计数：用 untrack 读。引用看板的空栏集合已经压进 lanesKey，
+    // 这里再 tracked 地读一遍聚合，就又回到“聚合一到就把整板再取一遍”。
     const hint = untrack(() => facets);
     const known = untrack(() => type);
+    const { specs, skip } = untrack(() => lanes);
     // 旧的一板留到新的到达：写后重取时卡片不清空、滚动不回顶，只标着在取。
-    // 条目键不在这一版配置里的（换了视图或集合）自然落掉。
+    // 条目键不在这一版清单里的（换了视图或集合）自然落掉。
     const previous = untrack(() => snapshot);
     const next: Snapshot = {};
+    const skipped = new Set<string>();
     for (const spec of specs) {
       const kept = previous[spec.key];
+      // 聚合说了是空的条目不查，直接画空的：候选值多半没有卡片（做完的里程碑、还没排任务的项目）。
+      // 上一版里还有卡片的照常查，不然刚拖走最后一张卡的那一栏会先空一下再取。
+      const skipIt = skip.has(spec.key) && (kept?.items.length ?? 0) === 0;
+      if (skipIt) skipped.add(spec.key);
       next[spec.key] = {
-        items: kept?.items ?? [],
+        items: skipIt ? [] : (kept?.items ?? []),
         total: facetCount(hint, view.groupBy, spec.value, known),
-        loading: true,
+        loading: !skipIt,
         error: null,
       };
     }
@@ -156,9 +199,10 @@
 
     const controller = new AbortController();
     for (const spec of specs) {
+      if (skipped.has(spec.key)) continue;
       // 语义条件还没算出编号集时（null）每一列都等：fetchDocs 给空页，不会把没筛的整列先画出来。
       if (wanted === null) continue;
-      fetchDocs(columnState(current, view.groupBy, spec.value), lang, force, controller.signal, columnLimit, wanted)
+      fetchDocs(columnState(current, view.groupBy, spec.value, byRef), lang, force, controller.signal, columnLimit, wanted)
         .then((page) => {
           if (controller.signal.aborted) return;
           snapshot = { ...snapshot, [spec.key]: { items: page.items, total: page.total, loading: false, error: null } };
@@ -225,12 +269,18 @@
   // “还有 N 篇 · 在表格中查看”：列出这一栏的条件，切到表格视图。
   // 表格视图的 id 不写死：看板只拿到自己这一个视图，落在哪个表格上由集合页给（tableId）。
   function tableHref(column: ColumnView): string {
-    return collectionHref(buildSearch(withView(columnState(list, view.groupBy, column.value), tableId)));
+    return collectionHref(buildSearch(withView(columnState(list, view.groupBy, column.value, byRef), tableId)));
   }
 
   function openTable(event: MouseEvent, href: string): void {
     event.preventDefault();
     void router.navigate(href);
+  }
+
+  // 兜底栏收哪些文档。按引用字段分组时没有取值表，只有“没设置”一种。
+  function catchAllHint(): string {
+    const field = groupField?.label ?? view.groupBy;
+    return byRef ? messages.board.unsetHint(field) : messages.board.otherHint(field);
   }
 
   // “其他”栏里新建出来的文档要有默认值才会落在别处，所以这一栏只在字段没有默认值时才给“新建”。
@@ -267,6 +317,14 @@
   </p>
 {/each}
 
+{#if missing.length > 0}
+  <p class="board-tucked">{messages.board.orderMissing(missing)}</p>
+{/if}
+
+{#if byRef && !ready}
+  <p class="board-tucked">{messages.board.loading}</p>
+{/if}
+
 {#if moverState.conflicts.length > 0}
   <Banner tone="warning" title={messages.doc.conflict}>
     <p>
@@ -301,10 +359,7 @@
       ondragleave={(event) => onDragLeave(event, column.key)}
       ondrop={(event) => onDrop(event, column)}
     >
-      <header
-        class="board-column-head"
-        title={column.value === null ? messages.board.otherHint(groupField?.label ?? view.groupBy) : undefined}
-      >
+      <header class="board-column-head" title={column.value === null ? catchAllHint() : undefined}>
         <span class="board-column-title">{column.title}</span>
         <span class="board-column-count">{formatCount(column.total, i18n.lang)}</span>
         <PopupMenu

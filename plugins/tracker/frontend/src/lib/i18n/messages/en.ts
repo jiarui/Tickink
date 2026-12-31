@@ -320,8 +320,10 @@ export const en: Messages = {
     overwrite: 'Overwrite with these moves',
     otherHint: (field: string) =>
       `Documents with no "${field}" set, and those whose "${field}" is not in the value list`,
+    unsetHint: (field: string) => `Documents with no "${field}" set`,
     hiddenLane: (title: string, n: number) =>
       counted(n, 'en', `“${title}” holds # document and is hidden on this board.`, `“${title}” holds # documents and is hidden on this board.`),
+    orderMissing: (ids: string[]) => `order names ${ids.join(', ')}, which no longer exist; ignored.`,
     showInTable: 'Show in the table',
     more: (n: string) => `${n} more`,
     empty: 'No cards in this column yet',
@@ -664,7 +666,7 @@ export const en: Messages = {
     VIEW_COLUMN_UNKNOWN: (p) => `View ${p.id ?? ''} has an unknown column: ${p.column ?? ''}`,
     VIEW_SORT_INVALID: (p) => `The sort of view ${p.id ?? ''} is not valid`,
     VIEW_GROUPBY_REQUIRED: (p) => `Board ${p.id ?? ''} does not set groupBy`,
-    VIEW_GROUPBY_NOT_ENUM: (p) => `The groupBy of board ${p.id ?? ''} must be an enum field: ${p.field ?? ''}`,
+    VIEW_GROUPBY_FIELD_INVALID: (p) => `The groupBy of board ${p.id ?? ''} must be an enum field or a single ref field: ${p.field ?? ''}`,
     VIEW_ORDER_INVALID: (p) => `The order of board ${p.id ?? ''} must be a list of values`,
     VIEW_ORDER_UNKNOWN: (p) => `The order of board ${p.id ?? ''} has an unknown value: ${p.value ?? ''}`,
     VIEW_ORDER_DUPLICATE: (p) => `The order of board ${p.id ?? ''} repeats ${p.value ?? ''}`,

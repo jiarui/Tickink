@@ -2734,6 +2734,9 @@ a.matrix-plus:hover {
   right: 0;
   z-index: 5;
   min-width: 140px;
+  /* 按里程碑分组的看板上，“移到…”有几十项：不给上限会比视口高，底下的点不到。 */
+  max-height: 60vh;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   padding: 4px;

@@ -23,6 +23,11 @@ export const refOptions = {
   get(typeName: string): RefOption[] {
     return loaded[typeName]?.options ?? [];
   },
+  // 候选值到没到。get 用空数组同时表示“还没取到”和“这个类型没有文档”，要把候选值当条目的地方
+  // （按引用分组的看板）得分开：没到就等，到了才能说某个编号不存在。
+  loaded(typeName: string): boolean {
+    return loaded[typeName] !== undefined;
+  },
   // 这个类型的文档变了（新建、改过、删过）：丢掉缓存，下一次用到时重取。
   invalidate(typeName: string): void {
     const rest: Record<string, Loaded> = {};

@@ -12,9 +12,11 @@ import {
   columnTone,
   facetCount,
   laneDisplay,
+  missingOrder,
   otherCount,
   otherKey,
   outOfRange,
+  planLanes,
   planMove,
   visibleLanes,
 } from './board';
@@ -47,6 +49,7 @@ const view: KanbanView = {
   id: 'board',
   name: 'Board',
   groupBy: 'state',
+  groupKind: 'enum',
   order: ['todo', 'doing', null],
   show: [],
   colors: {},
@@ -72,6 +75,14 @@ const type: TypeDef = {
     },
   ],
 };
+
+// 按里程碑分组的看板：order 里只可能有点名的编号和兜底的 null，其余条目画的时候才拼进来。
+const refType: TypeDef = {
+  ...type,
+  fields: [...type.fields, { name: 'milestone', type: 'ref', required: false, label: 'Milestone', of: ['milestone'] }],
+};
+const refView: KanbanView = { ...view, groupBy: 'milestone', groupKind: 'ref', order: [null] };
+const candidates = ['M-0001', 'M-0002', 'M-0003'];
 
 function column(items: DocSummary[], total = items.length) {
   return { items, total, loading: false, error: null };
@@ -111,6 +122,44 @@ describe('board lanes', () => {
   it('asks for the catch-all condition for “other”, not an empty value', () => {
     const state = columnState(parseListState('?col=tasks'), 'state', null);
     expect(state.conditions).toEqual([{ field: 'state', values: [], unset: false, other: true, from: '', to: '' }]);
+  });
+
+  it('asks for the unset condition as the catch-all when the board groups by a ref field', () => {
+    const state = columnState(parseListState('?col=tasks'), 'milestone', null, true);
+    expect(state.conditions).toEqual([{ field: 'milestone', values: [], unset: true, other: false, from: '', to: '' }]);
+    expect(columnState(parseListState('?col=tasks'), 'milestone', 'M-0002', true).conditions).toEqual([
+      { field: 'milestone', values: ['M-0002'], unset: false, other: false, from: '', to: '' },
+    ]);
+  });
+
+  it('lists the lanes named in order first, then the rest by id, before the catch-all', () => {
+    const named: KanbanView = { ...refView, order: ['M-0002', null, 'M-0001'] };
+    expect(columnSpecs(named, ['M-0003', 'M-0001', 'M-0002', 'M-0009'])).toEqual([
+      { key: 'M-0002', value: 'M-0002' },
+      { key: 'M-0003', value: 'M-0003' },
+      { key: 'M-0009', value: 'M-0009' },
+      { key: otherKey, value: null },
+      { key: 'M-0001', value: 'M-0001' },
+    ]);
+    // 点了名、库里却没有的编号不成条目；一个都不点名时只剩按编号排的候选值和兜底。
+    expect(columnSpecs({ ...refView, order: ['M-0007', null] }, ['M-0002', 'M-0001'])).toEqual([
+      { key: 'M-0001', value: 'M-0001' },
+      { key: 'M-0002', value: 'M-0002' },
+      { key: otherKey, value: null },
+    ]);
+    expect(columnSpecs(refView)).toEqual([{ key: otherKey, value: null }]);
+  });
+
+  it('titles a ref lane with the referenced document, or its id when the title is unknown', () => {
+    const titles = new Map([['M-0002', '发版']]);
+    const resolve = (id: string): string | undefined => titles.get(id);
+    expect(columnTitle(refView, 'M-0002', refType, '其他', resolve)).toBe('发版');
+    expect(columnTitle(refView, 'M-0009', refType, '其他', resolve)).toBe('M-0009');
+    expect(columnTitle(refView, 'M-0002', refType, '其他')).toBe('M-0002');
+    expect(columnTitle(refView, null, refType, '其他', resolve)).toBe('其他');
+    expect(columnTitle({ ...refView, lanes: { 'M-0002': { label: '下个版本' } } }, 'M-0002', refType, '其他', resolve)).toBe(
+      '下个版本',
+    );
   });
 });
 
@@ -170,6 +219,83 @@ describe('planning a move', () => {
   it('treats a missing key and a value outside the value list as cards of “other”', () => {
     expect(planMove(view, doc('T-1', {}), 'todo')).toEqual({ state: 'todo' });
     expect(planMove(view, doc('T-1', { state: 'blocked' }), 'doing')).toEqual({ state: 'doing' });
+  });
+
+  it('writes the referenced id, or null for the catch-all, when the board groups by a ref field', () => {
+    expect(planMove(refView, doc('T-1', { milestone: 'M-0001' }), 'M-0002')).toEqual({ milestone: 'M-0002' });
+    expect(planMove(refView, doc('T-1', { milestone: 'M-0001' }), null)).toEqual({ milestone: null });
+    expect(planMove(refView, doc('T-1', { milestone: 'M-0001' }), 'M-0001')).toBeNull();
+  });
+});
+
+describe('planning a ref board', () => {
+  // M-0001 有三篇，M-0009 指向一篇已经不在的文档，还有一篇没填里程碑。
+  const refFacets: Facets = {
+    total: 5,
+    tags: [],
+    fields: [
+      { field: 'milestone', values: [{ value: 'M-0001', count: 3 }, { value: 'M-0009', count: 1 }], unset: 1 },
+    ],
+  };
+
+  it('skips the lanes the facets say are empty, and keys the plan by what is fetched', () => {
+    const plan = planLanes(refView, refFacets, [...candidates, 'M-0009']);
+    expect(keys(plan.specs)).toEqual(['M-0001', 'M-0002', 'M-0003', 'M-0009', otherKey]);
+    expect([...plan.skip]).toEqual(['M-0002', 'M-0003']);
+    expect(plan.key).toBe(['+M-0001', '-M-0002', '-M-0003', '+M-0009', '+' + otherKey].join('\u0001'));
+
+    const empty: Facets = { total: 3, tags: [], fields: [{ field: 'milestone', values: [{ value: 'M-0001', count: 3 }], unset: 0 }] };
+    expect([...planLanes(refView, empty, candidates).skip]).toEqual(['M-0002', 'M-0003', otherKey]);
+  });
+
+  it('fetches every lane when the facets do not cover the field', () => {
+    const withoutField: Facets = { total: 0, tags: [], fields: [] };
+    for (const facets of [null, withoutField]) {
+      const plan = planLanes(refView, facets, candidates);
+      expect(plan.skip.size).toBe(0);
+      expect(keys(plan.specs)).toEqual([...candidates, otherKey]);
+    }
+  });
+
+  it('never skips a lane of an enum board', () => {
+    const facets: Facets = { total: 0, tags: [], fields: [{ field: 'state', values: [], unset: 0 }] };
+    expect(planLanes(view, facets, []).skip.size).toBe(0);
+    expect(planLanes(view, null, []).key).toBe(['+todo', '+doing', '+' + otherKey].join('\u0001'));
+  });
+
+  it('reports the ids named in order that no document has', () => {
+    const named: KanbanView = { ...refView, order: ['M-0002', 'M-0007', null] };
+    expect(missingOrder(named, candidates)).toEqual(['M-0007']);
+    expect(missingOrder(named, [...candidates, 'M-0007'])).toEqual([]);
+    expect(missingOrder(refView, candidates)).toEqual([]);
+    expect(missingOrder(view, [])).toEqual([]);
+  });
+
+  it('counts only the unset documents as the catch-all of a ref field', () => {
+    const field = refType.fields[2];
+    expect(outOfRange(refFacets, field)).toEqual({ count: 0, values: [] });
+    expect(otherCount(refFacets, field)).toBe(1);
+    expect(facetCount(refFacets, 'milestone', null, refType)).toBe(1);
+    expect(facetCount(refFacets, 'milestone', 'M-0001', refType)).toBe(3);
+    expect(facetCount(refFacets, 'milestone', 'M-0002', refType)).toBe(0);
+  });
+
+  it('draws the planned lanes with their titles', () => {
+    const plan = planLanes(refView, refFacets, candidates);
+    const snapshot = {
+      'M-0001': column([doc('T-1', { milestone: 'M-0001' })], 3),
+      [otherKey]: column([doc('T-2')], 1),
+    };
+    const columns = boardColumns(refView, refType, snapshot, {}, '其他', 50, {
+      specs: plan.specs,
+      resolve: (id) => (id === 'M-0002' ? '发版' : undefined),
+    });
+    expect(keys(columns)).toEqual([...candidates, otherKey]);
+    expect(columns.map((item) => item.title)).toEqual(['M-0001', '发版', 'M-0003', '其他']);
+    expect(columns[1]).toMatchObject({ items: [], total: 0, more: false });
+    expect(columns[0].items.map((item) => item.id)).toEqual(['T-1']);
+    expect(columns[0].total).toBe(3);
+    expect(columns[3]).toMatchObject({ display: 'auto' });
   });
 });
 

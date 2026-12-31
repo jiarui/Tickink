@@ -218,7 +218,7 @@ views:
 """
 
 COLLECTION_YAML = """\
-# 性能核对用的集合，带表格、看板和树三个视图。
+# 性能核对用的集合，带表格、两个看板（按状态、按里程碑）和树四个视图。
 type: task
 idPrefix: T
 defaultView: list
@@ -235,6 +235,12 @@ views:
     order: [todo, doing, done]
     colors: { todo: neutral, doing: warn, done: ok }
     show: [priority, due, assignee, milestone]
+    sort: { by: priority, dir: desc }
+  - view: kanban
+    id: by-milestone
+    name: { zh-CN: 按里程碑, en: By milestone }
+    groupBy: milestone
+    show: [state, priority, due]
     sort: { by: priority, dir: desc }
   - view: tree
     id: tree
