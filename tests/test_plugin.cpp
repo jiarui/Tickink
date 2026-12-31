@@ -314,7 +314,7 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
         {"milestone", "state", {}, {"cancelled"}},
         {"task", "state", {"done"}, {}},
         {"criterion", "state", {}, {"retired"}},
-        {"load", "state", {}, {}},
+        {"load", "state", {}, {"retired"}},
     };
     for (const Status& status : statuses) {
         INFO(status.type);
@@ -372,18 +372,28 @@ TEST_CASE("the DO-178C seed loads cleanly and its relations are declared") {
         CHECK(extensionText(field.extensions, "trace") == "derive");
     }
 
-    // 评审记录指向可以被评审的九种类型，独立性提醒比的是评审人和被评审那一篇的作者。被指向的每个类型都得有
+    // 评审记录指向可以被评审的十种类型，独立性提醒比的是评审人和被评审那一篇的作者。被指向的每个类型都得有
     // author 字段：这条由呈现的语义层查，这里只确认结构都在。
     const FieldDef target = fieldOf("review", "target");
-    CHECK(target.of == std::vector<std::string>{"hlr",         "llr",          "component", "code_unit",
-                                                "test_case",   "test_procedure", "test_result", "plan",
-                                                "standard"});
+    CHECK(target.of == std::vector<std::string>{"hlr",         "llr",          "component",    "code_unit",
+                                                "load",       "test_case",    "test_procedure", "test_result",
+                                                "plan",       "standard"});
     CHECK(extensionText(target.extensions, "trace") == "derive");
     const FieldValue* independent = target.extensions.find("independent");
     REQUIRE(independent != nullptr);
     CHECK(extensionText(*independent, "by") == "reviewer");
     CHECK(extensionText(*independent, "from") == "author");
     for (const std::string& name : target.of) CHECK(fieldOf(name.c_str(), "author").type == FieldType::Strings);
+
+    // 证据类型在目标和准则上同名、同取值：判断句按它限定范围时，两头的枚举得对得上。其余三个是验证过程加的枚举：
+    // 目标从哪一级起要独立做、规程的测试方法、停用代码的类别。
+    const std::vector<std::string> evidence{"record", "test"};
+    CHECK(fieldOf("objective", "evidence").values == evidence);
+    CHECK(fieldOf("criterion", "evidence").values == evidence);
+    CHECK(fieldOf("objective", "independent").values == std::vector<std::string>{"a", "b"});
+    CHECK(fieldOf("test_procedure", "method").values ==
+          std::vector<std::string>{"hw_sw_integration", "sw_integration", "low_level"});
+    CHECK(fieldOf("code_unit", "deactivated").values == std::vector<std::string>{"category_1", "category_2"});
 
     // 问题报告作用在它指向的那一篇上：affects 的方向和 derive 相反。
     const FieldDef affects = fieldOf("problem_report", "affects");
@@ -533,16 +543,18 @@ TEST_CASE("the sample documents are a starting point that loads cleanly") {
     Library library(dir.file("lib"));
     CHECK(library.info(true).issues.empty());
 
-    // 七个里程碑、二十九条准则、五份计划、三种标准，编号是前缀加三位序号，连着排下来（没有缺号，也没有重复）。
+    // 七个里程碑、三十七条准则、五份计划、三种标准、五十七个目标，编号是前缀加三位序号，连着排下来（没有缺号，也没有重复）。
     // titles 只收编号正常的文档。
     const std::vector<DocRef> milestones = library.titles("milestones", true);
     const std::vector<DocRef> criteria = library.titles("criteria", true);
     const std::vector<DocRef> plans = library.titles("plans", true);
     const std::vector<DocRef> standards = library.titles("standards", true);
+    const std::vector<DocRef> objectives = library.titles("objectives", true);
     REQUIRE(milestones.size() == 7);
-    REQUIRE(criteria.size() == 29);
+    REQUIRE(criteria.size() == 37);
     REQUIRE(plans.size() == 5);
     REQUIRE(standards.size() == 3);
+    REQUIRE(objectives.size() == 57);
     const auto padded = [](std::size_t n) {
         const std::string digits = std::to_string(n);
         return std::string(3 - digits.size(), '0') + digits;
@@ -551,6 +563,7 @@ TEST_CASE("the sample documents are a starting point that loads cleanly") {
     for (std::size_t i = 0; i < criteria.size(); ++i) CHECK(criteria[i].id == "CRT-" + padded(i + 1));
     for (std::size_t i = 0; i < plans.size(); ++i) CHECK(plans[i].id == "PLN-" + padded(i + 1));
     for (std::size_t i = 0; i < standards.size(); ++i) CHECK(standards[i].id == "STD-" + padded(i + 1));
+    for (std::size_t i = 0; i < objectives.size(); ++i) CHECK(objectives[i].id == "OBJ-" + padded(i + 1));
 
     // 每篇示例都没有问题：必填的都在，引用都指得到（没有 DOC_REF_NOT_FOUND）。判断句对引擎只是一段字符串，
     // 和类型声明对不对得上由呈现的语义层查（前端的种子测试和差分测试）。正文的第一行是那句标记，说明它是起点。
@@ -572,6 +585,21 @@ TEST_CASE("the sample documents are a starting point that loads cleanly") {
     for (const DocRef& ref : criteria) sample(ref);
     for (const DocRef& ref : plans) sample(ref);
     for (const DocRef& ref : standards) sample(ref);
+    for (const DocRef& ref : objectives) sample(ref);
+
+    // 占位的目标只填表里的事实：每篇都有所属过程、最低适用等级、证据类型和出处，独立验证只可能是 A 级或 A、B 两级
+    // （空着是不要求）。取值和取值表对不对由前端的种子测试核。
+    for (const DocRef& ref : objectives) {
+        INFO(ref.id);
+        const std::shared_ptr<const DocSummary> doc = library.document(ref.id, true);
+        for (const char* name : {"process", "level", "evidence", "reference"}) {
+            const FieldValue* value = doc->field(name);
+            REQUIRE(value != nullptr);
+            CHECK_FALSE(value->text.empty());
+        }
+        const FieldValue* independent = doc->field("independent");
+        if (independent != nullptr) CHECK((independent->text == "a" || independent->text == "b"));
+    }
 
     // 判断句是一段单行字符串，每篇准则都写了。
     for (const DocRef& ref : criteria) {
@@ -583,10 +611,11 @@ TEST_CASE("the sample documents are a starting point that loads cleanly") {
         CHECK_FALSE(condition->text.empty());
     }
 
-    // 准则分给七个里程碑：6、3、5、4、1、7、3（计划获同意那一个多了计划、标准和审定方同意的四条；开发过程的三个
-    // 转换点各多了评审记录那一条，低层需求与架构基线还多一条高层需求都有细化的）。满足与否由呈现的语义层按句子算
+    // 准则分给七个里程碑：6、3、5、4、2、14、3（计划获同意那一个多了计划、标准和审定方同意的四条；开发过程的三个
+    // 转换点各多了评审记录那一条，低层需求与架构基线还多一条高层需求都有细化的；集成完成多了加载件的评审记录，
+    // 验证完成多了需求的用例覆盖、两个“至少有”和用例、规程、结果的评审记录）。满足与否由呈现的语义层按句子算
     // （前端有黄金差分测试），引擎只给结构：组头的篇数、第一页，行上不带求值。
-    const std::size_t expected[] = {6, 3, 5, 4, 1, 7, 3};
+    const std::size_t expected[] = {6, 3, 5, 4, 2, 14, 3};
     for (std::size_t i = 0; i < milestones.size(); ++i) {
         INFO(milestones[i].id);
         const DocumentTrace trace = library.trace(milestones[i].id, 50, true);
@@ -601,7 +630,7 @@ TEST_CASE("the sample documents are a starting point that loads cleanly") {
         CHECK(tasks->total == 0);
     }
 
-    // 整条关系：二十九条准则都指得到，没有断链。七个里程碑都有准则指着。
+    // 整条关系：三十七条准则都指得到，没有断链。七个里程碑都有准则指着。
     const RelationTrace related = library.relation("criterion", "milestone", std::nullopt, true);
     REQUIRE(related.groups.size() == 7);
     for (std::size_t i = 0; i < related.groups.size(); ++i) {

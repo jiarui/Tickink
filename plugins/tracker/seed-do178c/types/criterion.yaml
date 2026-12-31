@@ -1,6 +1,6 @@
 # 准则的种子文件（DO-178C 那一套）。一条准则是里程碑要满足的一个条件，各是一篇文档。
 # condition 是一句话，写明查哪些文档、它们各自要满足什么；milestone 指向它属于哪个里程碑。
-# 句子里可以写 of <锚点> 限定范围，能当锚点的是 kind、component、level 三个字段（见下面）。
+# 句子里可以写 of <锚点> 限定范围，能当锚点的是 kind、component、level、evidence 四个字段（见下面）。
 # 这个引用不写 trace：没有准则的里程碑不是“未覆盖”。
 # semantics: trace/v1 启用追溯语义：状态上的 dropped 和 condition 上的 judgment 标记才生效。
 semantics: trace/v1
@@ -39,9 +39,9 @@ fields:
     of: milestone
     required: true
     label: { zh-CN: 里程碑, en: Milestone }
-  # 下面三个是判断句里 of <锚点> 能用的范围：只看归属字段和这一篇同值的文档。句子不写范围的准则不用填。
-  # 种类只看某一种计划，组件只看那个组件名下的（低层需求、源码单元上有同名的字段），软件等级按等级裁剪。
-  # 锚点的字段名和取值得和被查那一头的同名字段对得上，对不上是判不了，不会退回全库。
+  # 下面四个是判断句里 of <锚点> 能用的范围：只看归属字段和这一篇同值的文档。句子不写范围的准则不用填。
+  # 种类只看某一种计划，组件只看那个组件名下的（低层需求、源码单元上有同名的字段），软件等级按等级裁剪，
+  # 证据类型只看靠这一种证据的目标。锚点的字段名和取值得和被查那一头的同名字段对得上，对不上是判不了，不会退回全库。
   kind:
     type: enum
     values: [psac, sdp, svp, scm, sqa]
@@ -65,4 +65,13 @@ fields:
       c: { zh-CN: C 级, en: Level C }
       d: { zh-CN: D 级, en: Level D }
     label: { zh-CN: 软件等级, en: Software level }
+  # 证据类型的锚点和目标上的同名、同取值：每个靠记录的目标都有通过的评审记录是一句，每个靠测试的目标都有
+  # 已批准的用例是另一句。不分范围的话，靠评审记录作证据的目标永远过不了“都有测试用例”那一句。
+  evidence:
+    type: enum
+    values: [record, test]
+    labels:
+      record: { zh-CN: 评审或分析记录, en: Review or analysis record }
+      test: { zh-CN: 测试用例, en: Test case }
+    label: { zh-CN: 证据类型, en: Evidence }
   created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

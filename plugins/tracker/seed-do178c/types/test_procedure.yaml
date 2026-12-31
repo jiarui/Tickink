@@ -34,6 +34,18 @@ fields:
       emulator: { zh-CN: 仿真器, en: Emulator }
       target: { zh-CN: 目标机, en: Target }
     label: { zh-CN: 测试环境, en: Environment }
+  # 这份规程属于哪种测试方法：软硬件集成测试看软件在目标机环境里跑得对不对，软件集成测试看组件之间的数据和
+  # 调用关系，低层测试看一个组件是否满足它的低层需求。环境和方法不是一回事：软件集成测试可以在目标机上做，
+  # 也可以在接了桩的宿主机上做。记在规程上而不是用例上：同一个用例在宿主机上对一个组件跑是低层测试，
+  # 装进目标机整机跑是软硬件集成测试，两份规程各记各的。列表按它筛，就是每种方法的规程清单。
+  method:
+    type: enum
+    values: [hw_sw_integration, sw_integration, low_level]
+    labels:
+      hw_sw_integration: { zh-CN: 软硬件集成测试, en: Hardware/software integration }
+      sw_integration: { zh-CN: 软件集成测试, en: Software integration }
+      low_level: { zh-CN: 低层测试, en: Low-level }
+    label: { zh-CN: 测试方法, en: Test method }
   # 这份规程实现哪些测试用例。一个用例可以有好几份规程，比如同一个用例在宿主机和目标机上各执行一次。
   # trace: derive 让用例那一头判断有没有写成规程（没有有效规程指向它的用例是未覆盖的）。
   cases:

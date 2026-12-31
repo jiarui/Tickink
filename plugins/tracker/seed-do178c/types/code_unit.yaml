@@ -1,6 +1,7 @@
 # 源码单元的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
 # 代码本身在代码仓库里，不进知识库。这里记的是“哪一段代码”的索引：它在仓库的哪里、实现哪些需求、属于哪个组件。
 # semantics: trace/v1 启用追溯语义：状态上的 done 和 implements 上的 trace 才生效。没写它的类型，这些键只是原样保留，不参与任何判断。
+# deactivated 说的是代码里的停用代码，和文档作废（dropped）是两回事：源码单元没有作废的取值。
 semantics: trace/v1
 label: { zh-CN: 源码单元, en: Source code unit }
 sections: [功能说明, 依赖关系, 备注]
@@ -40,10 +41,16 @@ fields:
     type: ref
     of: component
     label: { zh-CN: 所在组件, en: Component }
-  # 含停用代码的单元：设计描述里要有保证它不会被意外启用的手段。
+  # 含停用代码的单元：设计描述里要有保证它不会被意外启用的手段。标准把停用代码分两类，验证时的处置不同：
+  # 第一类在任何现行配置下都不执行，要用分析加测试证明它不会被意外执行；第二类只在目标机环境的某些批准过的
+  # 配置下才执行，要弄清它在什么配置下跑，再补用例把它覆盖到。列表按它筛，就是两份处置清单。
   deactivated:
-    type: boolean
-    label: { zh-CN: 含停用代码, en: Contains deactivated code }
+    type: enum
+    values: [category_1, category_2]
+    labels:
+      category_1: { zh-CN: 第一类停用代码, en: Category 1 deactivated code }
+      category_2: { zh-CN: 第二类停用代码, en: Category 2 deactivated code }
+    label: { zh-CN: 停用代码, en: Deactivated code }
   # 用自动代码生成器生成的单元。生成器要符合软件开发计划里写的约束；生成器要不要鉴定，看它的输出有没有另外被验证。
   # 列表里按它筛出来，就是查生成器约束的那一份清单。
   generated:

@@ -1,5 +1,6 @@
 # 目标的种子文件（DO-178C 那一套）：Annex A 里的一个目标。tickink init 会把它拷进知识库，已有文件不覆盖。
-# 种子只给空的类型和集合，不附带目标的原文：标准有版权，照手头的标准自己填，只填本项目的软件等级适用的那些。
+# 种子带着表 A-1 到 A-7 的占位：每条只填出处、所属过程、最低适用等级、证据类型和独立验证的等级，都是表里的事实；
+# 目标的文字不带（标准有版权），照手头的标准填进“目标描述”。只留本项目软件等级适用的那些：最低适用等级比本项目高的删掉。
 # 它记的是证据在哪，不是合规本身：标准自己也说 Annex A 的表不该当检查单用。
 # semantics: trace/v1 启用追溯语义。目标自己没有生命周期，声明它是为了判断句和指着它的证据关系：
 # 没启用的类型判不了，关系也只列成员、不下判断。
@@ -36,6 +37,26 @@ fields:
       c: { zh-CN: C 级, en: Level C }
       d: { zh-CN: D 级, en: Level D }
     label: { zh-CN: 最低适用等级, en: Lowest applicable level }
+  # 本项目靠什么满足这个目标：评审或分析记录，还是测试用例。评审记录和测试用例各有一个“对应目标”指回这里，
+  # 准则按这个字段把目标分成两半、各看各的证据（all objective of evidence …）。两种混着用的，填实际留下的那一种。
+  # 标准里的评审和分析目标填记录，测试的五个目标填用例；占位里已按这个填好。
+  evidence:
+    type: enum
+    values: [record, test]
+    labels:
+      record: { zh-CN: 评审或分析记录, en: Review or analysis record }
+      test: { zh-CN: 测试用例, en: Test case }
+    label: { zh-CN: 证据类型, en: Evidence }
+  # 从哪一级起这项验证要独立做：验证人不是被验证物的作者。a 是只有 A 级要，b 是 A 级和 B 级要，空着是不要求
+  # （表里实心圆点只出现在这两级）。只给人看：提醒仍只在评审记录上按名字比，判断句也写不出“要独立的目标都有
+  # 不是作者的人来评”。用它安排评审人：这些目标的评审记录不该出现重合。
+  independent:
+    type: enum
+    values: [a, b]
+    labels:
+      a: { zh-CN: 仅 A 级, en: Level A only }
+      b: { zh-CN: A 级和 B 级, en: Levels A and B }
+    label: { zh-CN: 独立验证, en: Independent verification }
   # 在标准里的位置，比如 A-3 的第 1 个目标。
   reference:
     type: string

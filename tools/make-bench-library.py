@@ -116,8 +116,8 @@ fields:
 """
 
 # 判断句是语义里最贵的一条路（每句话按锚点扫一遍任务），基准库里要有足够多的准则可量。
-# 写法照 seed-do178c 的 criterion：判断字段是新格式（type: string 加 judgment: true），锚点字段一样有三个，文档都不填。
-# 种子里还有一个锚点 component（指向架构组件），基准库没有那个类型，不带它。
+# 写法照 seed-do178c 的 criterion：判断字段是新格式（type: string 加 judgment: true），锚点字段带着 kind、level 两个，
+# 文档都不填。种子里还有指向架构组件的 component 和按证据类型的 evidence 两个锚点，基准库没有那两个类型，不带。
 CRITERION_TYPE_YAML = """\
 # 性能核对用的准则类型：判断句指向任务，准则挂在里程碑上。
 label: { zh-CN: 准则, en: Criterion }
