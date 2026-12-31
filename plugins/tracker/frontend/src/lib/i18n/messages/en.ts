@@ -98,6 +98,13 @@ export const en: Messages = {
     unsourcedBy: (holder: string, field: string) => `${holder} with no source in “${field}”`,
     unreachedBy: (holder: string, field: string) => `pointed at by ${holder} through “${field}”, but not all met`,
     unmetBy: (type: string) => `${type} whose judgment is not met`,
+    // The remaining four judgments as list filters: blocked, not done yet, on a cycle, overlap.
+    blockedBy: (holder: string, field: string) => `has unfinished ${holder} in “${field}”`,
+    pendingBy: (holder: string, field: string) => `${holder} pointing at it through “${field}” are not all done`,
+    cycleBy: (holder: string, field: string) => `in a cycle of ${holder} through “${field}”`,
+    overlapBy: (holder: string, field: string) => `both sides of ${holder} through “${field}” share a value`,
+    // The name of that row in the expanded filter panel.
+    judged: 'By judgment',
     // A semantic condition aimed at another type was pasted onto this collection's address: the list is empty by design.
     semanticElsewhere: (types: string[]) => `This judgement filters ${types.join(', ')} documents, which are not in this collection: `,
   },

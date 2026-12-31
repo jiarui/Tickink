@@ -12,6 +12,7 @@ import {
   toBoardState,
   toTreeState,
   folderState,
+  toggleSemantic,
   toggleValue,
   withDefaultSort,
   withPage,
@@ -121,6 +122,10 @@ describe('active filters', () => {
       unsourced: (target) => `${target}没有来源`,
       unreached: (target) => `没到：${target}`,
       unmet: (target) => `不满足：${target}`,
+      blocked: (target) => `阻塞：${target}`,
+      pending: (target) => `还没做完：${target}`,
+      cycle: (target) => `成环：${target}`,
+      overlap: (target) => `重合：${target}`,
     },
   };
 
@@ -173,10 +178,35 @@ describe('active filters', () => {
       { kind: 'unmet', target: 'criterion' },
     ]);
     expect(buildSearch(judged)).toBe('?col=milestones&unreached.criterion.milestone=1&unmet.criterion=1');
-    // 本期没做的种类（阻塞、成环、还没做完、重合）按未知参数忽略，旧写法的 uncovered 也一样。
-    expect(parseListState('?col=x&blocked.task.depends=1&cycle.task.depends=1&pending.report.affects=1&overlap.review.target=1&uncovered.task.requirement=1').semantic).toEqual([]);
-    // 没有目标的前缀不算。
+    // 剩下的四种也走同一条路：阻塞、成环、重合落在持有方，还没做完落在被指向的那一头；地址栏里都写关系。
+    const more = parseListState('?col=tasks&blocked.task.depends=1&pending.report.affects=1&cycle.task.depends=1&overlap.review.target=1&uncovered.task.requirement=1');
+    expect(more.semantic).toEqual([
+      { kind: 'blocked', target: 'task.depends' },
+      { kind: 'pending', target: 'report.affects' },
+      { kind: 'cycle', target: 'task.depends' },
+      { kind: 'overlap', target: 'review.target' },
+    ]);
+    expect(buildSearch(more)).toBe('?col=tasks&blocked.task.depends=1&pending.report.affects=1&cycle.task.depends=1&overlap.review.target=1');
+    // 没有目标的前缀不算；旧的 uncovered 也不认。
     expect(parseListState('?col=x&unmet.=1').semantic).toEqual([]);
+    expect(parseListState('?col=x&uncovered.task.requirement=1').semantic).toEqual([]);
+  });
+
+  it('toggles a judgment filter from the panel on and off, and removes it with the chip key', () => {
+    const plain = parseListState('?col=tasks&in.state=todo');
+    const added = toggleSemantic(plain, { kind: 'blocked', target: 'task.depends' });
+    expect(added.semantic).toEqual([{ kind: 'blocked', target: 'task.depends' }]);
+    expect(buildSearch(added)).toBe('?col=tasks&in.state=todo&blocked.task.depends=1');
+    // 点一下去掉；原来的状态对象不动。
+    expect(toggleSemantic(added, { kind: 'blocked', target: 'task.depends' }).semantic).toEqual([]);
+    expect(plain.semantic).toEqual([]);
+    // 片上的键和 removeFilter 是同一套：筛选条收着的时候点掉那枚片，走的也是它。
+    const chip = activeFilters(added, naming).find((item) => item.key.startsWith('semantic:'))!;
+    expect(chip).toEqual({ key: 'semantic:blocked:task.depends', text: '阻塞：task.depends' });
+    expect(removeFilter(added, chip.key).semantic).toEqual([]);
+    // 同一条关系的两个不同种类各是一枚片。
+    const both = toggleSemantic(added, { kind: 'cycle', target: 'task.depends' });
+    expect(buildSearch(both)).toBe('?col=tasks&in.state=todo&blocked.task.depends=1&cycle.task.depends=1');
   });
 
   it('counts a semantic condition as a filter and clears it with the rest', () => {

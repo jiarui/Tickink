@@ -25,8 +25,12 @@ import {
   type Verdict,
 } from './judgments';
 import {
+  blockedListState,
   definitionsOf,
   groupListState,
+  overlapListState,
+  pendingListState,
+  cycleListState,
   tableCollectionsOf,
   tableSideOf,
   typeLabelOf,
@@ -249,6 +253,75 @@ export function unsourcedHrefOf(
   return tableViewHref(collections, [node.collection], holder, types, lang, (name) =>
     unsourcedListState({ holder, field }, name),
   );
+}
+
+// “阻塞”的徽章旁边的“在表格中查看”：这一篇所在的集合里所有被阻塞的。阻塞只挂在 depends 的上游组上，节点是持有方。
+export function blockedHrefOf(
+  semantics: GroupSemantics | undefined,
+  node: TraceNode,
+  defs: GroupDefs,
+  types: TypeDef[],
+  collections: Pick<Collection, 'name' | 'views'>[],
+  lang: string,
+): string | undefined {
+  const { holder, field } = defs;
+  if (holder === null || field === null || (semantics?.blocked ?? 0) <= 0) return undefined;
+  return tableViewHref(collections, [node.collection], nodeTypeOf(node, types), types, lang, (name) =>
+    blockedListState({ holder, field }, name),
+  );
+}
+
+// “还没做完”的徽章旁边的“在表格中查看”：这一篇所在的集合里所有还指向没做完的。它挂在 affects 的下游组上，
+// 节点是被指着的那一头，和没到、未覆盖一样落回自己的集合。
+export function pendingHrefOf(
+  semantics: GroupSemantics | undefined,
+  node: TraceNode,
+  defs: GroupDefs,
+  types: TypeDef[],
+  collections: Pick<Collection, 'name' | 'views'>[],
+  lang: string,
+): string | undefined {
+  const { holder, field } = defs;
+  if (holder === null || field === null || (semantics?.pending ?? 0) <= 0) return undefined;
+  return tableViewHref(collections, [node.collection], nodeTypeOf(node, types), types, lang, (name) =>
+    pendingListState({ holder, field }, name),
+  );
+}
+
+// “依赖成环”的徽章旁边的“在表格中查看”：这一篇所在的集合里所有在环上的。节点是持有方（depends 的上游组）。
+export function cycleHrefOf(
+  semantics: GroupSemantics | undefined,
+  node: TraceNode,
+  defs: GroupDefs,
+  types: TypeDef[],
+  collections: Pick<Collection, 'name' | 'views'>[],
+  lang: string,
+): string | undefined {
+  const { holder, field } = defs;
+  if (holder === null || field === null || semantics?.cycle === undefined) return undefined;
+  return tableViewHref(collections, [node.collection], nodeTypeOf(node, types), types, lang, (name) =>
+    cycleListState({ holder, field }, name),
+  );
+}
+
+// “重合”的徽章旁边的“在表格中查看”：所有两头有一样值的持有方。自己指向的组里节点就是持有方，落在它自己的集合；
+// 对面指过来的组里持有方是列出来的类型，落在那个类型有表格视图的集合。列出来的集合没带类型时认不出，就不给。
+export function overlapHrefOf(
+  semantics: GroupSemantics | undefined,
+  node: TraceNode,
+  group: TraceGroup,
+  defs: GroupDefs,
+  types: TypeDef[],
+  collections: (Pick<Collection, 'name' | 'views'> & { type?: string })[],
+  lang: string,
+): string | undefined {
+  const { holder, field } = defs;
+  if (holder === null || field === null || (semantics?.overlap ?? 0) <= 0) return undefined;
+  if (independenceOf(holder, field) === undefined) return undefined;
+  const state = (name: string) => overlapListState({ holder, field }, name);
+  if (group.ids !== null) return tableViewHref(collections, [node.collection], nodeTypeOf(node, types), types, lang, state);
+  const names = collections.filter((entry) => entry.type === holder.name).map((entry) => entry.name);
+  return tableViewHref(collections, names, holder, types, lang, state);
 }
 
 // 行上判断的徽章的文字：满足、不满足、未判。

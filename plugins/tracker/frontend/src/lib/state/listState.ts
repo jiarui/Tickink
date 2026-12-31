@@ -12,16 +12,27 @@ export interface ConditionState {
   to: string;
 }
 
-// 语义条件的四种，地址栏里的前缀就是它的名字。本期只做这四种：阻塞、依赖成环、还没做完、重合不做成列表筛选。
-export type SemanticKind = 'unreferenced' | 'unsourced' | 'unreached' | 'unmet';
+// 语义条件的八种，地址栏里的前缀就是它的名字。前四种是连没连上、做完了没有和判断求值；后四种是其余四种提醒：
+// 阻塞、还没做完、成环、重合。同一种判断的集合和组头、矩阵、清单读的是 lib/semantics 里的同一份。
+export type SemanticKind = 'unreferenced' | 'unsourced' | 'unreached' | 'unmet' | 'blocked' | 'pending' | 'cycle' | 'overlap';
 
 export interface SemanticCondition {
   kind: SemanticKind;
-  // unreferenced、unsourced、unreached 是关系“<类型>.<字段>”，类型是持有方；unmet 只写类型。
+  // 除 unmet 外都是关系“<类型>.<字段>”，类型是持有方：unreferenced、unsourced、unreached、blocked、pending、cycle、overlap。
+  // unmet 只写类型。
   target: string;
 }
 
-export const semanticKinds: readonly SemanticKind[] = ['unreferenced', 'unsourced', 'unreached', 'unmet'];
+export const semanticKinds: readonly SemanticKind[] = [
+  'unreferenced',
+  'unsourced',
+  'unreached',
+  'unmet',
+  'blocked',
+  'pending',
+  'cycle',
+  'overlap',
+];
 
 export interface SortKeyState {
   field: string;
@@ -34,7 +45,7 @@ export interface ListState {
   q: string;
   tags: string[];
   conditions: ConditionState[];
-  // 按判断的条件。入口是矩阵顶上的清单和追溯里的徽章，不在筛选条上现加；常驻成片，点一下去掉。
+  // 按判断的条件。入口是矩阵顶上的清单、追溯里的徽章，和筛选条的“按判断筛选”分组；常驻成片，点一下去掉。
   semantic: SemanticCondition[];
   folder?: string;
   sort: SortKeyState[];
@@ -244,6 +255,15 @@ export function toggleValue(state: ListState, field: string, value: string): Lis
   if (at >= 0) condition.values.splice(at, 1);
   else condition.values.push(value);
   return dropEmpty(next);
+}
+
+// 加上或去掉一条按判断的条件。和别的筛选片一样，点一下切换；去掉走 removeFilter，两条路改的是同一个数组。
+export function toggleSemantic(state: ListState, condition: SemanticCondition): ListState {
+  const next = clone(state);
+  const at = next.semantic.findIndex((item) => item.kind === condition.kind && item.target === condition.target);
+  if (at >= 0) next.semantic.splice(at, 1);
+  else next.semantic.push({ kind: condition.kind, target: condition.target });
+  return next;
 }
 
 export function setCondition(state: ListState, field: string, patch: Partial<Omit<ConditionState, 'field'>>): ListState {

@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { FieldDef, TraceGroup, TypeDef } from '../api/types';
 import {
+  blockedListState,
+  cycleListState,
   definitionsOf,
   draftTargetOf,
   groupListState,
+  overlapListState,
+  pendingListState,
   quickTargetOf,
   tableCollectionsOf,
   tableSideOf,
@@ -14,7 +18,15 @@ import {
 } from './relations';
 import { buildSearch } from '../state/listState';
 import type { GroupSemantics } from '../semantics/evaluate';
-import { tableHref, uncoveredHrefOf, unreachedHrefOf } from './head';
+import {
+  blockedHrefOf,
+  cycleHrefOf,
+  overlapHrefOf,
+  pendingHrefOf,
+  tableHref,
+  uncoveredHrefOf,
+  unreachedHrefOf,
+} from './head';
 
 const field = (name: string, extra: Partial<FieldDef>): FieldDef => ({
   name,
@@ -396,6 +408,101 @@ describe('where "show in table" leads', () => {
       'col=requirements&view=list&unreferenced.criterion.milestone=1',
     );
     expect(uncoveredHrefOf(semantics(), open, defs, all, tables, 'en')).toBeUndefined();
+  });
+
+  it('lands the blocked and cycle badges on the lists of everything blocked or on a cycle in this collection', () => {
+    const tables = [{ name: 'tasks', type: 'task', views: [{ view: 'table', id: 'list', name: 'List', columns: ['guardian'] }] }];
+    const member = node({ id: 'T-0001', type: 'task' });
+    const listed = upstream('depends', { ids: ['T-0002'], collections: ['tasks'] });
+    const defs = definitionsOf(listed, types);
+    const depends = task.fields.find((item) => item.name === 'depends')!;
+    expect(buildSearch(blockedListState({ holder: task, field: depends }, 'tasks'))).toBe('?col=tasks&blocked.task.depends=1');
+    expect(buildSearch(cycleListState({ holder: task, field: depends }, 'tasks'))).toBe('?col=tasks&cycle.task.depends=1');
+    expect(blockedHrefOf(semantics({ blocked: 2 }), member, defs, types, tables, 'en')).toContain(
+      'col=tasks&view=list&blocked.task.depends=1',
+    );
+    expect(cycleHrefOf(semantics({ cycle: { members: ['T-0001', 'T-0002'], path: ['T-0001', 'T-0002', 'T-0001'], file: '', line: 0 } }), member, defs, types, tables, 'en')).toContain(
+      'col=tasks&view=list&cycle.task.depends=1',
+    );
+    // 没有阻塞的、不在环上的：没有徽章，也就没有链接。
+    expect(blockedHrefOf(semantics({ blocked: 0 }), member, defs, types, tables, 'en')).toBeUndefined();
+    expect(blockedHrefOf(semantics(), member, defs, types, tables, 'en')).toBeUndefined();
+    expect(cycleHrefOf(semantics(), member, defs, types, tables, 'en')).toBeUndefined();
+  });
+
+  it('lands the pending and overlap badges on the lists of documents still waiting or overlapping', () => {
+    const need = type('need', 'Need', [field('state', {})]);
+    const report = type('report', 'Report', [
+      field('state', {}),
+      field('affects', { type: 'refs', of: ['need'], label: 'Affects', extensions: { trace: 'affects' } }),
+    ]);
+    const page = type('page', 'Page', [field('author', { type: 'strings' })]);
+    const review = type('review', 'Review', [
+      field('reviewer', { type: 'strings' }),
+      field('target', { type: 'ref', of: ['page'], label: 'Target', extensions: { independent: { by: 'reviewer', from: 'author' } } }),
+    ]);
+    const all = [need, report, page, review];
+    const tables = [
+      { name: 'reports', type: 'report', views: [{ view: 'table', id: 'list', name: 'List', columns: ['state'] }] },
+      { name: 'needs', type: 'need', views: [{ view: 'table', id: 'list', name: 'List', columns: ['state'] }] },
+      { name: 'reviews', type: 'review', views: [{ view: 'table', id: 'list', name: 'List', columns: ['reviewer'] }] },
+    ];
+    const affects = report.fields.find((item) => item.name === 'affects')!;
+    expect(buildSearch(pendingListState({ holder: report, field: affects }, 'needs'))).toBe('?col=needs&pending.report.affects=1');
+    expect(buildSearch(overlapListState({ holder: review, field: review.fields[1] }, 'reviews'))).toBe(
+      '?col=reviews&overlap.review.target=1',
+    );
+    // 还没做完挂在 affects 的下游组上：节点是被指着的那一头，链接落回它自己的集合。
+    const about = node({ id: 'N-0001', type: 'need', collection: 'needs' });
+    const aboutGroup = group({
+      key: 'down:reports:affects',
+      side: 'downstream',
+      holderType: 'report',
+      field: 'affects',
+      targetTypes: ['need'],
+      collections: [],
+      inbound: [{ collection: 'reports', type: 'report', field: 'affects' }],
+      ids: null,
+    });
+    const aboutDefs = definitionsOf(aboutGroup, all);
+    expect(pendingHrefOf(semantics({ pending: 1 }), about, aboutDefs, all, tables, 'en')).toContain(
+      'col=needs&view=list&pending.report.affects=1',
+    );
+    expect(pendingHrefOf(semantics({ pending: 0 }), about, aboutDefs, all, tables, 'en')).toBeUndefined();
+    // 重合两头都有：自己指向的组里节点是持有方，落在自己的集合；对面指过来的组里持有方是列出来的评审记录。
+    const own = node({ id: 'R-0001', type: 'review', collection: 'reviews' });
+    const ownGroup = upstream('target', { holderType: 'review', targetTypes: ['page'], ids: ['P-0001'], collections: ['pages'] });
+    const ownDefs = definitionsOf(ownGroup, all);
+    expect(overlapHrefOf(semantics({ overlap: 1 }), own, ownGroup, ownDefs, all, tables, 'en')).toContain(
+      'col=reviews&view=list&overlap.review.target=1',
+    );
+    const seen = node({ id: 'P-0001', type: 'page', collection: 'pages' });
+    const seenGroup = group({
+      key: 'down:pages:target',
+      side: 'downstream',
+      holderType: 'review',
+      field: 'target',
+      targetTypes: ['page'],
+      collections: [],
+      inbound: [{ collection: 'reviews', type: 'review', field: 'target' }],
+      ids: null,
+    });
+    const seenDefs = definitionsOf(seenGroup, all);
+    expect(overlapHrefOf(semantics({ overlap: 1 }), seen, seenGroup, seenDefs, all, tables, 'en')).toContain(
+      'col=reviews&view=list&overlap.review.target=1',
+    );
+    // 集合没带类型时认不出持有方是哪个类型，不给链接；没有重合时不带链接。
+    expect(
+      overlapHrefOf(semantics({ overlap: 1 }), seen, seenGroup, seenDefs, all, [{ name: 'reviews', views: tables[2].views }], 'en'),
+    ).toBeUndefined();
+    expect(overlapHrefOf(semantics({ overlap: 0 }), own, ownGroup, ownDefs, all, tables, 'en')).toBeUndefined();
+    // 没声明 independent 的关系没有重合。
+    const plain = upstream('depends', { ids: ['T-0002'], collections: ['tasks'] });
+    expect(
+      overlapHrefOf(semantics({ overlap: 1 }), node({ id: 'T-0001', type: 'task' }), plain, definitionsOf(plain, types), types, [
+        { name: 'tasks', type: 'task', views: [{ view: 'table', id: 'list', name: 'List', columns: ['guardian'] }] },
+      ], 'en'),
+    ).toBeUndefined();
   });
 
   it('follows the end of a two-way relation that holds the documents, and gives up when both do', () => {

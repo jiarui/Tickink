@@ -72,6 +72,8 @@ const projection: Projection = {
   ],
   relations: [
     { relation: 'task.requirement', edges: [['T-1', 'R-1'], ['T-2', 'R-1']] },
+    // T-2 已完成，T-3 还没做：T-2 等的是没做完的 T-3，T-3 等的 T-2 已经做完；两篇互相等，在同一个环上。
+    { relation: 'task.depends', edges: [['T-2', 'T-3'], ['T-3', 'T-2']] },
     { relation: 'criterion.milestone', edges: [['C-1', 'M-1']] },
   ],
 };
@@ -100,6 +102,20 @@ describe('semantic conditions on a list', () => {
     expect(semanticQuery(semantics, conditionsOf('?unmet.criterion=1'), 'criterion').ids).toEqual(['C-1', 'C-2']);
     // 没到的里程碑：C-1 指着 M-1 但不满足，M-1 没到；作废的 M-2 不算。
     expect(semanticQuery(semantics, conditionsOf('?unreached.criterion.milestone=1'), 'milestone').ids).toEqual(['M-1']);
+  });
+
+  it('turns the remaining judgments into sets as well: blocked, cycle, pending, overlap', () => {
+    // 被阻塞的只有 T-2：它依赖的 T-3 还没做完。T-3 依赖的 T-2 已经做完，不算被阻塞。
+    expect(semanticQuery(semantics, conditionsOf('?blocked.task.depends=1'), 'task').ids).toEqual(['T-2']);
+    // 在环上的 T-2、T-3 两篇都在。
+    expect(semanticQuery(semantics, conditionsOf('?cycle.task.depends=1'), 'task').ids).toEqual(['T-2', 'T-3']);
+    // 这两个条件落在持有方（任务）身上：贴到需求集合上就是冲着别的类型去的，本地给空页。
+    const elsewhere = semanticQuery(semantics, conditionsOf('?cycle.task.depends=1'), 'requirement');
+    expect(elsewhere.ids).toEqual([]);
+    expect(elsewhere.elsewhere).toEqual([{ condition: { kind: 'cycle', target: 'task.depends' }, types: ['task'] }]);
+    // 前提不满足的条件（关系不是 affects、没声明 independent）是空集，也不算冲着别处去。
+    expect(semanticQuery(semantics, conditionsOf('?pending.task.depends=1'), 'task')).toEqual({ ids: [], elsewhere: [] });
+    expect(semanticQuery(semantics, conditionsOf('?overlap.task.depends=1'), 'task')).toEqual({ ids: [], elsewhere: [] });
   });
 
   it('intersects several conditions into one ids array, and keeps the empty array when nothing survives', () => {

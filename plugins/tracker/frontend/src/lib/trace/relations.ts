@@ -52,8 +52,8 @@ export function typeLabelOf(defs: GroupDefs, group: TraceGroup, separator: strin
   return group.targetTypes.join(separator);
 }
 
-// 按判断的清单条件，落在 collection 这个集合里。四种都是前端的语义条件：协调层在本轮的语义结果上算出编号集再查，
-// 不发给引擎当查询参数。入口是矩阵顶上的清单和追溯里的徽章。
+// 按判断的清单条件，落在 collection 这个集合里。语义条件都由 lib/semantics 在本轮的结论上算出编号集再查，
+// 不发给引擎当查询参数。入口是矩阵顶上的清单、追溯里的徽章和筛选条的分组。
 function semanticListState(condition: SemanticCondition, collection: string): ListState {
   return { collection, q: '', tags: [], conditions: [], semantic: [condition], folder: undefined, sort: [], page: 1 };
 }
@@ -88,6 +88,38 @@ export function unsourcedListState(
   collection: string,
 ): ListState {
   return semanticListState({ kind: 'unsourced', target: relationOf(relation) }, collection);
+}
+
+// “被阻塞”的清单条件：depends 的这条关系里还有没到 done 的上游。落在持有方的集合里。
+export function blockedListState(
+  relation: { holder: { name: string }; field: { name: string } },
+  collection: string,
+): ListState {
+  return semanticListState({ kind: 'blocked', target: relationOf(relation) }, collection);
+}
+
+// “还没做完”的清单条件：affects 指向的那一篇，指向它的持有方还有没到 done 的。落在被指向的那一头的集合里。
+export function pendingListState(
+  relation: { holder: { name: string }; field: { name: string } },
+  collection: string,
+): ListState {
+  return semanticListState({ kind: 'pending', target: relationOf(relation) }, collection);
+}
+
+// “依赖成环”的清单条件：depends 关系里在环上的持有方。落在持有方的集合里。
+export function cycleListState(
+  relation: { holder: { name: string }; field: { name: string } },
+  collection: string,
+): ListState {
+  return semanticListState({ kind: 'cycle', target: relationOf(relation) }, collection);
+}
+
+// “重合”的清单条件：独立性的两头有一样的值的持有方。落在持有方的集合里。
+export function overlapListState(
+  relation: { holder: { name: string }; field: { name: string } },
+  collection: string,
+): ListState {
+  return semanticListState({ kind: 'overlap', target: relationOf(relation) }, collection);
 }
 
 // 子项那一页：同一个集合里、放在这篇同名文件夹里的文档，按编号排。只含这一层。

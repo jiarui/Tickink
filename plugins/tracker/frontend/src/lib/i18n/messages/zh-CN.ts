@@ -99,6 +99,13 @@ export const zhCN = {
     unsourcedBy: (holder: string, field: string) => `${holder}的“${field}”没有来源`,
     unreachedBy: (holder: string, field: string) => `被${holder}的“${field}”指着，但没有全部满足`,
     unmetBy: (type: string) => `${type}的判断不满足`,
+    // 剩下四种判断落到列表上的话：阻塞、还没做完、成环、重合。口径和组头的徽章一致。
+    blockedBy: (holder: string, field: string) => `“${field}”里还有没做完的${holder}`,
+    pendingBy: (holder: string, field: string) => `指向它的${holder}（“${field}”）还有没做完的`,
+    cycleBy: (holder: string, field: string) => `${holder}的“${field}”成了环`,
+    overlapBy: (holder: string, field: string) => `${holder}的“${field}”两头有一样的值`,
+    // 筛选条展开面板里那一行的名字。
+    judged: '按判断筛选',
     // 语义条件冲着别的类型的文档去，贴到了这个集合的地址上：列表本来就是空的，说清它筛的是谁。
     semanticElsewhere: (types: string[]) => `这条判断条件筛的是${types.join('、')}的文档，不在当前集合里：`,
   },

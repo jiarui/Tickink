@@ -354,6 +354,159 @@ describe('list filters and row badges', () => {
   });
 });
 
+describe('the remaining four list filters', () => {
+  const work: TypeDef = {
+    ...task,
+    name: 'work',
+    label: 'work',
+    file: 'types/work.yaml',
+    fields: [
+      field('state', 'enum', { values: ['todo', 'done', 'voided'] }, { done: ['done'], dropped: ['voided'] }),
+      field('depends', 'refs', { of: ['work'] }, { trace: 'depends' }),
+    ],
+  };
+  const req: TypeDef = {
+    ...task,
+    name: 'req',
+    label: 'req',
+    file: 'types/req.yaml',
+    fields: [field('state', 'enum', { values: ['draft', 'released'] }, { done: ['released'] })],
+  };
+  const issue: TypeDef = {
+    ...task,
+    name: 'issue',
+    label: 'issue',
+    file: 'types/issue.yaml',
+    fields: [
+      field('state', 'enum', { values: ['open', 'closed', 'dropped'] }, { done: ['closed'], dropped: ['dropped'] }),
+      field('affects', 'refs', { of: ['req'] }, { trace: 'affects' }),
+    ],
+  };
+  const page: TypeDef = {
+    ...task,
+    name: 'page',
+    label: 'page',
+    file: 'types/page.yaml',
+    fields: [
+      field('state', 'enum', { values: ['draft', 'approved', 'gone'] }, { dropped: ['gone'] }),
+      field('author', 'strings'),
+    ],
+  };
+  const review: TypeDef = {
+    ...task,
+    name: 'review',
+    label: 'review',
+    file: 'types/review.yaml',
+    fields: [
+      field('state', 'enum', { values: ['open', 'closed', 'gone'] }, { dropped: ['gone'] }),
+      field('reviewer', 'strings'),
+      field('target', 'ref', { of: ['page'] }, { independent: { by: 'reviewer', from: 'author' } }),
+    ],
+  };
+  const all = [work, req, issue, page, review];
+  // 阻塞、成环、还没做完、重合各有一组会被挑出来的、一组不该被挑出来的，外加作废的不算。
+  const projection: Projection = {
+    docs: [
+      // 依赖：W-2 和 W-3 互相等，而且都没做完 → 两篇都被阻塞、都在环上。W-4 等的是作废的 W-5 → 不算阻塞。
+      // W-7 等着作废的 W-6 → 不作废的那一边成不了环，也不算阻塞。W-13 等没做完的 W-14 → 只被阻塞，不在环上。
+      doc('W-1', 'work', { state: 'done' }),
+      doc('W-2', 'work', { state: 'todo', depends: ['W-3'] }),
+      doc('W-3', 'work', { depends: ['W-2'] }),
+      doc('W-4', 'work', { state: 'todo', depends: ['W-5'] }),
+      doc('W-5', 'work', { state: 'voided' }),
+      doc('W-6', 'work', { state: 'voided' }),
+      doc('W-7', 'work', { state: 'todo', depends: ['W-6'] }),
+      doc('W-13', 'work', { state: 'todo', depends: ['W-14'] }),
+      doc('W-14', 'work', { state: 'todo' }),
+      // 问题报告指向需求：Q-1 还有一篇没关闭的问题报告 → 还没做完；Q-2 的那篇已关闭、Q-3 的没关闭那篇作废了 → 都不算。
+      doc('Q-1', 'req', { state: 'draft' }),
+      doc('Q-2', 'req', { state: 'released' }),
+      doc('Q-3', 'req', { state: 'draft' }),
+      doc('Q-4', 'req', { state: 'draft' }),
+      doc('I-1', 'issue', { state: 'open', affects: ['Q-1'] }),
+      doc('I-2', 'issue', { state: 'closed', affects: ['Q-1'] }),
+      doc('I-3', 'issue', { state: 'closed', affects: ['Q-2'] }),
+      doc('I-4', 'issue', { state: 'closed', affects: ['Q-3'] }),
+      doc('I-5', 'issue', { state: 'dropped', affects: ['Q-3'] }),
+      // 评审记录和被评审的页面：R-1、R-3、R-6 的评审人也是作者 → 重合；R-2 不是，R-4 自己作废，R-5 的目标作废。
+      doc('P-1', 'page', { state: 'draft', author: ['ann'] }),
+      doc('P-2', 'page', { state: 'draft', author: ['bob'] }),
+      doc('P-3', 'page', { state: 'gone', author: ['ann'] }),
+      doc('P-4', 'page', { state: 'draft', author: ['ann'] }),
+      doc('R-1', 'review', { state: 'open', reviewer: ['ann'], target: 'P-1' }),
+      doc('R-2', 'review', { state: 'open', reviewer: ['bob'], target: 'P-1' }),
+      doc('R-3', 'review', { state: 'open', reviewer: ['bob'], target: 'P-2' }),
+      doc('R-4', 'review', { state: 'gone', reviewer: ['ann'], target: 'P-4' }),
+      doc('R-5', 'review', { state: 'open', reviewer: ['ann'], target: 'P-3' }),
+      doc('R-6', 'review', { state: 'open', reviewer: ['ann', 'bob'], target: 'P-2' }),
+    ],
+    relations: [
+      {
+        relation: 'work.depends',
+        edges: [
+          ['W-2', 'W-3'],
+          ['W-3', 'W-2'],
+          ['W-4', 'W-5'],
+          ['W-7', 'W-6'],
+          ['W-13', 'W-14'],
+        ],
+      },
+      {
+        relation: 'issue.affects',
+        edges: [
+          ['I-1', 'Q-1'],
+          ['I-2', 'Q-1'],
+          ['I-3', 'Q-2'],
+          ['I-4', 'Q-3'],
+          ['I-5', 'Q-3'],
+        ],
+      },
+      {
+        relation: 'review.target',
+        edges: [
+          ['R-1', 'P-1'],
+          ['R-2', 'P-1'],
+          ['R-3', 'P-2'],
+          ['R-4', 'P-4'],
+          ['R-5', 'P-3'],
+          ['R-6', 'P-2'],
+        ],
+      },
+    ],
+  };
+  const semantics = new Semantics(all, projection);
+
+  it('blocked and cycle pick the same documents the group badges count, on depends only', () => {
+    expect(semantics.filterSet('blocked', 'work.depends')).toEqual(['W-2', 'W-3', 'W-13']);
+    expect(semantics.filterSet('cycle', 'work.depends')).toEqual(['W-2', 'W-3']);
+    // 落在持有方自己的集合里；前提不对（不是引用、不是 depends、类型不存在）是空集。
+    expect(semantics.filterTargets('blocked', 'work.depends')).toEqual(['work']);
+    expect(semantics.filterTargets('cycle', 'work.depends')).toEqual(['work']);
+    expect(semantics.filterSet('blocked', 'issue.affects')).toEqual([]);
+    expect(semantics.filterSet('cycle', 'issue.affects')).toEqual([]);
+    expect(semantics.filterSet('blocked', 'work.state')).toEqual([]);
+    expect(semantics.filterSet('blocked', 'ghost.depends')).toEqual([]);
+    expect(semantics.filterTargets('blocked', 'issue.affects')).toEqual([]);
+    expect(semantics.filterTargets('cycle', 'work.state')).toEqual([]);
+  });
+
+  it('pending picks the documents still pointed at by an unfinished affects holder, on the target side', () => {
+    expect(semantics.filterSet('pending', 'issue.affects')).toEqual(['Q-1']);
+    // 落在被指向的那一头：这个条件的 target 写的是关系，落点类型是需求。
+    expect(semantics.filterTargets('pending', 'issue.affects')).toEqual(['req']);
+    expect(semantics.filterSet('pending', 'work.depends')).toEqual([]);
+    expect(semantics.filterTargets('pending', 'work.depends')).toEqual([]);
+  });
+
+  it('overlap picks the holders whose by value matches a live target from value, on the holder side', () => {
+    expect(semantics.filterSet('overlap', 'review.target')).toEqual(['R-1', 'R-3', 'R-6']);
+    expect(semantics.filterTargets('overlap', 'review.target')).toEqual(['review']);
+    // 没写 independent 的关系没有重合可言。
+    expect(semantics.filterSet('overlap', 'work.depends')).toEqual([]);
+    expect(semantics.filterTargets('overlap', 'work.depends')).toEqual([]);
+  });
+});
+
 describe('the projection request is collected from the declarations', () => {
   it('asks for enum, reference, judgment and independence fields of enabled types, and every reference relation', () => {
     // 独立性比的 by 在本类型上，from 在被指向的类型上：评审人是评审记录的字段，作者是被评审那一篇的字段。

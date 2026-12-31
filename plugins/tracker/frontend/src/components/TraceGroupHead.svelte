@@ -7,9 +7,13 @@
   import type { Semantics } from '../lib/semantics/evaluate';
   import { definitionsOf, type TraceNode, typeLabelOf } from '../lib/trace/relations';
   import {
+    blockedHrefOf,
+    cycleHrefOf,
     groupTitle,
     headOf,
     markOf,
+    overlapHrefOf,
+    pendingHrefOf,
     tableHref,
     unsourcedHrefOf,
     uncoveredHrefOf,
@@ -30,7 +34,8 @@
     group: TraceGroup;
     node: TraceNode;
     types: TypeDef[];
-    collections: Pick<Collection, 'name' | 'views'>[];
+    // 重合的徽章落在持有方的集合里：对面指过来的那一组要知道哪个集合是哪个类型的，所以集合带着类型。
+    collections: (Pick<Collection, 'name' | 'views'> & { type?: string })[];
     semantics: Semantics | null;
     children?: Snippet;
   } = $props();
@@ -49,6 +54,11 @@
   const unsourcedHref = $derived(unsourcedHrefOf(concluded, node, defs, types, collections, i18n.lang));
   // 没到的准则那一组也一样：另给一条到这个集合里所有没到的。
   const unreachedHref = $derived(unreachedHrefOf(concluded, node, defs, types, collections, i18n.lang));
+  // 阻塞、还没做完、成环、重合四种徽章也和未覆盖、无来源一样，各带一条到全量清单的链接。
+  const blockedHref = $derived(blockedHrefOf(concluded, node, defs, types, collections, i18n.lang));
+  const pendingHref = $derived(pendingHrefOf(concluded, node, defs, types, collections, i18n.lang));
+  const cycleHref = $derived(cycleHrefOf(concluded, node, defs, types, collections, i18n.lang));
+  const overlapHref = $derived(overlapHrefOf(concluded, node, group, defs, types, collections, i18n.lang));
   // 方向标记是图形：读屏和悬停时说全称。
   const sideText = $derived(
     group.side === 'upstream'
@@ -119,18 +129,30 @@
   {/if}
   {#if view.blocked > 0}
     <span class="badge danger">{messages.doc.trace.blocked(defs.field?.label ?? '', view.blocked)}</span>
+    {#if blockedHref !== undefined}
+      <a href={blockedHref} onclick={(event) => openTable(event, blockedHref)}>{messages.doc.trace.showAll}</a>
+    {/if}
   {/if}
   <!-- 指向这一篇的里面还有没做完的：只提醒，不是这一篇自己的问题，所以不上危险色。 -->
   {#if view.pending > 0}
     <span class="badge warn">{messages.doc.trace.pending(view.pending)}</span>
+    {#if pendingHref !== undefined}
+      <a href={pendingHref} onclick={(event) => openTable(event, pendingHref)}>{messages.doc.trace.showAll}</a>
+    {/if}
   {/if}
   <!-- 评审人也是作者这一类：只认得字面一样，提醒人来看，同样不上危险色。 -->
   {#if view.overlap !== ''}
     <span class="badge warn trace-overlap">{view.overlap}</span>
+    {#if overlapHref !== undefined}
+      <a href={overlapHref} onclick={(event) => openTable(event, overlapHref)}>{messages.doc.trace.showAll}</a>
+    {/if}
   {/if}
   <!-- 依赖成环：这一篇在环上，列出环上的文档。和行上的“循环”不是一回事。 -->
   {#if view.cycle !== ''}
     <span class="badge danger trace-dep-cycle">{view.cycle}</span>
+    {#if cycleHref !== undefined}
+      <a href={cycleHref} onclick={(event) => openTable(event, cycleHref)}>{messages.doc.trace.showAll}</a>
+    {/if}
   {/if}
   <span class="trace-space"></span>
   <!-- “在表格中查看”是切到那个集合的入口，只要那个集合有表格视图就给；超过一页时前面写明还有多少篇。 -->

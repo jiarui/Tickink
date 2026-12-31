@@ -64,6 +64,7 @@ export {
   type MarkdownHead,
 } from './export';
 export { projectionRequestOf } from './request';
+export { judgedFiltersOf } from './filters';
 export { semanticQuery, type SemanticQuery, type ElsewhereCondition } from './query';
 export {
   SemanticSession,

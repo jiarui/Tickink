@@ -77,7 +77,7 @@ export interface RowBadges {
   reached?: ReachedResult;
 }
 
-export type SemanticFilter = 'unreferenced' | 'unsourced' | 'unreached' | 'unmet';
+export type SemanticFilter = 'unreferenced' | 'unsourced' | 'unreached' | 'unmet' | 'blocked' | 'pending' | 'cycle' | 'overlap';
 
 // 一个字段取值里的编号：单个值算一个，列表逐个算；空白的和重复的去掉，顺序照文件里的。引用字段里它是编号；
 // 独立性声明比的字符串字段里，它是每一项。
@@ -128,6 +128,11 @@ export class Semantics {
   private readonly reached = new Map<string, ReachedResult | undefined>();
   private readonly relations = new Map<string, RelationSemantics>();
   private readonly dependencies = new Map<string, Dependency | null>();
+  // 剩下四种判断的列表筛选按关系缓存：和组头的结论同一个口径，只是按文档各给一份名单。
+  private readonly blockedFilters = new Map<string, string[]>();
+  private readonly pendingFilters = new Map<string, string[]>();
+  private readonly cycleFilters = new Map<string, string[]>();
+  private readonly overlapFilters = new Map<string, string[]>();
 
   constructor(types: TypeDef[], readonly projection: Projection) {
     this.decl = readDeclarations(types);
@@ -218,8 +223,9 @@ export class Semantics {
     return out;
   }
 
-  // 列表的语义筛选：四种条件各算出一个编号集，口径和追溯徽章、矩阵清单完全同源。前提不满足（类型不存在、没启用、
-  // 字段不是引用、类型没有唯一判断字段、关系目标没启用）时是空集：调用处照样发 ids: []，不会列出全库。
+  // 列表的语义筛选：八种条件各算出一个编号集，口径和追溯徽章、矩阵清单、组头的判断完全同源。前提不满足（类型
+  // 不存在、没启用、字段不是引用、关系种类不对、类型没有唯一判断字段、关系目标没启用）时是空集：调用处照样发
+  // ids: []，不会列出全库。
   filterSet(kind: SemanticFilter, target: string): string[] {
     const dot = target.indexOf('.');
     const holder = dot === -1 ? target : target.slice(0, dot);
@@ -229,6 +235,10 @@ export class Semantics {
     if (kind === 'unmet') {
       return (this.docsByType.get(holder) ?? []).filter((doc) => !this.isDropped(doc.id) && this.judgmentOf(doc.id)?.met === false).map((doc) => doc.id);
     }
+    if (kind === 'blocked') return this.blockedFilterOf(holder, field);
+    if (kind === 'pending') return this.pendingFilterOf(holder, field);
+    if (kind === 'cycle') return this.cycleFilterOf(holder, field);
+    if (kind === 'overlap') return this.overlapFilterOf(holder, field);
     const relation = `${holder}.${field}`;
     const semantics = this.relationOf(relation);
     if (kind === 'unreferenced') return semantics.unreferenced;
@@ -236,19 +246,157 @@ export class Semantics {
     return semantics.unreached ?? [];
   }
 
-  // 四种语义条件各落在哪些类型的文档上：unreferenced、unreached 是关系的被指向方，unsourced、unmet 是持有方自己。
+  // 八种语义条件各落在哪些类型的文档上：unreferenced、unreached、pending 落在关系的被指向方，其余落在持有方自己。
   // 前提不满足时是空的。列表拿它核对条件是不是冲着这个集合的类型来的：不是就本地给空页，不发查询。
   filterTargets(kind: SemanticFilter, target: string): string[] {
     const dot = target.indexOf('.');
     const holder = this.decl.byName.get(dot === -1 ? target : target.slice(0, dot));
     if (holder === undefined || !holder.enabled) return [];
     if (kind === 'unmet') return holder.judgment === undefined ? [] : [holder.def.name];
-    if (kind === 'unsourced') return holder.fields.some((item) => item.field.name === target.slice(dot + 1) && isRefField(item.field)) ? [holder.def.name] : [];
-    const field = holder.fields.find((item) => item.field.name === target.slice(dot + 1));
+    const fieldName = dot === -1 ? '' : target.slice(dot + 1);
+    const field = holder.fields.find((item) => item.field.name === fieldName);
     if (field === undefined || !isRefField(field.field)) return [];
-    const enabled = field.expectedTypes.every((name) => this.decl.byName.get(name)?.enabled === true);
-    if (!enabled || (kind === 'unreached' && holder.judgment === undefined)) return [];
+    // 无来源只看持有方自己写了字段没有，关系另一头没启用也算。
+    if (kind === 'unsourced') return [holder.def.name];
+    if (!this.targetsEnabled(field)) return [];
+    if (kind === 'blocked') {
+      // 落在持有方：depends 只指向一种类型（混杂的组不下判断）、而且那一种写了 done，才谈得上阻塞。
+      const judgeable =
+        field.trace === 'depends' &&
+        field.expectedTypes.length === 1 &&
+        this.decl.byName.get(field.expectedTypes[0])?.lifecycle?.done !== undefined;
+      return judgeable ? [holder.def.name] : [];
+    }
+    if (kind === 'cycle') {
+      // 落在持有方：只有 depends 而且指回持有方自己的类型才可能成环。
+      return field.trace === 'depends' && field.expectedTypes.includes(holder.def.name) ? [holder.def.name] : [];
+    }
+    if (kind === 'overlap') return field.independent === undefined ? [] : [holder.def.name];
+    if (kind === 'pending') {
+      // 落在被指向的那一头：关系得是 affects，持有方要有写了 done 的生命周期字段。
+      const judgeable = field.trace === 'affects' && holder.lifecycle?.done !== undefined;
+      return judgeable ? [...field.expectedTypes] : [];
+    }
+    if (kind === 'unreached' && holder.judgment === undefined) return [];
     return field.expectedTypes;
+  }
+
+  // 阻塞的持有方：depends 的边上有不作废、目标类型写了 done、而且还没到 done 的上游。作废的目标不算没做完，
+  // 没写 done 的目标类型不判；前提不满足时是空集。
+  private blockedFilterOf(holderName: string, fieldName: string): string[] {
+    const key = `${holderName}.${fieldName}`;
+    let found = this.blockedFilters.get(key);
+    if (found !== undefined) return found;
+    found = [];
+    const holder = this.decl.byName.get(holderName);
+    const field = holder?.fields.find((item) => item.field.name === fieldName);
+    if (
+      holder !== undefined &&
+      holder.enabled &&
+      field !== undefined &&
+      isRefField(field.field) &&
+      field.trace === 'depends' &&
+      field.expectedTypes.length === 1 &&
+      this.targetsEnabled(field)
+    ) {
+      const targets = this.targetsBy.get(key);
+      for (const doc of this.docsByType.get(holderName) ?? []) {
+        if (this.isDropped(doc.id)) continue;
+        const blocked = (targets?.get(doc.id) ?? []).some((targetId) => {
+          if (this.isDropped(targetId)) return false;
+          const lifecycle = this.typeOf(targetId)?.lifecycle;
+          const done = lifecycle?.done;
+          return done !== undefined && !this.takesValue(targetId, lifecycle, done);
+        });
+        if (blocked) found.push(doc.id);
+      }
+    }
+    this.blockedFilters.set(key, found);
+    return found;
+  }
+
+  // 还没做完的被指向方：affects 的边上有不作废、还没到 done 的持有方指着它。持有方的类型要有写了 done 的生命周期字段。
+  private pendingFilterOf(holderName: string, fieldName: string): string[] {
+    const key = `${holderName}.${fieldName}`;
+    let found = this.pendingFilters.get(key);
+    if (found !== undefined) return found;
+    found = [];
+    const holder = this.decl.byName.get(holderName);
+    const field = holder?.fields.find((item) => item.field.name === fieldName);
+    const done = holder?.lifecycle?.done;
+    if (
+      holder !== undefined &&
+      holder.enabled &&
+      field !== undefined &&
+      isRefField(field.field) &&
+      field.trace === 'affects' &&
+      done !== undefined &&
+      this.targetsEnabled(field)
+    ) {
+      const incoming = this.holdersBy.get(key);
+      for (const targetName of field.expectedTypes) {
+        for (const doc of this.docsByType.get(targetName) ?? []) {
+          if (this.isDropped(doc.id)) continue;
+          const unfinished = (incoming?.get(doc.id) ?? []).some((holderId) => !this.isDropped(holderId) && !this.takesValue(holderId, holder.lifecycle, done));
+          if (unfinished) found.push(doc.id);
+        }
+      }
+    }
+    this.pendingFilters.set(key, found);
+    return found;
+  }
+
+  // 成环的文档：depends 关系里作废之后还在环上的那些（强连通分量多于一篇，或者自己指向自己）。
+  private cycleFilterOf(holderName: string, fieldName: string): string[] {
+    const key = `${holderName}.${fieldName}`;
+    let found = this.cycleFilters.get(key);
+    if (found !== undefined) return found;
+    found = [];
+    const holder = this.decl.byName.get(holderName);
+    const field = holder?.fields.find((item) => item.field.name === fieldName);
+    if (holder !== undefined && holder.enabled && field !== undefined && isRefField(field.field) && field.trace === 'depends') {
+      const dependency = this.dependencyOf(key, holder, field);
+      if (dependency !== null) {
+        const onCycle = new Set<number>();
+        for (const part of dependency.parts) for (const index of part) onCycle.add(index);
+        found = dependency.nodes.filter((_, index) => onCycle.has(index));
+      }
+    }
+    this.cycleFilters.set(key, found);
+    return found;
+  }
+
+  // 重合的持有方：独立性的 by 字段和它指向的不作废文档的 from 字段有一样的值。目标类型里没有 from 字段的不比，
+  // 和组头数的是同一批。
+  private overlapFilterOf(holderName: string, fieldName: string): string[] {
+    const key = `${holderName}.${fieldName}`;
+    let found = this.overlapFilters.get(key);
+    if (found !== undefined) return found;
+    found = [];
+    const holder = this.decl.byName.get(holderName);
+    const field = holder?.fields.find((item) => item.field.name === fieldName);
+    const rule = field?.independent;
+    if (holder !== undefined && holder.enabled && field !== undefined && isRefField(field.field) && rule !== undefined && this.targetsEnabled(field)) {
+      const targets = this.targetsBy.get(key);
+      for (const doc of this.docsByType.get(holderName) ?? []) {
+        if (this.isDropped(doc.id)) continue;
+        const mine = rawIds(doc.fields[rule.by]);
+        if (mine.length === 0) continue;
+        const overlapping = (targets?.get(doc.id) ?? []).some((targetId) => {
+          if (this.isDropped(targetId)) return false;
+          const theirs = rawIds(this.docById.get(targetId)?.fields[rule.from]);
+          return theirs.some((value) => mine.includes(value));
+        });
+        if (overlapping) found.push(doc.id);
+      }
+    }
+    this.overlapFilters.set(key, found);
+    return found;
+  }
+
+  // 关系两头都启用了 trace/v1，才有判断可言。
+  private targetsEnabled(field: FieldDecl): boolean {
+    return field.expectedTypes.every((name) => this.decl.byName.get(name)?.enabled === true);
   }
 
   relationOf(relation: string): RelationSemantics {

@@ -25,6 +25,7 @@
     setCondition,
     toBoardState,
     toTreeState,
+    toggleSemantic,
     toggleValue,
     withDefaultSort,
     withPage,
@@ -33,6 +34,7 @@
     withoutSort,
     type ConditionState,
     type ListState,
+    type SemanticCondition,
   } from '../lib/state/listState';
   import { implementedViews, parseViews, pickView, tableViewOf } from '../lib/views/config';
   import { focusFieldOf } from '../lib/state/create';
@@ -270,6 +272,10 @@
     apply(removeFilter(list, key));
   }
 
+  function toggleSemanticFilter(condition: SemanticCondition): void {
+    apply(withPage(toggleSemantic(list, condition), 1));
+  }
+
   function setFolder(folder: string | undefined): void {
     const next = clone(list);
     next.folder = folder;
@@ -408,6 +414,7 @@
       onCondition={patchCondition}
       onFolder={setFolder}
       onRemove={removeOne}
+      onToggleSemantic={toggleSemanticFilter}
       onClear={clear}
     />
 

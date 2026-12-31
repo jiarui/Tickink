@@ -4,6 +4,7 @@
   import { formatCount } from '../lib/format/format';
   import type { TitleResolver } from '../lib/format/fieldValue';
   import { otherCount } from '../lib/board/board';
+  import { judgedFiltersOf } from '../lib/semantics/filters';
   import { refOptions } from '../lib/refs/options.svelte';
   import { optionsOf, relationParts } from '../lib/refs/targets';
   import { searchTitles } from '../lib/refs/titles';
@@ -13,6 +14,7 @@
     type ConditionState,
     type FilterNaming,
     type ListState,
+    type SemanticCondition,
   } from '../lib/state/listState';
   import { filterRows } from '../lib/list/filterFields';
 
@@ -31,6 +33,7 @@
     onCondition,
     onFolder,
     onRemove,
+    onToggleSemantic,
     onClear,
   }: {
     type: TypeDef | null;
@@ -50,6 +53,8 @@
     onCondition: (field: string, patch: Partial<Omit<ConditionState, 'field'>>) => void;
     onFolder: (folder: string | undefined) => void;
     onRemove: (key: string) => void;
+    // “按判断筛选”分组里的片：点一下把这条语义条件加进地址栏，再点一下去掉。
+    onToggleSemantic: (condition: SemanticCondition) => void;
     onClear: () => void;
   } = $props();
 
@@ -152,8 +157,32 @@
         const holder = types.find((item) => item.name === type);
         return messages.list.unmetBy(holder?.label ?? type);
       },
+      blocked: (relation) => {
+        const { holder, field } = labels(relation);
+        return messages.list.blockedBy(holder, field);
+      },
+      pending: (relation) => {
+        const { holder, field } = labels(relation);
+        return messages.list.pendingBy(holder, field);
+      },
+      cycle: (relation) => {
+        const { holder, field } = labels(relation);
+        return messages.list.cycleBy(holder, field);
+      },
+      overlap: (relation) => {
+        const { holder, field } = labels(relation);
+        return messages.list.overlapBy(holder, field);
+      },
     };
   }
+
+  // “按判断筛选”一行：只列当前集合的类型上落得下来的条件，列哪些由类型声明推。
+  const judgedFilters = $derived(type === null ? [] : judgedFiltersOf(types.length > 0 ? types : [type], type.name));
+
+  function hasSemantic(option: SemanticCondition): boolean {
+    return list.semantic.some((item) => item.kind === option.kind && item.target === option.target);
+  }
+
   const active = $derived(activeFilters(list, naming));
   // 面板里有没有东西可筛：标签或者装配出来的任何一行，一样都没有就不画筛选片。
   const showPanel = $derived(
@@ -368,6 +397,26 @@
         </div>
       {/if}
     {/each}
+
+    <!-- 按判断筛选：每一条是 lib/semantics 在本轮结论上算出来的一个编号集，和别的筛选片同时满足。 -->
+    {#if judgedFilters.length > 0}
+      <div class="filter-row" role="group" aria-label={messages.list.judged}>
+        <span class="filter-label">{messages.list.judged}</span>
+        <div class="chips">
+          {#each judgedFilters as option (option.kind + ':' + option.target)}
+            <button
+              type="button"
+              class="chip"
+              class:on={hasSemantic(option)}
+              aria-pressed={hasSemantic(option)}
+              onclick={() => onToggleSemantic(option)}
+            >
+              {naming.semantic[option.kind](option.target)}
+            </button>
+          {/each}
+        </div>
+      </div>
+    {/if}
 
     {#if folders.length > 0 && !hideFolder}
       <div class="filter-row">

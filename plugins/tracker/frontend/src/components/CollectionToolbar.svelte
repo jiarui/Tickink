@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Collection, Facets, TypeDef } from '../lib/api/types';
   import type { TitleResolver } from '../lib/format/fieldValue';
-  import type { ConditionState, ListState } from '../lib/state/listState';
+  import type { ConditionState, ListState, SemanticCondition } from '../lib/state/listState';
   import type { ViewConfig } from '../lib/views/config';
   import FilterBar from './FilterBar.svelte';
   import ViewTabs from './ViewTabs.svelte';
@@ -24,6 +24,7 @@
     onCondition,
     onFolder,
     onRemove,
+    onToggleSemantic,
     onClear,
   }: {
     views: ViewConfig[];
@@ -44,6 +45,7 @@
     onCondition: (field: string, patch: Partial<Omit<ConditionState, 'field'>>) => void;
     onFolder: (folder: string | undefined) => void;
     onRemove: (key: string) => void;
+    onToggleSemantic: (condition: SemanticCondition) => void;
     onClear: () => void;
   } = $props();
 </script>
@@ -67,6 +69,7 @@
     {onCondition}
     {onFolder}
     {onRemove}
+    {onToggleSemantic}
     {onClear}
   />
 </div>
