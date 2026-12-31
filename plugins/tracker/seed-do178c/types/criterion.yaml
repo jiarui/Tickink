@@ -67,14 +67,17 @@ fields:
       d: { zh-CN: D 级, en: Level D }
     label: { zh-CN: 软件等级, en: Software level }
   # 证据类型的锚点和目标上的同名、同取值：每个靠记录的目标都有通过的评审记录是一句，每个靠测试的目标都有
-  # 已批准的用例是另一句，每个靠质量保证记录的目标都有已关闭的质量保证记录是第三句。不分范围的话，
+  # 已批准的用例是另一句，每个靠质量保证记录的目标都有已关闭的质量保证记录是第三句，靠软件审定计划的目标都有
+  # 已获同意的计划、靠完成总结的目标都有已提交的完成总结是第四、第五句。不分范围的话，
   # 靠评审记录作证据的目标永远过不了“都有测试用例”那一句。
   evidence:
     type: enum
-    values: [record, test, sqa]
+    values: [record, test, sqa, psac, sas]
     labels:
       record: { zh-CN: 评审或分析记录, en: Review or analysis record }
       test: { zh-CN: 测试用例, en: Test case }
       sqa: { zh-CN: 质量保证记录, en: SQA record }
+      psac: { zh-CN: 软件审定计划, en: PSAC }
+      sas: { zh-CN: 完成总结, en: Accomplishment summary }
     label: { zh-CN: 证据类型, en: Evidence }
   created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

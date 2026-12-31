@@ -1,5 +1,6 @@
 # plans 集合（DO-178C 那一套）：软件寿命周期计划，五种计划都在这里，前缀加三位序号。
-# 评审记录用 target 字段指向这里的一篇，问题报告用 affects 指向这里的一篇。
+# 评审记录用 target 字段指向这里的一篇，问题报告用 affects 指向这里的一篇。软件审定计划的“对应目标”指向 objectives 里的两篇
+#（表 A-10 的前两条），所以列表里有这一列；其余四种计划空着。
 # 修订一份计划就是改这一篇，每一版的内容在版本管理里；所以状态只有草稿、评审中和已批准，没有“已被取代”的版本。
 type: plan
 idPrefix: PLN
@@ -9,7 +10,7 @@ views:
   - view: table
     id: list
     name: { zh-CN: 列表, en: List }
-    columns: [id, title, state, kind, agreement, author, tags]
+    columns: [id, title, state, kind, agreement, objectives, author, tags]
     sort: { by: id, dir: asc }
   - view: kanban
     id: board

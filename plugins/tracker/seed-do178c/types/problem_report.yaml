@@ -17,7 +17,7 @@ fields:
     type: enum
     values: [open, in_progress, resolved, deferred, closed, rejected]
     default: open
-    # 追溯里的“还没做完”只认它：关闭了才算做完。解决了还没关闭的、延后处理的都不算，审定时它们要写进完成总结。
+    # 追溯里的“还没做完”只认它：关闭了才算做完。解决了还没关闭的、延后处理的都不算，审定时它们要列进完成总结的“未关闭的问题报告”。
     done: [closed]
     # 判定不成立的问题报告作废：它指出的缺陷不再存在，不参与任何判断——不算还没做完，
     # 进展的分母里也没有它。
@@ -46,12 +46,13 @@ fields:
     type: strings
     label: { zh-CN: 报告人, en: Reporter }
   # 要修改的那些数据项，或者要改的过程所依据的计划和标准。指向系统需求是把问题反馈给系统过程。
+  # 配置索引和完成总结也在里面：它们是要提交审定方、各级都是最严控制的数据，改它们同样要走问题报告。
   # trace: affects 的分组方向和 derive 相同：在问题报告这一篇的追溯里列在上游组，在需求那一篇里列在下游组；
   # 差别只在被指向的那一篇多判“还有几篇问题报告没做完”（作用方向是报告作用于需求）。
   # 这个关系没有“未覆盖”：一篇数据项没有被任何问题报告指向，是好事。
   affects:
     type: refs
-    of: [sysreq, hlr, llr, component, code_unit, test_case, test_procedure, plan, standard]
+    of: [sysreq, hlr, llr, component, code_unit, test_case, test_procedure, plan, standard, index, summary]
     trace: affects
     label: { zh-CN: 影响对象, en: Affects }
   # 问题是在哪里发现的：某一次评审、某一份测试结果、某一个加载件上，或者某一次质量保证审计里（过程不符合多半是审计发现的）。

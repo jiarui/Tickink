@@ -71,6 +71,14 @@ fields:
     type: refs
     of: standard
     label: { zh-CN: 采用的标准, en: Standards }
+  # 这一份计划为哪些目标提供证据。只有软件审定计划填：表 A-10 的前两条目标靠它作证据，审定方同意了才算；
+  # 其余四种计划空着，它们的目标靠评审记录。计划集合不为它画矩阵——列会是全部计划，另外四种永远是空列，看追溯视图和列表。
+  # trace: derive 让目标那一头判断有没有被指向（没有软件审定计划指向它的那两条目标是未覆盖的）。
+  objectives:
+    type: refs
+    of: objective
+    trace: derive
+    label: { zh-CN: 对应目标, en: Objectives }
   # 作者可以有好几位。评审记录上的独立性提醒拿它和评审人比：评审人不该是被评审那一篇的作者。
   author:
     type: strings

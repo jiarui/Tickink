@@ -51,7 +51,7 @@ fields:
   # 不再多一个“还没做完”的提醒——需求上挂着没做完的任务是常态，不该篇篇都提醒。
   items:
     type: refs
-    of: [hlr, llr, component, code_unit, test_case, test_procedure, test_result, review, problem_report, plan, standard]
+    of: [hlr, llr, component, code_unit, test_case, test_procedure, test_result, review, problem_report, plan, standard, index, summary]
     label: { zh-CN: 数据项, en: Data items }
   # 这个任务等哪些任务做完。trace: depends 让这一头提醒阻塞和依赖成环。
   depends:
