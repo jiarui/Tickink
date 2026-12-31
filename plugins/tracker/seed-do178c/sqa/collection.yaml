@@ -19,7 +19,7 @@ views:
     colors: { open: warn, closed: ok }
     show: [kind, auditor]
     sort: { by: id, dir: asc }
-  # 追溯视图：行是质量保证记录，展开一行是它的检查依据（上游）、评审它的评审记录和指出它缺陷的问题报告（都是下游），
+  # 追溯视图：行是质量保证记录，展开一行是它的检查依据（上游）和在它里面发现的问题报告（下游，问题报告的“发现于”指向这一篇），
   # 每一篇都能再展开。
   - view: trace
     id: trace

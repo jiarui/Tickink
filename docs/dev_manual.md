@@ -184,7 +184,8 @@ set TICKINK_BENCH_URL=http://127.0.0.1:7654 && cd plugins\tracker\frontend && np
 ## 7. 测试怎么写
 
 - **引擎**是 `tests/` 下的 Catch2，一个测试可执行文件，按主题分文件，用临时目录建库（`tests/support/temp_dir.*`）。`test_rewrite.cpp` 和 `test_write.cpp` 是逐字节比对的，改写规则以它们为准。耗时用例带 `[.]` 标签（比如 `[bench]`），不进 CTest。
-- **前端**用 Vitest，只测纯逻辑（`src/**/*.test.ts`），`environment: 'node'`，没有 jsdom。界面行为靠浏览器冒烟或手测。`lib/views/seed.test.ts` 读种子的原文，把视图配置过一遍 `parseViews`：视图配置、语义问题和跨集合的文档问题统一在设置页的问题汇总里看，没有命令行入口。
+- **种子的内容不在 Catch2 里断言。** 引擎不解释种子里的声明，断言字段、取值、小节和篇数只是把种子的数据抄进测试，种子一改测试就得跟着改。`test_plugin.cpp` 只测真实的插件才测得出的三件事：清单能加载，两套种子在真实的引擎里能干净地加载（没有问题、没有集合配置错误、每个类型和每篇示例都能读），`init` 拷出来的库和那套种子逐字节相同。透传和追溯的机制用合成的类型测（`test_types.cpp`、`test_trace.cpp`）；种子写了什么归前端。
+- **前端**用 Vitest，只测纯逻辑（`src/**/*.test.ts`），`environment: 'node'`，没有 jsdom。界面行为靠浏览器冒烟或手测。`lib/views/seed.test.ts` 读种子的原文：两套种子的声明过一遍语义层（一条警告都不许有），视图配置过一遍 `parseViews`，示例准则的判断句逐条对着类型解析，示例文档的第一行是那句标记、占位的取值在取值表里；文件按路径找，种子加了类型、集合或文档不用改它。视图配置、语义问题和跨集合的文档问题统一在设置页的问题汇总里看，没有命令行入口。
 - **语义的黄金差分**：`lib/semantics/__fixtures__/<场景>/` 下每个场景是一个小库，`golden.json` 是引擎里还有旧语义求值时算好冻结的结果（进展、覆盖、环、判断、导出表格），引擎删掉旧求值之后再也算不出来，差分测试一直对着它比；`projection.json` 是结构（类型声明、字段值、边），改了夹具的文档之后重采：
   ```sh
   node tools/capture-semantics-golden.mjs --exe build/windows-release/src/host/tickink.exe [--only a,b]

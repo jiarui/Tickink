@@ -1,5 +1,6 @@
 # 问题报告的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
-# 变更不另做类型：问题报告里写清影响评估、纠正措施和验证记录。过程里把变更单分开的项目，见 README 里怎么拆。
+# 变更不另做类型：问题报告里写清影响评估、纠正措施和验证记录；变更评审是评审记录指向受影响的数据项，决定写回这里的状态和纠正措施。
+# 过程里把变更单分开的项目，见 README 里怎么拆。
 # semantics: trace/v1 启用追溯语义：状态上的 done、dropped 和 affects 上的 trace 才生效。
 semantics: trace/v1
 label: { zh-CN: 问题报告, en: Problem report }
@@ -14,18 +15,20 @@ fields:
     focus: true
   state:
     type: enum
-    values: [open, in_progress, resolved, closed, rejected]
+    values: [open, in_progress, resolved, deferred, closed, rejected]
     default: open
-    # 追溯里的“还没做完”只认它：关闭了才算做完。解决了还没关闭的、延后处理的都不算，
-    # 审定时它们要写进完成总结。
+    # 追溯里的“还没做完”只认它：关闭了才算做完。解决了还没关闭的、延后处理的都不算，审定时它们要写进完成总结。
     done: [closed]
     # 判定不成立的问题报告作废：它指出的缺陷不再存在，不参与任何判断——不算还没做完，
     # 进展的分母里也没有它。
     dropped: [rejected]
+    # 延后处理是评估后决定这一版不改的：问题还在，要接着跟踪、要写理由和缓解措施，下一次符合性审查逐条重评。
+    # 它没做完，也没作废，所以 done 和 dropped 里都没有它；“验证完成”那一条准则单独容得下它。
     labels:
       open: { zh-CN: 打开, en: Open }
       in_progress: { zh-CN: 处理中, en: In progress }
       resolved: { zh-CN: 已解决, en: Resolved }
+      deferred: { zh-CN: 延后处理, en: Deferred }
       closed: { zh-CN: 已关闭, en: Closed }
       rejected: { zh-CN: 不成立, en: Rejected }
     label: { zh-CN: 状态, en: State }
@@ -51,9 +54,10 @@ fields:
     of: [sysreq, hlr, llr, component, code_unit, test_case, test_procedure, plan, standard]
     trace: affects
     label: { zh-CN: 影响对象, en: Affects }
-  # 问题是在哪里发现的：某一次评审、某一份测试结果，或者某一个加载件上。只是来龙去脉，不下判断。
+  # 问题是在哪里发现的：某一次评审、某一份测试结果、某一个加载件上，或者某一次质量保证审计里（过程不符合多半是审计发现的）。
+  # 不写 trace：只是来龙去脉，不下判断，两头都只列成员。
   found_in:
     type: refs
-    of: [review, test_result, load]
+    of: [review, test_result, load, sqa_record]
     label: { zh-CN: 发现于, en: Found in }
   created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

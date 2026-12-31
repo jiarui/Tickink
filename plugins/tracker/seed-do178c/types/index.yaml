@@ -1,0 +1,55 @@
+# 配置索引的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
+# 软件配置索引和环境配置索引合成一个类型，用 kind 区分：字段一样，小节按种类各不相同（见下面的 sectionsBy）。
+# 软件配置索引回答“这次发布的软件是哪些东西的哪一版”：目标码、源码组件、寿命周期数据、介质，怎么重建、怎么加载。
+# 产品基线就是它加上版本管理里的标签：每次发布前更新标识符、评审、批准，再打标签，标签就是这一版的版本。
+# 修订一份索引就是改这一篇：每一版的内容在版本管理里，库里只留此刻的状态。改过之后把状态改回“评审中”，重新评审。
+# 环境配置索引可以并进软件配置索引的“环境”一节；要单独成篇的，种类选环境配置索引。
+# semantics: trace/v1 启用追溯语义：状态上的 done 才生效；评审记录指向它的那条关系两头都启用才下判断。
+semantics: trace/v1
+label: { zh-CN: 配置索引, en: Configuration index }
+# 还没选种类时先给一套通用的小节。选了种类，空栏换成那一种索引自己的（sectionsBy）；写了字的小节不动。
+sections: [标识, 版本, 说明]
+# 小节按种类变。引擎不认识这个键，原样透传给编辑器：打开一篇配置索引时按它的 kind 挑一组空栏，替换上面通用的一套。
+# 写错了只是不生效，回到通用的小节：field 得是这个类型的枚举字段，values 里得有这个取值。
+sectionsBy:
+  field: kind
+  values:
+    sci: [产品标识, 目标码与参数数据, 源码与沿用的软件, 寿命周期数据, 介质与归档, 重建与恢复, 环境, 加载步骤, 用户可修改软件]
+    seci: [硬件与操作系统, 开发与构建工具, 测试环境, 鉴定过的工具]
+fields:
+  title:
+    type: string
+    required: true
+    label: { zh-CN: 标题, en: Title }
+    # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
+    placeholder: { zh-CN: 无标题, en: Untitled }
+    focus: true
+  state:
+    type: enum
+    values: [draft, reviewing, approved]
+    default: draft
+    # 追溯里的进展只认它：批准了才算做完。批准之后才打标签。
+    done: [approved]
+    labels:
+      draft: { zh-CN: 草稿, en: Draft }
+      reviewing: { zh-CN: 评审中, en: In review }
+      approved: { zh-CN: 已批准, en: Approved }
+    label: { zh-CN: 状态, en: State }
+  # 不写默认值：是哪一种索引由写的人定。
+  kind:
+    type: enum
+    values: [sci, seci]
+    labels:
+      sci: { zh-CN: 软件配置索引, en: Software configuration index }
+      seci: { zh-CN: 环境配置索引, en: Environment configuration index }
+    label: { zh-CN: 种类, en: Kind }
+  # 这一篇此刻描述的是哪一版：软件产品的版本标识，或者环境的版本。这一篇自己是哪一版，看版本管理：评审记录的“受审版本”
+  # 写着被评审的提交或标签，发布时打的标签就是这一版的配置索引。
+  version:
+    type: string
+    label: { zh-CN: 描述的版本, en: Described version }
+  # 作者可以有好几位。评审记录上的独立性提醒拿它和评审人比：评审人不该是被评审那一篇的作者。
+  author:
+    type: strings
+    label: { zh-CN: 作者, en: Author }
+  created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

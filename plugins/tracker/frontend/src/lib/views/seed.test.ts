@@ -37,6 +37,12 @@ const objectiveFiles = import.meta.glob<string>('../../../../seed*/objectives/*.
   import: 'default',
   eager: true,
 });
+// 每一套种子各个集合下的示例文档。
+const sampleFiles = import.meta.glob<string>('../../../../seed*/*/*.md', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
 
 // 示例文档正文的第一行：说明它是起点，按本项目的情况增删、改写。
 const sampleMarker = '> 这是种子给的起点，按本项目的情况增删、改写。';
@@ -194,8 +200,17 @@ describe('the seeds that tickink init copies into a library', () => {
       }
     });
 
+    // 每篇示例文档正文的第一行是那句标记：说明它是起点，按本项目的情况增删、改写。按路径找文件，新加一篇不用改这里。
+    // 种子文件按检出的行尾可能是 CRLF，比之前先归一。
+    it('starts every sample document with the marker line', () => {
+      for (const [path, raw] of Object.entries(sampleFiles).filter(([path]) => path.startsWith(seed))) {
+        const body = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').replace(/\r\n/g, '\n');
+        expect(body.trimStart().split('\n')[0], path).toBe(sampleMarker);
+      }
+    });
+
     // 占位的目标只填表里的事实，取值得都在类型文件的取值表里：写错了引擎不报，界面上那一格是空的，按它筛也筛不出来，
-    // 准则的范围也会漏掉它。独立验证可以不写（不要求独立），写了只能是 A 级或 A、B 两级。正文的第一行同样是那句标记。
+    // 准则的范围也会漏掉它。独立验证可以不写（不要求独立），写了只能是 A 级或 A、B 两级。
     it('keeps every sample objective within the value lists of its type', () => {
       const files = Object.entries(objectiveFiles).filter(([path]) => path.startsWith(seed));
       // 这一套种子没有目标目录时没什么可核的。
@@ -212,8 +227,6 @@ describe('the seeds that tickink init copies into a library', () => {
           expect(valuesOf(name), `${path}: ${name}`).toContain(front[name]);
         }
         if (front.independent !== undefined) expect(valuesOf('independent'), `${path}: independent`).toContain(front.independent);
-        // 种子文件按检出的行尾可能是 CRLF，比之前先归一。
-        expect(raw.replace(/\r\n/g, '\n'), `${path}: marker`).toContain(`\n${sampleMarker}\n`);
       }
     });
 

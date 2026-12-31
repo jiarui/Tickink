@@ -47,14 +47,15 @@ fields:
   reviewer:
     type: strings
     label: { zh-CN: 评审人, en: Reviewer }
-  # 被评审的那几篇。of 列出可以被评审的类型：两种需求、架构组件、源码、加载件、测试的用例规程和结果、计划和标准。
+  # 被评审的那几篇。of 列出可以被评审的类型：两种需求、架构组件、源码、加载件、测试的用例规程和结果、计划、标准和配置索引。
   # 加载件是集成过程的输出：编译、链接、加载数据和内存图的评审和分析指向它，验证结果也就写明了分析的是哪一个加载件。
+  # 配置索引是构管过程的输出：发布前评审它的标识、版本、重建和加载的说明，批准了才打标签。
   # trace: derive 让被评审的那一头判断有没有被评审过（没有有效评审记录指向它的需求是未覆盖的），并算评审的通过比例。
   # independent 说的是评审人不该是被评审那一篇的作者。只按字面比名字，同一个人换一种写法认不出来，
   # 所以只在组头上提醒，不拦也不记。from 的字段得是被指向的每一个类型都有的，所以每一类被评审的文档上都有 author。
   target:
     type: refs
-    of: [hlr, llr, component, code_unit, load, test_case, test_procedure, test_result, plan, standard]
+    of: [hlr, llr, component, code_unit, load, test_case, test_procedure, test_result, plan, standard, index]
     trace: derive
     independent: { by: reviewer, from: author }
     label: { zh-CN: 被评审对象, en: Reviewed item }
