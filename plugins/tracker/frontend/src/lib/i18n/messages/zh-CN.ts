@@ -115,21 +115,24 @@ export const zhCN = {
     rangeBoth: (field: string, from: string, to: string) => `${field}：${from} 至 ${to}`,
     rangeFrom: (field: string, from: string) => `${field}：不早于 ${from}`,
     rangeTo: (field: string, to: string) => `${field}：不晚于 ${to}`,
-    // 按判断的条件：没有任何文档沿这条关系指向它（需求没有被任务落实）。
-    unreferencedBy: (holder: string, field: string) => `没有被${holder}的“${field}”指向`,
+    // 按结论的条件，片都写成“结论词：说明”，和追溯面板的徽章同一口径。“判断”只留给判断句。
+    // 没有任何文档沿这条关系指向它（需求没有被任务落实）。
+    unreferencedBy: (holder: string, field: string) => `未覆盖：没有被${holder}的“${field}”指向`,
     // 这个引用字段没有设置（作废的不算）：派生需求没有写来处那一类。
-    unsourcedBy: (holder: string, field: string) => `${holder}的“${field}”没有来源`,
-    unreachedBy: (holder: string, field: string) => `被${holder}的“${field}”指着，但没有全部满足`,
-    unmetBy: (type: string) => `${type}的判断不满足`,
-    // 剩下四种判断落到列表上的话：阻塞、还没做完、成环、重合。口径和组头的徽章一致。
-    blockedBy: (holder: string, field: string) => `“${field}”里还有没做完的${holder}`,
-    pendingBy: (holder: string, field: string) => `指向它的${holder}（“${field}”）还有没做完的`,
-    cycleBy: (holder: string, field: string) => `${holder}的“${field}”成了环`,
-    overlapBy: (holder: string, field: string) => `${holder}的“${field}”两头有一样的值`,
+    // 落在集合自己这一侧的片只写字段、不写类型：片就贴在这个集合的页上，类型名不带信息。
+    // 条件被贴到别的集合的地址上时，由 semanticElsewhere 说清筛的是谁。
+    unsourcedBy: (field: string) => `无来源：“${field}”没有设置`,
+    unreachedBy: (holder: string, field: string) => `没到：被${holder}的“${field}”指着，但没有全部满足`,
+    unmet: '判断不满足',
+    // 阻塞和成环看的是自己指出去的边；还没做完看的是谁指着自己，所以它要写类型。
+    blockedBy: (field: string) => `阻塞：“${field}”里还有没做完的`,
+    pendingBy: (holder: string, field: string) => `还没做完：${holder}的“${field}”指着它，里面有没做完的`,
+    cycleBy: (field: string) => `成环：“${field}”绕了一圈回到这一篇`,
+    overlapBy: (field: string) => `重合：“${field}”两头有一样的值`,
     // 筛选条展开面板里那一行的名字。
-    judged: '按判断筛选',
-    // 语义条件冲着别的类型的文档去，贴到了这个集合的地址上：列表本来就是空的，说清它筛的是谁。
-    semanticElsewhere: (types: string[]) => `这条判断条件筛的是${types.join('、')}的文档，不在当前集合里：`,
+    judged: '按结论筛选',
+    // 结论冲着别的类型的文档去，贴到了这个集合的地址上：列表本来就是空的，说清它筛的是谁。
+    semanticElsewhere: (types: string[]) => `这条结论筛的是${types.join('、')}的文档，不在当前集合里：`,
     // 截止日期的提醒，行上、卡片上和弹窗头上：逾期和今天到期用提醒色，几天后到期中性。窗口和快捷片的“7 天内”一致。
     dueOverdue: (n: number) => `逾期 ${formatCount(n, 'zh-CN')} 天`,
     dueToday: '今天到期',
@@ -226,27 +229,27 @@ export const zhCN = {
       noCandidates: '要查的一篇都没有',
       unfit: '判断和类型声明对不上',
       // 到了没到，引擎按此刻的库判、不写进文件：指着这一篇的准则里不作废的全部满足、而且至少一条才是到了。
-      // subject 是指着它的那一类文档的名字（组头上是列出来的类型的显示名，行上是 arrivalSubject）。没到时说原因：
-      // 一条都没有、几条不满足、几条判不了。
+      // subject 是指着它的那一类文档的名字（组头上是列出来的类型的显示名，行上是 arrivalSubject）。指着它的始终是文档，
+      // 所以量词用篇。没到时说原因：一篇都没有、几篇不满足、几篇未判。
       arrival: (subject: string, reached: boolean, none: boolean, unmet: number, unjudged: number) => {
-        if (reached) return `到了：${subject}都满足`;
+        if (reached) return `到了：指着它的${subject}都满足`;
         if (none) return `没到：还没有${subject}指着它`;
         const parts: string[] = [];
-        if (unmet > 0) parts.push(`${formatCount(unmet, 'zh-CN')} 条${subject}不满足`);
-        if (unjudged > 0) parts.push(`${formatCount(unjudged, 'zh-CN')} 条${subject}判不了`);
+        if (unmet > 0) parts.push(`${formatCount(unmet, 'zh-CN')} 篇${subject}不满足`);
+        if (unjudged > 0) parts.push(`${formatCount(unjudged, 'zh-CN')} 篇${subject}未判`);
         return `没到：${parts.join('、')}`;
       },
-      arrivalSubject: '判断',
+      arrivalSubject: '文档',
       // 行上的徽章只写两个词，原因在悬停里。
       reachedMark: '到了',
       unreachedMark: '没到',
       // judgment 字段的文字：不写判断的那一项、级联下拉各级的名字和悬停的说明，和把一句话显示成文字的几句。
       condition: {
-        none: '不设条件（由人判）',
+        none: '不设条件（由人判断）',
         hint: '查某个类型的文档，要求它们各自的取值、引用满足什么。一篇都没有时是未判。',
-        quantifier: '量词',
+        quantifier: '全部还是任一',
         quantifiers: { all: '全部', any: '任一' },
-        type: '查谁',
+        type: '查哪个类型',
         scope: '范围',
         scopeAll: '全库',
         scopeHint: '只看归属字段和这一篇的同名字段同值的文档；这一篇没有锚点的值、或者范围里一篇都没有时是未判。',
@@ -257,7 +260,7 @@ export const zhCN = {
         ifAny: '一篇都没有时算满足',
         ifAnyHint: '写了 if：要查的一篇都没有时算满足，而不是未判。',
         shape: '条件',
-        shapes: { field: '字段取值', link: '有引用', incoming: '有指来的' },
+        shapes: { field: '字段取值', link: '有引用', incoming: '有指向它的' },
         target: '字段或关系',
         values: '取值',
         where: '附加条件',
@@ -319,7 +322,7 @@ export const zhCN = {
     conflictMany: (titles: string[]) => `${titles.join('、')} 在别处被改过，这几步没有写入。`,
     reload: '重新读取（丢弃这几步）',
     overwrite: '用当前结果覆盖',
-    otherHint: (field: string) => `没有设置“${field}”的文档，以及“${field}”的取值不在取值表里的文档`,
+    otherHint: (field: string) => `没有设置“${field}”的文档，以及“${field}”的值不在可选值里的文档`,
     hiddenLane: (title: string, n: number) =>
       `“${title}”里有 ${formatCount(n, 'zh-CN')} 篇文档，看板上不显示这一栏。`,
     showInTable: '在表格中查看',
@@ -396,7 +399,7 @@ export const zhCN = {
     // 图例：没有值的格子和取值表之外的取值。
     legend: '图例',
     noValue: '没有值',
-    outOfTable: '取值表之外',
+    outOfTable: '不在可选值里',
     // 格子和列头悬停时的说明。
     cell: (id: string, title: string, state: string) => (state === '' ? `${id} ${title}` : `${id} ${title} · ${state}`),
   },
@@ -410,10 +413,10 @@ export const zhCN = {
       configEmpty: '没有配置或视图问题',
       docsTitle: '文档问题',
       docsEmpty: '没有发现文档问题',
-      // 语义问题（trace/v1）：类型声明上的（没写 semantics、目标类型没启用、done/dropped 写错），和每篇判断句的。
-      semanticTitle: '追溯语义问题',
+      // 追溯规则的问题（trace/v1）：类型声明上的（没写 semantics、目标类型没启用、done/dropped 写错），和每篇判断句的。
+      semanticTitle: '追溯规则的问题',
       semanticEmpty: '类型声明和判断句都没有问题',
-      semanticPending: '语义结论还没到，暂时检查不了。',
+      semanticPending: '结论还没算出来，暂时检查不了。',
       linksTitle: '正文断链',
       linksCheck: '检查正文断链',
       linksCollapse: '收起正文断链',
@@ -501,7 +504,7 @@ export const zhCN = {
     download: '下载',
     cancel: '取消',
     failed: '导出失败',
-    pending: '语义结论还没到，稍等再导出。',
+    pending: '结论还没算出来，稍等再导出。',
   },
   upload: {
     hint: '粘贴图片、拖入文件，或点这里选择',
@@ -548,23 +551,23 @@ export const zhCN = {
     TYPE_FIELD_OF_INVALID: (p) =>
       `字段 ${p.field ?? ''} 的 of 不可用（${p.of ?? ''}）：它只能写在 ref 和 refs 字段上，并且要是一个存在的类型名。只影响选值时的补全。`,
     TYPE_FIELD_TRACE_INVALID: (p) =>
-      `字段 ${p.field ?? ''} 的 trace 不可用：它只能写在 ref 和 refs 字段上，取值只能是 derive、depends 或 affects。不分上下游的双向关系改写 symmetric: true。只影响追溯里的判断。`,
+      `字段 ${p.field ?? ''} 的 trace 不可用：它只能写在 ref 和 refs 字段上，取值只能是 derive、depends 或 affects。不分上下游的双向关系改写 symmetric: true。只影响追溯里的结论。`,
     TYPE_FIELD_SYMMETRIC_INVALID: (p) =>
       `字段 ${p.field ?? ''} 的 symmetric 不可用：它只能写在 ref 和 refs 字段上，并且是 true 或 false。只影响追溯里的分组。`,
     TYPE_FIELD_INDEPENDENT_INVALID: (p) =>
       `字段 ${p.field ?? ''} 的 independent 不可用（${p.independent ?? ''}）：它只能写在 ref 和 refs 字段上，形如 {by: <字段>, from: <字段>}，两个都得是本类型和被指向类型里的字符串或字符串列表字段。只影响追溯里的提醒。`,
     TYPE_FIELD_JUDGMENT_MULTIPLE: (p) =>
-      `类型 ${p.type ?? ''} 声明了多个 judgment 字段：一个类型至多一个，这一类的判断整体不下，不按字段顺序取第一个。`,
+      `类型 ${p.type ?? ''} 声明了多个 judgment 字段：一个类型至多一个，这个类型的判断整体不下结论，不按字段顺序取第一个。`,
     TYPE_SEMANTICS_MISSING: (p) =>
       p.reason === 'target'
-        ? `字段 ${p.field ?? ''} 的关系指向类型 ${p.targetType ?? ''}，它没有声明 semantics: trace/v1：这条关系只展示成员，不做语义判断。`
-        : `类型 ${p.type ?? ''} 的字段上写了语义声明（${p.fields ?? ''}），但类型没有声明 semantics: trace/v1：这些声明不生效，也不按它们猜测启用。`,
+        ? `字段 ${p.field ?? ''} 的关系指向类型 ${p.targetType ?? ''}，它没有声明 semantics: trace/v1：这条关系只列出指向的文档，不下结论。`
+        : `类型 ${p.type ?? ''} 的字段上写了语义声明（${p.fields ?? ''}），但类型没有声明 semantics: trace/v1：这些声明不生效，也不会因为写了它们就把这个类型当作启用了。`,
     TYPE_FIELD_JUDGMENT_INVALID: (p) =>
-      `字段 ${p.field ?? ''} 的 judgment 不可用：它只能是 true，并且只能写在 string 字段上。写错了按普通字符串处理，不作判断字段。只影响追溯里的判断。`,
+      `字段 ${p.field ?? ''} 的 judgment 不可用：它只能是 true，并且只能写在 string 字段上。写错了按普通字符串处理，不作判断字段。只影响追溯里的结论。`,
     TYPE_ENUM_DONE_INVALID: (p) =>
-      `字段 ${p.field ?? ''} 的 done 不可用${p.value !== undefined ? `（${p.value}）` : ''}：它只能是这个枚举字段的取值组成的列表。只影响追溯里的判断。`,
+      `字段 ${p.field ?? ''} 的 done 不可用${p.value !== undefined ? `（${p.value}）` : ''}：它只能是这个枚举字段的取值组成的列表。只影响追溯里的结论。`,
     TYPE_ENUM_DROPPED_INVALID: (p) =>
-      `字段 ${p.field ?? ''} 的 dropped 不可用${p.value !== undefined ? `（${p.value}）` : ''}：它只能是这个枚举字段的取值组成的列表；两边都列了同一个取值、或者一个类型里有两个枚举字段写了它时，整份当作没写。只影响追溯里的判断。`,
+      `字段 ${p.field ?? ''} 的 dropped 不可用${p.value !== undefined ? `（${p.value}）` : ''}：它只能是这个枚举字段的取值组成的列表；两边都列了同一个取值、或者一个类型里有两个枚举字段写了它时，整份当作没写。只影响追溯里的结论。`,
     TYPE_ENUM_NO_VALUES: (p) => `枚举字段 ${p.field ?? ''} 没有取值`,
     TYPE_ENUM_VALUE_INVALID: (p) => `枚举取值不合法：${p.value ?? ''}`,
     TYPE_ENUM_VALUE_AMBIGUOUS: (p) => `枚举取值 ${p.value ?? ''} 会和布尔或空值混淆`,
@@ -618,14 +621,14 @@ export const zhCN = {
         : `序号不够 ${p.width} 位：${p.name ?? ''}，要到应用外改名`,
     DOC_PREFIX_MISMATCH: (p) => `文件名的前缀不属于这个集合：应以 ${p.expected ?? ''} 开头，实际是 ${p.actual ?? ''}`,
     DOC_ID_DUPLICATE: (p) => `编号重复：${p.id ?? ''}`,
-    DOC_ID_RETIRED: (p) => `这个编号已经退役：${p.id ?? ''}。文件内容不是删除时那一份，不会接管旧引用；请改名或者恢复原文档后删掉墓碑`,
+    DOC_ID_RETIRED: (p) => `这个编号已经退役：${p.id ?? ''}。文件内容不是删除时那一份，不会接管旧引用；请改名，或者恢复原文档后删掉 .tickink/tombstones/ 里它的 .tomb 文件`,
     DOC_REF_NOT_FOUND: (p) => `字段 ${p.field ?? ''} 指向的编号不存在：${p.ref ?? ''}`,
     DOC_REF_DELETED: (p) => `字段 ${p.field ?? ''} 指向的文档已经删除：${p.ref ?? ''}`,
     DOC_REF_AMBIGUOUS: (p) => `字段 ${p.field ?? ''} 指向的编号被多篇文档占用：${p.ref ?? ''}`,
     DOC_REF_INVALID: (p) => `字段 ${p.field ?? ''} 写的不是编号：${p.ref ?? ''}`,
     DOC_REF_TYPE_MISMATCH: (p) => `字段 ${p.field ?? ''} 应当指向 ${p.of ?? ''} 类型的文档，${p.ref ?? ''} 是 ${p.actual ?? ''}`,
     DOC_CONDITION_INVALID: (p) => {
-      const tail = '判不了，当作没有条件。';
+      const tail = '未判，当作没有条件。';
       const head = `判断写错了（${p.value ?? ''}）：`;
       switch (p.reason) {
         case 'syntax':
@@ -637,7 +640,7 @@ export const zhCN = {
         case 'target':
           return `${head}${p.name ?? ''} 不是这个库里的字段，或者字段的种类不对。${tail}`;
         case 'values':
-          return `${head}取值 ${p.name ?? ''} 不在取值表里。${tail}`;
+          return `${head}取值 ${p.name ?? ''} 不在可选值里。${tail}`;
         case 'relation':
           return `${head}${p.name ?? ''} 这条引用不指向查的那个类型。${tail}`;
         case 'scope':
@@ -675,7 +678,7 @@ export const zhCN = {
     VIEW_LINK_REQUIRED: (p) => `矩阵 ${p.id ?? ''} 没有写 link，或者它不是“类型.字段”`,
     VIEW_LINK_INVALID: (p) => `矩阵 ${p.id ?? ''} 的 link 不成立：${p.link ?? ''} 不是某个类型上的引用字段`,
     VIEW_LINK_SIDE: (p) =>
-      `矩阵 ${p.id ?? ''} 对不上：这个集合的类型 ${p.type ?? ''} 得是关系 ${p.link ?? ''} 的两头之一；行是持有方时，关系只能指向一个类型`,
+      `矩阵 ${p.id ?? ''} 对不上：这个集合的类型 ${p.type ?? ''} 得是关系 ${p.link ?? ''} 的两头之一；行是写了这个字段的类型时，关系只能指向一种类型`,
     VIEW_MATRIX_COLUMNS: (p) =>
       `矩阵 ${p.id ?? ''} 的 columns 要写关系另一头的类型 ${p.expected ?? ''}，现在写的是 ${p.columns ?? ''}`,
     VIEW_STATUS_NOT_ENUM: (p) =>

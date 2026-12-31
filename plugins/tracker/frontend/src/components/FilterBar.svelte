@@ -44,7 +44,7 @@
     children,
   }: {
     type: TypeDef | null;
-    // 库里全部的类型：按判断的条件写的是别的关系“<类型>.<字段>”，片上的文字要用它们的显示名。
+    // 库里全部的类型：按结论的条件写的是别的关系“<类型>.<字段>”，片上的文字要用它们的显示名。
     types?: TypeDef[];
     facets: Facets | null;
     collection: Collection;
@@ -60,7 +60,7 @@
     onCondition: (field: string, patch: Partial<Omit<ConditionState, 'field'>>) => void;
     onFolder: (folder: string | undefined) => void;
     onRemove: (key: string) => void;
-    // “按判断筛选”分组里的片：点一下把这条语义条件加进地址栏，再点一下去掉。
+    // “按结论筛选”分组里的片：点一下把这条语义条件加进地址栏，再点一下去掉。
     onToggleSemantic: (condition: SemanticCondition) => void;
     // 截止日期行上的快捷片：点一下把这个关键字加进地址栏，再点一下去掉；同一个字段换一个关键字是替换。
     onToggleRelative: (condition: RelativeCondition) => void;
@@ -290,7 +290,7 @@
     },
   });
 
-  // 语义条件在筛选条上的文字。关系里的类型和字段换成显示名；unmet 只写类型。
+  // 结论条件在筛选条上的文字。关系里的类型和字段换成显示名；落在集合自己这一侧的只写字段，判断不满足不写类型。
   function judgedNaming(): FilterNaming['semantic'] {
     const labels = (relation: string) => {
       const parts = relationParts(relation);
@@ -305,38 +305,23 @@
         const { holder, field } = labels(relation);
         return messages.list.unreferencedBy(holder, field);
       },
-      unsourced: (relation) => {
-        const { holder, field } = labels(relation);
-        return messages.list.unsourcedBy(holder, field);
-      },
+      unsourced: (relation) => messages.list.unsourcedBy(labels(relation).field),
       unreached: (relation) => {
         const { holder, field } = labels(relation);
         return messages.list.unreachedBy(holder, field);
       },
-      unmet: (type) => {
-        const holder = types.find((item) => item.name === type);
-        return messages.list.unmetBy(holder?.label ?? type);
-      },
-      blocked: (relation) => {
-        const { holder, field } = labels(relation);
-        return messages.list.blockedBy(holder, field);
-      },
+      unmet: () => messages.list.unmet,
+      blocked: (relation) => messages.list.blockedBy(labels(relation).field),
       pending: (relation) => {
         const { holder, field } = labels(relation);
         return messages.list.pendingBy(holder, field);
       },
-      cycle: (relation) => {
-        const { holder, field } = labels(relation);
-        return messages.list.cycleBy(holder, field);
-      },
-      overlap: (relation) => {
-        const { holder, field } = labels(relation);
-        return messages.list.overlapBy(holder, field);
-      },
+      cycle: (relation) => messages.list.cycleBy(labels(relation).field),
+      overlap: (relation) => messages.list.overlapBy(labels(relation).field),
     };
   }
 
-  // “按判断筛选”一行：只列当前集合的类型上落得下来的条件，列哪些由类型声明推。
+  // “按结论筛选”一行：只列当前集合的类型上落得下来的条件，列哪些由类型声明推。
   const judgedFilters = $derived(type === null ? [] : judgedFiltersOf(types.length > 0 ? types : [type], type.name));
 
   function hasSemantic(option: SemanticCondition): boolean {
@@ -349,7 +334,7 @@
   }
 
   const active = $derived(activeFilters(list, naming));
-  // 面板里有没有东西可筛：标签、装配出来的任何一行，或者按判断筛选的那一行。一样都没有就不画筛选片；
+  // 面板里有没有东西可筛：标签、装配出来的任何一行，或者按结论筛选的那一行。一样都没有就不画筛选片；
   // 只有 refs 关系和判断字段、没有枚举的类型就只剩后一行，漏了它整个面板都打不开。
   const showPanel = $derived(
     list.tags.length > 0 || (facets !== null && facets.tags.length > 0) || rows.length > 0 || judgedFilters.length > 0,
@@ -537,7 +522,7 @@
       {/if}
     {/each}
 
-    <!-- 按判断筛选：每一条是 lib/semantics 在本轮结论上算出来的一个编号集，和别的筛选片同时满足。 -->
+    <!-- 按结论筛选：每一条是 lib/semantics 在本轮结论上算出来的一个编号集，和别的筛选片同时满足。 -->
     {#if judgedFilters.length > 0}
       <div class="filter-row" role="group" aria-label={messages.list.judged}>
         <span class="filter-label">{messages.list.judged}</span>

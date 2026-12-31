@@ -84,4 +84,14 @@ describe('message tables', () => {
     expect(zhCN.doc.trace.unjudged(12345)).toBe('未判 12,345');
     expect(en.matrix.unmet(2)).toBe('Not met 2');
   });
+
+  // 结论条件在筛选条上的片写成“结论词：说明”。类型的 label 是单数大写的，英文里只放在 any / some 后面，其余用 documents。
+  it('write the finding chips as "finding: explanation" with grammatical English', () => {
+    expect(zhCN.list.blockedBy('依赖')).toBe('阻塞：“依赖”里还有没做完的');
+    expect(zhCN.list.cycleBy('依赖')).toBe('成环：“依赖”绕了一圈回到这一篇');
+    expect(zhCN.list.pendingBy('问题报告', '影响')).toBe('还没做完：问题报告的“影响”指着它，里面有没做完的');
+    expect(en.list.blockedBy('Depends on')).toBe('Blocked: some documents in “Depends on” are not done yet');
+    expect(en.list.pendingBy('Task', 'Depends on')).toBe('Not done: some Task pointing at it through “Depends on” is not done yet');
+    expect(en.doc.trace.arrival('document', false, false, 1, 2)).toBe('Not reached: 1 document pointing at it is not met, 2 documents pointing at it cannot be judged');
+  });
 });

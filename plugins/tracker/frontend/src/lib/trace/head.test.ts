@@ -254,7 +254,7 @@ const arrivalHead = (s: GroupSemantics, state = 'planned'): HeadView =>
 describe('the arrival on a group head', () => {
   it('says reached when at least one criterion points here and they are all met', () => {
     const view = arrivalHead({ ...criteria({ met: 2, unmet: 0, unjudged: 0 }, 2), reached: { reached: true, total: 2, met: 2, unjudged: 0 } });
-    expect(view.arrival).toBe('到了：准则都满足');
+    expect(view.arrival).toBe('到了：指着它的准则都满足');
     expect(view.arrivalReached).toBe(true);
   });
 
@@ -263,15 +263,15 @@ describe('the arrival on a group head', () => {
     expect(arrivalHead({ ...criteria({ met: 0, unmet: 0, unjudged: 0 }), reached: { reached: false, total: 0, met: 0, unjudged: 0 } }).arrival).toBe(
       '没到：还没有准则指着它',
     );
-    // 不满足几条、判不了几条分开说；两类都有时都说。
+    // 不满足几篇、未判几篇分开说；两类都有时都说。
     expect(arrivalHead({ ...criteria({ met: 1, unmet: 2, unjudged: 0 }, 3), reached: { reached: false, total: 3, met: 1, unjudged: 0 } }).arrival).toBe(
-      '没到：2 条准则不满足',
+      '没到：2 篇准则不满足',
     );
     expect(arrivalHead({ ...criteria({ met: 0, unmet: 0, unjudged: 1 }, 1), reached: { reached: false, total: 1, met: 0, unjudged: 1 } }).arrival).toBe(
-      '没到：1 条准则判不了',
+      '没到：1 篇准则未判',
     );
     const both = arrivalHead({ ...criteria({ met: 1, unmet: 2, unjudged: 1 }, 4), reached: { reached: false, total: 4, met: 1, unjudged: 1 } });
-    expect(both.arrival).toBe('没到：2 条准则不满足、1 条准则判不了');
+    expect(both.arrival).toBe('没到：2 篇准则不满足、1 篇准则未判');
     expect(both.arrivalReached).toBe(false);
   });
 

@@ -45,20 +45,20 @@ export const en: Messages = {
     title: 'New collection',
     name: 'Name',
     type: 'Type',
-    prefix: 'Number prefix',
-    format: 'Number format',
+    prefix: 'ID prefix',
+    format: 'ID format',
     formatPlain: 'Prefix and number (T-0001)',
     formatFolder: 'Prefix, folder and number (REQ-SYS-SW-SECURITY-001)',
-    width: 'Number digits',
+    width: 'ID digits',
     badName: 'The name is one folder under the library root: it cannot start with a dot, contain slashes, or be called types or files.',
     badType: 'Pick a type.',
     badPrefix: 'The prefix starts with an uppercase letter and continues with uppercase letters, digits or hyphens, up to 32 characters.',
-    badWidth: 'The number has 1 to 12 digits.',
+    badWidth: 'The ID has 1 to 12 digits.',
     noTypes: 'The types cannot be read, so no collection can be created right now.',
   },
   list: {
     newDoc: 'New',
-    search: 'Search titles and numbers',
+    search: 'Search titles and IDs',
     searchRef: (label: string) => `Search ${label}`,
     choose: 'Select…',
     choiceSummary: (labels: string[]) => labels.join(', '),
@@ -79,7 +79,7 @@ export const en: Messages = {
     previous: 'Previous',
     next: 'Next',
     columns: {
-      id: 'Number',
+      id: 'ID',
       folder: 'Folder',
       tags: 'Tags',
       created: 'Created',
@@ -109,21 +109,25 @@ export const en: Messages = {
     rangeBoth: (field: string, from: string, to: string) => `${field}: ${from} to ${to}`,
     rangeFrom: (field: string, from: string) => `${field}: from ${from}`,
     rangeTo: (field: string, to: string) => `${field}: until ${to}`,
-    // 按判断的条件：没有任何文档沿这条关系指向它（需求没有被任务落实）。
-    unreferencedBy: (holder: string, field: string) => `not pointed at by any ${holder} through “${field}”`,
+    // 按结论的条件，片写成“结论词: 说明”，和追溯面板的徽章同一口径。
+    // 类型的 label 是单数而且大写，所以只放在 any / some / every / no 后面：那里的单数是合语法的。其余的位置用 documents 加 counted。
+    // 没有任何文档沿这条关系指向它（需求没有被任务落实）。
+    unreferencedBy: (holder: string, field: string) => `Not covered: not pointed at by any ${holder} through “${field}”`,
     // The reference field itself is unset (dropped documents do not count): derived requirements with no source.
-    unsourcedBy: (holder: string, field: string) => `${holder} with no source in “${field}”`,
-    unreachedBy: (holder: string, field: string) => `pointed at by ${holder} through “${field}”, but not all met`,
-    unmetBy: (type: string) => `${type} whose judgment is not met`,
-    // The remaining four judgments as list filters: blocked, not done yet, on a cycle, overlap.
-    blockedBy: (holder: string, field: string) => `has unfinished ${holder} in “${field}”`,
-    pendingBy: (holder: string, field: string) => `${holder} pointing at it through “${field}” are not all done`,
-    cycleBy: (holder: string, field: string) => `in a cycle of ${holder} through “${field}”`,
-    overlapBy: (holder: string, field: string) => `both sides of ${holder} through “${field}” share a value`,
+    // 落在集合自己这一侧的片只写字段、不写类型：片就贴在这个集合的页上，类型名不带信息。
+    // 条件被贴到别的集合的地址上时，由 semanticElsewhere 说清筛的是谁。
+    unsourcedBy: (field: string) => `No source: “${field}” is not set`,
+    unreachedBy: (holder: string, field: string) => `Not reached: pointed at by some ${holder} through “${field}”, but not all met`,
+    unmet: 'Judgment not met',
+    // 阻塞和成环看的是自己指出去的边；还没做完看的是谁指着自己，所以它要写类型。
+    blockedBy: (field: string) => `Blocked: some documents in “${field}” are not done yet`,
+    pendingBy: (holder: string, field: string) => `Not done: some ${holder} pointing at it through “${field}” is not done yet`,
+    cycleBy: (field: string) => `In a cycle: “${field}” leads back to this document`,
+    overlapBy: (field: string) => `Overlap: both sides of “${field}” share a value`,
     // The name of that row in the expanded filter panel.
-    judged: 'By judgment',
-    // A semantic condition aimed at another type was pasted onto this collection's address: the list is empty by design.
-    semanticElsewhere: (types: string[]) => `This judgement filters ${types.join(', ')} documents, which are not in this collection: `,
+    judged: 'By findings',
+    // 结论冲着别的类型的文档去，贴到了这个集合的地址上：列表本来就是空的，说清它筛的是谁。
+    semanticElsewhere: (types: string[]) => `This finding is about ${types.join(', ')} documents, which are not in this collection: `,
     // Deadline reminders on rows, cards and the dialog header: overdue and due today use the warning colours, due soon is neutral.
     dueOverdue: (n: number) => counted(n, 'en', '# day overdue', '# days overdue'),
     dueToday: 'Due today',
@@ -206,10 +210,10 @@ export const en: Messages = {
       // The trace view on a collection: the name of the sort menu's column of actions.
       actions: 'Trace actions',
       satisfied: (met: number, total: number) => `Satisfied ${formatCount(met, 'en')}/${formatCount(total, 'en')}`,
-      unjudged: (n: number) => `Unjudged ${formatCount(n, 'en')}`,
+      unjudged: (n: number) => `Not judged ${formatCount(n, 'en')}`,
       met: 'Met',
       unmet: 'Not met',
-      noVerdict: 'Unjudged',
+      noVerdict: 'Not judged',
       // The tooltip of a badge: how many were checked and how many of them do not hold; nothing to check;
       // the sentence does not fit the type declarations (the document's issue says where).
       unsatisfied: (total: number, n: number) =>
@@ -220,35 +224,36 @@ export const en: Messages = {
       // document pointing here has to be met, and there has to be at least one. subject is what points here (the
       // label of the listed type on a group head, arrivalSubject on a row). When it is not reached, say why:
       // none point at it, some are not met, some cannot be judged.
+      // 指着它的始终是文档，数数的那两句用 documents 作主语，类型 label 只出现在 every / no 后面。
       arrival: (subject: string, reached: boolean, none: boolean, unmet: number, unjudged: number) => {
-        if (reached) return `Reached: every ${subject} is met`;
+        if (reached) return `Reached: every ${subject} pointing at it meets its judgment`;
         if (none) return `Not reached: no ${subject} points at it yet`;
         const parts: string[] = [];
-        if (unmet > 0) parts.push(`${counted(unmet, 'en', '# ' + subject + ' is', '# ' + subject + ' are')} not met`);
-        if (unjudged > 0) parts.push(`${counted(unjudged, 'en', '# cannot', '# cannot')} be judged`);
+        if (unmet > 0) parts.push(counted(unmet, 'en', '# document pointing at it is not met', '# documents pointing at it are not met'));
+        if (unjudged > 0) parts.push(counted(unjudged, 'en', '# document pointing at it cannot be judged', '# documents pointing at it cannot be judged'));
         return `Not reached: ${parts.join(', ')}`;
       },
-      arrivalSubject: 'judgments',
+      arrivalSubject: 'document',
       // A row's badge is two words; the reason is in its tooltip.
       reachedMark: 'Reached',
       unreachedMark: 'Not reached',
       condition: {
-        none: 'No condition (judged by people)',
-        hint: 'Which documents are checked, and what each of them must satisfy. With no document it is unjudged.',
-        quantifier: 'Quantifier',
+        none: 'No condition (left to people)',
+        hint: 'Which documents are checked, and what each of them must satisfy. With no document it is not judged.',
+        quantifier: 'All or any',
         quantifiers: { all: 'All', any: 'Any' },
         type: 'Documents of type',
         scope: 'Scope',
         scopeAll: 'Whole library',
         scopeHint:
-          'Only documents whose field of the same name has the same value as this document are checked; it is unjudged while this document has no such value or the scope is empty.',
+          'Only documents whose field of the same name has the same value as this document are checked; it is not judged while this document has no such value or the scope is empty.',
         filter: 'Only',
         filterAll: 'All',
         filterHint:
           'Only documents whose field takes one of the chosen values are checked; the others are neither checked nor counted, and none left counts as none at all.',
         filterValues: 'Only these values',
         ifAny: 'Met when there is none',
-        ifAnyHint: 'With if: met, rather than unjudged, when there is no document to check.',
+        ifAnyHint: 'With if: met, rather than not judged, when there is no document to check.',
         shape: 'Condition',
         shapes: { field: 'Field value', link: 'Has a reference', incoming: 'Is pointed at' },
         target: 'Field or relation',
@@ -382,7 +387,7 @@ export const en: Messages = {
       `${holder} whose “${field}” points at a document that cannot be found`,
     none: 'There are none.',
     // The marks on a row are short so the row is not stretched; the tooltip explains.
-    uncoveredMark: 'Not covered',
+    uncoveredMark: 'Uncovered',
     unlinkedMark: 'No source',
     unlinkedHint: (field: string) => `No source: “${field}” is not set`,
     // Columns beyond the limit are merged into one; a cell says how many of its row are in there.
@@ -406,10 +411,10 @@ export const en: Messages = {
       configEmpty: 'No configuration or view issues',
       docsTitle: 'Document issues',
       docsEmpty: 'No document issues found',
-      // Semantic issues (trace/v1): type declarations (no semantics, target not enabled, bad done/dropped) and every judgment sentence.
-      semanticTitle: 'Trace semantics issues',
+      // Issues of the trace rules (trace/v1): type declarations (no semantics, target not enabled, bad done/dropped) and every judgment sentence.
+      semanticTitle: 'Trace rule issues',
       semanticEmpty: 'No issues in type declarations or judgment sentences',
-      semanticPending: 'Semantic results are not in yet; cannot check for now.',
+      semanticPending: 'Results are not ready yet; cannot check for now.',
       linksTitle: 'Broken body links',
       linksCheck: 'Check body links',
       linksCollapse: 'Collapse body links',
@@ -498,7 +503,7 @@ export const en: Messages = {
     download: 'Download',
     cancel: 'Cancel',
     failed: 'Export failed',
-    pending: 'Semantic results are not in yet; try again in a moment.',
+    pending: 'Results are not ready yet; try again in a moment.',
   },
   upload: {
     hint: 'Paste an image, drop a file, or click to choose',
@@ -515,7 +520,7 @@ export const en: Messages = {
     COLLECTION_NOT_FOUND: (p) => `No such collection: ${p.collection ?? ''}`,
     DOC_NOT_FOUND: (p) => `No such document: ${p.id ?? ''}`,
     CONFIG_INVALID: (p) => `${p.collection ?? p.type ?? 'The configuration'} has errors, so nothing can be written.`,
-    COLLECTION_PREFIX_TAKEN: (p) => `The id prefix ${p.prefix ?? ''} is already used by collection ${p.collection ?? 'another collection'}.`,
+    COLLECTION_PREFIX_TAKEN: (p) => `The ID prefix ${p.prefix ?? ''} is already used by collection ${p.collection ?? 'another collection'}.`,
     DOC_INVALID: () => 'The document did not validate, so nothing was written.',
     DOC_NOT_EDITABLE: () => 'This document is read-only in the app.',
     REV_CONFLICT: () => 'The file was changed somewhere else.',
@@ -545,7 +550,7 @@ export const en: Messages = {
     TYPE_FIELD_OF_INVALID: (p) =>
       `The 'of' of ${p.field ?? ''} cannot be used (${p.of ?? ''}): it only belongs on ref and refs fields and must name an existing type. Only suggestions are affected.`,
     TYPE_FIELD_TRACE_INVALID: (p) =>
-      `The 'trace' of ${p.field ?? ''} cannot be used: it only belongs on ref and refs fields and must be derive, depends or affects. A two-way relation with no direction is written as symmetric: true. Only the judgments in the trace are affected.`,
+      `The 'trace' of ${p.field ?? ''} cannot be used: it only belongs on ref and refs fields and must be derive, depends or affects. A two-way relation with no direction is written as symmetric: true. Only the findings in the trace are affected.`,
     TYPE_FIELD_SYMMETRIC_INVALID: (p) =>
       `The 'symmetric' of ${p.field ?? ''} cannot be used: it only belongs on ref and refs fields and must be true or false. Only the grouping in the trace is affected.`,
     TYPE_FIELD_INDEPENDENT_INVALID: (p) =>
@@ -554,14 +559,14 @@ export const en: Messages = {
       `Type ${p.type ?? ''} declares more than one judgment field: a type may declare at most one, and the whole class produces no judgment instead of picking the first field.`,
     TYPE_SEMANTICS_MISSING: (p) =>
       p.reason === 'target'
-        ? `The relation of ${p.field ?? ''} points at type ${p.targetType ?? ''}, which does not declare semantics: trace/v1: the relation only lists members and gets no semantic judgment.`
-        : `Type ${p.type ?? ''} has semantic declarations on its fields (${p.fields ?? ''}) but does not declare semantics: trace/v1: they have no effect, and the type is not enabled by guessing.`,
+        ? `The relation of ${p.field ?? ''} points at type ${p.targetType ?? ''}, which does not declare semantics: trace/v1: the relation only lists the documents that point along it and gets no finding.`
+        : `Type ${p.type ?? ''} has semantic declarations on its fields (${p.fields ?? ''}) but does not declare semantics: trace/v1: they have no effect, and the type is not treated as enabled just because they are written.`,
     TYPE_FIELD_JUDGMENT_INVALID: (p) =>
-      `The 'judgment' of ${p.field ?? ''} cannot be used: it must be true and only belongs on string fields. A wrong one is treated as a plain string field, not a judgment field. Only the judgments in the trace are affected.`,
+      `The 'judgment' of ${p.field ?? ''} cannot be used: it must be true and only belongs on string fields. A wrong one is treated as a plain string field, not a judgment field. Only the findings in the trace are affected.`,
     TYPE_ENUM_DONE_INVALID: (p) =>
-      `The 'done' of ${p.field ?? ''} cannot be used${p.value !== undefined ? ` (${p.value})` : ''}: it must be a list of this enum field's values. Only the judgments in the trace are affected.`,
+      `The 'done' of ${p.field ?? ''} cannot be used${p.value !== undefined ? ` (${p.value})` : ''}: it must be a list of this enum field's values. Only the findings in the trace are affected.`,
     TYPE_ENUM_DROPPED_INVALID: (p) =>
-      `The 'dropped' of ${p.field ?? ''} cannot be used${p.value !== undefined ? ` (${p.value})` : ''}: it must be a list of this enum field's values; a value listed on both sides, or a second enum field declaring it, makes the whole 'dropped' declaration ignored. Only the judgments in the trace are affected.`,
+      `The 'dropped' of ${p.field ?? ''} cannot be used${p.value !== undefined ? ` (${p.value})` : ''}: it must be a list of this enum field's values; a value listed on both sides, or a second enum field declaring it, makes the whole 'dropped' declaration ignored. Only the findings in the trace are affected.`,
     TYPE_ENUM_NO_VALUES: (p) => `Enum field ${p.field ?? ''} has no values`,
     TYPE_ENUM_VALUE_INVALID: (p) => `Invalid enum value: ${p.value ?? ''}`,
     TYPE_ENUM_VALUE_AMBIGUOUS: (p) => `Enum value ${p.value ?? ''} is ambiguous with booleans or null`,
@@ -585,10 +590,10 @@ export const en: Messages = {
     COLLECTION_TYPE_NOT_FOUND: (p) => `The referenced type does not exist: ${p.type ?? ''}`,
     COLLECTION_TYPE_INVALID: (p) => `The referenced type has errors: ${p.type ?? ''}`,
     COLLECTION_PREFIX_MISSING: () => 'idPrefix is missing',
-    COLLECTION_PREFIX_INVALID: (p) => `Invalid id prefix: ${p.prefix ?? ''}`,
-    COLLECTION_PREFIX_DUPLICATE: (p) => `The id prefix is already used by ${p.other ?? 'another collection'}: ${p.prefix ?? ''}`,
+    COLLECTION_PREFIX_INVALID: (p) => `Invalid ID prefix: ${p.prefix ?? ''}`,
+    COLLECTION_PREFIX_DUPLICATE: (p) => `The ID prefix is already used by ${p.other ?? 'another collection'}: ${p.prefix ?? ''}`,
     COLLECTION_PREFIX_OVERLAP: (p) =>
-      `The id prefix ${p.prefix ?? ''} overlaps the prefix of ${p.other ?? 'another collection'}: numbers that include the folder would claim that collection's numbers too`,
+      `The ID prefix ${p.prefix ?? ''} overlaps the prefix of ${p.other ?? 'another collection'}: numbers that include the folder would claim that collection's numbers too`,
     COLLECTION_FORMAT_INVALID: (p) =>
       `idFormat is not valid: ${p.value ?? ''}. It must be "{prefix}-{number}" or "{prefix}-{folder}-{number}"`,
     COLLECTION_WIDTH_INVALID: (p) => `idWidth is not valid: ${p.value ?? ''}; leave it out for 4`,
@@ -611,11 +616,11 @@ export const en: Messages = {
     // width is set when the number is shorter than the collection's idWidth.
     DOC_ID_INVALID: (p) =>
       p.width === undefined
-        ? `The file name is not a document number: ${p.name ?? ''}; rename it outside the app`
-        : `The number is shorter than ${p.width} digits: ${p.name ?? ''}; rename it outside the app`,
+        ? `The file name is not a document ID: ${p.name ?? ''}; rename it outside the app`
+        : `The number part is shorter than ${p.width} digits: ${p.name ?? ''}; rename it outside the app`,
     DOC_PREFIX_MISMATCH: (p) => `The file prefix is not one of the collection's: it should start with ${p.expected ?? ''}, found ${p.actual ?? ''}`,
     DOC_ID_DUPLICATE: (p) => `Duplicate number: ${p.id ?? ''}`,
-    DOC_ID_RETIRED: (p) => `This number was retired: ${p.id ?? ''}. The file does not match the deleted document and will not take over its references; rename it, or restore the original document and remove the tombstone`,
+    DOC_ID_RETIRED: (p) => `This number was retired: ${p.id ?? ''}. The file does not match the deleted document and will not take over its references; rename it, or restore the original document and remove its .tomb file under .tickink/tombstones/`,
     DOC_REF_NOT_FOUND: (p) => `Field ${p.field ?? ''} points at a missing number: ${p.ref ?? ''}`,
     DOC_REF_DELETED: (p) => `Field ${p.field ?? ''} points at a deleted document: ${p.ref ?? ''}`,
     DOC_REF_AMBIGUOUS: (p) => `Field ${p.field ?? ''} points at a number used by more than one document: ${p.ref ?? ''}`,
@@ -673,7 +678,7 @@ export const en: Messages = {
     VIEW_LINK_INVALID: (p) =>
       `The link of matrix ${p.id ?? ''} does not hold: ${p.link ?? ''} is not a reference field of a type`,
     VIEW_LINK_SIDE: (p) =>
-      `Matrix ${p.id ?? ''} does not fit: this collection's type ${p.type ?? ''} must be one of the two ends of ${p.link ?? ''}; when the rows are the holder, the relation must point at a single type`,
+      `Matrix ${p.id ?? ''} does not fit: this collection's type ${p.type ?? ''} must be one of the two ends of ${p.link ?? ''}; when the rows are the type that declares the relation, it must point at a single type`,
     VIEW_MATRIX_COLUMNS: (p) =>
       `The columns of matrix ${p.id ?? ''} must be the type at the other end of the relation, ${p.expected ?? ''}; it is ${p.columns ?? ''}`,
     VIEW_STATUS_NOT_ENUM: (p) =>
