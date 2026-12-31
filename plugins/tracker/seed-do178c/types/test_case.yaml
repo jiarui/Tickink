@@ -41,7 +41,7 @@ fields:
     of: [hlr, llr]
     trace: derive
     label: { zh-CN: 覆盖的需求, en: Covers }
-  # 这个用例为哪些目标提供证据。评审记录和测试用例都没指向的目标，在目标集合的矩阵顶上列出来。
+  # 这个用例为哪些目标提供证据。评审记录、测试用例和质量保证记录都没指向的目标，在目标集合的矩阵顶上列出来。
   objectives:
     type: refs
     of: objective

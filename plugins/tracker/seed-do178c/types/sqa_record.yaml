@@ -1,9 +1,22 @@
 # 质量保证记录的种子文件（DO-178C 那一套）。tickink init 会把它拷进知识库，已有文件不覆盖。
-# 过程审计、过程评审、会议纪要、批准的偏离和软件符合性审查合成一个类型，用 kind 区分。
-# semantics: trace/v1 启用追溯语义：状态上的 done 才生效。
+# 过程审计、过程评审、会议纪要、批准的偏离和软件符合性审查合成一个类型，用 kind 区分：字段一样，小节按种类各不相同（见下面的 sectionsBy）。
+# 它是质量保证过程唯一的输出：评审计划和标准、审计各个过程、核对转换准则、送审前做符合性审查，各留一篇。
+# 一篇记录里发现的问题都处理完才关闭。它为哪些目标提供证据，“对应目标”指着那几篇。
+# semantics: trace/v1 启用追溯语义：状态上的 done、“对应目标”上的 trace 才生效。
 semantics: trace/v1
 label: { zh-CN: 质量保证记录, en: SQA record }
+# 还没选种类时先给一套通用的小节，审计和过程评审用的也是它。选了别的种类，空栏换成那一种记录自己的（sectionsBy）；写了字的小节不动。
 sections: [审计范围, 检查记录, 发现与结论, 纠正措施]
+# 小节按种类变。引擎不认识这个键，原样透传给编辑器：打开一篇质量保证记录时按它的 kind 挑一组空栏，替换上面通用的一套。
+# 符合性审查的九栏是要逐条判定的九件事，顺序照标准。
+sectionsBy:
+  field: kind
+  values:
+    audit: [审计范围, 检查记录, 发现与结论, 纠正措施]
+    process_review: [评审范围, 检查记录, 发现与结论, 纠正措施]
+    minutes: [议题, 结论, 行动项]
+    deviation: [偏离的内容, 理由与影响, 批准]
+    conformity: [寿命周期活动的完成, 需求的追溯, 数据符合计划和标准, 问题报告的状态, 需求偏离, 目标码的重建, 加载, 延后处理的问题报告, 沿用软件的基线]
 fields:
   title:
     type: string
@@ -12,7 +25,7 @@ fields:
     # 新建的草稿打开之后焦点落在标题上，点完“新建”就能直接打字。
     placeholder: { zh-CN: 无标题, en: Untitled }
     focus: true
-  # 发现的问题都处理完才关闭。
+  # 发现的问题都处理完才关闭。偏离记录批准了才关闭，驳回的在结论里写明；符合性审查的记录九条都有结论才关闭。
   state:
     type: enum
     values: [open, closed]
@@ -32,13 +45,20 @@ fields:
       deviation: { zh-CN: 偏离记录, en: Process deviation }
       conformity: { zh-CN: 符合性审查, en: Conformity review }
     label: { zh-CN: 种类, en: Kind }
-  # 做检查的质量保证人员，可以有好几位。
+  # 做检查的质量保证人员，可以有好几位。质量保证的独立是组织上的安排，写在质量保证计划里，库里不按名字比。
   auditor:
     type: strings
     label: { zh-CN: 质量保证人员, en: Auditor }
-  # 依据哪些计划和标准做的检查，或者检查的是哪一个里程碑（比如一次符合性审查）。只是来龙去脉，不下判断。
+  # 依据哪些计划和标准做的检查，检查的是哪一个里程碑、哪一个加载件，或者核对的是哪一份配置索引（比如一次符合性审查）。
+  # 只是来龙去脉，不下判断；那些文档在它们自己的追溯里列出这一篇。
   concerns:
     type: refs
-    of: [plan, standard, milestone]
+    of: [plan, standard, milestone, load, index]
     label: { zh-CN: 检查依据, en: Audited against }
+  # 这份记录为哪些目标提供证据。评审记录、测试用例和质量保证记录都没指向的目标，在目标集合的矩阵顶上列出来。
+  objectives:
+    type: refs
+    of: objective
+    trace: derive
+    label: { zh-CN: 对应目标, en: Objectives }
   created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

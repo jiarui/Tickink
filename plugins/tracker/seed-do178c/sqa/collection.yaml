@@ -1,5 +1,6 @@
 # sqa 集合（DO-178C 那一套）：软件质量保证过程的记录，前缀加三位序号。
-# 检查依据指向计划、标准和里程碑；那些文档在它们自己的追溯里列出这一篇。
+# 检查依据指向计划、标准、里程碑、加载件和配置索引；那些文档在它们自己的追溯里列出这一篇。
+# 对应目标指向这篇记录提供证据的目标，是派生关系：目标集合的“质量保证证据”矩阵按它画。
 type: sqa_record
 idPrefix: SQA
 idWidth: 3
@@ -8,7 +9,7 @@ views:
   - view: table
     id: list
     name: { zh-CN: 列表, en: List }
-    columns: [id, title, state, kind, auditor, tags]
+    columns: [id, title, state, kind, concerns, objectives, auditor, tags]
     sort: { by: id, dir: asc }
   - view: kanban
     id: board
@@ -19,8 +20,8 @@ views:
     colors: { open: warn, closed: ok }
     show: [kind, auditor]
     sort: { by: id, dir: asc }
-  # 追溯视图：行是质量保证记录，展开一行是它的检查依据（上游）和在它里面发现的问题报告（下游，问题报告的“发现于”指向这一篇），
-  # 每一篇都能再展开。
+  # 追溯视图：行是质量保证记录，展开一行是它的检查依据（上游）、在它里面发现的问题报告（下游，问题报告的“发现于”指向这一篇）
+  # 和它提供证据的目标（下游，这一篇的“对应目标”指向目标），每一篇都能再展开。
   - view: trace
     id: trace
     name: { zh-CN: 追溯, en: Trace }

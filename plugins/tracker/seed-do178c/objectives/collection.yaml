@@ -1,7 +1,7 @@
-# objectives 集合（DO-178C 那一套）：Annex A 里的目标，前缀加三位序号。种子带着表 A-1 到 A-8 的 63 篇占位：
+# objectives 集合（DO-178C 那一套）：Annex A 里的目标，前缀加三位序号。种子带着表 A-1 到 A-9 的 68 篇占位：
 # 只有出处、所属过程、最低适用等级、证据类型和独立验证的等级，不带目标的文字，描述照手头的标准填进“目标描述”。
-# 最低适用等级比本项目高的删掉；表 A-9、A-10 的目标，做到质量保证和审定联络过程时照样子加。
-# 评审记录和测试用例各有一个 objectives 字段指向这里的一篇：有证据的目标和没有证据的目标在矩阵上一眼分得开。
+# 最低适用等级比本项目高的删掉；表 A-10 的目标，做到审定联络过程时照样子加。
+# 评审记录、测试用例和质量保证记录各有一个 objectives 字段指向这里的一篇：有证据的目标和没有证据的目标在矩阵上一眼分得开。
 type: objective
 idPrefix: OBJ
 idWidth: 3
@@ -20,14 +20,15 @@ views:
     # “独立验证”有等级的目标，评审记录上不该出现重合：安排评审人时对着这一列。
     show: [level, independent, evidence]
     sort: { by: id, dir: asc }
-  # 追溯视图：行是目标，展开一行是提供证据的评审记录和测试用例（都是下游），每一篇都能再展开。
+  # 追溯视图：行是目标，展开一行是提供证据的评审记录、测试用例和质量保证记录（都是下游），每一篇都能再展开。
   - view: trace
     id: trace
     name: { zh-CN: 追溯, en: Trace }
     show: [process, level, evidence]
     sort: { by: id, dir: asc }
-  # 下面两个矩阵视图都是行是目标（被指向的那一头），一格一篇提供证据的文档。顶上的“未覆盖”是没有证据的目标，
-  # “无来源”是没有指向任何目标的评审记录和测试用例。行按证据类型筛：靠记录的看前一个，靠测试的看后一个。
+  # 下面三个矩阵视图都是行是目标（被指向的那一头），一格一篇提供证据的文档。顶上的“未覆盖”是没有证据的目标，
+  # “无来源”是没有指向任何目标的评审记录、测试用例和质量保证记录。行按证据类型筛：靠记录的看第一个，靠测试的看第二个，
+  # 靠质量保证记录的看第三个。
   - view: matrix
     id: matrix_review
     name: { zh-CN: 评审证据, en: Review evidence }
@@ -44,5 +45,14 @@ views:
     link: test_case.objectives
     status: state
     colors: { draft: neutral, reviewing: warn, approved: ok, rejected: neutral }
+    show: [process, level, evidence]
+    sort: { by: id, dir: asc }
+  - view: matrix
+    id: matrix_sqa
+    name: { zh-CN: 质量保证证据, en: SQA evidence }
+    columns: sqa_record
+    link: sqa_record.objectives
+    status: state
+    colors: { open: warn, closed: ok }
     show: [process, level, evidence]
     sort: { by: id, dir: asc }
