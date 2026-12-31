@@ -70,4 +70,5 @@ fields:
   reference:
     type: string
     label: { zh-CN: 出处, en: Reference }
+    filter: 6
   created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

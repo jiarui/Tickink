@@ -42,11 +42,13 @@ fields:
   assignee:
     type: strings
     label: { zh-CN: 负责人, en: Assignee }
+    filter: 6
   # 这项工作属于哪个里程碑。
   milestone:
     type: ref
     of: milestone
     label: { zh-CN: 里程碑, en: Milestone }
+    filter: 6
   # 这项工作落在哪些寿命周期数据项上。只是归属，不写 trace：数据项那一头看得到指向它的任务和进展，
   # 不再多一个“还没做完”的提醒——需求上挂着没做完的任务是常态，不该篇篇都提醒。
   items:

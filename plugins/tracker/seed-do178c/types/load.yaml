@@ -29,6 +29,7 @@ fields:
   version:
     type: string
     label: { zh-CN: 版本, en: Version }
+    filter: 6
   built:
     type: date
     label: { zh-CN: 构建日期, en: Build date }
@@ -37,11 +38,13 @@ fields:
   baseline:
     type: string
     label: { zh-CN: 配置基线, en: Baseline }
+    filter: 6
   # 目标码的校验值（SHA-256 这类）。标签盖不住目标码，所以发布清单和软件配置索引里写的就是它：拿它把这一篇和标签下发布的
   # 那个二进制对上，复制和加载之后也拿它核对。
   checksum:
     type: string
     label: { zh-CN: 校验值, en: Checksum }
+    filter: 0
   # 目标码里有补丁：不经过源码、直接改目标码的修改。补丁不能用来实现需求或架构的变更，只在开发环境有已知缺陷时
   # 个别使用；用的时候构管过程要能跟踪它、要有分析证明补过的软件仍满足适用的目标、要在完成总结里说明理由。
   # 哪几个补丁写在“构建记录”里。
@@ -53,4 +56,5 @@ fields:
   author:
     type: strings
     label: { zh-CN: 构建人, en: Built by }
+    filter: 6
   created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

@@ -54,4 +54,5 @@ fields:
   author:
     type: strings
     label: { zh-CN: 作者, en: Author }
+    filter: 6
   created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

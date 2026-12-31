@@ -40,6 +40,7 @@ fields:
     of: milestone
     required: true
     label: { zh-CN: 里程碑, en: Milestone }
+    filter: 6
   # 下面四个是判断句里 of <锚点> 能用的范围：只看归属字段和这一篇同值的文档。句子不写范围的准则不用填。
   # 种类只看某一种计划，组件只看那个组件名下的（低层需求、源码单元上有同名的字段），软件等级按等级裁剪，
   # 证据类型只看靠这一种证据的目标。锚点的字段名和取值得和被查那一头的同名字段对得上，对不上是判不了，不会退回全库。
@@ -57,6 +58,7 @@ fields:
     type: ref
     of: component
     label: { zh-CN: 组件, en: Component }
+    filter: 6
   level:
     type: enum
     values: [a, b, c, d]

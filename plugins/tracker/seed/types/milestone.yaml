@@ -23,4 +23,5 @@ fields:
     type: ref
     of: project
     label: { zh-CN: 项目, en: Project }
+    filter: 6
   created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

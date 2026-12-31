@@ -8,7 +8,7 @@
   import { judgedFiltersOf } from '../lib/semantics/filters';
   import { refOptions } from '../lib/refs/options.svelte';
   import { optionsOf, relationParts } from '../lib/refs/targets';
-  import { searchTitles } from '../lib/refs/titles';
+  import { filterLimitOf, tagChipLimit, usesPicker, type FilterChoice } from '../lib/list/filterChoices';
   import {
     activeFilters,
     hasFilters,
@@ -18,6 +18,7 @@
     type SemanticCondition,
   } from '../lib/state/listState';
   import { filterRows } from '../lib/list/filterFields';
+  import FilterPicker from './FilterPicker.svelte';
 
   let {
     type,
@@ -146,6 +147,118 @@
     if (definition?.type === 'enum') return definition.labels?.[value] ?? value;
     if (definition?.type === 'ref') return resolve?.(value) ?? value;
     return value;
+  }
+
+  // 一个字段的候选选项，值片和下拉共用一份：聚合里的取值，加上条件里选了、聚合里却没有的值
+  // （分享来的地址，或别的条件筛没了），最后是“其他”或“未设置”。零计数的兜底项只是噪音，除非正选着。
+  function valueChoices(field: FieldDef): FilterChoice[] {
+    const condition = conditionOf(field.name);
+    const chosen = (value: string): boolean => condition.values.includes(value);
+    const choices: FilterChoice[] = [];
+    const listed = new Set<string>();
+    for (const item of facetValues(field.name)) {
+      if (item.value === '') continue;
+      listed.add(item.value);
+      choices.push({
+        key: `value:${item.value}`,
+        display: valueLabel(field.name, item.value),
+        value: item.value,
+        count: item.count,
+        active: chosen(item.value),
+        pick: () => onToggleValue(field.name, item.value),
+      });
+    }
+    for (const value of condition.values) {
+      if (listed.has(value)) continue;
+      choices.push({
+        key: `value:${value}`,
+        display: valueLabel(field.name, value),
+        value,
+        count: null,
+        active: true,
+        pick: () => onToggleValue(field.name, value),
+      });
+    }
+    if (field.type === 'enum') {
+      const count = facetOther(field.name);
+      if (count > 0 || condition.other) {
+        choices.push({
+          key: 'other',
+          display: messages.list.other,
+          count,
+          active: condition.other,
+          pick: () => onCondition(field.name, { other: !condition.other }),
+        });
+      }
+    } else {
+      const count = facetUnset(field.name);
+      if (count > 0 || condition.unset) {
+        choices.push({
+          key: 'unset',
+          display: messages.list.unset,
+          count,
+          active: condition.unset,
+          pick: () => onCondition(field.name, { unset: !condition.unset }),
+        });
+      }
+    }
+    return choices;
+  }
+
+  // 引用字段超过聚合上限、没有 facet 时的先搜再选：候选是引用字段按类型缓存的全部文档，没有计数。
+  function pickChoices(field: FieldDef): FilterChoice[] {
+    const condition = conditionOf(field.name);
+    const options = optionsOf(field, type?.name ?? '', refOptions);
+    const listed = new Set(options.map((option) => option.value));
+    const choices: FilterChoice[] = options.map((option) => ({
+      key: `value:${option.value}`,
+      display: option.label,
+      value: option.value,
+      count: null,
+      active: condition.values.includes(option.value),
+      pick: () => onToggleValue(field.name, option.value),
+    }));
+    for (const value of condition.values) {
+      if (listed.has(value)) continue;
+      choices.push({
+        key: `value:${value}`,
+        display: valueLabel(field.name, value),
+        value,
+        count: null,
+        active: true,
+        pick: () => onToggleValue(field.name, value),
+      });
+    }
+    return choices;
+  }
+
+  // 标签是开放的，没有字段可以挂 filter，自己按内置阈值决定直排还是收进下拉。
+  function tagChoices(): FilterChoice[] {
+    const choices: FilterChoice[] = [];
+    const listed = new Set<string>();
+    for (const tag of facets?.tags ?? []) {
+      listed.add(tag.value);
+      choices.push({
+        key: `tag:${tag.value}`,
+        display: tag.value,
+        value: tag.value,
+        count: tag.count,
+        active: list.tags.includes(tag.value),
+        pick: () => onToggleTag(tag.value),
+      });
+    }
+    for (const tag of list.tags) {
+      if (listed.has(tag)) continue;
+      choices.push({
+        key: `tag:${tag}`,
+        display: tag,
+        value: tag,
+        count: null,
+        active: true,
+        pick: () => onToggleTag(tag),
+      });
+    }
+    return choices;
   }
 
   const naming = $derived<FilterNaming>({
@@ -291,66 +404,40 @@
 {#if expanded}
   <div class="filters" id="filter-panel">
     {#if showPanel && (facets?.tags.length ?? 0) > 0}
+      {@const tagItems = tagChoices()}
       <div class="filter-row" role="group" aria-label={messages.list.tags}>
         <span class="filter-label">{messages.list.tags}</span>
-        <div class="chips">
-          {#each facets?.tags ?? [] as tag (tag.value)}
-            <button
-              type="button"
-              class="chip"
-              class:on={list.tags.includes(tag.value)}
-              aria-pressed={list.tags.includes(tag.value)}
-              onclick={() => onToggleTag(tag.value)}
-            >
-              {tag.value}<span class="chip-count">{formatCount(tag.count, i18n.lang)}</span>
-            </button>
-          {/each}
-        </div>
+        {#if usesPicker(tagItems, tagChipLimit)}
+          <FilterPicker label={messages.list.tags} choices={tagItems} />
+        {:else}
+          <div class="chips">
+            {#each tagItems as item (item.key)}
+              <button type="button" class="chip" class:on={item.active} aria-pressed={item.active} onclick={item.pick}>
+                {item.display}{#if item.count !== null}<span class="chip-count">{formatCount(item.count, i18n.lang)}</span>{/if}
+              </button>
+            {/each}
+          </div>
+        {/if}
       </div>
     {/if}
 
     {#each rows as row (row.field.name)}
       {@const field = row.field}
       {#if row.kind === 'values'}
+        {@const choices = valueChoices(field)}
         <div class="filter-row" role="group" aria-label={field.label}>
           <span class="filter-label">{field.label}</span>
-          <div class="chips">
-            {#each facetValues(field.name) as item (item.value)}
-              {#if item.value !== ''}
-                <button
-                  type="button"
-                  class="chip"
-                  class:on={conditionOf(field.name).values.includes(item.value)}
-                  aria-pressed={conditionOf(field.name).values.includes(item.value)}
-                  onclick={() => onToggleValue(field.name, item.value)}
-                >
-                  {valueLabel(field.name, item.value)}<span class="chip-count">{formatCount(item.count, i18n.lang)}</span>
+          {#if usesPicker(choices, filterLimitOf(field))}
+            <FilterPicker label={field.label} {choices} />
+          {:else}
+            <div class="chips">
+              {#each choices as item (item.key)}
+                <button type="button" class="chip" class:on={item.active} aria-pressed={item.active} onclick={item.pick}>
+                  {item.display}{#if item.count !== null}<span class="chip-count">{formatCount(item.count, i18n.lang)}</span>{/if}
                 </button>
-              {/if}
-            {/each}
-            {#if field.type === 'enum'}
-              <!-- 枚举字段的兜底片是“其他”：没有值的，加上取值不在取值表里的，和看板的“其他”一栏是同一批文档。 -->
-              <button
-                type="button"
-                class="chip"
-                class:on={conditionOf(field.name).other}
-                aria-pressed={conditionOf(field.name).other}
-                onclick={() => onCondition(field.name, { other: !conditionOf(field.name).other })}
-              >
-                {messages.list.other}<span class="chip-count">{formatCount(facetOther(field.name), i18n.lang)}</span>
-              </button>
-            {:else}
-              <button
-                type="button"
-                class="chip"
-                class:on={conditionOf(field.name).unset}
-                aria-pressed={conditionOf(field.name).unset}
-                onclick={() => onCondition(field.name, { unset: !conditionOf(field.name).unset })}
-              >
-                {messages.list.unset}<span class="chip-count">{formatCount(facetUnset(field.name), i18n.lang)}</span>
-              </button>
-            {/if}
-          </div>
+              {/each}
+            </div>
+          {/if}
         </div>
       {:else if row.kind === 'dates'}
         <div class="filter-row">
@@ -378,30 +465,10 @@
           </div>
         </div>
       {:else if row.kind === 'pick'}
+        {@const choices = pickChoices(field)}
         <div class="filter-row" role="group" aria-label={field.label}>
           <span class="filter-label">{field.label}</span>
-          <div class="ref-picker">
-            <input
-              type="search"
-              value={rowText[field.name] ?? ''}
-              placeholder={messages.list.searchRef(field.label)}
-              aria-label={messages.list.searchRef(field.label)}
-              oninput={(event) => (rowText = { ...rowText, [field.name]: event.currentTarget.value })}
-            />
-            <div class="chips">
-              {#each searchTitles(optionsOf(field, type?.name ?? '', refOptions), rowText[field.name] ?? '', 8) as option (option.value)}
-                <button
-                  type="button"
-                  class="chip"
-                  class:on={conditionOf(field.name).values.includes(option.value)}
-                  aria-pressed={conditionOf(field.name).values.includes(option.value)}
-                  onclick={() => onToggleValue(field.name, option.value)}
-                >
-                  {option.label}
-                </button>
-              {/each}
-            </div>
-          </div>
+          <FilterPicker label={field.label} {choices} />
         </div>
       {:else}
         <!-- 聚合里没有值的字符串字段：值片出不来，给一个自由输入，回车把值加进条件。值不必先存在于库里。 -->

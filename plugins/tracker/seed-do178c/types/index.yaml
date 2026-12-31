@@ -48,8 +48,10 @@ fields:
   version:
     type: string
     label: { zh-CN: 描述的版本, en: Described version }
+    filter: 6
   # 作者可以有好几位。评审记录上的独立性提醒拿它和评审人比：评审人不该是被评审那一篇的作者。
   author:
     type: strings
     label: { zh-CN: 作者, en: Author }
+    filter: 6
   created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

@@ -47,6 +47,7 @@ fields:
   reviewer:
     type: strings
     label: { zh-CN: 评审人, en: Reviewer }
+    filter: 6
   # 被评审的那几篇。of 列出可以被评审的类型：两种需求、架构组件、源码、加载件、测试的用例规程和结果、计划、标准、配置索引和完成总结。
   # 加载件是集成过程的输出：编译、链接、加载数据和内存图的评审和分析指向它，验证结果也就写明了分析的是哪一个加载件。
   # 配置索引是构管过程的输出：发布前评审它的标识、版本、重建和加载的说明，批准了才打标签。
@@ -73,4 +74,5 @@ fields:
   revision:
     type: string
     label: { zh-CN: 受审版本, en: Reviewed revision }
+    filter: 6
   created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

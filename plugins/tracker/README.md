@@ -410,6 +410,45 @@ Get-ChildItem -Recurse -Filter *.md | Where-Object { $_.FullName -notmatch '\\\.
 写错了只是警告（`TYPE_FIELD_PLACEHOLDER_INVALID`、`TYPE_FIELD_FOCUS_INVALID`、`TYPE_FIELD_ASK_INVALID`），
 写错的那一个当作没写，类型照常可用。
 
+## 已有知识库：取值多的筛选行收进下拉
+
+筛选条里每一行的取值默认都直排成一排筛选片：`enum` 字段、有聚合值的 `string`/`strings`/`ref` 字段都算。
+负责人、作者、评审人、项目、里程碑这些开放字段一旦多起来，会把筛选面板铺成几行甚至一墙。字段上可以写
+`filter`，指定这一行最多直排几个候选：
+
+```yaml
+  assignee:
+    type: strings
+    label: { zh-CN: 负责人, en: Assignee }
+    filter: 6
+```
+
+- `filter: 6`：这一行最多直排 6 个候选，第 7 个起收进可搜索的多选下拉（点开有搜索框，按名称或编号找，点选项不收起，方便连续多选）。
+- `filter: 0`：一直收在下拉里，哪怕只有一个候选。
+- `filter: -1`：永不下拉。**不写也是这个行为**；写得不对（负数、小数、字符串）当作没写，不报错。
+- 计数按这一行实际能看到的候选算：聚合出的取值，加上有计数的“未设置/其他”；零计数的兜底片本来就不显示。
+- 标签行没有字段可挂配置，用内置的 6 个。
+- 引用字段的取值超过引擎聚合上限（200 种）时本来就没有取值列表，仍走先搜再选的下拉，不受 `filter: -1` 影响。
+- 枚举字段（状态、优先级这些）取值表固定且短，不写 `filter`，留着直排的筛选片更快。
+
+`tickink init` 不覆盖已有文件，照新种子建的库已经写好了；已有库按下面手动补（改完点顶栏的“重新读取”）。
+
+**默认种子**：`types/task.yaml` 的 `assignee`、`project`、`milestone`，`types/project.yaml` 的 `owner`，
+`types/milestone.yaml` 的 `project`，都在 `label:` 下面加一行 `filter: 6`。
+
+**DO-178C 种子**：在对应字段的 `label:` 下面加一行，取值按下表：
+
+| 字段 | 写在哪些类型 | `filter` |
+|---|---|---|
+| 人员（`assignee`、`author`、`reviewer`、`reporter`、`auditor`） | `task`；`code_unit`、`component`、`hlr`、`index`、`llr`、`load`、`plan`、`standard`、`summary`、`test_case`、`test_procedure`、`test_result`；`review`；`problem_report`；`sqa_record` | `6` |
+| 开放文本（`failure`、`document`） | `sysreq` | `6` |
+| 会增长的标识（`version`、`baseline`、`reference`、`revision`） | `load`（`version`、`baseline`）、`index`（`version`）、`objective`（`reference`）、`review`（`revision`） | `6` |
+| 唯一或近似唯一的标识（`path`、`checksum`） | `code_unit`（`path`）、`load`（`checksum`） | `0` |
+| 会被引用的文档（`milestone`、`component`、`procedure`、`load`） | `criterion`（`milestone`、`component`）、`llr`（`component`）、`code_unit`（`component`）、`test_result`（`procedure`、`load`）、`task`（`milestone`） | `6` |
+
+`enum` 字段（`state`、`priority`、`level`、`kind`、`evidence`、`result`、`verdict`、`method`、`category` 等）和 `refs` 字段不用补：
+前者保留筛选片，后者界面上没有筛选行。规则在 `docs/design.md` 的 5.2 和 7.1。
+
 ## 追溯
 
 文档弹窗的正文下面是“追溯”：这一篇的**上游**（它自己的引用字段指向的文档，加上文件夹里的上级）、**下游**

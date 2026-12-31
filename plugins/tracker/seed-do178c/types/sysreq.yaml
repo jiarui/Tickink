@@ -22,8 +22,10 @@ fields:
   failure:
     type: strings
     label: { zh-CN: 失效条件, en: Failure conditions }
+    filter: 6
   # 在系统需求文档里的出处，比如文档编号和章节。
   document:
     type: strings
     label: { zh-CN: 文档出处, en: Document reference }
+    filter: 6
   created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }

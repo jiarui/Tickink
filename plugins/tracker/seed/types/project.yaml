@@ -30,6 +30,7 @@ fields:
   owner:
     type: strings
     label: { zh-CN: 负责人, en: Owner }
+    filter: 6
   start:
     type: date
     label: { zh-CN: 开始日期, en: Start date }

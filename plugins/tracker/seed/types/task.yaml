@@ -42,17 +42,20 @@ fields:
   assignee:
     type: strings
     label: { zh-CN: 负责人, en: Assignee }
+    filter: 6
   # 这项执行工作计入哪个项目。它和 requirement、milestone 各自独立：一个任务可以实现别的项目提出的需求，
   # 两边不一样不报错，也不互相带动。打开那个项目，正文下面的“追溯”里列出它的任务和做到哪了。
   project:
     type: ref
     of: project
     label: { zh-CN: 项目, en: Project }
+    filter: 6
   # of 写明指向哪个类型：选值时界面上从那个类型的集合里找。
   milestone:
     type: ref
     of: milestone
     label: { zh-CN: 里程碑, en: Milestone }
+    filter: 6
   # 这个任务等被指向的任务：依赖里有还没做完的，这个任务算阻塞。
   depends:
     type: refs

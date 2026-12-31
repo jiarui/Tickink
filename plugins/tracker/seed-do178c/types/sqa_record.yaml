@@ -49,6 +49,7 @@ fields:
   auditor:
     type: strings
     label: { zh-CN: 质量保证人员, en: Auditor }
+    filter: 6
   # 依据哪些计划和标准做的检查，检查的是哪一个里程碑、哪一个加载件，或者核对的是哪一份配置索引（比如一次符合性审查）。
   # 只是来龙去脉，不下判断；那些文档在它们自己的追溯里列出这一篇。
   concerns:

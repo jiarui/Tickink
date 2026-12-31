@@ -639,7 +639,7 @@ a:focus-visible {
   gap: 6px;
 }
 
-/* 取值太多的引用字段筛不成片：先搜再选 */
+/* 聚合里没有值的字符串字段：一个自由输入，回车把值加进条件。 */
 .ref-picker {
   display: flex;
   flex-direction: column;
@@ -650,6 +650,134 @@ a:focus-visible {
 
 .ref-picker input {
   max-width: 320px;
+}
+
+/* 取值一多就收进可搜索的多选下拉：行内只留一枚触发按钮，已选的写在按钮上。 */
+.filter-picker {
+  position: relative;
+  flex: 1 1 220px;
+  max-width: 420px;
+  min-width: 0;
+}
+
+.picker-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.picker-trigger:hover,
+.picker-trigger[aria-expanded='true'] {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.picker-trigger.has-value {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.picker-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-caret {
+  flex: none;
+  font-size: 11px;
+  opacity: 0.6;
+}
+
+.picker-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 6;
+  width: min(320px, calc(100vw - 48px));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 14%);
+}
+
+.picker-search {
+  width: 100%;
+}
+
+.picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 264px;
+  overflow-y: auto;
+}
+
+.picker-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.picker-option:hover,
+.picker-option.active {
+  background: var(--surface-2);
+}
+
+.picker-option.on {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.picker-check {
+  flex: none;
+  width: 14px;
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.picker-option-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-count {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.picker-empty {
+  margin: 0;
+  padding: 8px;
+  font-size: 13px;
 }
 
 /* 表格 */

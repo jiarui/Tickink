@@ -168,6 +168,20 @@ describe('the seeds that tickink init copies into a library', () => {
       for (const type of types) expect(declarations.byName.get(type.name)?.enabled, `${seed}${type.name}`).toBe(true);
     });
 
+    // filter 是界面提示，写错了引擎不报：非整数或者小于 -1 的值当作没写，这里把种子里的值先核一遍。
+    it('writes filter thresholds as integers of at least -1', () => {
+      for (const type of types) {
+        for (const field of type.fields) {
+          const raw = field.extensions?.filter;
+          if (raw === undefined) continue;
+          const where = `${seed}${type.name}.${field.name}`;
+          expect(typeof raw, where).toBe('number');
+          expect(Number.isInteger(raw), where).toBe(true);
+          expect(raw as number, where).toBeGreaterThanOrEqual(-1);
+        }
+      }
+    });
+
     // 小节按取值变是引擎不认识的键，写错了引擎不报、界面只是回到通用的小节：那种文档打开就少了几栏，没人提醒。这里对着类型声明核一遍。
     it('varies sections only by an enum field of the same type, with a list for each value it names', () => {
       for (const type of types) {

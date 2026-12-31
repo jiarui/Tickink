@@ -57,8 +57,13 @@ export const zhCN = {
   list: {
     newDoc: '新建',
     search: '搜索标题或编号',
-    // 取值太多、出不了一行筛选片的引用字段：先在这里搜，再从结果里点选。
+    // 取值收进可搜索下拉的字段（或超过聚合上限的引用字段）：下拉顶上的搜索框按标题和编号找。
     searchRef: (label: string) => `搜索${label}`,
+    // 可搜索下拉的触发按钮：没选时写“选择…”，选过写已选的名字；读屏念出按哪个字段筛。
+    choose: '选择…',
+    choiceSummary: (labels: string[]) => labels.join('、'),
+    filterBy: (label: string, value: string) => (value === '' ? `按${label}筛选` : `按${label}筛选：${value}`),
+    noMatch: '没有匹配的取值',
     // 聚合里没有值的字符串字段：值片出不来，给一个自由输入，回车把值加进条件。
     addFilterValue: (label: string) => `输入${label}的值，回车添加`,
     tags: '标签',

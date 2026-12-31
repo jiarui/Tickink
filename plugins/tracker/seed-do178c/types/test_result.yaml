@@ -41,11 +41,13 @@ fields:
     of: test_procedure
     trace: derive
     label: { zh-CN: 测试规程, en: Procedure }
+    filter: 6
   # 测的是哪个加载件：验证结果要写明被测的配置项或软件版本。只是归属，不下判断。
   load:
     type: ref
     of: load
     label: { zh-CN: 被测加载件, en: Load under test }
+    filter: 6
   executed:
     type: date
     label: { zh-CN: 执行日期, en: Executed }
@@ -53,4 +55,5 @@ fields:
   author:
     type: strings
     label: { zh-CN: 记录人, en: Recorded by }
+    filter: 6
   created: { type: datetime, managed: created, label: { zh-CN: 创建时间, en: Created } }
