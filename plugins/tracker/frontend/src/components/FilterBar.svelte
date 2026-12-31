@@ -9,12 +9,15 @@
   import { refOptions } from '../lib/refs/options.svelte';
   import { optionsOf, relationParts } from '../lib/refs/targets';
   import { filterLimitOf, tagChipLimit, usesPicker, type FilterChoice } from '../lib/list/filterChoices';
+  import { isDeadline } from '../lib/due/due';
+  import { relativeKinds, type RelativeKind } from '../lib/due/relative';
   import {
     activeFilters,
     hasFilters,
     type ConditionState,
     type FilterNaming,
     type ListState,
+    type RelativeCondition,
     type SemanticCondition,
   } from '../lib/state/listState';
   import { filterRows } from '../lib/list/filterFields';
@@ -36,6 +39,7 @@
     onFolder,
     onRemove,
     onToggleSemantic,
+    onToggleRelative,
     onClear,
     children,
   }: {
@@ -58,6 +62,8 @@
     onRemove: (key: string) => void;
     // “按判断筛选”分组里的片：点一下把这条语义条件加进地址栏，再点一下去掉。
     onToggleSemantic: (condition: SemanticCondition) => void;
+    // 截止日期行上的快捷片：点一下把这个关键字加进地址栏，再点一下去掉；同一个字段换一个关键字是替换。
+    onToggleRelative: (condition: RelativeCondition) => void;
     onClear: () => void;
     // 筛选条常驻一行右端的附加控件（表格的密度菜单）。放在这里才跟“筛选”排在一起。
     children?: Snippet;
@@ -276,6 +282,12 @@
           : messages.list.rangeTo(field, to),
     // 语义条件：“<类型>.<字段>”：说清是被哪个类型的哪个字段指向的、或者哪个字段没有来源。类型或字段读不到时退回名字。
     semantic: judgedNaming(),
+    relative: {
+      overdue: messages.list.dueOverdueChip,
+      today: messages.list.dueTodayChip,
+      week: messages.list.dueWeekChip,
+      month: messages.list.dueMonthChip,
+    },
   });
 
   // 语义条件在筛选条上的文字。关系里的类型和字段换成显示名；unmet 只写类型。
@@ -329,6 +341,11 @@
 
   function hasSemantic(option: SemanticCondition): boolean {
     return list.semantic.some((item) => item.kind === option.kind && item.target === option.target);
+  }
+
+  // 这个字段上选着的相对日期关键字；没选是 undefined。
+  function relativeOf(field: string): RelativeKind | undefined {
+    return list.relative.find((item) => item.field === field)?.kind;
   }
 
   const active = $derived(activeFilters(list, naming));
@@ -442,6 +459,22 @@
       {:else if row.kind === 'dates'}
         <div class="filter-row">
           <span class="filter-label">{field.label}</span>
+          <!-- 声明成截止的日期字段先给四个快捷片。地址栏里写的是关键字，不写展开后的日期：链接放上几天打开还是同一个意思。 -->
+          {#if isDeadline(field)}
+            <div class="chips">
+              {#each relativeKinds as kind (kind)}
+                <button
+                  type="button"
+                  class="chip"
+                  class:on={relativeOf(field.name) === kind}
+                  aria-pressed={relativeOf(field.name) === kind}
+                  onclick={() => onToggleRelative({ kind, field: field.name })}
+                >
+                  {naming.relative[kind]}
+                </button>
+              {/each}
+            </div>
+          {/if}
           <div class="date-range">
             <label>
               <span class="visually-hidden">{messages.list.from}</span>

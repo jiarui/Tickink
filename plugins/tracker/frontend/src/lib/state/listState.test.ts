@@ -5,6 +5,7 @@ import {
   buildSearch,
   clearFilters,
   clone,
+  expandRelative,
   hasFilters,
   parseListState,
   removeFilter,
@@ -12,6 +13,7 @@ import {
   toBoardState,
   toTreeState,
   folderState,
+  toggleRelative,
   toggleSemantic,
   toggleValue,
   withDefaultSort,
@@ -127,6 +129,7 @@ describe('active filters', () => {
       cycle: (target) => `成环：${target}`,
       overlap: (target) => `重合：${target}`,
     },
+    relative: { overdue: '逾期', today: '今天', week: '7 天内', month: '本月' },
   };
 
   it('lists every condition except the keyword', () => {
@@ -246,6 +249,131 @@ describe('active filters', () => {
     const unmet = parseListState('?col=criteria&unmet.criterion=1&page=2');
     expect(activeFilters(unmet, naming)).toEqual([{ key: 'semantic:unmet:criterion', text: '不满足：criterion' }]);
     expect(buildSearch(removeFilter(unmet, 'semantic:unmet:criterion'))).toBe('?col=criteria');
+  });
+
+  // 相对日期条件：地址栏里是“<关键字>.<字段>=1”，和语义条件同形。发给引擎之前按当天的日期展开成区间。
+  it('round-trips relative date keywords as keywords, and never sends them to the engine', () => {
+    const state = parseListState('?col=tasks&overdue.due=1&in.state=todo&month.start=1');
+    expect(state.relative).toEqual([
+      { kind: 'overdue', field: 'due' },
+      { kind: 'month', field: 'start' },
+    ]);
+    expect(buildSearch(state)).toBe('?col=tasks&in.state=todo&overdue.due=1&month.start=1');
+    // 同一个字段写了两条只留第一条；没有字段的前缀不算。
+    expect(parseListState('?col=x&week.due=1&today.due=1').relative).toEqual([{ kind: 'week', field: 'due' }]);
+    expect(parseListState('?col=x&week.=1').relative).toEqual([]);
+    const query = buildQuery(state);
+    expect(query.has('overdue.due')).toBe(false);
+    expect(query.has('to.due')).toBe(false);
+    expect(query.get('in.state')).toBe('todo');
+  });
+
+  it('expands each keyword into the range it means on the given day', () => {
+    const state = parseListState('?col=tasks&overdue.due=1&week.start=1&month.end=1&today.built=1&in.state=todo');
+    const expanded = expandRelative(state, '2026-12-31');
+    expect(expanded.conditions).toEqual([
+      { field: 'state', values: ['todo'], unset: false, other: false, from: '', to: '' },
+      { field: 'due', values: [], unset: false, other: false, from: '', to: '2026-12-30' },
+      { field: 'start', values: [], unset: false, other: false, from: '2026-12-31', to: '2027-01-06' },
+      { field: 'end', values: [], unset: false, other: false, from: '2026-12-01', to: '2026-12-31' },
+      { field: 'built', values: [], unset: false, other: false, from: '2026-12-31', to: '2026-12-31' },
+    ]);
+    expect(expanded.relative).toEqual([]);
+    const query = buildQuery(expanded);
+    expect(query.get('to.due')).toBe('2026-12-30');
+    expect(query.has('from.due')).toBe(false);
+    expect(query.get('from.start')).toBe('2026-12-31');
+    expect(query.get('to.start')).toBe('2027-01-06');
+    expect(query.get('from.end')).toBe('2026-12-01');
+    expect(query.get('to.end')).toBe('2026-12-31');
+    // 过了一天再展开，区间跟着走；原状态不动，地址栏照旧写关键字。
+    const tomorrow = expandRelative(state, '2027-01-01');
+    expect(buildQuery(tomorrow).get('to.due')).toBe('2026-12-31');
+    expect(buildQuery(tomorrow).get('to.start')).toBe('2027-01-07');
+    expect(state.relative).toHaveLength(4);
+    expect(buildSearch(state)).toBe(
+      '?col=tasks&in.state=todo&overdue.due=1&week.start=1&month.end=1&today.built=1',
+    );
+    // 没有相对条件时就是原来的那个对象。
+    const plain = parseListState('?col=tasks&in.state=todo');
+    expect(expandRelative(plain, '2026-12-31')).toBe(plain);
+  });
+
+  it('lets the keyword win over a typed range on the same field when the address carries both', () => {
+    // 界面上点和手填互相替换（下面两个用例），两条并存只可能是手写的地址。
+    const state = parseListState('?col=tasks&overdue.due=1&from.due=2026-01-01&in.state=todo&in.state=doing');
+    const expanded = expandRelative(state, '2026-12-31');
+    expect(expanded.conditions).toEqual([
+      { field: 'due', values: [], unset: false, other: false, from: '', to: '2026-12-30' },
+      // 别的字段上的条件原样留着。
+      { field: 'state', values: ['todo', 'doing'], unset: false, other: false, from: '', to: '' },
+    ]);
+  });
+
+  it('toggles a keyword chip on and off, one keyword per field, replacing the typed range', () => {
+    const plain = parseListState('?col=tasks&in.state=todo&from.due=2026-01-01&page=3');
+    const added = toggleRelative(plain, { kind: 'overdue', field: 'due' });
+    // 点关键字：手填的区间去掉，同一个区间的两样写法只留看得见的那一份。
+    expect(added.conditions.map((item) => item.field)).toEqual(['state']);
+    expect(added.relative).toEqual([{ kind: 'overdue', field: 'due' }]);
+    expect(added.page).toBe(1);
+    expect(buildSearch(added)).toBe('?col=tasks&in.state=todo&overdue.due=1');
+    // 原来的状态对象不动。
+    expect(plain.relative).toEqual([]);
+    expect(plain.conditions).toHaveLength(2);
+    // 同一个字段再点另一个关键字是换过去，不是叠加。
+    const switched = toggleRelative(added, { kind: 'week', field: 'due' });
+    expect(switched.relative).toEqual([{ kind: 'week', field: 'due' }]);
+    // 再点同一个关键字是去掉。
+    expect(toggleRelative(switched, { kind: 'week', field: 'due' }).relative).toEqual([]);
+    expect(toggleRelative(switched, { kind: 'week', field: 'due' }).conditions.map((item) => item.field)).toEqual(['state']);
+    // 别的字段上的关键字各管各的。
+    const two = toggleRelative(added, { kind: 'month', field: 'start' });
+    expect(two.relative).toEqual([
+      { kind: 'overdue', field: 'due' },
+      { kind: 'month', field: 'start' },
+    ]);
+  });
+
+  it('drops the keyword when a range is typed on the same field', () => {
+    const state = parseListState('?col=tasks&overdue.due=1&month.start=1&in.state=todo');
+    const typed = setCondition(state, 'due', { to: '2027-02-01' });
+    expect(typed.relative).toEqual([{ kind: 'month', field: 'start' }]);
+    expect(typed.conditions.map((item) => [item.field, item.to])).toEqual([
+      ['state', ''],
+      ['due', '2027-02-01'],
+    ]);
+    expect(buildSearch(typed)).toBe('?col=tasks&in.state=todo&to.due=2027-02-01&month.start=1');
+    // 改同一个字段上别的条件不动关键字：区间才是关键字说的那件事。
+    const unset = setCondition(state, 'due', { unset: true });
+    expect(unset.relative).toEqual(state.relative);
+    expect(buildSearch(unset)).toBe('?col=tasks&in.state=todo&unset.due=1&overdue.due=1&month.start=1');
+    // 把区间清空也算手填：关键字已经去掉，区间也是空的，这个字段上就什么条件都不剩了。
+    expect(setCondition(state, 'due', { from: '' }).conditions.map((item) => item.field)).toEqual(['state']);
+  });
+
+  it('lists each keyword as one chip and removes it alone', () => {
+    const state = parseListState('?col=tasks&overdue.due=1&in.state=todo&week.start=1&page=2');
+    const chips = activeFilters(state, naming);
+    expect(chips).toEqual([
+      { key: 'in:state=todo', text: 'STATE：state=todo' },
+      { key: 'relative:overdue:due', text: 'DUE：逾期' },
+      { key: 'relative:week:start', text: 'START：7 天内' },
+    ]);
+    const removed = removeFilter(state, 'relative:overdue:due');
+    expect(removed.relative).toEqual([{ kind: 'week', field: 'start' }]);
+    expect(removed.conditions.map((item) => item.field)).toEqual(['state']);
+    expect(removed.page).toBe(1);
+    expect(buildSearch(removed)).toBe('?col=tasks&in.state=todo&week.start=1');
+  });
+
+  it('counts a keyword as a filter, clears it with the rest, and copies it on clone', () => {
+    const state = parseListState('?col=x&today.due=1');
+    expect(hasFilters(state)).toBe(true);
+    expect(clearFilters(state).relative).toEqual([]);
+    const copy = clone(state);
+    copy.relative.push({ kind: 'month', field: 'due' });
+    expect(state.relative).toHaveLength(1);
   });
 
   it('removes one condition and keeps the rest', () => {

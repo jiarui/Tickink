@@ -49,7 +49,7 @@
     view: ViewConfig | undefined;
     type: TypeDef | null;
     page: PageResult | null;
-    // 筛选判断和分页用；视图查询用 queryState，看板和树按自己的语义归一过。
+    // 筛选判断、分页和写回地址栏的链接用；视图查询用 queryState（相对日期条件已经展开成区间），看板和树按自己的语义归一过。
     list: ListState;
     queryState: ListState;
     listError: unknown;
@@ -191,6 +191,7 @@
         {type}
         {view}
         base={queryState}
+        {list}
         {collection}
         {types}
         {ids}
@@ -213,6 +214,7 @@
         {type}
         {view}
         base={queryState}
+        {list}
         {facets}
         {types}
         {semantics}

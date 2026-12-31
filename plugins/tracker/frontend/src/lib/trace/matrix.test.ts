@@ -456,13 +456,26 @@ describe('the links into the table view', () => {
       tags: [],
       conditions: [{ field: condition.field, values: condition.values, unset: condition.unset === true, other: false, from: '', to: '' }],
       semantic: [],
+      relative: [],
       folder: undefined,
       sort: [],
       page: 1,
       view: 'list',
     });
   const semanticState = (collection: string, kind: SemanticKind, target: string): string =>
-    '/c' + buildSearch({ collection, q: '', tags: [], conditions: [], semantic: [{ kind, target }], folder: undefined, sort: [], page: 1, view: 'list' });
+    '/c' +
+    buildSearch({
+      collection,
+      q: '',
+      tags: [],
+      conditions: [],
+      semantic: [{ kind, target }],
+      relative: [],
+      folder: undefined,
+      sort: [],
+      page: 1,
+      view: 'list',
+    });
 
   it('from a merged cell: by the field when the rows are pointed at, by id when the rows hold the field', () => {
     const ofTargets = linkOf(view('task', 'requirement', 'task'), requirement, types) as MatrixLink;

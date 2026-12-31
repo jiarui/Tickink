@@ -37,6 +37,9 @@ fields:
     label: { zh-CN: 优先级, en: Priority }
   due:
     type: date
+    # deadline：这是个截止日期。界面上按当天的日期标出逾期和临期（做完的不标），筛选条给逾期、今天、7 天内、本月的快捷片。
+    # 只是提醒，不写进文件，也不改任何字段。
+    deadline: true
     label: { zh-CN: 截止日期, en: Due date }
   # 负责人可以有多个人：strings 是字符串列表，文件里写成 [a, b]，单个值也算一项。
   assignee:

@@ -425,6 +425,11 @@ a:focus-visible {
   color: var(--muted);
 }
 
+/* 截止日期的提醒跟在日期后面：表格的格子里、卡片的字段值后面都和日期隔开一点。 */
+.due-badge {
+  margin-left: 6px;
+}
+
 .empty {
   padding: 40px 20px;
   border: 1px dashed var(--border);
@@ -1157,6 +1162,17 @@ a:focus-visible {
 
 .doc-dialog .doc-heading h1 {
   font-size: 18px;
+}
+
+/* 弹窗头上的截止提醒：几个截止字段并排，放不下就换行；在标题下面这一列里不要再缩进。 */
+.doc-due {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.doc-due .due-badge {
+  margin-left: 0;
 }
 
 /* 头部的标题输入框：样子跟 h1 一样，悬停和聚焦时露出一条虚线，提醒它可编辑。

@@ -182,6 +182,19 @@ describe('the seeds that tickink init copies into a library', () => {
       }
     });
 
+    // deadline 也是界面提示，写错了引擎不报：写在非 date 字段上或者值不是 true，界面就当没写，那个字段悄悄没有逾期提醒。
+    it('declares deadline only on date fields, as true', () => {
+      for (const type of types) {
+        for (const field of type.fields) {
+          const raw = field.extensions?.deadline;
+          if (raw === undefined) continue;
+          const where = `${seed}${type.name}.${field.name}`;
+          expect(field.type, where).toBe('date');
+          expect(raw, where).toBe(true);
+        }
+      }
+    });
+
     // 小节按取值变是引擎不认识的键，写错了引擎不报、界面只是回到通用的小节：那种文档打开就少了几栏，没人提醒。这里对着类型声明核一遍。
     it('varies sections only by an enum field of the same type, with a list for each value it names', () => {
       for (const type of types) {

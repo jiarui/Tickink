@@ -38,6 +38,8 @@ export const en: Messages = {
     problems: 'Configuration problems',
     openIssues: 'View all issues on the Settings page',
     missing: 'The library cannot be read.',
+    dueOverdue: (n: number) => `Overdue ${formatCount(n, 'en')}`,
+    dueWeek: (n: number) => `Due within 7 days ${formatCount(n, 'en')}`,
   },
   newCollection: {
     title: 'New collection',
@@ -122,6 +124,16 @@ export const en: Messages = {
     judged: 'By judgment',
     // A semantic condition aimed at another type was pasted onto this collection's address: the list is empty by design.
     semanticElsewhere: (types: string[]) => `This judgement filters ${types.join(', ')} documents, which are not in this collection: `,
+    // Deadline reminders on rows, cards and the dialog header: overdue and due today use the warning colours, due soon is neutral.
+    dueOverdue: (n: number) => counted(n, 'en', '# day overdue', '# days overdue'),
+    dueToday: 'Due today',
+    dueSoon: (n: number) => counted(n, 'en', 'due in # day', 'due in # days'),
+    // Quick chips on a deadline row. The address bar carries the keyword, expanded against the day it is opened,
+    // so the chip in the collapsed bar uses the same words.
+    dueOverdueChip: 'Overdue',
+    dueTodayChip: 'Today',
+    dueWeekChip: 'Within 7 days',
+    dueMonthChip: 'This month',
   },
   doc: {
     saved: 'Saved',

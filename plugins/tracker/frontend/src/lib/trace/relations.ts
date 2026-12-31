@@ -55,7 +55,7 @@ export function typeLabelOf(defs: GroupDefs, group: TraceGroup, separator: strin
 // 按判断的清单条件，落在 collection 这个集合里。语义条件都由 lib/semantics 在本轮的结论上算出编号集再查，
 // 不发给引擎当查询参数。入口是矩阵顶上的清单、追溯里的徽章和筛选条的分组。
 function semanticListState(condition: SemanticCondition, collection: string): ListState {
-  return { collection, q: '', tags: [], conditions: [], semantic: [condition], folder: undefined, sort: [], page: 1 };
+  return { collection, q: '', tags: [], conditions: [], semantic: [condition], relative: [], folder: undefined, sort: [], page: 1 };
 }
 
 const relationOf = (relation: { holder: { name: string }; field: { name: string } }): string => `${relation.holder.name}.${relation.field.name}`;
@@ -130,6 +130,7 @@ export function childrenListState(node: Pick<TraceNode, 'childFolder' | 'collect
     tags: [],
     conditions: [],
     semantic: [],
+    relative: [],
     folder: node.childFolder,
     sort: [{ field: 'id', descending: false }],
     page: 1,
@@ -220,7 +221,7 @@ export function groupListState(
   side: TableSide = group.ids !== null ? 'ids' : 'query',
 ): ListState | null {
   if (group.kind === 'links') return null;
-  const rest = (): Omit<ListState, 'collection' | 'conditions'> => ({ q: '', tags: [], semantic: [], folder: undefined, sort: [], page: 1 });
+  const rest = (): Omit<ListState, 'collection' | 'conditions'> => ({ q: '', tags: [], semantic: [], relative: [], folder: undefined, sort: [], page: 1 });
   const condition = (field: string, values: string[]) => ({ field, values, unset: false, other: false, from: '', to: '' });
   if (group.kind === 'children') return childrenListState(node);
   if (side === 'ids') {

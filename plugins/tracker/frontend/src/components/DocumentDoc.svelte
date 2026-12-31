@@ -408,7 +408,9 @@
   <DocHeader
     {heading}
     doc={doc}
+    {fields}
     showingDraft={false}
+    {type}
     {editable}
     {status}
     saveFailed={saveError !== null}

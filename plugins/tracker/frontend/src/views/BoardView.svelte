@@ -37,6 +37,7 @@
     type,
     view,
     base,
+    list,
     facets,
     types,
     semantics,
@@ -53,6 +54,8 @@
     type: TypeDef | null;
     view: KanbanView;
     base: ListState;
+    // 地址栏里的状态：相对日期条件还是关键字。查询用 base（已经展开成区间），写回地址栏的链接用它，链接里留着关键字。
+    list: ListState;
     facets: Facets | null;
     // 库里的全部类型：condition 这类字段显示文字时要用。
     types: TypeDef[];
@@ -222,7 +225,7 @@
   // “还有 N 篇 · 在表格中查看”：列出这一栏的条件，切到表格视图。
   // 表格视图的 id 不写死：看板只拿到自己这一个视图，落在哪个表格上由集合页给（tableId）。
   function tableHref(column: ColumnView): string {
-    return collectionHref(buildSearch(withView(columnState(base, view.groupBy, column.value), tableId)));
+    return collectionHref(buildSearch(withView(columnState(list, view.groupBy, column.value), tableId)));
   }
 
   function openTable(event: MouseEvent, href: string): void {

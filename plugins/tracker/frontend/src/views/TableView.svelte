@@ -11,7 +11,10 @@
   import { clampWidth, viewPrefs } from '../lib/state/viewPrefs.svelte';
   import { parentOf } from '../lib/tree/children';
   import type { Semantics } from '../lib/semantics/evaluate';
+  import { deadlineFieldsOf, dueBadgesOf } from '../lib/due/due';
+  import { today } from '../lib/due/clock.svelte';
   import JudgmentBadges from '../components/JudgmentBadges.svelte';
+  import DueBadge from '../components/DueBadge.svelte';
 
   let {
     type,
@@ -45,6 +48,8 @@
   const badges = $derived(
     new Map((semantics?.rowBadges(page?.items.map((doc) => doc.id) ?? []) ?? []).map((item) => [item.id, item])),
   );
+  // 类型里声明成截止的日期列：这几格的日期后面跟一枚逾期或临期的提醒，别的日期列（构建日期、开始日期）不跟。
+  const deadlineColumns = $derived(new Set(deadlineFieldsOf(type).map((field) => field.name)));
 
   // 文档弹窗关掉后把焦点还给那一行。改过东西时表格是重新取数之后才重建的，所以要跟着这一页看。
   $effect(() => {
@@ -180,6 +185,8 @@
       {:else}
         {#each page.items as doc (doc.id)}
           {@const parent = parentOf(doc)}
+          <!-- 这一行每个截止字段各看一眼，对着今天的日期；做完、作废的一行一枚也没有。 -->
+          {@const dues = deadlineColumns.size > 0 ? dueBadgesOf(type, doc.fields, today.value) : []}
           <tr class:has-errors={doc.hasErrors} data-id={doc.id}>
             {#each view.columns as column (column)}
               <td class={column === 'id' ? 'cell-id' : ''}>
@@ -206,6 +213,10 @@
                   </span>
                 {:else}
                   {textOf(doc, column)}
+                  {#if deadlineColumns.has(column)}
+                    {@const due = dues.find((item) => item.field === column)?.status}
+                    {#if due !== undefined}<DueBadge status={due} />{/if}
+                  {/if}
                 {/if}
               </td>
             {/each}

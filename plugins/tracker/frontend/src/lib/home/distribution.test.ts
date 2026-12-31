@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Facets, FieldDef, TypeDef } from '../api/types';
-import { buildQuery, buildSearch } from '../state/listState';
-import { cardDistribution, homeListState } from './distribution';
+import { buildQuery, buildSearch, expandRelative } from '../state/listState';
+import { cardDistribution, cardDue, homeListState } from './distribution';
 
 // 照种子里带状态的文档的样子：类型启用了 trace/v1，生命周期字段从 done 和 dropped 推出来；到达算做完，取消算作废。
 const state: FieldDef = {
@@ -157,11 +157,78 @@ describe('homeListState', () => {
       tags: [],
       conditions: [],
       semantic: [],
+      relative: [],
       folder: undefined,
       sort: [],
       page: 1,
     });
     expect(buildQuery(state).toString()).toBe('name=samples');
     expect(buildSearch(state)).toBe('?col=samples');
+  });
+
+  it('carries relative date keywords as keywords, so a link keeps its meaning', () => {
+    const state = homeListState('samples', [], [{ kind: 'overdue', field: 'due' }]);
+    expect(buildSearch(state)).toBe('?col=samples&overdue.due=1');
+    // 发给引擎的查询要按当天的日期展开，这一步不在地址栏上。
+    const query = buildQuery(expandRelative(state, '2026-12-31'));
+    expect(query.get('name')).toBe('samples');
+    expect(query.get('to.due')).toBe('2026-12-30');
+    expect(query.has('overdue.due')).toBe(false);
+  });
+});
+
+describe('cardDue', () => {
+  // 照种子里任务的样子：截止日期上声明了 deadline，状态字段的 done 是 done。
+  const due: FieldDef = { name: 'due', type: 'date', required: false, label: '截止日期', extensions: { deadline: true } };
+  const taskState: FieldDef = {
+    ...state,
+    values: ['todo', 'doing', 'done', 'cancelled'],
+    labels: { todo: '待办', doing: '进行中', done: '已完成', cancelled: '已取消' },
+    extensions: { done: ['done'], dropped: ['cancelled'] },
+  };
+  const taskType: TypeDef = { ...stateType, fields: [due, taskState, stateType.fields[1]] };
+
+  it('gives nothing without a deadline field or a lifecycle field', () => {
+    expect(cardDue(sample, stateType, facetsOf(state, {}), facetsOf(state, {}), [stateType], 'zh-CN')).toEqual([]);
+    const noLifecycle: TypeDef = { ...taskType, extensions: {} };
+    expect(cardDue(sample, noLifecycle, facetsOf(taskState, {}), facetsOf(taskState, {}), [noLifecycle], 'zh-CN')).toEqual([]);
+  });
+
+  it('counts only the documents that are not done or dropped', () => {
+    // 逾期的 10 篇里已完成 3、已取消 2：要处理的是 5 篇。没设置状态的也算要处理。
+    const overdue: Facets = { total: 10, tags: [], fields: [{ field: 'state', values: [{ value: 'todo', count: 4 }, { value: 'done', count: 3 }, { value: 'cancelled', count: 2 }, { value: 'doing', count: 1 }], unset: 0 }] };
+    const week: Facets = { ...facetsOf(taskState, { todo: 2, done: 1 }) };
+    const out = cardDue(sample, taskType, overdue, week, [taskType], 'zh-CN');
+    expect(out.map((item) => [item.kind, item.hits])).toEqual([
+      ['overdue', 5],
+      ['week', 2],
+    ]);
+  });
+
+  it('leaves out whichever facets have not arrived', () => {
+    const facets = facetsOf(taskState, { todo: 3 });
+    expect(cardDue(sample, taskType, facets, undefined, [taskType], 'zh-CN').map((item) => item.kind)).toEqual(['overdue']);
+    expect(cardDue(sample, taskType, null, facets, [taskType], 'zh-CN').map((item) => item.kind)).toEqual(['week']);
+    expect(cardDue(sample, taskType, undefined, undefined, [taskType], 'zh-CN')).toEqual([]);
+  });
+
+  it('gives nothing for a facets response that does not carry the lifecycle field', () => {
+    const stale: Facets = { total: 3, tags: [], fields: [] };
+    expect(cardDue(sample, taskType, stale, stale, [taskType], 'zh-CN')).toEqual([]);
+  });
+
+  it('links each hit to the first table view with the keyword, not with expanded dates', () => {
+    const facets = facetsOf(taskState, { todo: 3 });
+    const out = cardDue(sample, taskType, facets, facets, [taskType], 'zh-CN');
+    expect(out.map((item) => [item.kind, item.href])).toEqual([
+      ['overdue', '/c?col=samples&view=list&overdue.due=1'],
+      ['week', '/c?col=samples&view=list&week.due=1'],
+    ]);
+  });
+
+  it('gives the numbers without links when the collection has no usable table view', () => {
+    const board = { name: 'samples', views: [{ view: 'kanban', id: 'board', groupBy: 'state' }] };
+    const facets = facetsOf(taskState, { todo: 3 });
+    expect(cardDue(board, taskType, facets, facets, [taskType], 'zh-CN').map((item) => item.href)).toEqual([undefined, undefined]);
   });
 });

@@ -50,7 +50,7 @@ Linux 换成 `linux-release` / `linux-debug`，不用包一层。前端检查不
 ## 层次边界
 
 - 库不包含 HTTP，也不知道宿主和呈现的存在。宿主调用库，库从不调用宿主。`platform/` 不依赖库。
-- 引擎只做类型化文档图的结构：字段类型、编号、引用解析、三种原始边（字段引用、`@children`、`@links`）、通用查询。它不解释语义：类型文件里的 `semantics`、`trace`、`done`、`dropped`、`independent`、`judgment` 和界面提示 `ask`、`placeholder`、`focus` 原样进 `extensions`（行号进 `extensionLines`），写错了也不报，只校验 `symmetric` 的形状。追溯接口只出原始邻接和成员，不出没被指向、没设置的清单，不找环，不下判断；`unset` 只是单篇文档的键在不在。要给引擎加“认得某个业务声明”的代码之前先停下来问。
+- 引擎只做类型化文档图的结构：字段类型、编号、引用解析、三种原始边（字段引用、`@children`、`@links`）、通用查询。它不解释语义：类型文件里的 `semantics`、`trace`、`done`、`dropped`、`independent`、`judgment` 和界面提示 `ask`、`placeholder`、`focus`、`filter`、`deadline` 原样进 `extensions`（行号进 `extensionLines`），写错了也不报，只校验 `symmetric` 的形状。追溯接口只出原始邻接和成员，不出没被指向、没设置的清单，不找环，不下判断；`unset` 只是单篇文档的键在不在。要给引擎加“认得某个业务声明”的代码之前先停下来问。
 - 引擎内部的路径一律是 UTF-8 字符串，用 `/` 分隔；只在系统接口的边界用 `platform::utf8ToPath`、`pathToUtf8`、`tryPathToUtf8` 转换。
 - 库里不直接打印，也不写日志文件。请求没做成就 `throwError(码, 英文 message, params, details)`，HTTP 状态码由宿主按码决定（`httpStatusFor`）。不致命但该让人知道的事（比如本地副本写不进去）走构造时注入的 `Logger`，`browser` 命令把它接到 stderr。
 - `Library` 的公开方法可以从多个线程调用，重扫在状态锁之外做。改 `scan.cpp`、`write.cpp`、`library.cpp` 之前先读 `docs/design.md` 的 8.3 和 8.4；改 frontmatter 的改写之前先读 4.3。

@@ -106,7 +106,7 @@
           : field.of.flatMap((target) => collectionsOfType(collections, target)).slice(0, 3);
       void Promise.all(
         names.map((name) =>
-          fetchDocs({ collection: name, q: query, tags: [], conditions: [], semantic: [], sort: [], page: 1 }, i18n.lang, false).catch(
+          fetchDocs({ collection: name, q: query, tags: [], conditions: [], semantic: [], relative: [], sort: [], page: 1 }, i18n.lang, false).catch(
             () => null,
           ),
         ),

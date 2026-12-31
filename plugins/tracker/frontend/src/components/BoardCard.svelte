@@ -6,6 +6,9 @@
   import { i18n } from '../lib/i18n/index.svelte';
   import { docHref } from '../lib/router/route';
   import type { RowBadges } from '../lib/semantics/evaluate';
+  import { deadlineFieldsOf, dueBadgesOf } from '../lib/due/due';
+  import { today } from '../lib/due/clock.svelte';
+  import DueBadge from './DueBadge.svelte';
   import JudgmentBadges from './JudgmentBadges.svelte';
   import PopupMenu from './PopupMenu.svelte';
 
@@ -62,6 +65,9 @@
   function showFields(): string[] {
     return view.show;
   }
+
+  // show 里的截止字段旁边跟一枚逾期或临期的提醒，对着今天的日期算；做完、作废的卡片一枚也没有。
+  const dues = $derived(deadlineFieldsOf(type).length > 0 ? dueBadgesOf(type, doc.fields, today.value) : []);
 </script>
 
 <article
@@ -130,10 +136,11 @@
     <dl class="board-card-fields">
       {#each showFields() as name (name)}
         {@const text = fieldText(doc, name, type, i18n.lang, resolve, fieldContext)}
+        {@const due = dues.find((item) => item.field === name)?.status}
         {#if text !== ''}
           <div class="board-card-field">
             <dt>{type?.fields.find((item) => item.name === name)?.label ?? name}</dt>
-            <dd>{text}</dd>
+            <dd>{text}{#if due !== undefined}<DueBadge status={due} />{/if}</dd>
           </div>
         {/if}
       {/each}

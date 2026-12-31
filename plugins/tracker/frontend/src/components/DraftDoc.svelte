@@ -335,7 +335,9 @@
   <DocHeader
     {heading}
     {doc}
+    {fields}
     showingDraft={true}
+    {type}
     editable={true}
     status="idle"
     saveFailed={saveError !== null}

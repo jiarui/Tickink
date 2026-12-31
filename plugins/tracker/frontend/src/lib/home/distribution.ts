@@ -1,8 +1,10 @@
-// 首页每张集合卡片上的分布：类型推出来的生命周期字段的各个取值各几篇，作废的另成一个数。纯逻辑，不认识 Svelte
-// 和消息表：卡片上的文字由卡片排（显示名加篇数，“作废 N”用 doc.trace.dropped），这里只给名字、数和地址。
+// 首页每张集合卡片上的两样东西，都是纯逻辑，不认识 Svelte 和消息表：卡片上的文字由卡片排，这里只给名字、数和地址。
+// - 分布：类型推出来的生命周期字段的各个取值各几篇，作废的另成一个数。
+// - 截止提醒：逾期几篇、7 天内到期几篇，只数还没做完、没作废的。
 import type { Collection, Facets, FieldDef, TypeDef } from '../api/types';
-import type { ConditionState, ListState } from '../state/listState';
-import { droppedValuesOf, lifecycleFieldOf } from '../semantics/declare';
+import type { ConditionState, ListState, RelativeCondition } from '../state/listState';
+import { droppedValuesOf, doneValuesOf, lifecycleFieldOf } from '../semantics/declare';
+import { deadlineFieldsOf } from '../due/due';
 import { countOf } from '../trace/judgments';
 import { tableViewHref } from '../trace/head';
 
@@ -24,9 +26,21 @@ export interface CardDistribution {
   dropped: CardHit | null;
 }
 
-// 首页发出去的列表状态：没有关键字、标签、文件夹和排序，停在第一页。取聚合时不带条件；卡片上各项的链接带着自己的条件。
-export function homeListState(collection: string, conditions: ConditionState[] = []): ListState {
-  return { collection, q: '', tags: [], conditions, semantic: [], folder: undefined, sort: [], page: 1 };
+// 卡片上的一枚截止提醒：逾期或者 7 天内到期的篇数。href 同分布的每一枚。
+export interface CardDue {
+  kind: 'overdue' | 'week';
+  hits: number;
+  href?: string;
+}
+
+// 首页发出去的列表状态：没有关键字、标签、文件夹和排序，停在第一页。取聚合时不带条件；卡片上各项的链接带着自己的
+// 条件，相对日期的链接带的是关键字。
+export function homeListState(
+  collection: string,
+  conditions: ConditionState[] = [],
+  relative: RelativeCondition[] = [],
+): ListState {
+  return { collection, q: '', tags: [], conditions, semantic: [], relative, folder: undefined, sort: [], page: 1 };
 }
 
 // 生命周期字段的分布。类型没有生命周期字段（没启用 trace/v1，或者推不出来）、聚合还没到，或者聚合里对不上这个字段
@@ -73,4 +87,50 @@ export function cardDistribution(
     }
   }
   return { field: field.name, values, dropped };
+}
+
+// 截止提醒看的是哪个字段：类型里声明成截止的第一个日期字段。
+export function dueFieldOf(type: TypeDef | null): FieldDef | undefined {
+  return deadlineFieldsOf(type)[0];
+}
+
+// 一份带截止条件的聚合里，还没做完、没作废的有几篇：总数减去生命周期字段落在做完或作废取值上的那些。
+// 聚合里对不上生命周期字段时是 null，不猜。
+function openCount(facets: Facets, type: TypeDef | null, lifecycle: FieldDef): number | null {
+  const facet = facets.fields.find((item) => item.field === lifecycle.name);
+  if (facet === undefined) return null;
+  const settled = new Set([...(doneValuesOf(type, lifecycle) ?? []), ...(droppedValuesOf(type, lifecycle) ?? [])]);
+  const closed = facet.values.reduce((sum, item) => sum + (settled.has(item.value) ? item.count : 0), 0);
+  return Math.max(0, facets.total - closed);
+}
+
+// 卡片上的截止提醒：逾期的一枚、7 天内到期的一枚，各自取一份带条件的聚合。哪一份还没到或者取失败就没有哪一枚。
+// 只数没做完、没作废的，和行上的徽章一个口径：做完的不再是要处理的事，数进去只会让数字虚高。
+// 类型没有截止字段、没有生命周期字段（没启用语义）时一枚也不给。
+export function cardDue(
+  collection: Pick<Collection, 'name' | 'views'>,
+  type: TypeDef | null,
+  overdue: Facets | null | undefined,
+  week: Facets | null | undefined,
+  types: TypeDef[],
+  lang: string,
+): CardDue[] {
+  const field = dueFieldOf(type);
+  const lifecycle = lifecycleFieldOf(type);
+  if (field === undefined || lifecycle === undefined) return [];
+  const hrefOf = (kind: 'overdue' | 'week'): string | undefined =>
+    tableViewHref([collection], [collection.name], type, types, lang, () =>
+      homeListState(collection.name, [], [{ kind, field: field.name }]),
+    );
+  const out: CardDue[] = [];
+  for (const [kind, facets] of [
+    ['overdue', overdue],
+    ['week', week],
+  ] as const) {
+    if (facets === null || facets === undefined) continue;
+    const hits = openCount(facets, type, lifecycle);
+    if (hits === null) continue;
+    out.push({ kind, hits, href: hrefOf(kind) });
+  }
+  return out;
 }

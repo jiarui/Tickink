@@ -20,11 +20,13 @@
     buildSearch,
     clearFilters,
     clone,
+    expandRelative,
     parseListState,
     removeFilter,
     setCondition,
     toBoardState,
     toTreeState,
+    toggleRelative,
     toggleSemantic,
     toggleValue,
     withDefaultSort,
@@ -34,8 +36,10 @@
     withoutSort,
     type ConditionState,
     type ListState,
+    type RelativeCondition,
     type SemanticCondition,
   } from '../lib/state/listState';
+  import { today } from '../lib/due/clock.svelte';
   import { implementedViews, parseViews, pickView, tableViewOf } from '../lib/views/config';
   import { focusFieldOf } from '../lib/state/create';
   import { initialForCreate } from '../lib/state/draft';
@@ -85,8 +89,11 @@
   // 看板的列就是这个维度：进入看板后不再按它筛，页码也只对表格有意义。
   // 树按文件夹分层，进入树后不按文件夹筛。
   const base = $derived(board !== null ? toBoardState(list, board.groupBy) : tree !== null ? toTreeState(list) : list);
+  // 地址栏里的相对日期关键字（逾期、7 天内……）在这里按今天的日期换成区间。发出去的查询用它，写回地址栏的链接
+  //（看板和树里“在表格中查看”）仍用 base：链接里留着关键字，放上几天打开还是同一个意思。
+  const expanded = $derived(expandRelative(base, today.value));
   // 真正发出去的排序：地址栏里有就用它，没有就用视图配置里的默认排序。
-  const queryState = $derived(withDefaultSort(base, view?.sort ?? []));
+  const queryState = $derived(withDefaultSort(expanded, view?.sort ?? []));
   const configError = $derived(collection?.configError ?? false);
   const total = $derived(page?.total ?? facets?.total ?? 0);
   // 开在这个集合页上的文档。
@@ -133,11 +140,11 @@
     return () => controller.abort();
   });
 
-  // 看板的列计数也来自这份聚合，所以两种视图都取；条件用 base，和列查询保持一致。带语义条件时走编号集查询。
+  // 看板的列计数也来自这份聚合，所以两种视图都取；条件用展开过的，和列查询保持一致。带语义条件时走编号集查询。
   $effect(() => {
     // 集合还没读到时 base 还不知道要按哪个维度归一（看板的 groupBy 在集合配置里），先不取。
     if (collection === null) return;
-    const current = base;
+    const current = expanded;
     const wanted = ids;
     const token = refresh.token;
     void dataVersion;
@@ -274,6 +281,10 @@
 
   function toggleSemanticFilter(condition: SemanticCondition): void {
     apply(withPage(toggleSemantic(list, condition), 1));
+  }
+
+  function toggleRelativeFilter(condition: RelativeCondition): void {
+    apply(toggleRelative(list, condition));
   }
 
   function setFolder(folder: string | undefined): void {
@@ -415,6 +426,7 @@
       onFolder={setFolder}
       onRemove={removeOne}
       onToggleSemantic={toggleSemanticFilter}
+      onToggleRelative={toggleRelativeFilter}
       onClear={clear}
     />
 

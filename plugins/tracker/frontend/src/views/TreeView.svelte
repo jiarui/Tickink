@@ -37,6 +37,7 @@
     type,
     view,
     base,
+    list,
     collection,
     types,
     ids,
@@ -56,6 +57,8 @@
     view: TreeViewConfig;
     // 不含文件夹的查询状态：树里展开就是选文件夹，筛选和排序照常生效。
     base: ListState;
+    // 地址栏里的状态：相对日期条件还是关键字。查询用 base（已经展开成区间），写回地址栏的链接用它。
+    list: ListState;
     collection: Collection;
     // 库里的全部类型：condition 这类字段显示文字时要用。
     types: TypeDef[];
@@ -297,7 +300,7 @@
 
   // “还有 N 篇 · 在表格中查看”：带上这一层的文件夹，切到表格视图。集合根那一层带的是“没有子文件夹”的条件。
   function tableHref(folder: string): string {
-    return collectionHref(buildSearch(withView(folderState(base, folder === '' ? null : folder), tableId)));
+    return collectionHref(buildSearch(withView(folderState(list, folder === '' ? null : folder), tableId)));
   }
 
   function openTable(event: MouseEvent, href: string): void {

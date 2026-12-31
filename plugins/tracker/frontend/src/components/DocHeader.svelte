@@ -1,11 +1,15 @@
 <script lang="ts">
-  import type { Doc } from '../lib/api/types';
+  import type { Doc, FieldValue, TypeDef } from '../lib/api/types';
   import type { SaveStatus } from '../lib/save/controller';
   import { i18n } from '../lib/i18n/index.svelte';
+  import { dueBadgesOf } from '../lib/due/due';
+  import { today } from '../lib/due/clock.svelte';
+  import DueBadge from './DueBadge.svelte';
 
   let {
     heading,
     doc,
+    fields,
     showingDraft,
     editable,
     status,
@@ -14,6 +18,7 @@
     uploading,
     showRaw,
     editing,
+    type = null,
     titleField = null,
     titleValue = '',
     titleLabel = '',
@@ -29,6 +34,8 @@
   }: {
     heading: string;
     doc: Doc;
+    // 界面上当前的字段值，含还没存完的改动：头上的截止提醒对着它算，改了日期它跟着变。
+    fields: Record<string, FieldValue>;
     showingDraft: boolean;
     editable: boolean;
     status: SaveStatus;
@@ -38,6 +45,8 @@
     uploading: boolean;
     showRaw: boolean;
     editing: boolean;
+    // 这一篇的类型：头上的截止提醒按它声明成截止的字段给。没给（类型还没读到）就没有提醒。
+    type?: TypeDef | null;
     // 类型声明的标题字段：给了它，抬头就是可编辑的输入框，写回走和属性面板同一条路。
     // 不给（类型没声明、或者这一篇只读）保持只读的标题。
     titleField?: string | null;
@@ -57,6 +66,8 @@
   } = $props();
 
   const messages = $derived(i18n.messages);
+  // 头上的截止提醒：每个截止字段一枚，悬停写字段的名字。对着今天的日期算，做完、作废的一篇一枚也没有。
+  const dues = $derived(dueBadgesOf(type, fields, today.value));
   const statusText = $derived(
     status === 'saving'
       ? messages.doc.saving
@@ -109,6 +120,13 @@
         {doc.id}{#if doc.folder} · {doc.collection}/{doc.folder}{/if}
       {/if}
     </span>
+    {#if dues.length > 0}
+      <span class="doc-due">
+        {#each dues as due (due.field)}
+          <DueBadge status={due.status} title={type?.fields.find((field) => field.name === due.field)?.label ?? due.field} />
+        {/each}
+      </span>
+    {/if}
   </div>
 
   <div class="doc-actions">

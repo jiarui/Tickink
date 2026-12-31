@@ -46,7 +46,7 @@ fields:
     values: [low, medium, high, urgent]
     default: medium
     label: { zh-CN: 优先级, en: Priority }
-  due: { type: date, label: { zh-CN: 截止日期, en: Due date } }
+  due: { type: date, deadline: true, label: { zh-CN: 截止日期, en: Due date } }
   assignee: { type: strings, label: { zh-CN: 负责人, en: Assignee } }
   project:
     type: ref
@@ -78,6 +78,7 @@ fields:
     ask: true
   due:
     type: date
+    deadline: true
     label: { zh-CN: 目标日期, en: Target date }
     ask: true
   project:
@@ -107,7 +108,7 @@ fields:
     label: { zh-CN: 状态, en: State }
   owner: { type: strings, label: { zh-CN: 负责人, en: Owner } }
   start: { type: date, label: { zh-CN: 开始日期, en: Start date } }
-  due: { type: date, label: { zh-CN: 目标日期, en: Target date } }
+  due: { type: date, deadline: true, label: { zh-CN: 目标日期, en: Target date } }
   health:
     type: enum
     values: [on_track, at_risk, off_track]

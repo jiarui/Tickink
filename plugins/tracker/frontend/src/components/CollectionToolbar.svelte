@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Collection, Facets, TypeDef } from '../lib/api/types';
   import type { TitleResolver } from '../lib/format/fieldValue';
-  import type { ConditionState, ListState, SemanticCondition } from '../lib/state/listState';
+  import type { ConditionState, ListState, RelativeCondition, SemanticCondition } from '../lib/state/listState';
   import type { ViewConfig } from '../lib/views/config';
   import { i18n } from '../lib/i18n/index.svelte';
   import { viewPrefs, type Density } from '../lib/state/viewPrefs.svelte';
@@ -28,6 +28,7 @@
     onFolder,
     onRemove,
     onToggleSemantic,
+    onToggleRelative,
     onClear,
   }: {
     views: ViewConfig[];
@@ -49,6 +50,7 @@
     onFolder: (folder: string | undefined) => void;
     onRemove: (key: string) => void;
     onToggleSemantic: (condition: SemanticCondition) => void;
+    onToggleRelative: (condition: RelativeCondition) => void;
     onClear: () => void;
   } = $props();
 
@@ -86,6 +88,7 @@
     {onFolder}
     {onRemove}
     {onToggleSemantic}
+    {onToggleRelative}
     {onClear}
   >
     {#if view?.type === 'table'}

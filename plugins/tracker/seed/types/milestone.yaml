@@ -16,6 +16,8 @@ fields:
     ask: true
   due:
     type: date
+    # deadline：这是个截止日期，界面上标逾期和临期，筛选条给快捷片。
+    deadline: true
     label: { zh-CN: 目标日期, en: Target date }
     ask: true
   # 这个交付点属于哪个项目。

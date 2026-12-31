@@ -1,6 +1,9 @@
 // 列表状态就是地址栏。这里只有纯函数：解析、拼装、改一个维度。
-// 查询串的参数和接口的查询参数一一对应，不做中间映射；只有按判断的语义条件例外：它写在地址栏里，但不发给引擎，
-// 由 lib/semantics/query 在本轮的语义结果上算成编号集再查。
+// 查询串的参数和接口的查询参数一一对应，不做中间映射；只有两样例外，它们写在地址栏里，但不发给引擎：
+// 按判断的语义条件由 lib/semantics/query 在本轮的语义结果上算成编号集再查；相对日期条件（逾期、今天、7 天内、本月）
+// 在发请求时按当天的日期展开成区间（expandRelative），地址栏里留着关键字，链接放上几天还是同一个意思。
+
+import { relativeKinds, relativeRange, type RelativeKind } from '../due/relative';
 
 export interface ConditionState {
   field: string;
@@ -34,6 +37,14 @@ export const semanticKinds: readonly SemanticKind[] = [
   'overlap',
 ];
 
+// 相对日期条件，写法和语义条件同形：地址栏里是“<关键字>.<字段>”，值不看。关键字到区间的规则在 lib/due/relative。
+export type { RelativeKind };
+
+export interface RelativeCondition {
+  kind: RelativeKind;
+  field: string;
+}
+
 export interface SortKeyState {
   field: string;
   descending: boolean;
@@ -47,6 +58,8 @@ export interface ListState {
   conditions: ConditionState[];
   // 按判断的条件。入口是矩阵顶上的清单、追溯里的徽章，和筛选条的“按判断筛选”分组；常驻成片，点一下去掉。
   semantic: SemanticCondition[];
+  // 相对日期的条件。入口是筛选条日期行上的快捷片和首页的集合卡片；常驻成片，点一下去掉。
+  relative: RelativeCondition[];
   folder?: string;
   sort: SortKeyState[];
   page: number;
@@ -77,6 +90,7 @@ export function parseListState(search: string, collection = ''): ListState {
     tags: params.getAll('tag'),
     conditions: [],
     semantic: [],
+    relative: [],
     folder: params.get('folder') ?? undefined,
     sort: [],
     page: 1,
@@ -98,6 +112,13 @@ export function parseListState(search: string, collection = ''): ListState {
         if (kind !== undefined) {
           const target = key.slice(kind.length + 1);
           if (!state.semantic.some((item) => item.kind === kind && item.target === target)) state.semantic.push({ kind, target });
+          continue;
+        }
+        // 相对日期条件同一个写法，目标是字段名。同一个字段写了两条的只留第一条。
+        const relative = relativeKinds.find((item) => key.startsWith(item + '.') && key.length > item.length + 1);
+        if (relative !== undefined) {
+          const field = key.slice(relative.length + 1);
+          if (!state.relative.some((item) => item.field === field)) state.relative.push({ kind: relative, field });
         }
       }
       continue;
@@ -115,7 +136,8 @@ export function parseListState(search: string, collection = ''): ListState {
   return state;
 }
 
-// 发给引擎的筛选参数：只有普通结构条件。语义条件不在其中，它经不起引擎的解释。
+// 发给引擎的筛选参数：只有普通结构条件。语义条件和相对日期条件不在其中，前者经不起引擎的解释，后者要先展开
+//（expandRelative）。
 export function filterParams(state: ListState): URLSearchParams {
   const params = new URLSearchParams();
   if (state.q !== '') params.set('q', state.q);
@@ -133,10 +155,11 @@ export function filterParams(state: ListState): URLSearchParams {
   return params;
 }
 
-// 地址栏：集合和视图也在里面，刷新、后退、分享都能回到同一屏。语义条件也写在这里。
+// 地址栏：集合和视图也在里面，刷新、后退、分享都能回到同一屏。语义条件和相对日期条件也写在这里，都是关键字。
 export function buildSearch(state: ListState): string {
   const params = filterParams(state);
   for (const item of state.semantic) params.set(`${item.kind}.${item.target}`, '1');
+  for (const item of state.relative) params.set(`${item.kind}.${item.field}`, '1');
   const search = new URLSearchParams();
   search.set('col', state.collection);
   if (state.view) search.set('view', state.view);
@@ -145,15 +168,40 @@ export function buildSearch(state: ListState): string {
   return text === '' ? '' : '?' + text;
 }
 
-// 接口查询：集合名是 name，筛选参数和地址栏相同（语义条件除外）。
+// 接口查询：集合名是 name，筛选参数和地址栏相同（语义条件和相对日期条件除外）。
 export function buildQuery(state: ListState): URLSearchParams {
   const params = filterParams(state);
   params.set('name', state.collection);
   return params;
 }
 
+// 把相对日期条件按当天的日期换成区间，发给引擎的查询用这个；地址栏里照旧写关键字（buildSearch 用展开之前的状态）。
+// 没有相对条件时原样返回，各处派生的值不换对象。
+// 同一个字段上地址栏里既有相对条件又有手填的区间时（只可能是手写的地址）相对的说了算：点快捷片和手填区间在界面上
+// 互相替换（toggleRelative、setCondition），两条并存说明后写的那条是相对条件。
+export function expandRelative(state: ListState, today: string): ListState {
+  if (state.relative.length === 0) return state;
+  const next = clone(state);
+  next.relative = [];
+  for (const item of state.relative) {
+    const range = relativeRange(item.kind, today);
+    if (range === null) continue;
+    const condition = conditionFor(next, item.field);
+    condition.from = range.from;
+    condition.to = range.to;
+  }
+  return next;
+}
+
 export function hasFilters(state: ListState): boolean {
-  return state.q !== '' || state.tags.length > 0 || state.conditions.length > 0 || state.semantic.length > 0 || state.folder !== undefined;
+  return (
+    state.q !== '' ||
+    state.tags.length > 0 ||
+    state.conditions.length > 0 ||
+    state.semantic.length > 0 ||
+    state.relative.length > 0 ||
+    state.folder !== undefined
+  );
 }
 
 export interface ActiveFilter {
@@ -172,13 +220,21 @@ export interface FilterNaming {
   // 语义条件的文字，按种类给。target 是关系“<类型>.<字段>”（unmet 只是类型）：文字要说清是被哪个类型的哪个字段
   // 指向的、或者哪个字段没有来源。
   semantic: Record<SemanticKind, (target: string) => string>;
+  // 相对日期条件的文字，按关键字给：逾期、今天、7 天内、本月。字段名由 pair 配在前面。
+  relative: Record<RelativeKind, string>;
 }
 
 const semanticKey = 'semantic:';
+const relativeKey = 'relative:';
 
 // 语义条件在 activeFilters 里的键：种类加目标，点一下就去掉（见 removeFilter）。
 function semanticFilterKey(item: SemanticCondition): string {
   return `${semanticKey}${item.kind}:${item.target}`;
+}
+
+// 相对日期条件的键：关键字加字段。
+function relativeFilterKey(item: RelativeCondition): string {
+  return `${relativeKey}${item.kind}:${item.field}`;
 }
 
 // 收起时筛选条上列出的条件，一条一个，点一下就去掉（见 removeFilter）。关键字不在这里：搜索框一直在。
@@ -200,6 +256,9 @@ export function activeFilters(state: ListState, naming: FilterNaming): ActiveFil
     }
   }
   for (const item of state.semantic) out.push({ key: semanticFilterKey(item), text: naming.semantic[item.kind](item.target) });
+  for (const item of state.relative) {
+    out.push({ key: relativeFilterKey(item), text: naming.pair(naming.group(item.field), naming.relative[item.kind]) });
+  }
   if (state.folder !== undefined) out.push({ key: 'folder', text: naming.pair(naming.group('folder'), state.folder) });
   return out;
 }
@@ -216,6 +275,9 @@ export function removeFilter(state: ListState, key: string): ListState {
   } else if (key.startsWith(semanticKey)) {
     const [kind, target] = key.slice(semanticKey.length).split(':', 2) as [SemanticKind, string];
     next.semantic = next.semantic.filter((item) => item.kind !== kind || item.target !== target);
+  } else if (key.startsWith(relativeKey)) {
+    const [kind, field] = key.slice(relativeKey.length).split(':', 2) as [RelativeKind, string];
+    next.relative = next.relative.filter((item) => item.kind !== kind || item.field !== field);
   } else if (key.startsWith('in:')) {
     const at = key.indexOf('=', 3);
     const current = condition(key.slice(3, at));
@@ -266,9 +328,33 @@ export function toggleSemantic(state: ListState, condition: SemanticCondition): 
   return next;
 }
 
+// 加上或去掉一条相对日期条件。同一个字段同时只留一条：点另一个关键字就是换过去。
+// 关键字和手填的区间说的是同一个区间的两样写法，点关键字时去掉手填的那一份，地址栏里不留看不见的条件。
+export function toggleRelative(state: ListState, condition: RelativeCondition): ListState {
+  const next = clone(state);
+  const current = next.relative.find((item) => item.field === condition.field);
+  if (current !== undefined && current.kind === condition.kind) {
+    next.relative = next.relative.filter((item) => item !== current);
+  } else {
+    next.relative = next.relative.filter((item) => item.field !== condition.field);
+    next.relative.push({ kind: condition.kind, field: condition.field });
+  }
+  const manual = next.conditions.find((item) => item.field === condition.field);
+  if (manual !== undefined) {
+    manual.from = '';
+    manual.to = '';
+  }
+  next.page = 1;
+  return dropEmpty(next);
+}
+
 export function setCondition(state: ListState, field: string, patch: Partial<Omit<ConditionState, 'field'>>): ListState {
   const next = clone(state);
   Object.assign(conditionFor(next, field), patch);
+  // 手填了这个字段的区间：同一个字段上的相对日期条件说的也是这个区间，只留看得见的那一份。
+  if (patch.from !== undefined || patch.to !== undefined) {
+    next.relative = next.relative.filter((item) => item.field !== field);
+  }
   return dropEmpty(next);
 }
 
@@ -278,6 +364,7 @@ export function clearFilters(state: ListState): ListState {
   next.tags = [];
   next.conditions = [];
   next.semantic = [];
+  next.relative = [];
   next.folder = undefined;
   next.page = 1;
   return next;
@@ -362,6 +449,7 @@ export function clone(state: ListState): ListState {
     tags: [...state.tags],
     conditions: state.conditions.map((item) => ({ ...item, values: [...item.values] })),
     semantic: state.semantic.map((item) => ({ ...item })),
+    relative: state.relative.map((item) => ({ ...item })),
     sort: state.sort.map((item) => ({ ...item })),
   };
 }

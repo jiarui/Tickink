@@ -38,6 +38,9 @@ export const zhCN = {
     problems: '配置问题',
     openIssues: '到设置页问题汇总查看全部问题',
     missing: '知识库读不到。',
+    // 集合卡片上的截止提醒：没做完、没作废的里面，已经过了截止日期的几篇、7 天内到期的几篇。点进去带的是关键字。
+    dueOverdue: (n: number) => `逾期 ${formatCount(n, 'zh-CN')}`,
+    dueWeek: (n: number) => `7 天内 ${formatCount(n, 'zh-CN')}`,
   },
   newCollection: {
     title: '新建集合',
@@ -127,6 +130,15 @@ export const zhCN = {
     judged: '按判断筛选',
     // 语义条件冲着别的类型的文档去，贴到了这个集合的地址上：列表本来就是空的，说清它筛的是谁。
     semanticElsewhere: (types: string[]) => `这条判断条件筛的是${types.join('、')}的文档，不在当前集合里：`,
+    // 截止日期的提醒，行上、卡片上和弹窗头上：逾期和今天到期用提醒色，几天后到期中性。窗口和快捷片的“7 天内”一致。
+    dueOverdue: (n: number) => `逾期 ${formatCount(n, 'zh-CN')} 天`,
+    dueToday: '今天到期',
+    dueSoon: (n: number) => `${formatCount(n, 'zh-CN')} 天后到期`,
+    // 截止日期行上的快捷片。写在地址栏里的是关键字，按打开那天的日期展开，所以收起时的那枚片也用这几个字。
+    dueOverdueChip: '逾期',
+    dueTodayChip: '今天',
+    dueWeekChip: '7 天内',
+    dueMonthChip: '本月',
   },
   doc: {
     saved: '已保存',

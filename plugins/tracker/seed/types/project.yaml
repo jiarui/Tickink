@@ -36,6 +36,8 @@ fields:
     label: { zh-CN: 开始日期, en: Start date }
   due:
     type: date
+    # deadline：这是个截止日期，界面上标逾期和临期，筛选条给快捷片。开始日期不是截止，不标。
+    deadline: true
     label: { zh-CN: 目标日期, en: Target date }
   # 健康度是人的判断，不按逾期或任务的状态自动改：没有默认值，没判断过就不设置。
   health:

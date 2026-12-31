@@ -317,6 +317,7 @@ describe('where "show in table" leads', () => {
       tags: [],
       conditions: [{ field: 'id', values: ['REQ-001'], unset: false, other: false, from: '', to: '' }],
       semantic: [],
+      relative: [],
       folder: undefined,
       sort: [],
       page: 1,
