@@ -468,10 +468,29 @@ Page<std::shared_ptr<const DocSummary>> Library::query(const Query& query, bool 
         if (matches(*state->docs[i], compiled, query, std::string_view(), idFilter)) found.push_back(state->docs[i]);
     }
 
+    Page<std::shared_ptr<const DocSummary>> page;
+    page.total = found.size();
+    page.page = query.page;
+    page.pageSize = query.pageSize;
+    const std::size_t first = static_cast<std::size_t>(query.page - 1) * static_cast<std::size_t>(query.pageSize);
+    const std::size_t last =
+        first < found.size() ? (std::min)(first + static_cast<std::size_t>(query.pageSize), found.size()) : first;
+    const auto take = [&](const auto& docAt) {
+        page.items.reserve(last - first);
+        for (std::size_t i = first; i < last; ++i) page.items.push_back(summarizeDocument(docAt(i), type));
+    };
+
+    const std::size_t columns = compiled.sortColumns.size();
+    if (columns == 0) {
+        // 不带排序：快照里集合内本来就是比较键升序（加载时排好，换入不动位置），命中按这个顺序取页就是 id 升序。
+        // 排序是为有排序键的查询准备的，这里不能让默认的列表页替它付每一行一份键的代价。
+        take([&](std::size_t i) -> const DocumentData& { return *found[i]; });
+        return page;
+    }
+
     // 排序键先为每一行算好再排，键和行的下标放在一起：比较的时候顺着比过去，不用每比一次再到别处取键。
     // 缺值的行排在最后，和升降无关，所以每一级先比“缺不缺”，有值的才比值；次级键固定是 id 升序，翻页才不会
     // 重复或漏行。最后一级把 sortKey 也放进键里，整个比较器不再碰文档。
-    const std::size_t columns = compiled.sortColumns.size();
     std::deque<std::string> refKeys;
     struct Row {
         std::vector<SortValue> keys;  // 各列的键，最后多一项是 id 的比较键
@@ -501,19 +520,7 @@ Page<std::shared_ptr<const DocSummary>> Library::query(const Query& query, bool 
         }
         return a.keys[columns].text < b.keys[columns].text;
     });
-
-    Page<std::shared_ptr<const DocSummary>> page;
-    page.total = found.size();
-    page.page = query.page;
-    page.pageSize = query.pageSize;
-    const std::size_t first = static_cast<std::size_t>(query.page - 1) * static_cast<std::size_t>(query.pageSize);
-    if (first < found.size()) {
-        const std::size_t last = (std::min)(first + static_cast<std::size_t>(query.pageSize), found.size());
-        page.items.reserve(last - first);
-        for (std::size_t i = first; i < last; ++i) {
-            page.items.push_back(summarizeDocument(*rows[i].doc, type));
-        }
-    }
+    take([&](std::size_t i) -> const DocumentData& { return *rows[i].doc; });
     return page;
 }
 

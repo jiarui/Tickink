@@ -707,6 +707,44 @@ TEST_CASE("sorting by a reference column orders numbers by value and puts the re
            std::vector<std::string>{"T-0003", "T-0004", "T-0001", "T-0002", "T-0006", "T-0005"}));
 }
 
+TEST_CASE("a list without sort keys pages through the matches in id order, also after a save swaps a document in") {
+    test::TempDir dir;
+    writeDocs(dir);
+    Library library(dir.path);
+
+    // 每页两篇，翻到空页或者凑够 total 为止，拼出全部命中的顺序。
+    const auto pages = [&](Library& lib, Query query) {
+        std::vector<std::string> out;
+        for (int page = 1;; ++page) {
+            query.collection = "tasks";
+            query.page = page;
+            query.pageSize = 2;
+            const auto result = lib.query(query, false);
+            for (const auto& doc : result.items) out.push_back(doc->id);
+            if (result.items.empty() || out.size() >= result.total) break;
+        }
+        return out;
+    };
+    // 不排序按快照顺序取页，就是 id 升序，和显式按 id 排的一样；翻页拼起来不重复、不漏。
+    const std::vector<std::string> every{"T-0001", "T-0002", "T-0003", "T-0004", "T-0005"};
+    CHECK(pages(library, Query{}) == every);
+    CHECK(pages(library, withSort("id", false)) == every);
+    // 带筛选的命中按同一个顺序（T-0002 在子文件夹里，顺序只看编号）。
+    CHECK((pages(library, withCondition(Condition::Op::In, "state", "todo")) ==
+           std::vector<std::string>{"T-0001", "T-0003"}));
+    CHECK((pages(library, withCondition(Condition::Op::In, "priority", "medium")) ==
+           std::vector<std::string>{"T-0002", "T-0005"}));
+
+    // 保存换入一篇之后还是这一串：换入只换内容，不动位置。
+    Library::DocEdit edit;
+    edit.hasFields = true;
+    edit.fields = {{"state", FieldValue::makeString("done")}};
+    library.patch("T-0003", edit, library.document("T-0003", false)->rev);
+    CHECK(pages(library, Query{}) == every);
+    CHECK((pages(library, withCondition(Condition::Op::In, "state", "done")) ==
+           std::vector<std::string>{"T-0003", "T-0004"}));
+}
+
 TEST_CASE("facets with several conditions at once still leave each dimension's own conditions out") {
     test::TempDir dir;
     writeDocs(dir);

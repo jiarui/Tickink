@@ -403,12 +403,9 @@ std::shared_ptr<LibraryState> replaceModified(const std::shared_ptr<const Librar
         return *entry.second->bodyLinks != *previous->docs[entry.first]->bodyLinks;
     });
 
-    // 骨架原样共用（只在这一篇的问题档次变了时换一份只差计数的），复制的只有 docs 这个指针向量。
+    // 骨架原样共用，复制的只有 docs 这个指针向量：骨架里的每一样都只随文件名和配置变，换入碰不到它。
     auto state = std::make_shared<LibraryState>(*previous);
-    for (auto& [slot, doc] : rebuilt) {
-        state->skeleton = withDocIssues(state->skeleton, doc->collection, *previous->docs[slot], *doc);
-        state->docs[slot] = std::move(doc);
-    }
+    for (auto& [slot, doc] : rebuilt) state->docs[slot] = std::move(doc);
     if (linksChanged) {
         state->linksStamp = std::make_shared<int>(0);
     }
@@ -551,8 +548,8 @@ bool Library::applyWritten(const DocumentData& old, std::string_view text,
     // 换进原来的位置。比较键只取决于文件名和配置，这次保存都没动它们，这里只是核对。
     if (doc->sortKey != state->docs[found->second]->sortKey) return false;
 
+    // 骨架原样共用，新快照只换这一篇。
     auto next = std::make_shared<LibraryState>(*state);
-    next->skeleton = withDocIssues(state->skeleton, doc->collection, *state->docs[found->second], *doc);
     next->docs[found->second] = doc;
     // 保存的正文里链接变了（或者增删了），图要重算；只改字段、只改正文里没有链接的文字时沿用旧的代号。
     if (*doc->bodyLinks != *state->docs[found->second]->bodyLinks) next->linksStamp = std::make_shared<int>(0);

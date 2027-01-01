@@ -609,12 +609,6 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
         }
     }
     for (const auto& entry : counts) shape.collections.at(entry.first).docCount = entry.second;
-    // 每个集合里有错误、有警告的文档各几篇：跟着骨架算一次，库信息里带出去。
-    for (const auto& doc : state.docs) {
-        CollectionDef& def = shape.collections.at(doc->collection);
-        if (issueLevelOf(*doc) == DocIssueLevel::Error) ++def.docErrors;
-        else if (issueLevelOf(*doc) == DocIssueLevel::Warning) ++def.docWarnings;
-    }
 
     // 索引：按集合名、id 排好序，之后所有查询都从这个顺序出发。
     std::sort(state.docs.begin(), state.docs.end(), [](const auto& a, const auto& b) {
@@ -643,22 +637,6 @@ DocIssueLevel issueLevelOf(const DocumentData& doc) {
     return doc.issues.empty() ? DocIssueLevel::None : DocIssueLevel::Warning;
 }
 
-std::shared_ptr<const LibrarySkeleton> withDocIssues(const std::shared_ptr<const LibrarySkeleton>& skeleton,
-                                                      const std::string& collection, const DocumentData& before,
-                                                      const DocumentData& after) {
-    const DocIssueLevel was = issueLevelOf(before);
-    const DocIssueLevel now = issueLevelOf(after);
-    if (was == now) return skeleton;
-    // 骨架是不可变的，改计数要复制一份；类型和集合的表是 map，复制一遍是小头（集合通常十几个）。
-    auto next = std::make_shared<LibrarySkeleton>(*skeleton);
-    CollectionDef& def = next->collections.at(collection);
-    if (was == DocIssueLevel::Error) --def.docErrors;
-    if (was == DocIssueLevel::Warning) --def.docWarnings;
-    if (now == DocIssueLevel::Error) ++def.docErrors;
-    if (now == DocIssueLevel::Warning) ++def.docWarnings;
-    return next;
-}
-
 const CollectionDef* LibrarySkeleton::collection(const std::string& name) const {
     const auto it = collections.find(name);
     return it == collections.end() ? nullptr : &it->second;
@@ -669,6 +647,8 @@ const TypeDef* LibrarySkeleton::type(const std::string& name) const {
     return it == types.end() ? nullptr : &it->second;
 }
 
+// 集合里的文档按比较键升序，这是快照定下的默认顺序：加载时排好，换入只换内容、不动位置，比较键也核对过没变。
+// 不带排序的列表查询直接按这个顺序取页，不再排一遍。
 std::pair<std::size_t, std::size_t> LibraryState::collectionRange(const std::string& name) const {
     const auto begin = std::lower_bound(
         docs.begin(), docs.end(), name,

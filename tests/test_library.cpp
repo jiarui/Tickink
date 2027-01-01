@@ -818,7 +818,7 @@ TEST_CASE("documents edited in place are swapped into the index, and the result 
     CHECK(afterRebuild[6] == swapped[5]);
 }
 
-TEST_CASE("the per-collection issue counts follow saves and rescans and match a full rebuild") {
+TEST_CASE("the per-collection issue counts in the library info follow saves and rescans and match a full rebuild") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);
     dir.write("tasks/T-0001.md", test::task("T-0001", "state: todo\n"));
@@ -830,9 +830,25 @@ TEST_CASE("the per-collection issue counts follow saves and rescans and match a 
     const auto counts = [&](Library& lib) {
         const LibraryInfo info = lib.info(true);
         REQUIRE(info.collections.size() == 1);
-        return std::pair{info.collections[0].docErrors, info.collections[0].docWarnings};
+        REQUIRE(info.docIssues.size() == 1);
+        return std::pair{info.docIssues.at("tasks").errors, info.docIssues.at("tasks").warnings};
+    };
+    // 和按 hasIssues 查出来的清单对一遍：有错误的等于错误档，带问题的总数等于两档之和。
+    const auto byList = [&](Library& lib) {
+        Query query;
+        query.collection = "tasks";
+        query.hasIssues = true;
+        std::size_t errors = 0;
+        std::size_t all = 0;
+        const auto page = lib.query(query, true);
+        for (const auto& item : page.items) {
+            ++all;
+            if (item->hasErrors()) ++errors;
+        }
+        return std::pair{errors, all - errors};
     };
     CHECK(counts(library) == std::pair<std::size_t, std::size_t>{1, 1});
+    CHECK(counts(library) == byList(library));
 
     // 把有警告的那篇修好（保存换入）：警告少一篇。
     Library::DocEdit fix;
@@ -856,14 +872,18 @@ TEST_CASE("the per-collection issue counts follow saves and rescans and match a 
     dir.write("tasks/T-0001.md", test::task("T-0001", "depends: [T-9999]\n"));
     CHECK(counts(library) == std::pair<std::size_t, std::size_t>{0, 1});
 
+    // 外部一次改两篇，一升一降：一次重扫里换入两篇，两头的计数都要跟上。
+    dir.write("tasks/T-0002.md", "---\ntype: task\n---\n正文\n");
+    dir.write("tasks/T-0001.md", test::task("T-0001", "state: todo\n"));
+    CHECK(counts(library) == std::pair<std::size_t, std::size_t>{1, 0});
+    CHECK(counts(library) == byList(library));
+
     // 和全量重建逐字段相同。
     Library rebuilt(dir.path);
     CHECK(counts(rebuilt) == counts(library));
     const LibraryInfo a = library.info(true);
     const LibraryInfo b = rebuilt.info(true);
     REQUIRE(a.collections.size() == b.collections.size());
-    CHECK(a.collections[0].docErrors == b.collections[0].docErrors);
-    CHECK(a.collections[0].docWarnings == b.collections[0].docWarnings);
     CHECK(a.collections[0].docCount == b.collections[0].docCount);
 }
 

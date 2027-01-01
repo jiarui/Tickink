@@ -4,18 +4,18 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
-#include <chrono>
 #include <cstdlib>
 #include <functional>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "tickink/library/library.hpp"
 #include "tickink/library/projection.hpp"
 #include "tickink/library/trace.hpp"
-#include "tickink/platform/path.hpp"
-
-#include "tickink/library/library.hpp"
 #include "tickink/model/query.hpp"
+#include "tickink/platform/path.hpp"
 
 using namespace tickink;
 
@@ -44,6 +44,8 @@ TEST_CASE("the hot paths of the library on a big knowledge base", "[bench]") {
     Query list;
     list.collection = "tasks";
     WARN("list (id order)         " << bestMs(15, [&] { library.query(list, false); }) << " ms");
+    // 紧跟着一次扫描量：读请求两秒内不重扫，量的只是现算问题计数和拼库信息。
+    WARN("library info            " << bestMs(15, [&] { library.info(false); }) << " ms");
     Query sorted = list;
     sorted.sort.push_back(SortKey{"priority", true});
     WARN("list by priority        " << bestMs(15, [&] { library.query(sorted, false); }) << " ms");
@@ -74,4 +76,19 @@ TEST_CASE("the hot paths of the library on a big knowledge base", "[bench]") {
                         {"criterion", {"milestone", "condition"}}};
     projection.relations = {"task.milestone", "task.depends", "task.project", "criterion.milestone"};
     WARN("projection (library)    " << bestMs(8, [&] { library.projection(projection, false); }) << " ms");
+
+    // 改问题档次的保存放在最后：它会改掉第一篇的依赖。给第一篇加上一个悬空的依赖是警告，再去掉就干净了，每次保存
+    // 都换一档。文档内容的派生量一旦被放进骨架，这类保存就要复制骨架，会在这一行上先看出来。
+    const std::string target = library.query(list, false).items.front()->id;
+    std::string rev = library.document(target, false)->rev;
+    bool dangling = false;
+    WARN("save changing level     " << bestMs(15, [&] {
+        Library::DocEdit edit;
+        edit.hasFields = true;
+        edit.fields = {{"depends", dangling ? std::optional<FieldValue>()
+                                             : std::optional<FieldValue>(FieldValue::makeSequence(
+                                                   {FieldValue::makeString("T-99999")}))}};
+        rev = library.patch(target, edit, rev).data->rev;
+        dangling = !dangling;
+    }) << " ms");
 }

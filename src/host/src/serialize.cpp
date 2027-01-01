@@ -272,8 +272,6 @@ nlohmann::json toJson(const CollectionDef& collection, std::string_view /*lang*/
         {"render", {{"rawHtml", collection.rawHtml}}},
         {"configError", collection.configError},
         {"docCount", collection.docCount},
-        {"docErrors", collection.docErrors},
-        {"docWarnings", collection.docWarnings},
         {"folders", folders(collection.folders)},
         {"issues", issuesToJson(collection.issues)},
     };
@@ -473,7 +471,16 @@ std::string projectionToJsonText(const Projection& projection) {
 
 nlohmann::json toJson(const LibraryInfo& library, std::string_view lang) {
     nlohmann::json collections = nlohmann::json::array();
-    for (const CollectionDef& collection : library.collections) collections.push_back(toJson(collection, lang));
+    for (const CollectionDef& collection : library.collections) {
+        nlohmann::json item = toJson(collection, lang);
+        // 文档问题的计数是读库信息时从快照现算的，不在集合定义里，所以只在这个接口上带。
+        const auto counts = library.docIssues.find(collection.name);
+        if (counts != library.docIssues.end()) {
+            item["docErrors"] = counts->second.errors;
+            item["docWarnings"] = counts->second.warnings;
+        }
+        collections.push_back(std::move(item));
+    }
     return {
         {"path", library.path},
         {"name", library.name},

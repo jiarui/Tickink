@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -97,10 +98,6 @@ struct CollectionDef {
     std::vector<Issue> issues;  // 这个集合自己的配置问题
     bool configError = false;
     std::size_t docCount = 0;
-    // 带着错误（警告）的文档各有几篇。顶栏的角标和首页的横幅只要“有没有、有几篇”，不必为了这个把全库的文档翻一遍；
-    // 清单本身在设置页里另取（hasIssues）。
-    std::size_t docErrors = 0;
-    std::size_t docWarnings = 0;
     std::vector<FolderInfo> folders;
 
     // 一个编号的前缀部分归不归这个集合。等于 idPrefix 的归它；编号带文件夹时，idPrefix 后面再接各级文件夹的也归它。
@@ -110,11 +107,20 @@ struct CollectionDef {
     }
 };
 
+// 一个集合里有错误、只有警告的文档各几篇。顶栏的角标和首页的横幅只要“有没有、有几篇”，不必为了这个把全库的文档翻一遍；
+// 清单本身在设置页里另取（hasIssues）。它是文档内容的函数，不放进骨架（骨架只随文件名和配置变，换入快照共用一份）：
+// 每次读库信息时从快照的文档现算一遍，一遍扫描只要几十微秒，换入路径上也就没有任何计数要维护。
+struct DocIssueCounts {
+    std::size_t errors = 0;
+    std::size_t warnings = 0;
+};
+
 struct LibraryInfo {
     std::string path;  // 知识库的绝对路径
     std::string name;  // 目录名
     std::vector<Issue> issues;  // 类型和集合配置的问题
     std::vector<CollectionDef> collections;
+    std::map<std::string, DocIssueCounts> docIssues;  // 按集合名
 };
 
 struct RenderWarning {

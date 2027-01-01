@@ -660,6 +660,33 @@ TEST_CASE("query bodies intersect big id sets with conditions, paging and facets
         CHECK(code(badFlag) == errors::kBadRequest);
     }
 
+    SECTION("the library info carries per-collection issue counts; a single collection does not") {
+        // T-0003 的悬空依赖是警告：库信息里集合带着两个计数，单取一个集合的接口不带。
+        const httplib::Result info = client.Get("/api/library");
+        REQUIRE(info);
+        REQUIRE(info->status == 200);
+        CHECK(json(info)["collections"][0]["docErrors"] == 0);
+        CHECK(json(info)["collections"][0]["docWarnings"] == 1);
+        const httplib::Result one = client.Get("/api/collection?name=tasks");
+        REQUIRE(one);
+        REQUIRE(one->status == 200);
+        const nlohmann::json collection = json(one);
+        CHECK(collection["docCount"] == 5);
+        CHECK_FALSE(collection.contains("docErrors"));
+        CHECK_FALSE(collection.contains("docWarnings"));
+
+        // 保存把它修好：计数是读的时候从快照现算的，不用重扫就跟上。
+        const nlohmann::json note = json(client.Get("/api/doc?id=T-0003"));
+        const nlohmann::json patch = {{"rev", note["rev"]}, {"fields", {{"depends", nullptr}}}};
+        const httplib::Result patched = client.Patch("/api/doc?id=T-0003", patch.dump(), "application/json");
+        REQUIRE(patched);
+        REQUIRE(patched->status == 200);
+        const httplib::Result after = client.Get("/api/library");
+        REQUIRE(after);
+        CHECK(json(after)["collections"][0]["docErrors"] == 0);
+        CHECK(json(after)["collections"][0]["docWarnings"] == 0);
+    }
+
     SECTION("a big id set intersects conditions, sort and paging") {
         // 一千多个编号走请求体：大部分不存在，和条件的交集只剩三篇。
         nlohmann::json ids = nlohmann::json::array({"T-0001", "T-0003", "T-0004"});

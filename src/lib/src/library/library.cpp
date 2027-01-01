@@ -43,6 +43,18 @@ LibraryInfo Library::info(bool refresh) {
     out.name = rootName_;
     out.issues = state->skeleton->configIssues;
     for (const auto& entry : state->skeleton->collections) out.collections.push_back(entry.second);
+    // 有错误、只有警告的文档各几篇，从这份快照现算：按集合的区间各扫一遍，每篇只看一眼它的问题表。
+    for (const CollectionDef& collection : out.collections) {
+        DocIssueCounts& counts = out.docIssues[collection.name];
+        const auto [begin, end] = state->collectionRange(collection.name);
+        for (std::size_t i = begin; i < end; ++i) {
+            switch (issueLevelOf(*state->docs[i])) {
+                case DocIssueLevel::Error: ++counts.errors; break;
+                case DocIssueLevel::Warning: ++counts.warnings; break;
+                case DocIssueLevel::None: break;
+            }
+        }
+    }
     return out;
 }
 
