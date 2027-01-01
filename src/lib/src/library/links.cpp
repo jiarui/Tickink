@@ -202,11 +202,19 @@ LinkGraph linkGraphOf(const LibraryState& state, const std::string& typeName) {
 
 std::shared_ptr<const LinkGraph> LinkGraphCache::get(const std::shared_ptr<const LibraryState>& state) const {
     const std::lock_guard<std::mutex> lock(mutex_);
-    if (cachedFor_.lock() != state || graph_ == nullptr) {
+    // 没有代号的快照每次都重建：说不出它的链接和上一份是不是一样的，宁可贵一点也不给错的图。
+    const std::shared_ptr<const void> stamp = state->linksStamp;
+    if (!stamp || cachedFor_.lock() != stamp || graph_ == nullptr) {
         graph_ = std::make_shared<const LinkGraph>(linkGraphOf(*state));
-        cachedFor_ = state;
+        cachedFor_ = stamp;
+        ++builds_;
     }
     return graph_;
+}
+
+std::size_t LinkGraphCache::builds() const {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    return builds_;
 }
 
 }  // namespace tickink

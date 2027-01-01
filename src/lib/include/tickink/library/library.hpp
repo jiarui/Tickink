@@ -247,6 +247,9 @@ public:
     // 抛 PAYLOAD_TOO_LARGE。返回可以写进正文的根相对路径，如 /files/截图.png。
     std::string uploadAttachment(const DocId& id, std::string_view name, std::string_view data);
 
+    // 到现在为止正文链接的图建过几次。给测试看保存之后有没有重建。
+    std::size_t linkGraphBuilds() const;
+
     // 附件接口用的：校验一个相对知识库根的路径，返回它在磁盘上的真实路径。
     // 只放行附件目录下的普通文件，解析之后的真实路径必须还在知识库里。
     // 不合法抛 PATH_INVALID，不存在抛 NOT_FOUND。

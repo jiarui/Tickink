@@ -54,6 +54,10 @@ struct LibrarySkeleton {
 struct LibraryState {
     std::shared_ptr<const LibrarySkeleton> skeleton;
     std::vector<std::shared_ptr<const DocumentData>> docs;  // 按集合名、id 排好序
+    // 全库正文链接的代号：各篇文档的正文链接一处没变，新旧快照就共用同一个；变了才是新的。正文链接的图
+    // 按它缓存（LinkGraphCache），只改字段、只改正文里没有链接的文字时保存后的那份快照不必重建图。
+    // 全量重建总是换一个新的。测试直接建的快照可以留空，那样每次都当变了。
+    std::shared_ptr<const void> linksStamp;
 
     const CollectionDef* collection(const std::string& name) const { return skeleton->collection(name); }
     const TypeDef* type(const std::string& name) const { return skeleton->type(name); }

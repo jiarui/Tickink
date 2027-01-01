@@ -131,6 +131,8 @@ Rendered Library::render(const DocId& id, const std::optional<std::string>& mark
     return out;
 }
 
+std::size_t Library::linkGraphBuilds() const { return linksCache_.builds(); }
+
 std::vector<std::shared_ptr<const DocSummary>> Library::backlinks(const DocId& id, bool refresh) {
     const std::shared_ptr<const LibraryState> state = fresh(refresh);
     const auto it = state->skeleton->byId.find(id);

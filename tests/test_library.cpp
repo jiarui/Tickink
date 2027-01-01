@@ -1041,6 +1041,62 @@ TEST_CASE("body links cache follows the collection rawHtml switch without touchi
     CHECK(sourceIds(true) == std::vector<std::string>{"T-0002"});
 }
 
+TEST_CASE("the body links graph is rebuilt only when a save touches the links") {
+    test::TempDir dir;
+    dir.write("types/task.yaml", test::kTaskType);
+    dir.write("tasks/collection.yaml", test::kTasksCollection);
+    dir.write("tasks/T-0001.md", test::task("T-0001", "state: todo\n", "[到二](T-0002.md)\n\n没有链接的一段。\n"));
+    dir.write("tasks/T-0002.md", test::task("T-0002", "state: todo\n"));
+    Library library(dir.path);
+
+    const auto sources = [&] {
+        std::vector<std::string> ids;
+        for (const auto& doc : library.backlinks("T-0002", false)) ids.push_back(doc->id);
+        return ids;
+    };
+    const auto save = [&](const char* id, const Library::DocEdit& edit) {
+        library.patch(id, edit, library.document(id, false)->rev);
+    };
+    Library::DocEdit fields;
+    fields.hasFields = true;
+    fields.fields = {{"state", FieldValue::makeString("doing")}};
+
+    // 第一张图：来源是 T-0001。
+    CHECK(sources() == std::vector<std::string>{"T-0001"});
+    REQUIRE(library.linkGraphBuilds() == 1);
+
+    // 只改字段：保存后的快照沿用旧的代号，图不重建，结论照旧。
+    save("T-0001", fields);
+    CHECK(sources() == std::vector<std::string>{"T-0001"});
+    CHECK(library.linkGraphBuilds() == 1);
+
+    // 改正文但不碰链接：也不重建。
+    Library::DocEdit text;
+    text.body = std::string("[到二](T-0002.md)\n\n改过的一段。\n");
+    save("T-0001", text);
+    CHECK(sources() == std::vector<std::string>{"T-0001"});
+    CHECK(library.linkGraphBuilds() == 1);
+
+    // 把链接拿掉：图重建，来源没了。
+    Library::DocEdit unlinked;
+    unlinked.body = std::string("没有链接了。\n");
+    save("T-0001", unlinked);
+    CHECK(sources().empty());
+    CHECK(library.linkGraphBuilds() == 2);
+
+    // 加回来：再重建一次。
+    Library::DocEdit relinked;
+    relinked.body = std::string("[到二](T-0002.md)\n");
+    save("T-0001", relinked);
+    CHECK(sources() == std::vector<std::string>{"T-0001"});
+    CHECK(library.linkGraphBuilds() == 3);
+
+    // 外部改文件再强制重扫：走的是全量重建或者换入，链接没变就不该多建一次。
+    dir.write("tasks/T-0002.md", test::task("T-0002", "state: doing\n"));
+    CHECK(sources() == std::vector<std::string>{"T-0001"});
+    CHECK(library.linkGraphBuilds() == 3);
+}
+
 TEST_CASE("backlinks orders cross-collection sources by sortKey") {
     test::TempDir dir;
     dir.write("types/task.yaml", test::kTaskType);

@@ -393,6 +393,13 @@ std::shared_ptr<const LibraryState> replaceModified(const std::shared_ptr<const 
     // 骨架原样共用，复制的只有 docs 这个指针向量。
     auto state = std::make_shared<LibraryState>(*previous);
     for (auto& [slot, doc] : rebuilt) state->docs[slot] = std::move(doc);
+    // 换进来的几篇里有一篇的正文链接变了，全库的图就变了：换一个新的代号。按值比，不按指针：重读过的文件
+    // 即使内容没变，链接表也是另一个对象。
+    if (std::any_of(rebuilt.cbegin(), rebuilt.cend(), [&](const auto& entry) {
+            return *entry.second->bodyLinks != *previous->docs[entry.first]->bodyLinks;
+        })) {
+        state->linksStamp = std::make_shared<int>(0);
+    }
     return state;
 }
 
@@ -459,6 +466,8 @@ std::shared_ptr<const LibraryState> Library::scan(const std::shared_ptr<const Li
 
     auto state = std::make_shared<LibraryState>();
     finalizeState(*state, std::move(ctx.collected), std::move(ctx.docs), root_);
+    // 全量重建出来的快照和之前的没有任何关系，正文链接的图一律重算。
+    state->linksStamp = std::make_shared<int>(0);
     return state;
 }
 
@@ -526,6 +535,8 @@ bool Library::applyWritten(const DocumentData& old, std::string_view text,
 
     auto next = std::make_shared<LibraryState>(*state);
     next->docs[found->second] = doc;
+    // 保存的正文里链接变了（或者增删了），图要重算；只改字段、只改正文里没有链接的文字时沿用旧的代号。
+    if (*doc->bodyLinks != *state->docs[found->second]->bodyLinks) next->linksStamp = std::make_shared<int>(0);
     {
         std::lock_guard<std::mutex> lock(mutex_);
         state_ = next;

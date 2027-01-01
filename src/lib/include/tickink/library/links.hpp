@@ -63,18 +63,22 @@ struct LinkGraph {
 // typeName 为空是全库的来源；写了就只收这个类型的文档作为来源（整条关系是按类型读的）。
 LinkGraph linkGraphOf(const LibraryState& state, const std::string& typeName = {});
 
-// 图按快照缓存：图只取决于快照，建一遍要解析全库的正文链接，而追溯、backlinks 和 @links 关系每个请求都要用它，
-// 所以同一份快照只建一次。存的是快照的弱引用，按它比对：快照被换掉（重扫、保存换入一篇）就自然失效，也不把旧快照
-// 留在内存里。不放进快照本身：那样每次保存都得带上它，换入的那条快路上还要多维护一样东西。
+// 图按快照上的正文链接缓存：图只取决于各篇文档的正文链接和它们的位置，建一遍要解析全库的正文链接，而追溯、
+// backlinks 和 @links 关系每个请求都要用它，所以同一份链接只建一次。认的是 LibraryState::linksStamp：只换入一篇、
+// 它的正文链接没变的快照沿用旧的代号，图就不重建；全量重建和链接变了的保存换一个新的。存的是代号的弱引用，
+// 按它比对，也不把旧快照留在内存里。不放进快照本身：那样每次保存都得带上它。
 class LinkGraphCache {
 public:
-    // 这份快照的图，没有就建。几个线程同时第一次要时只建一次。
+    // 这份快照的图，没有就建。几个线程同时第一次要时只建一次。快照没有代号（测试直接建的）时每次都重建。
     std::shared_ptr<const LinkGraph> get(const std::shared_ptr<const LibraryState>& state) const;
+    // 到现在为止建过几次图：测试用来看保存之后有没有重建。
+    std::size_t builds() const;
 
 private:
     mutable std::mutex mutex_;
-    mutable std::weak_ptr<const LibraryState> cachedFor_;
+    mutable std::weak_ptr<const void> cachedFor_;
     mutable std::shared_ptr<const LinkGraph> graph_;
+    mutable std::size_t builds_ = 0;
 };
 
 }  // namespace tickink
