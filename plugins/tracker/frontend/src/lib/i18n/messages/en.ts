@@ -7,6 +7,7 @@ export const en: Messages = {
     loading: 'Loading…',
     unexpected: 'Something went wrong.',
     retry: 'Try again',
+    reloadPage: 'Reload the page',
     notFound: 'There is no page at this address.',
     backHome: 'Back to home',
     noPresentation: 'No presentation is available.',

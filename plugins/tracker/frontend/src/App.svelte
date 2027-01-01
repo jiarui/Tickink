@@ -1,5 +1,6 @@
 <script lang="ts">
   import Banner from './components/Banner.svelte';
+  import ChunkFailure from './components/ChunkFailure.svelte';
   import Palette from './components/Palette.svelte';
   import TopBar from './components/TopBar.svelte';
   import { fetchLibrary } from './lib/api/queries';
@@ -111,9 +112,13 @@
     {:else if route.kind === 'home'}
       <Home {library} />
     {:else if route.kind === 'settings'}
-      <!-- 设置页用到才加载：它带着整套种子的对照表，启动时不必下载和编译。 -->
+      <!-- 设置页用到才加载：它带着整套种子的对照表，启动时不必下载和编译。分片取不到要说出原因并给出路，不能空白。 -->
       {#await import('./routes/Settings.svelte') then { default: Settings }}
         <Settings {library} />
+      {:catch problem}
+        <div class="page">
+          <ChunkFailure {problem} />
+        </div>
       {/await}
     {:else if route.kind === 'collection'}
       <CollectionPage {library} collection={route.collection} search={route.search} />

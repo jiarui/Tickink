@@ -109,6 +109,9 @@ export function applyDelta(whole: Projection, delta: Projection): MergedDelta | 
     const kept: [string, string][] = [];
     const replaced: [string, string][] = [];
     for (const edge of old.edges) (changed.has(edge[0]) ? replaced : kept).push(edge);
+    // 增量里的边只能属于这次换进来的文档。混进了别的持有方的边，就是两边的清单对不上：并进去会和留下的旧边重复，
+    // 宁可回退整份。
+    if (item.edges.some((edge) => !changed.has(edge[0]))) return null;
     if (!sameEdges(replaced, item.edges)) changedAny = true;
     const edges: [string, string][] = [];
     let keptAt = 0;

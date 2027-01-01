@@ -93,4 +93,10 @@ describe('applyDelta', () => {
     const otherRelation: Projection = { docs: [], relations: [{ relation: 'task.depends', edges: [] }, { relation: 'task.other', edges: [] }], version: 'epoch:4', delta: true };
     expect(applyDelta(whole, otherRelation)).toBeNull();
   });
+
+  it('refuses a delta whose edges belong to a holder that the delta did not bring', () => {
+    // 只换了 T-3，却给了 T-1 的边：并进去会和手里那条 T-1 → T-2 重复，回退整份。
+    const stray: Projection = { docs: [doc('T-3', 'done')], relations: [{ relation: 'task.depends', edges: [['T-1', 'T-4']] }, { relation: 'task.blocks', edges: [] }], version: 'epoch:4', delta: true };
+    expect(applyDelta(whole, stray)).toBeNull();
+  });
 });

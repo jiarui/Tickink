@@ -6,7 +6,8 @@ import { parseViews } from '../views/config';
 import { implementedViews } from './overview';
 
 export interface LoadDocumentIssuesOptions {
-  collections: Array<{ name: string }>;
+  // 库信息里的集合带着两个计数：都是 0 的集合没有带问题的文档，不为它发那一串分页查询。
+  collections: Array<{ name: string; docErrors: number; docWarnings: number }>;
   lang: string;
   pageSize?: number;
   fetchPage: (body: QueryBody, lang: string, refresh: boolean, signal?: AbortSignal) => Promise<PageResult>;
@@ -94,7 +95,9 @@ export async function loadDocumentIssues(opts: LoadDocumentIssuesOptions): Promi
   };
 
   try {
-    const lists = await Promise.all(opts.collections.map(oneCollection));
+    // 两个计数都是 0 的集合没有带问题的文档：hasIssues 查它只会得到空页，一个请求也不发。
+    const withIssues = opts.collections.filter((collection) => collection.docErrors + collection.docWarnings > 0);
+    const lists = await Promise.all(withIssues.map(oneCollection));
     if (isStale()) return stale;
     return { docs: lists.flat(), stale: false };
   } catch (problem) {

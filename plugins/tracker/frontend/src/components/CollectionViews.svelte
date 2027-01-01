@@ -8,6 +8,7 @@
   import type { ElsewhereCondition } from '../lib/semantics/query';
   import type { Semantics } from '../lib/semantics/evaluate';
   import Banner from './Banner.svelte';
+  import ChunkFailure from './ChunkFailure.svelte';
   import Pagination from './Pagination.svelte';
   import TableView from '../views/TableView.svelte';
   import BoardView from '../views/BoardView.svelte';
@@ -131,6 +132,8 @@
           {onSort}
           {onResetSort}
         />
+        {:catch problem}
+        <ChunkFailure {problem} />
         {/await}
       {:else}
         {#await import('../views/MatrixView.svelte') then { default: MatrixView }}
@@ -150,6 +153,8 @@
           {onSort}
           {onResetSort}
         />
+        {:catch problem}
+        <ChunkFailure {problem} />
         {/await}
       {/if}
     {/key}

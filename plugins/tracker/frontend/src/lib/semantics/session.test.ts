@@ -384,6 +384,50 @@ describe('deltas', () => {
     expect(round.semantics).toBe(before);
   });
 
+  it('a failed fallback keeps the old conclusions, reports the error and still asks since the version it holds', async () => {
+    const h = harness();
+    const first = h.session.load();
+    h.answer(0, whole(7));
+    const before = (await first).semantics!;
+    const saved = h.session.saved();
+    h.fire();
+    h.answer(1, delta(9, [doc('T-4', 'todo')], []));
+    await flush();
+    expect(h.calls).toHaveLength(3);
+    // 补取整份失败：这一轮是错误，旧结论留着，手里的版本号不前进，下一轮还从 epoch:7 问起。
+    const offline = new Error('offline');
+    h.fail(2, offline);
+    const round = await saved;
+    expect(round.state).toBe('error');
+    expect(round.semantics).toBe(before);
+    expect(round.error).toBe(offline);
+    const again = h.session.saved();
+    h.fire();
+    expect(h.calls[3].since).toBe('epoch:7');
+    h.answer(3, whole(9));
+    await again;
+  });
+
+  it('a delta that arrives without a version is merged, and the next round asks for the whole again', async () => {
+    const h = harness();
+    const first = h.session.load();
+    h.answer(0, whole(7));
+    await first;
+    const saved = h.session.saved();
+    h.fire();
+    const { projection, ...rest } = delta(8, [], []);
+    delete projection.version;
+    h.answer(1, { ...rest, projection });
+    const round = await saved;
+    expect(round.state).toBe('ready');
+    // 手里没有可回传的版本：下一轮不带 since，拿整份。
+    const again = h.session.saved();
+    h.fire();
+    expect(h.calls[2].since).toBeUndefined();
+    h.answer(2, whole(9));
+    await again;
+  });
+
   it('a delta that arrives after the declaration changed is not merged', async () => {
     const h = harness();
     const first = h.session.load();

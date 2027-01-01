@@ -6,6 +6,7 @@ export const zhCN = {
     loading: '载入中…',
     unexpected: '出了点问题。',
     retry: '重试',
+    reloadPage: '重新加载页面',
     notFound: '这个地址没有对应的页面。',
     backHome: '回首页',
     noPresentation: '还没有可用的呈现。',
