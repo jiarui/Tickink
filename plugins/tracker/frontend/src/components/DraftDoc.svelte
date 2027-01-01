@@ -1,7 +1,6 @@
 <script lang="ts">
-  import { createDoc, createFolder, fetchTypes } from '../lib/api/queries';
+  import { createDoc, createFolder } from '../lib/api/queries';
   import { semanticStore } from '../lib/semantics/store.svelte';
-  import { isAbort } from '../lib/api/client';
   import type { Collection, Doc, Facets, FieldValue, TypeDef } from '../lib/api/types';
   import Banner from './Banner.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
@@ -21,7 +20,6 @@
   } from '../lib/state/draft';
   import { takeDraft, waitingForAnother } from '../lib/state/draftRequest';
   import { errorText, i18n } from '../lib/i18n/index.svelte';
-  import { refresh } from '../lib/state/refresh.svelte';
   import { viewPrefs } from '../lib/state/viewPrefs.svelte';
   import { loadRefOptions } from '../lib/refs/options.svelte';
   import { assemble, splitBody, withDeclared, type Section } from '../lib/markdown/sections';
@@ -41,6 +39,8 @@
     onChanged,
     onFocused,
     onDraftSaved,
+    // 集合页已经取好的类型：带来了就不发第二个请求，和已有文档的那一半同一个做法。
+    types: providedTypes = [],
   }: {
     draftCollection: string;
     draftType: string;
@@ -52,16 +52,19 @@
     focusField: string | null;
     onClose: () => void;
     onOpenDoc: (id: string, anchor: string) => void;
-    onChanged: () => void;
+    onChanged: (typeName?: string) => void;
     onFocused?: () => void;
     onDraftSaved?: (id: string) => Promise<void> | void;
+    // 集合页已经取好的类型：带来了就不发第二个请求，和已有文档的那一半同一个做法。
+    types?: TypeDef[];
   } = $props();
 
   let doc = $state<Doc | null>(null);
-  let types = $state<TypeDef[]>([]);
+  // 类型由集合页给：页面重新取类型时会跟着换。页面还没有类型时是空的，拼草稿的效应等它到了再动。
+  const types = $derived(providedTypes);
   let type = $state<TypeDef | null>(null);
   let loadError = $state<unknown>(null);
-  let loading = $state(true);
+  const loading = $derived(types.length === 0);
   let sections = $state<Section[]>([]);
   const body = $derived(assemble(sections));
   // 草稿打开时按带进来的初值挑一次声明的小节；之后在属性面板里改了取值，空栏等保存后下一次进编辑才换。
@@ -114,27 +117,6 @@
     const wanted = panelFocus;
     if (wanted === null || propsOpen) return;
     viewPrefs.setPropsOpen(true);
-  });
-
-  $effect(() => {
-    const lang = i18n.lang;
-    // “重新读取”等锚点落定再跟着取：不带 refresh=1，读刚扫出来的那份快照。
-    void refresh.settled;
-    const abort = new AbortController();
-    loading = true;
-    fetchTypes(lang, false, abort.signal)
-      .then((loadedTypes) => {
-        if (abort.signal.aborted) return;
-        types = loadedTypes;
-        loadError = null;
-      })
-      .catch((problem) => {
-        if (!isAbort(problem)) loadError = problem;
-      })
-      .finally(() => {
-        if (!abort.signal.aborted) loading = false;
-      });
-    return () => abort.abort();
   });
 
   // 草稿的内容按类型拼。跟着集合走：从别的集合转过来开草稿时，页面上的集合信息要晚一步才到，
@@ -194,7 +176,7 @@
   });
 
   $effect(() => () => {
-    if (changed) onChanged();
+    if (changed) onChanged(draftType);
   });
 
   $effect(() => {
@@ -312,7 +294,7 @@
 
   function refCreated(): void {
     changed = true;
-    onChanged();
+    onChanged(draftType);
   }
 </script>
 

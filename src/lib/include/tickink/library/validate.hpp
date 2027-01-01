@@ -126,6 +126,16 @@ struct Collected {
 // 传进来的骨架要有齐的 types、collections、numberCount 和 numberTypes。
 std::shared_ptr<const DocumentData> buildDocument(const LibrarySkeleton& skeleton, PendingDoc pending);
 
+// 一篇文档的问题算在哪一档：有错误的是错误，只有警告的是警告，什么都没有就不算。按它给集合里的篇数加减。
+enum class DocIssueLevel : std::uint8_t { None, Warning, Error };
+DocIssueLevel issueLevelOf(const DocumentData& doc);
+
+// 骨架里的集合计数只取决于文档自己的问题：换入一篇之后把那一篇的增减补上，骨架的其余部分照旧共用。
+// 返回的新骨架和旧的只差那一个集合的两个计数；换入前后的两篇属于同一个集合。
+std::shared_ptr<const LibrarySkeleton> withDocIssues(const std::shared_ptr<const LibrarySkeleton>& skeleton,
+                                                      const std::string& collection, const DocumentData& before,
+                                                      const DocumentData& after);
+
 // 扫描收尾：集合之间以及集合和类型之间的交叉检查，给文档定 id、做校验、建索引。
 // root 是知识库根：给了就把骨架里每个附件目录的真实路径填上，不给（测试直接建快照）就只列目录的名字。
 void finalizeState(LibraryState& state, Collected collected, std::vector<PendingDoc> docs,

@@ -2,13 +2,11 @@
   import Banner from './components/Banner.svelte';
   import Palette from './components/Palette.svelte';
   import TopBar from './components/TopBar.svelte';
-  import { untrack } from 'svelte';
-  import { fetchLibrary, queryDocs } from './lib/api/queries';
+  import { fetchLibrary } from './lib/api/queries';
   import { isAbort } from './lib/api/client';
   import type { LibraryInfo } from './lib/api/types';
   import { errorText, i18n } from './lib/i18n/index.svelte';
-  import { hasErrorIssue, loadDocumentIssues } from './lib/settings/issues';
-  import { documentIssues } from './lib/settings/issues.svelte';
+  import { docErrorCount, hasErrorIssue } from './lib/settings/issues';
   import { collectionHref, docOf, draftOpen, homeHref } from './lib/router/route';
   import { router } from './lib/router/router.svelte';
   import { lastCollection } from './lib/state/prefs';
@@ -25,6 +23,7 @@
   let loadError = $state<unknown>(null);
   let loading = $state(true);
   let lastRefresh = 0;
+  const noCollections: LibraryInfo['collections'] = [];
 
   const route = $derived(router.route);
   const messages = $derived(i18n.messages);
@@ -65,50 +64,11 @@
     if (library !== null) viewPrefs.setLibrary(library.path);
   });
 
-  // 集合名单或库路径变了（含重新读取带回的新快照）就重取文档问题；语言切换只重传 lang，问题集合本身与语言无关。
-  let docIssuesSeq = 0;
-  const libraryKey = $derived(
-    library === null ? '' : library.path + '|' + library.collections.map((item) => item.name).join(','),
-  );
+  // 顶栏的角标：配置里有错误，或者有带错误的文档。后者读库信息里每个集合的计数，不在启动时翻全库的问题文档；
+  // 清单在设置页里打开时才取。
   const hasGlobalIssueErrors = $derived(
-    hasErrorIssue(library?.issues ?? []) || documentIssues.docs.some((doc) => hasErrorIssue(doc.issues)),
+    hasErrorIssue(library?.issues ?? []) || docErrorCount(library?.collections ?? noCollections) > 0,
   );
-
-  $effect(() => {
-    const key = libraryKey;
-    void refresh.settled;
-    const lang = i18n.lang;
-    if (key === '') return;
-    const info = untrack(() => library);
-    if (info === null) {
-      documentIssues.setLoading(false);
-      return;
-    }
-    const controller = new AbortController();
-    const seq = ++docIssuesSeq;
-    const isCurrent = () => !controller.signal.aborted && seq === docIssuesSeq;
-    documentIssues.setLoading(true);
-    loadDocumentIssues({
-      collections: info.collections,
-      lang,
-      refresh: false,
-      fetchPage: queryDocs,
-      signal: controller.signal,
-      isCurrent,
-    })
-      .then((result) => {
-        if (result.stale || !isCurrent()) return;
-        documentIssues.setDocs(result.docs);
-      })
-      .catch((problem) => {
-        if (isAbort(problem) || !isCurrent()) return;
-        documentIssues.setError(problem);
-      })
-      .finally(() => {
-        if (isCurrent()) documentIssues.setLoading(false);
-      });
-    return () => controller.abort();
-  });
 
   // 入口：跳到上次访问的集合，它不在了就去首页。
   $effect(() => {

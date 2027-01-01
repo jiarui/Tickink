@@ -54,7 +54,8 @@
     onStarted?: () => void;
     onClose: () => void;
     onOpenDoc: (id: string, anchor: string) => void;
-    onChanged: () => void;
+    // 这次打开期间保存成功过就调一次；带着被保存那篇的类型：弹窗里的文档可能来自别的集合，页面按它作废候选值。
+    onChanged: (typeName?: string) => void;
     onFocused?: () => void;
     onDraft?: (target: CreateTarget) => void;
   } = $props();
@@ -222,11 +223,14 @@
   });
 
   // 改动过的标记跟着文档走：换到别的文档也算把上一篇关掉了。
+  // 换到别的文档也算把上一篇关掉了：这时 doc 已经可能是新那一篇了，所以把保存过的那一篇的类型单独记着。
+  let changedType: string | undefined = $state(undefined);
   $effect(() => {
     void id;
     changed = false;
+    untrack(() => (changedType = undefined));
     return () => {
-      if (changed) onChanged();
+      if (changed) onChanged(changedType);
     };
   });
 
@@ -285,6 +289,7 @@
         if (next === 'saved') {
           saveError = null;
           changed = true;
+          changedType = doc?.type;
           savedVersion += 1;
           // 存下去了：语义结论换一轮。去抖后重取投影，连续打字的自动保存合并成一次；
           // 只改正文时投影的语义切片不变，结论对象原样沿用。
@@ -343,7 +348,7 @@
   // 就地新建出来的文档在别的集合里：后面的列表和候选值要马上重取，不等关掉弹窗。
   function refCreated(): void {
     changed = true;
-    onChanged();
+    onChanged(doc?.type);
   }
 
   function toggleEditing(): void {

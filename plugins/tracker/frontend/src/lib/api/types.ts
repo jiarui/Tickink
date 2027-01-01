@@ -91,6 +91,9 @@ export interface Collection {
   render: { rawHtml: boolean };
   configError: boolean;
   docCount: number;
+  // 带着错误（只有警告）的文档各有几篇。角标和横幅读它们，不必把全库的问题文档翻一遍。
+  docErrors: number;
+  docWarnings: number;
   folders: FolderInfo[];
   issues: Issue[];
 }

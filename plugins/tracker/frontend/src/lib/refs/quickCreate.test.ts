@@ -49,6 +49,8 @@ const collection = (name: string, type: string): Collection => ({
   render: { rawHtml: false },
   configError: false,
   docCount: 0,
+  docErrors: 0,
+  docWarnings: 0,
   folders: [],
   issues: [],
 });

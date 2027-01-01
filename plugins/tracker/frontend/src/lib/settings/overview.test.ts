@@ -29,6 +29,8 @@ function collection(overrides: Partial<Collection> = {}): Collection {
     render: { rawHtml: false },
     configError: false,
     docCount: 12,
+    docErrors: 0,
+    docWarnings: 0,
     folders: [],
     issues: [],
     ...overrides,

@@ -816,6 +816,55 @@ TEST_CASE("documents edited in place are swapped into the index, and the result 
     CHECK(afterRebuild[6] == swapped[5]);
 }
 
+TEST_CASE("the per-collection issue counts follow saves and rescans and match a full rebuild") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001", "state: todo\n"));
+    dir.write("tasks/T-0002.md", test::task("T-0002", "depends: [T-9999]\n"));  // 悬空引用：警告
+    // 不走夹具的 task()：没有 title 的一篇，必填字段缺失，是错误。
+    dir.write("tasks/T-0003.md", "---\ntype: task\n---\n正文\n");
+    Library library(dir.path);
+
+    const auto counts = [&](Library& lib) {
+        const LibraryInfo info = lib.info(true);
+        REQUIRE(info.collections.size() == 1);
+        return std::pair{info.collections[0].docErrors, info.collections[0].docWarnings};
+    };
+    CHECK(counts(library) == std::pair<std::size_t, std::size_t>{1, 1});
+
+    // 把有警告的那篇修好（保存换入）：警告少一篇。
+    Library::DocEdit fix;
+    fix.fields = {{"depends", std::nullopt}};
+    fix.hasFields = true;
+    library.patch("T-0002", fix, library.document("T-0002", false)->rev);
+    CHECK(counts(library) == std::pair<std::size_t, std::size_t>{1, 0});
+
+    // 在界面里把错误的那篇修好（保存换入）：错误少一篇。
+    Library::DocEdit repair;
+    repair.fields = {{"title", FieldValue::makeString("有了标题")}};
+    repair.hasFields = true;
+    library.patch("T-0003", repair, library.document("T-0003", false)->rev);
+    CHECK(counts(library) == std::pair<std::size_t, std::size_t>{0, 0});
+
+    // 外部改文件再重扫（换入）：又多一篇有错误的。
+    dir.write("tasks/T-0001.md", "---\ntype: task\n---\n正文\n");
+    CHECK(counts(library) == std::pair<std::size_t, std::size_t>{1, 0});
+
+    // 外部把一篇改成只剩警告。
+    dir.write("tasks/T-0001.md", test::task("T-0001", "depends: [T-9999]\n"));
+    CHECK(counts(library) == std::pair<std::size_t, std::size_t>{0, 1});
+
+    // 和全量重建逐字段相同。
+    Library rebuilt(dir.path);
+    CHECK(counts(rebuilt) == counts(library));
+    const LibraryInfo a = library.info(true);
+    const LibraryInfo b = rebuilt.info(true);
+    REQUIRE(a.collections.size() == b.collections.size());
+    CHECK(a.collections[0].docErrors == b.collections[0].docErrors);
+    CHECK(a.collections[0].docWarnings == b.collections[0].docWarnings);
+    CHECK(a.collections[0].docCount == b.collections[0].docCount);
+}
+
 TEST_CASE("added, removed and reconfigured files still rebuild the whole index") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);

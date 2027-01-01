@@ -48,7 +48,7 @@
     onClose: () => void;
     onOpenDoc: (id: string, anchor: string) => void;
     // 这次打开期间改过东西：关掉或者换到别的文档时告诉后面的那一页重新取数。
-    onChanged: () => void;
+    onChanged: (typeName?: string) => void;
     onFocused?: () => void;
     // 草稿建成了：后面的列表重取，地址换成新文档。
     onDraftSaved?: (id: string) => Promise<void> | void;
@@ -126,6 +126,7 @@
       {onOpenDoc}
       {onChanged}
       {onFocused}
+      {types}
       onDraftSaved={draftSaved}
     />
   {:else}

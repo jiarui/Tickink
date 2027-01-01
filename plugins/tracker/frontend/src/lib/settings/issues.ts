@@ -1,14 +1,13 @@
-// 设置页问题汇总的纯逻辑：不发请求、不 import Svelte，接口函数全部经参数注入，方便在 Vitest 里用假接口核对。
+// 问题汇总的纯逻辑：不发请求、不 import Svelte，接口函数全部经参数注入，方便在 Vitest 里用假接口核对。
 import { isAbort } from '../api/client';
 import type { QueryBody } from '../api/queries';
-import type { DocSummary, Issue, LibraryInfo, PageResult, Presentations, TypeDef } from '../api/types';
+import type { Collection, DocSummary, Issue, LibraryInfo, PageResult, Presentations, TypeDef } from '../api/types';
 import { parseViews } from '../views/config';
 import { implementedViews } from './overview';
 
 export interface LoadDocumentIssuesOptions {
   collections: Array<{ name: string }>;
   lang: string;
-  refresh: boolean;
   pageSize?: number;
   fetchPage: (body: QueryBody, lang: string, refresh: boolean, signal?: AbortSignal) => Promise<PageResult>;
   signal?: AbortSignal;
@@ -64,30 +63,45 @@ export function hasErrorIssue(issues: ReadonlyArray<{ severity: string }>): bool
   return issues.some((issue) => issue.severity === 'error');
 }
 
+// 库信息里带着每个集合里有错误、有警告的文档各几篇：顶栏的角标和首页的横幅只要这两个总数，不必为了知道
+// “有没有”把全库的问题文档翻一遍。清单本身在设置页里另取。
+export function docErrorCount(collections: ReadonlyArray<Pick<Collection, 'docErrors'>>): number {
+  return collections.reduce((sum, collection) => sum + collection.docErrors, 0);
+}
+
 function isAbortedError(problem: unknown): boolean {
   return isAbort(problem) || (problem as { name?: unknown } | null)?.name === 'AbortError';
 }
 
+// 各集合之间没有依赖，一起发；快照由调用方保证是新的（锚点已经落定），所以一律不带强制重扫。
+// 同一集合里按页接着翻，拿到空页或者够数就停。
 export async function loadDocumentIssues(opts: LoadDocumentIssuesOptions): Promise<{ docs: DocSummary[]; stale: boolean }> {
   const pageSize = opts.pageSize ?? 500;
   const isStale = (): boolean => opts.signal?.aborted === true || (opts.isCurrent !== undefined && !opts.isCurrent());
-  const docs: DocSummary[] = [];
-  let isFirstRequest = true;
+  const stale = { docs: [] as DocSummary[], stale: true as const };
+  if (opts.signal?.aborted) return stale;
 
-  for (const collection of opts.collections) {
+  const oneCollection = async (collection: { name: string }): Promise<DocSummary[]> => {
+    const docs: DocSummary[] = [];
     let collected = 0;
     for (let page = 1; ; page += 1) {
-      // 当轮只让首请求强制重扫，后续请求吃同一快照，避免重复触发重扫节流。
-      const force = isFirstRequest ? opts.refresh : false;
-      isFirstRequest = false;
-      const res = await opts.fetchPage({ collection: collection.name, hasIssues: true, page, pageSize }, opts.lang, force, opts.signal);
-      if (isStale()) return { docs: [], stale: true };
+      const res = await opts.fetchPage({ collection: collection.name, hasIssues: true, page, pageSize }, opts.lang, false, opts.signal);
       docs.push(...res.items);
       collected += res.items.length;
       if (res.items.length === 0 || collected >= res.total || page >= 1000) break;
     }
+    return docs;
+  };
+
+  try {
+    const lists = await Promise.all(opts.collections.map(oneCollection));
+    if (isStale()) return stale;
+    return { docs: lists.flat(), stale: false };
+  } catch (problem) {
+    // 取消不算错：调用方已经不要这一轮了。别的错误原样抛给调用方。
+    if (isAbortedError(problem) || isStale()) return stale;
+    throw problem;
   }
-  return { docs, stale: false };
 }
 
 export function collectDocumentIssues(docs: DocSummary[]): Array<{ issue: Issue; docId: string; collection: string }> {

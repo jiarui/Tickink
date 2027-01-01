@@ -14,6 +14,8 @@ interface Loaded {
   collections: string;  // 取数时用了哪些集合，拼成一个字符串
   settled: number;      // 取数时落定到哪一轮“重新读取”
   options: RefOption[];
+  // 这一轮取失败时的问题。失败也记下来：按引用分组的看板要等候选值才画条目，不记的话它永远停在“载入中”。
+  error: unknown;
 }
 
 let loaded = $state<Record<string, Loaded>>({});
@@ -26,6 +28,10 @@ export const refOptions = {
   // （按引用分组的看板）得分开：没到就等，到了才能说某个编号不存在。
   loaded(typeName: string): boolean {
     return loaded[typeName] !== undefined;
+  },
+  // 这一轮的候选值没取到时的问题，取到了是 null。
+  error(typeName: string): unknown {
+    return loaded[typeName]?.error ?? null;
   },
   // 这个类型的文档变了（新建、改过、删过）：丢掉缓存，下一次用到时重取。
   invalidate(typeName: string): void {
@@ -50,15 +56,18 @@ export function loadRefOptions(
 
   const controller = new AbortController();
   void (async () => {
+    // 一个类型的各个集合互不依赖，一起发；按集合的顺序拼起来。
+    const lists = await Promise.all(names.map((name) => fetchTitles(name, false, controller.signal)));
+    if (controller.signal.aborted) return;
     const options: RefOption[] = [];
-    for (const name of names) {
-      const titles = await fetchTitles(name, false, controller.signal);
-      if (controller.signal.aborted) return;
+    for (const titles of lists) {
       for (const entry of titles) options.push({ value: entry.id, label: entry.title || entry.id });
     }
-    loaded = { ...loaded, [typeName]: { collections: stamp, settled, options } };
-  })().catch(() => {
-    // 读不到就一直没有候选值：界面上退回手输入和显示编号。
+    loaded = { ...loaded, [typeName]: { collections: stamp, settled, options, error: null } };
+  })().catch((problem: unknown) => {
+    if (controller.signal.aborted) return;
+    // 读不到也记下来：下拉框和补全退回手输入和显示编号，按引用分组的看板能说出来是取失败了、可以重试。
+    loaded = { ...loaded, [typeName]: { collections: stamp, settled, options: [], error: problem } };
   });
   return () => controller.abort();
 }

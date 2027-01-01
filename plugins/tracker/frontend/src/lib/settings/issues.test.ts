@@ -5,6 +5,7 @@ import {
   collectDocumentIssues,
   hasErrorIssue,
   loadBodyLinkIssues,
+  docErrorCount,
   loadDocumentIssues,
   mergeConfigIssues,
   viewConfigIssuesOf,
@@ -61,6 +62,8 @@ function collection(overrides: Partial<Collection> = {}): Collection {
     render: { rawHtml: false },
     configError: false,
     docCount: 0,
+    docErrors: 0,
+    docWarnings: 0,
     folders: [],
     issues: [],
     ...overrides,
@@ -148,7 +151,8 @@ describe('mergeConfigIssues and hasErrorIssue', () => {
 });
 
 describe('loadDocumentIssues', () => {
-  it('pages a 503-doc collection with default pageSize 500 and refreshes only the first page of the round', async () => {
+  // 各集合之间没有依赖，一起发；快照由调用方保证是新的，一律不带强制重扫。
+  it('pages a 503-doc collection with default pageSize 500 and never forces a rescan', async () => {
     const calls: Array<{ body: QueryBody; lang: string; refresh: boolean }> = [];
     const items1 = Array.from({ length: 500 }, (_, i) => doc({ id: `T-${i}` }));
     const items2 = Array.from({ length: 3 }, (_, i) => doc({ id: `T-${i + 500}` }));
@@ -157,52 +161,33 @@ describe('loadDocumentIssues', () => {
       return body.page === 1 ? page(items1, 503, 1) : page(items2, 503, 2);
     };
 
-    const out = await loadDocumentIssues({
-      collections: [{ name: 'tasks' }],
-      lang: 'zh-CN',
-      refresh: true,
-      fetchPage,
-    });
+    const out = await loadDocumentIssues({ collections: [{ name: 'tasks' }], lang: 'zh-CN', fetchPage });
     expect(out.stale).toBe(false);
     expect(out.docs).toHaveLength(503);
     expect(out.docs[502].id).toBe('T-502');
     expect(calls).toEqual([
-      { body: { collection: 'tasks', hasIssues: true, page: 1, pageSize: 500 }, lang: 'zh-CN', refresh: true },
+      { body: { collection: 'tasks', hasIssues: true, page: 1, pageSize: 500 }, lang: 'zh-CN', refresh: false },
       { body: { collection: 'tasks', hasIssues: true, page: 2, pageSize: 500 }, lang: 'zh-CN', refresh: false },
     ]);
   });
 
-  it('sends refresh only on the very first request across multiple collections and honors custom pageSize', async () => {
-    const seen: Array<{ collection: string; page: number; pageSize: number; refresh: boolean }> = [];
+  it('starts every collection at once and keeps the collections in order', async () => {
+    const started: string[] = [];
+    const releases: Array<() => void> = [];
     const fetchPage = async (body: QueryBody, _lang: string, refreshFlag: boolean): Promise<PageResult> => {
-      seen.push({ collection: body.collection, page: body.page ?? 0, pageSize: body.pageSize ?? 0, refresh: refreshFlag });
-      const all = body.collection === 'a' ? [doc({ id: 'a1' }), doc({ id: 'a2' }), doc({ id: 'a3' })] : [doc({ id: 'b1' })];
-      const start = ((body.page ?? 1) - 1) * 2;
-      return page(all.slice(start, start + 2), all.length, body.page ?? 1, 2);
+      started.push(body.collection);
+      expect(refreshFlag).toBe(false);
+      // 第二个集合先放行：结果仍按请求的顺序排，不按回来的先后。
+      await new Promise<void>((resolve) => releases.push(resolve));
+      const all = [doc({ id: body.collection + '1' })];
+      return page(all, all.length, 1);
     };
-    const out = await loadDocumentIssues({
-      collections: [{ name: 'a' }, { name: 'b' }],
-      lang: 'en',
-      refresh: true,
-      pageSize: 2,
-      fetchPage,
-    });
-    expect(seen).toEqual([
-      { collection: 'a', page: 1, pageSize: 2, refresh: true },
-      { collection: 'a', page: 2, pageSize: 2, refresh: false },
-      { collection: 'b', page: 1, pageSize: 2, refresh: false },
-    ]);
-    expect(out.docs.map((item) => item.id)).toEqual(['a1', 'a2', 'a3', 'b1']);
-  });
-
-  it('passes refresh=false for the whole round when opts.refresh is false', async () => {
-    const flags: boolean[] = [];
-    const fetchPage = async (body: QueryBody, _lang: string, refreshFlag: boolean): Promise<PageResult> => {
-      flags.push(refreshFlag);
-      return body.page === 1 ? page([doc()], 2, 1, 1) : page([doc()], 2, 2, 1);
-    };
-    await loadDocumentIssues({ collections: [{ name: 'tasks' }], lang: 'en', refresh: false, pageSize: 1, fetchPage });
-    expect(flags).toEqual([false, false]);
+    const pending = loadDocumentIssues({ collections: [{ name: 'a' }, { name: 'b' }, { name: 'c' }], lang: 'en', fetchPage });
+    expect(started).toEqual(['a', 'b', 'c']);
+    // 全部放行，而且故意让后面的先回来：结果仍按请求的顺序排。
+    for (const release of [...releases].reverse()) release();
+    const out = await pending;
+    expect(out.docs.map((item) => item.id)).toEqual(['a1', 'b1', 'c1']);
   });
 
   it('requests one page for total 0 and stops early on an empty page below total', async () => {
@@ -210,7 +195,6 @@ describe('loadDocumentIssues', () => {
     const zero = await loadDocumentIssues({
       collections: [{ name: 'a' }],
       lang: 'en',
-      refresh: false,
       fetchPage: async (body) => {
         emptyCalls.push(body.page ?? 0);
         return page([], 0, 1);
@@ -223,7 +207,6 @@ describe('loadDocumentIssues', () => {
     const guarded = await loadDocumentIssues({
       collections: [{ name: 'a' }],
       lang: 'en',
-      refresh: false,
       fetchPage: async (body) => {
         guardPages.push(body.page ?? 0);
         return (body.page ?? 1) === 1 ? page([doc(), doc()], 100, 1) : page([], 100, 2);
@@ -234,24 +217,66 @@ describe('loadDocumentIssues', () => {
     expect(guarded.docs).toHaveLength(2);
   });
 
-  it('stops immediately with stale and no partial docs when isCurrent turns false mid-way', async () => {
+  it('gives up with stale and no partial docs when the round is no longer current', async () => {
     let current = true;
-    const pages: number[] = [];
     const fetchPage = async (body: QueryBody): Promise<PageResult> => {
-      pages.push(body.page ?? 0);
-      if (body.page === 1) current = false;
-      return page([doc({ id: 'd' + body.page })], 1500, body.page ?? 1);
+      if (body.collection === 'tasks') current = false;
+      return page([doc({ id: body.collection })], 1, 1);
     };
     const out = await loadDocumentIssues({
       collections: [{ name: 'tasks' }, { name: 'notes' }],
       lang: 'en',
-      refresh: true,
-      pageSize: 1,
       fetchPage,
       isCurrent: () => current,
     });
-    expect(pages).toEqual([1]);
     expect(out).toEqual({ docs: [], stale: true });
+  });
+
+  it('treats an aborted signal as stale, not as an error, and lets other errors through', async () => {
+    const controller = new AbortController();
+    const aborted = await loadDocumentIssues({
+      collections: [{ name: 'a' }],
+      lang: 'en',
+      signal: controller.signal,
+      fetchPage: async () => {
+        throw new DOMException('aborted', 'AbortError');
+      },
+    });
+    expect(aborted).toEqual({ docs: [], stale: true });
+
+    controller.abort();
+    const already = await loadDocumentIssues({
+      collections: [{ name: 'a' }],
+      lang: 'en',
+      signal: controller.signal,
+      fetchPage: async () => {
+        throw new Error('must not be called');
+      },
+    });
+    expect(already).toEqual({ docs: [], stale: true });
+
+    await expect(
+      loadDocumentIssues({
+        collections: [{ name: 'a' }],
+        lang: 'en',
+        fetchPage: async () => {
+          throw new Error('boom');
+        },
+      }),
+    ).rejects.toThrow('boom');
+  });
+});
+
+describe('docErrorCount', () => {
+  it('adds the per-collection error counts', () => {
+    expect(docErrorCount([])).toBe(0);
+    expect(
+      docErrorCount([
+        { docErrors: 0 },
+        { docErrors: 3 },
+        { docErrors: 1 },
+      ]),
+    ).toBe(4);
   });
 });
 

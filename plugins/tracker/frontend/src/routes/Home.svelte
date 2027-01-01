@@ -9,8 +9,7 @@
   import { today } from '../lib/due/clock.svelte';
   import { collectionHref, settingsHref, withDraft } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
-  import { hasErrorIssue } from '../lib/settings/issues';
-  import { documentIssues } from '../lib/settings/issues.svelte';
+  import { docErrorCount, hasErrorIssue } from '../lib/settings/issues';
   import { refresh } from '../lib/state/refresh.svelte';
   import { focusFieldOf } from '../lib/state/create';
   import { requestDraft } from '../lib/state/draftRequest';
@@ -157,7 +156,7 @@
     void router.navigate(settingsHref());
   }
 
-  const hasDocErrors = $derived(documentIssues.docs.some((doc) => hasErrorIssue(doc.issues)));
+  const hasDocErrors = $derived(docErrorCount(library?.collections ?? []) > 0);
 
   // 建成了：库信息重取，新集合才会出现在首页上；然后打开它。
   function created(name: string): void {

@@ -321,10 +321,11 @@
     void router.navigate(collectionHref(withDraft(withDoc(search, null), false)), { replace: true });
   }
 
-  function dataChanged(): void {
+  function dataChanged(typeName?: string): void {
     dataVersion += 1;
-    // 指向这个类型的 ref 字段在别的集合页上也有：它们的候选值要跟着重取。
-    if (collection !== null) refOptions.invalidate(collection.type);
+    // 指向被保存那篇的类型的 ref 字段在别的集合页上也有：它们的候选值要跟着重取。弹窗里的文档可能来自别的
+    // 集合（从追溯面板点开的），按它自己的类型作废，不按页面所在集合的类型猜。
+    refOptions.invalidate(typeName ?? collection?.type ?? '');
   }
 
   // 新建先开一篇草稿：什么都不写盘，在弹窗里填，点“保存”才建文件（lib/state/draft.ts）。

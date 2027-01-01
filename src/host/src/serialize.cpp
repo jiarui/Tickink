@@ -272,6 +272,8 @@ nlohmann::json toJson(const CollectionDef& collection, std::string_view /*lang*/
         {"render", {{"rawHtml", collection.rawHtml}}},
         {"configError", collection.configError},
         {"docCount", collection.docCount},
+        {"docErrors", collection.docErrors},
+        {"docWarnings", collection.docWarnings},
         {"folders", folders(collection.folders)},
         {"issues", issuesToJson(collection.issues)},
     };

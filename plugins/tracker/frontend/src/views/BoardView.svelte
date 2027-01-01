@@ -113,6 +113,8 @@
   });
   // 候选值没到时条目还不全，每一个都会像不存在：先不画。聚合到了才知道哪些栏是空的。
   const ready = $derived(!byRef || (refTargets.every((target) => refOptions.loaded(target)) && facets !== null));
+  // 候选值取失败：说一声并给重试，不停在“载入中”。
+  const refError = $derived(byRef ? refTargets.map((target) => refOptions.error(target)).find((item) => item !== null) ?? null : null);
   // 要画哪些条目、哪些不发查询。枚举看板的条目是配置的一部分，这份清单不随聚合变；引用看板的跟着候选值和聚合走。
   const lanes = $derived(byRef ? (ready ? planLanes(view, facets, extra) : emptyPlan) : planLanes(view, null, []));
   const lanesKey = $derived(lanes.key);
@@ -321,7 +323,7 @@
 {/if}
 
 {#if byRef && !ready}
-  <p class="board-tucked">{messages.board.loading}</p>
+  <p class="board-tucked">{refError === null ? messages.board.loading : errorText(refError, i18n.lang)}</p>
 {/if}
 
 {#if moverState.conflicts.length > 0}

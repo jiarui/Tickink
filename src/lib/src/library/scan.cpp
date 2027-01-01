@@ -390,9 +390,12 @@ std::shared_ptr<const LibraryState> replaceModified(const std::shared_ptr<const 
     }
     if (rebuilt.empty()) return nullptr;
 
-    // 骨架原样共用，复制的只有 docs 这个指针向量。
+    // 骨架原样共用（只在这一篇的问题档次变了时换一份只差计数的），复制的只有 docs 这个指针向量。
     auto state = std::make_shared<LibraryState>(*previous);
-    for (auto& [slot, doc] : rebuilt) state->docs[slot] = std::move(doc);
+    for (auto& [slot, doc] : rebuilt) {
+        state->skeleton = withDocIssues(state->skeleton, doc->collection, *previous->docs[slot], *doc);
+        state->docs[slot] = std::move(doc);
+    }
     // 换进来的几篇里有一篇的正文链接变了，全库的图就变了：换一个新的代号。按值比，不按指针：重读过的文件
     // 即使内容没变，链接表也是另一个对象。
     if (std::any_of(rebuilt.cbegin(), rebuilt.cend(), [&](const auto& entry) {
@@ -534,6 +537,7 @@ bool Library::applyWritten(const DocumentData& old, std::string_view text,
     if (doc->sortKey != state->docs[found->second]->sortKey) return false;
 
     auto next = std::make_shared<LibraryState>(*state);
+    next->skeleton = withDocIssues(state->skeleton, doc->collection, *state->docs[found->second], *doc);
     next->docs[found->second] = doc;
     // 保存的正文里链接变了（或者增删了），图要重算；只改字段、只改正文里没有链接的文字时沿用旧的代号。
     if (*doc->bodyLinks != *state->docs[found->second]->bodyLinks) next->linksStamp = std::make_shared<int>(0);
