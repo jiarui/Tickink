@@ -2179,6 +2179,39 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK(index->body == "<!doctype html><title>app</title>");
         CHECK(index->get_header_value("Cache-Control") == "no-cache");
 
+        // 协商缓存：带回来的 ETag 对得上就回 304，不带正文。按弱比较，W/"x" 和 "x" 算相等；* 对谁都成立；列表里有它也成立。
+        const auto withTag = [&](const char* path, const std::string& tag) {
+            httplib::Headers headers;
+            headers.emplace("If-None-Match", tag);
+            return client.Get(path, headers);
+        };
+        const std::string etag = index->get_header_value("ETag");
+        REQUIRE_FALSE(etag.empty());
+        const httplib::Result cached = withTag("/tracker/", etag);
+        REQUIRE(cached);
+        CHECK(cached->status == 304);
+        CHECK(cached->body.empty());
+        CHECK(cached->get_header_value("ETag") == etag);
+        CHECK(cached->get_header_value("Cache-Control") == "no-cache");
+        CHECK(withTag("/tracker/", "W/" + etag)->status == 304);
+        CHECK(withTag("/tracker/", "*")->status == 304);
+        CHECK(withTag("/tracker/", "\"other\", " + etag)->status == 304);
+        // 对不上照常给正文；单页应用的回退走同一个文件，同样能协商。
+        const httplib::Result stale = withTag("/tracker/", "\"other\"");
+        REQUIRE(stale);
+        CHECK(stale->status == 200);
+        CHECK(stale->body == "<!doctype html><title>app</title>");
+        CHECK(withTag("/tracker/d?id=T-0001", etag)->status == 304);
+        // 文件换了，标签跟着换：缓存的那份作废。
+        const httplib::Result script = get("/tracker/app.js");
+        REQUIRE(script);
+        CHECK(withTag("/tracker/app.js", script->get_header_value("ETag"))->status == 304);
+        dir.write("plugins/tracker/web/app.js", "console.log(1); // replaced");
+        const httplib::Result replaced = withTag("/tracker/app.js", script->get_header_value("ETag"));
+        REQUIRE(replaced);
+        CHECK(replaced->status == 200);
+        CHECK(replaced->get_header_value("ETag") != script->get_header_value("ETag"));
+
         // 插件的 web/ 是可信内容，html 和 svg 都内联提供。
         const httplib::Result logo = get("/tracker/logo.svg");
         REQUIRE(logo);

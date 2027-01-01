@@ -159,10 +159,48 @@ struct HttpServer::Impl {
                asciiEqualIgnoreCase(value, "localhost:" + std::to_string(port));
     }
 
-    bool sendFile(const std::filesystem::path& file, httplib::Response& res) {
+    // web/ 里的文件只在升级时才换，大小加修改时间就能认出换了没有：换过内容两者至少有一个会变。
+    static std::string etagOf(const std::filesystem::directory_entry& entry) {
         std::error_code ec;
-        if (!std::filesystem::is_regular_file(file, ec) || ec) return false;
+        const auto size = entry.file_size(ec);
+        if (ec) return {};
+        const auto modified = entry.last_write_time(ec);
+        if (ec) return {};
+        return '"' + std::to_string(size) + '-' + std::to_string(modified.time_since_epoch().count()) + '"';
+    }
+
+    // 请求带的 If-None-Match 里有没有当前的标签。按 RFC 9110 的弱比较：GET 用它判断时 W/"x" 和 "x" 算相等，* 对谁都成立。
+    static bool etagMatches(std::string_view header, std::string_view etag) {
+        if (header == "*") return true;
+        const auto space = [](char c) { return c == ' ' || c == '\t'; };
+        std::size_t start = 0;
+        while (start < header.size()) {
+            std::size_t end = header.find(',', start);
+            if (end == std::string_view::npos) end = header.size();
+            std::string_view tag = header.substr(start, end - start);
+            while (!tag.empty() && space(tag.front())) tag.remove_prefix(1);
+            while (!tag.empty() && space(tag.back())) tag.remove_suffix(1);
+            if (tag.starts_with("W/")) tag.remove_prefix(2);
+            if (tag == etag) return true;
+            start = end + 1;
+        }
+        return false;
+    }
+
+    // 每次打开页面都把几百 KB 的脚本整包重传一遍是浪费：no-cache 让浏览器每次来协商，协商靠 ETag，
+    // 对得上就回 304 不带正文，浏览器接着用它缓存的那份。
+    bool sendFile(const std::filesystem::path& file, const httplib::Request& req, httplib::Response& res) {
+        std::error_code ec;
+        std::filesystem::directory_entry entry(file);
+        entry.refresh(ec);
+        if (ec || !entry.is_regular_file(ec) || ec) return false;
         res.set_header("Cache-Control", "no-cache");
+        const std::string etag = etagOf(entry);
+        res.set_header("ETag", etag);
+        if (etagMatches(req.get_header_value("If-None-Match"), etag)) {
+            res.status = 304;
+            return true;
+        }
         res.set_file_content(platform::pathToUtf8(file), webContentType(file));
         return true;
     }
@@ -171,7 +209,7 @@ struct HttpServer::Impl {
         const std::string requested = req.matches[1];
         const std::optional<std::string> rel = normalizeConfigPath(requested);
         if (rel) {
-            if (sendFile(plugin.web / platform::utf8ToPath(*rel), res)) return;
+            if (sendFile(plugin.web / platform::utf8ToPath(*rel), req, res)) return;
         }
         // 单页应用的回退：没有扩展名的路径都交给 index.html，由前端路由接手。
         // 带扩展名的找不到就是真没有，回 index.html 会让浏览器把 HTML 当脚本执行。
@@ -181,7 +219,7 @@ struct HttpServer::Impl {
             res.status = 404;
             return;
         }
-        if (!sendFile(plugin.web / "index.html", res)) res.status = 404;
+        if (!sendFile(plugin.web / "index.html", req, res)) res.status = 404;
     }
 
     // 所有请求先过这一关。

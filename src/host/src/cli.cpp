@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -333,7 +334,17 @@ int runBrowser(const std::filesystem::path& exeDir, const std::vector<std::strin
         std::cout << "TickInk " << kTickinkVersion << " is serving\n  " << platform::displayPath(root) << "\nat\n  "
                   << url(port) << "\nPress Ctrl+C to stop.\n"
                   << std::flush;
-        if (options.openBrowser) platform::openBrowser(url(port));
+
+        // 打开浏览器要过一遍系统 shell，慢的时候要几百毫秒，而这段时间浏览器已经在来请求的路上了：端口已经绑好，
+        // 内核会先把连接收进队列。所以监听不能等它，放到另一个线程里去做。那个线程只拿地址，不碰这里的任何东西；
+        // 监听结束时把它收进来，打开浏览器的调用做完了才退出。
+        struct Join {
+            std::thread thread;
+            ~Join() {
+                if (thread.joinable()) thread.join();
+            }
+        } opener;
+        if (options.openBrowser) opener.thread = std::thread([address = url(port)] { platform::openBrowser(address); });
 
         server.raw().listen_after_bind();
 
