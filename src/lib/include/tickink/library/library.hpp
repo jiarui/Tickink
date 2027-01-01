@@ -16,6 +16,7 @@
 
 #include "tickink/library/links.hpp"
 #include "tickink/library/projection.hpp"
+#include "tickink/library/projection_log.hpp"
 #include "tickink/model/document.hpp"
 #include "tickink/model/error.hpp"
 #include "tickink/model/issue.hpp"
@@ -308,6 +309,8 @@ private:
 
     // 正文链接的图按快照缓存：追溯、backlinks 和 @links 关系都从它取，同一份快照只建一次。
     LinkGraphCache linksCache_;
+    // 投影的版本号：快照每换入一篇或者重建一次都记一笔，投影请求带 since 时据此只回变化的部分。
+    ProjectionLog projectionLog_;
 };
 
 }  // namespace tickink

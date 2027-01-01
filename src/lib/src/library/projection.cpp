@@ -10,6 +10,7 @@
 
 #include "tickink/frontmatter/document.hpp"
 #include "tickink/library/convert.hpp"
+#include "tickink/library/projection_log.hpp"
 #include "tickink/library/document.hpp"
 #include "tickink/library/library.hpp"
 #include "tickink/library/trace.hpp"
@@ -66,27 +67,54 @@ Projection Library::projection(const ProjectionRequest& request, bool refresh) {
                      [](const auto& a, const auto& b) { return a.first < b.first; });
 
     Projection out;
-    for (const auto& [collectionName, source] : sources) {
-        const auto [begin, end] = state->collectionRange(collectionName);
-        for (std::size_t i = begin; i < end; ++i) {
-            const DocumentData& doc = *state->docs[i];
-            ProjectionDoc item;
-            item.id = doc.id;
-            item.path = doc.path;
-            item.number = doc.number;
-            item.type = doc.typeName;
-            item.collection = doc.collection;
-            for (const FieldDef* field : source.fields) {
-                const frontmatter::KeyBlock* block = doc.find(field->name);
-                // 和文档摘要同一个值：文件里有这个键就按类型规范化，没写或者是空值给空值，键不省略。
-                item.fields.emplace_back(field->name,
-                                         block != nullptr && !block->value.isNullish() ? fieldValueOf(block->value, *field)
-                                                                                     : FieldValue());
-                // 行号只在文件里有这个键时才有：没写的键没有行可报。
-                if (block != nullptr) item.fieldLines.emplace_back(field->name, lineOf(*doc.frontmatter, *block));
+    out.version = state->projectionVersion;
+    // 增量：请求带着它手里那份的版本，从那之后的变化都还在日志里、其间没有整库重建，就只回变化了的文档和边。
+    // 覆盖不到（落后太多、其间整库重建过、引擎重启过）时回整份，调用方整个换掉。
+    std::vector<std::size_t> changedDocs;  // 变化了的文档在快照 docs 里的下标，排好序
+    if (request.since) {
+        if (const std::optional<std::vector<std::string>> changed =
+                projectionLog_.since(*request.since, state->projectionVersion)) {
+            out.delta = true;
+            // 按路径查下标，不遍历全库：增量本来就是为几百上千篇里只改了一篇的时候省事。
+            for (const std::string& path : *changed) {
+                const auto found = state->skeleton->byPath.find(path);
+                if (found != state->skeleton->byPath.end()) changedDocs.push_back(found->second);
             }
-            out.docs.push_back(std::move(item));
+            std::sort(changedDocs.begin(), changedDocs.end());
         }
+    }
+    const auto docOf = [&](const DocumentData& doc, const RequestedType& source) {
+        ProjectionDoc item;
+        item.id = doc.id;
+        item.path = doc.path;
+        item.number = doc.number;
+        item.type = doc.typeName;
+        item.collection = doc.collection;
+        for (const FieldDef* field : source.fields) {
+            const frontmatter::KeyBlock* block = doc.find(field->name);
+            // 和文档摘要同一个值：文件里有这个键就按类型规范化，没写或者是空值给空值，键不省略。
+            item.fields.emplace_back(field->name,
+                                     block != nullptr && !block->value.isNullish() ? fieldValueOf(block->value, *field)
+                                                                                 : FieldValue());
+            // 行号只在文件里有这个键时才有：没写的键没有行可报。
+            if (block != nullptr) item.fieldLines.emplace_back(field->name, lineOf(*doc.frontmatter, *block));
+        }
+        return item;
+    };
+    // 整份走集合里的每一篇；增量只走落在这一段里的变化了的文档。两边同一个顺序（集合按 sources、文档按快照），
+    // 调用方合并不必再排。
+    const auto eachDoc = [&](const std::string& collectionName, const auto& visit) {
+        const auto [begin, end] = state->collectionRange(collectionName);
+        if (!out.delta) {
+            for (std::size_t i = begin; i < end; ++i) visit(i);
+            return;
+        }
+        const auto lo = std::lower_bound(changedDocs.cbegin(), changedDocs.cend(), begin);
+        const auto hi = std::lower_bound(changedDocs.cbegin(), changedDocs.cend(), end);
+        for (auto it = lo; it != hi; ++it) visit(*it);
+    };
+    for (const auto& [collectionName, source] : sources) {
+        eachDoc(collectionName, [&](std::size_t i) { out.docs.push_back(docOf(*state->docs[i], source)); });
     }
 
     // 同一关系重复请求也只回一条，前端按 relation 名建索引，重复项没有额外信息。
@@ -114,8 +142,7 @@ Projection Library::projection(const ProjectionRequest& request, bool refresh) {
         ProjectionRelation item;
         item.relation = relation;
         for (const std::string& collectionName : collectionsOfType(*state->skeleton, typeName)) {
-            const auto [begin, end] = state->collectionRange(collectionName);
-            for (std::size_t i = begin; i < end; ++i) {
+            eachDoc(collectionName, [&](std::size_t i) {
                 const DocumentData& doc = *state->docs[i];
                 forEachId(doc.find(fieldName), [&](std::string_view wanted) {
                     const RefResolution resolved = resolveRef(*state->skeleton, wanted, expected);
@@ -126,7 +153,7 @@ Projection Library::projection(const ProjectionRequest& request, bool refresh) {
                     }
                     return true;
                 });
-            }
+            });
         }
         out.relations.push_back(std::move(item));
     }

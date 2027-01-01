@@ -1,10 +1,14 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "support/temp_dir.hpp"
@@ -1328,6 +1332,42 @@ TEST_CASE("body links are one relation over http, missing alone on request, and 
         CHECK(stateField.count("done") == 0);
     }
 
+    SECTION("the types list is revalidated by its etag: unchanged means 304 without a body") {
+        const httplib::Result first = client.Get("/api/types?lang=en");
+        REQUIRE(first);
+        REQUIRE(first->status == 200);
+        REQUIRE(first->has_header("ETag"));
+        CHECK(first->get_header_value("Cache-Control") == "no-cache");
+        const std::string etag = first->get_header_value("ETag");
+        // 带着标签再问：304，没有正文，标签照给。
+        httplib::Headers ask;
+        ask.emplace("If-None-Match", etag);
+        const httplib::Result same = client.Get("/api/types?lang=en", ask);
+        REQUIRE(same);
+        CHECK(same->status == 304);
+        CHECK(same->body.empty());
+        CHECK(same->get_header_value("ETag") == etag);
+        // 弱比较：带 W/ 前缀也算同一个。
+        httplib::Headers weak;
+        weak.emplace("If-None-Match", "W/" + etag);
+        REQUIRE(client.Get("/api/types?lang=en", weak));
+        CHECK(client.Get("/api/types?lang=en", weak)->status == 304);
+        // 类型文件改了（强制重扫之后）：新标签，整份。
+        dir.write("types/note.yaml", "fields:\n  title: { type: string, required: true }\n  body: { type: string }\n");
+        httplib::Headers stale;
+        stale.emplace("If-None-Match", etag);
+        const httplib::Result changed = client.Get("/api/types?lang=en&refresh=1", stale);
+        REQUIRE(changed);
+        CHECK(changed->status == 200);
+        REQUIRE(changed->get_header_value("ETag") != etag);
+        CHECK_FALSE(changed->body.empty());
+        // 再问一次就是 304 了。
+        httplib::Headers fresh;
+        fresh.emplace("If-None-Match", changed->get_header_value("ETag"));
+        REQUIRE(client.Get("/api/types?lang=en", fresh));
+        CHECK(client.Get("/api/types?lang=en", fresh)->status == 304);
+    }
+
     server.raw().stop();
     serving.join();
 }
@@ -2279,6 +2319,201 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
     serving.join();
 }
 
+TEST_CASE("a projection that asks with since gets only what changed, and the whole when the engine cannot reach back") {
+    test::TempDir dir;
+    dir.write("types/task.yaml",
+              "fields:\n"
+              "  title: { type: string, required: true }\n"
+              "  state: { type: enum, values: [todo, done], done: [done] }\n"
+              "  depends: { type: refs, of: task }\n");
+    dir.write("tasks/collection.yaml", "type: task\nidPrefix: T\n");
+    const auto task = [](const char* id, const char* state, const char* depends) {
+        return std::string("---\ntype: task\ntitle: ") + id + "\nstate: " + state + "\ndepends: [" + depends +
+               "]\n---\n正文。\n";
+    };
+    dir.write("tasks/T-0001.md", task("T-0001", "todo", "T-0002"));
+    dir.write("tasks/T-0002.md", task("T-0002", "todo", ""));
+    dir.write("tasks/T-0003.md", task("T-0003", "done", "T-0001"));
+    Library library(dir.path);
+    PluginSet plugins;
+    HttpServer server(library, plugins);
+    const int port = server.raw().bind_to_any_port("127.0.0.1");
+    REQUIRE(port > 0);
+    server.setPort(port);
+    std::thread serving([&server] { server.raw().listen_after_bind(); });
+
+    httplib::Client client("127.0.0.1", port);
+    client.set_connection_timeout(std::chrono::milliseconds(2000));
+    for (int i = 0; i < 100 && !client.Get("/api/ping"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+
+    const auto json = [](const httplib::Result& res) { return nlohmann::json::parse(res->body); };
+    const nlohmann::json ask = {{"types", {{"task", {"state", "depends"}}}}, {"relations", {"task.depends"}}};
+    const auto post = [&](const nlohmann::json& body, bool refresh = false) {
+        return client.Post(refresh ? "/api/projection?refresh=1" : "/api/projection", body.dump(), "application/json");
+    };
+    // 问 since：把手里那份的版本号带上。
+    const auto since = [&](std::uint64_t version) {
+        nlohmann::json body = ask;
+        body["since"] = version;
+        return body;
+    };
+    // 按增量的规则把整份修补一遍：文档按 id 换，每条关系里持有方变化了的旧边去掉再并入新边。
+    const auto merged = [](nlohmann::json whole, const nlohmann::json& delta) {
+        REQUIRE(delta["delta"] == true);
+        std::set<std::string> changed;
+        for (const auto& doc : delta["docs"]) {
+            changed.insert(doc["id"].get<std::string>());
+            bool replaced = false;
+            for (auto& old : whole["docs"]) {
+                if (old["id"] == doc["id"]) {
+                    old = doc;
+                    replaced = true;
+                }
+            }
+            CHECK(replaced);
+        }
+        nlohmann::json kept = nlohmann::json::array();
+        for (const auto& edge : whole["relations"][0]["edges"]) {
+            if (!changed.contains(edge[0].get<std::string>())) kept.push_back(edge);
+        }
+        for (const auto& edge : delta["relations"][0]["edges"]) kept.push_back(edge);
+        // 修补之后的边不保证还是整份那个顺序，比之前两边都排一下。
+        std::sort(kept.begin(), kept.end(), [](const nlohmann::json& a, const nlohmann::json& b) { return a.dump() < b.dump(); });
+        whole["relations"][0]["edges"] = kept;
+        whole["version"] = delta["version"];
+        whole.erase("delta");
+        return whole;
+    };
+    const auto sortedEdges = [](nlohmann::json projection) {
+        auto& edges = projection["relations"][0]["edges"];
+        std::sort(edges.begin(), edges.end(), [](const nlohmann::json& a, const nlohmann::json& b) { return a.dump() < b.dump(); });
+        return projection;
+    };
+    const auto patchFields = [&](const char* id, nlohmann::json fields) {
+        const nlohmann::json doc = json(client.Get(std::string("/api/doc?id=") + id));
+        const nlohmann::json patch = {{"rev", doc["rev"]}, {"fields", std::move(fields)}};
+        const httplib::Result patched = client.Patch(std::string("/api/doc?id=") + id, patch.dump(), "application/json");
+        REQUIRE(patched);
+        REQUIRE(patched->status == 200);
+    };
+
+    // 整份：没有 delta 键，带着版本号。
+    const httplib::Result first = post(ask);
+    REQUIRE(first);
+    REQUIRE(first->status == 200);
+    const nlohmann::json whole = json(first);
+    REQUIRE(whole["docs"].size() == 3);
+    CHECK_FALSE(whole.contains("delta"));
+    const std::uint64_t v1 = whole["version"].get<std::uint64_t>();
+    REQUIRE(v1 > 0);
+
+    SECTION("nothing changed since: an empty delta at the same version") {
+        const httplib::Result again = post(since(v1));
+        REQUIRE(again);
+        REQUIRE(again->status == 200);
+        const nlohmann::json body = json(again);
+        CHECK(body["delta"] == true);
+        CHECK(body["version"] == v1);
+        CHECK(body["docs"] == nlohmann::json::array());
+        REQUIRE(body["relations"].size() == 1);
+        CHECK(body["relations"][0]["relation"] == "task.depends");
+        CHECK(body["relations"][0]["edges"] == nlohmann::json::array());
+    }
+
+    SECTION("a save swaps one document in: the delta carries it and its edges, and patched it equals the whole") {
+        patchFields("T-0002", {{"depends", {"T-0001"}}});
+
+        const httplib::Result incremental = post(since(v1));
+        REQUIRE(incremental);
+        REQUIRE(incremental->status == 200);
+        const nlohmann::json delta = json(incremental);
+        CHECK(delta["delta"] == true);
+        CHECK(delta["version"].get<std::uint64_t>() > v1);
+        REQUIRE(delta["docs"].size() == 1);
+        CHECK(delta["docs"][0]["id"] == "T-0002");
+        CHECK(delta["docs"][0]["fields"]["depends"] == nlohmann::json::array({"T-0001"}));
+        // 只有持有方变化了的边：T-0001 和 T-0003 的边没动，不在里面。
+        CHECK(delta["relations"][0]["edges"] == nlohmann::json::array({nlohmann::json::array({"T-0002", "T-0001"})}));
+
+        // 不带 since 取整份，和修补出来的相同。
+        const httplib::Result full = post(ask);
+        REQUIRE(full);
+        CHECK(sortedEdges(json(full)) == merged(whole, delta));
+        // 从增量的版本再问：什么都没变。
+        const nlohmann::json none = json(post(since(delta["version"].get<std::uint64_t>())));
+        CHECK(none["delta"] == true);
+        CHECK(none["docs"] == nlohmann::json::array());
+
+        // since 的形状：只认非负整数。
+        for (const char* bad : {"-1", "\"1\"", "1.5", "true", "[]"}) {
+            INFO(bad);
+            nlohmann::json body = ask;
+            body["since"] = nlohmann::json::parse(bad);
+            const httplib::Result rejected = post(body);
+            REQUIRE(rejected);
+            CHECK(rejected->status == 400);
+        }
+        // null 等于没带：整份。
+        nlohmann::json nullSince = ask;
+        nullSince["since"] = nullptr;
+        CHECK_FALSE(json(post(nullSince)).contains("delta"));
+    }
+
+    SECTION("a rescan that finds an edited file swaps it in too, and the delta reports it") {
+        dir.write("tasks/T-0003.md", task("T-0003", "todo", "T-0002"));
+        const httplib::Result incremental = post(since(v1), true);
+        REQUIRE(incremental);
+        REQUIRE(incremental->status == 200);
+        const nlohmann::json delta = json(incremental);
+        CHECK(delta["delta"] == true);
+        REQUIRE(delta["docs"].size() == 1);
+        CHECK(delta["docs"][0]["id"] == "T-0003");
+        CHECK(delta["docs"][0]["fields"]["state"] == "todo");
+        CHECK(delta["relations"][0]["edges"] == nlohmann::json::array({nlohmann::json::array({"T-0003", "T-0002"})}));
+        const httplib::Result full = post(ask);
+        REQUIRE(full);
+        CHECK(sortedEdges(json(full)) == merged(whole, delta));
+        // 什么都没变的强制重扫不记新版本：再问还是空的增量。
+        REQUIRE(post(ask, true));
+        const nlohmann::json none = json(post(since(delta["version"].get<std::uint64_t>())));
+        CHECK(none["delta"] == true);
+        CHECK(none["docs"] == nlohmann::json::array());
+    }
+
+    SECTION("a rebuild, a version from before the restart or one nobody has reached gives the whole") {
+        // 文件增删走全量重建：之前的 since 一律覆盖不到。
+        dir.write("tasks/T-0004.md", task("T-0004", "todo", ""));
+        const httplib::Result rebuilt = post(since(v1), true);
+        REQUIRE(rebuilt);
+        const nlohmann::json body = json(rebuilt);
+        CHECK_FALSE(body.contains("delta"));
+        CHECK(body["docs"].size() == 4);
+        const std::uint64_t v2 = body["version"].get<std::uint64_t>();
+        CHECK(v2 > v1);
+        // 重建之后保存一篇，再从重建之前问：中间夹着重建，还是整份。
+        patchFields("T-0004", {{"state", "done"}});
+        CHECK_FALSE(json(post(since(v1))).contains("delta"));
+        // 从重建之后问：拿到保存的那一篇。
+        const nlohmann::json delta = json(post(since(v2)));
+        CHECK(delta["delta"] == true);
+        REQUIRE(delta["docs"].size() == 1);
+        CHECK(delta["docs"][0]["id"] == "T-0004");
+        // 比现在还新的版本、启动之前的 0：都是整份。
+        CHECK_FALSE(json(post(since(v2 + 100))).contains("delta"));
+        CHECK_FALSE(json(post(since(0))).contains("delta"));
+
+        // 重启：新实例的版本号从 1 数起，旧实例手里的版本号问过去覆盖不到。
+        Library restarted(dir.path);
+        ProjectionRequest stale;
+        stale.types = {{"task", {"state"}}};
+        stale.since = v2 + 100;
+        CHECK_FALSE(restarted.projection(stale, false).delta);
+    }
+
+    server.raw().stop();
+    serving.join();
+}
+
 TEST_CASE("the projection is written straight into json text, byte for byte as nlohmann would dump it") {
     // 这个响应有几 MB、十几万个键，不建树直接写正文。规则要和 dump 的一致：键按字典序，引号、反斜杠和控制字符
     // 转义，数字和布尔照 nlohmann 的写法，非法 UTF-8 换成替换字符。
@@ -2311,8 +2546,15 @@ TEST_CASE("the projection is written straight into json text, byte for byte as n
                      R"(,"count":42,"flag":true,"ratio":3.5,"state":null,"tags":["a","b"],)"
                      R"("title":"引号 \" 反斜杠 \\ 换行\n 控制\u0001\u001f 制表\t 中文 é 😀"},)"
                      R"("id":"T-0001","number":"T-0001","path":"tasks/g000/T-0001.md","type":"task"}],)"
-                     R"("relations":[{"edges":[["T-0001","T-0002"]],"relation":"task.depends"}]})");
+                     R"("relations":[{"edges":[["T-0001","T-0002"]],"relation":"task.depends"}],"version":0})");
     // 解析回来再 dump，还是这一段文字：和建树再 dump 的老写法逐字节相同。
     CHECK(nlohmann::json::parse(text).dump() == text);
-    CHECK(projectionToJsonText(Projection{}) == R"({"docs":[],"relations":[]})");
+    CHECK(projectionToJsonText(Projection{}) == R"({"docs":[],"relations":[],"version":0})");
+    // 增量把 delta 放在最前面：调用方看第一个键就知道该修补手里那份还是整个换掉。
+    Projection delta;
+    delta.delta = true;
+    delta.version = 7;
+    const std::string deltaText = projectionToJsonText(delta);
+    CHECK(deltaText == R"({"delta":true,"docs":[],"relations":[],"version":7})");
+    CHECK(nlohmann::json::parse(deltaText).dump() == deltaText);
 }

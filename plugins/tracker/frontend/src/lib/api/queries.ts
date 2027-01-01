@@ -119,12 +119,18 @@ export function queryFacets(body: QueryBody, refresh: boolean, signal?: AbortSig
 }
 
 // 一次取齐语义计算要用的字段值和原始边。不分页、不带 rev，只给纯计算用；lang 用不上。
+// since 是手里那份的版本号：带了，引擎覆盖得到就只回这之后变化的部分（Projection.delta）；请求清单要和上次一样。
 export function fetchProjection(
   request: ProjectionRequest,
   refresh: boolean,
   signal?: AbortSignal,
+  since?: number,
 ): Promise<Projection> {
-  return postJson<Projection>('/api/projection' + queryString({ refresh: refresh ? '1' : undefined }), request, { signal });
+  return postJson<Projection>(
+    '/api/projection' + queryString({ refresh: refresh ? '1' : undefined }),
+    since === undefined ? request : { ...request, since },
+    { signal },
+  );
 }
 
 // 引用字段的候选值：一个集合里编号正常的文档，只有编号和标题，一次取全。

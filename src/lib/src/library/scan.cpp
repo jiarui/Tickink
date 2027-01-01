@@ -163,6 +163,9 @@ CachedFile parseType(ScanContext& ctx, const std::string& rel, const std::string
         type.issues.push_back(Issue::error(issue_code::kTypeUnreadable, rel, 0, "cannot read file: " + errorText(ec)));
         file.type = std::move(type);
     } else {
+        // 和文档一样记下内容哈希：最近窗口内的重扫靠它认出“没变”，否则类型文件刚写完的那两秒里每次重扫都要
+        // 重新解析它、再把整个索引重建一遍。
+        file.rev = hashContent(bytes);
         file.type = loadType(name, bytes, rel);
     }
     ctx.collected.types[name] = *file.type;
@@ -179,6 +182,7 @@ CachedFile parseCollection(ScanContext& ctx, const std::string& rel) {
             Issue::error(issue_code::kCollectionUnreadable, rel, 0, "cannot read file: " + errorText(ec)));
         file.collection = std::move(config);
     } else {
+        file.rev = hashContent(bytes);
         file.collection = loadCollection(bytes, rel);
     }
     return file;
@@ -235,6 +239,7 @@ void scanTombstones(ScanContext& ctx) {
                 std::error_code readEc;
                 const std::string bytes = readText(ctx, rel, readEc);
                 if (!readEc) {
+                    fresh.rev = hashContent(bytes);
                     if (const std::optional<std::string> hash = parseTombstoneContent(bytes)) fresh.tombstoneHash = *hash;
                 }
                 remember(ctx, rel, stat, std::move(fresh));
@@ -365,9 +370,9 @@ void walk(ScanContext& ctx, const std::filesystem::path& dir, const std::string&
 // 这一轮只有已有的文档改了内容：把它们换进上一份快照，不重建索引。
 // id、比较键、按 id 和按路径查的下标、子文件夹的计数、编号计数都只取决于文件名和配置：
 // 文件没有增删、配置没有变，它们就都没变，要换的只有 docs 里那几篇，位置也不动。
-// 条件不满足时返回空，调用处照常全量重建。
-std::shared_ptr<const LibraryState> replaceModified(const std::shared_ptr<const LibraryState>& previous,
-                                                     const ScanContext& ctx) {
+// 条件不满足时返回空，调用处照常全量重建。换成了就把换进来的路径记进 swapped，调用处据此记投影版本。
+std::shared_ptr<LibraryState> replaceModified(const std::shared_ptr<const LibraryState>& previous,
+                                              const ScanContext& ctx, std::vector<std::string>& swapped) {
     if (!previous || ctx.configChanged || previous->docs.size() != ctx.docs.size()) return nullptr;
     // 上一轮的每个缓存条目要么原样沿用，要么是改了内容、又被重新读过的文档：数目对不上就是有文件没了。
     if (ctx.reused + ctx.modified.size() != ctx.previous.size()) return nullptr;
@@ -389,6 +394,14 @@ std::shared_ptr<const LibraryState> replaceModified(const std::shared_ptr<const 
         rebuilt.emplace_back(found->second, std::move(doc));
     }
     if (rebuilt.empty()) return nullptr;
+    swapped.reserve(rebuilt.size());
+    for (std::size_t index : ctx.modified) swapped.push_back(ctx.docs[index].path);
+
+    // 换进来的几篇里有一篇的正文链接变了，全库的图就变了：换一个新的代号。按值比，不按指针：重读过的文件
+    // 即使内容没变，链接表也是另一个对象。要在挪动之前比：挪完 rebuilt 里的指针就是空的了。
+    const bool linksChanged = std::any_of(rebuilt.cbegin(), rebuilt.cend(), [&](const auto& entry) {
+        return *entry.second->bodyLinks != *previous->docs[entry.first]->bodyLinks;
+    });
 
     // 骨架原样共用（只在这一篇的问题档次变了时换一份只差计数的），复制的只有 docs 这个指针向量。
     auto state = std::make_shared<LibraryState>(*previous);
@@ -396,11 +409,7 @@ std::shared_ptr<const LibraryState> replaceModified(const std::shared_ptr<const 
         state->skeleton = withDocIssues(state->skeleton, doc->collection, *previous->docs[slot], *doc);
         state->docs[slot] = std::move(doc);
     }
-    // 换进来的几篇里有一篇的正文链接变了，全库的图就变了：换一个新的代号。按值比，不按指针：重读过的文件
-    // 即使内容没变，链接表也是另一个对象。
-    if (std::any_of(rebuilt.cbegin(), rebuilt.cend(), [&](const auto& entry) {
-            return *entry.second->bodyLinks != *previous->docs[entry.first]->bodyLinks;
-        })) {
+    if (linksChanged) {
         state->linksStamp = std::make_shared<int>(0);
     }
     return state;
@@ -464,13 +473,19 @@ std::shared_ptr<const LibraryState> Library::scan(const std::shared_ptr<const Li
     // 会得出“没变”，于是沿用了还带着已删文档的旧索引。
     if (!ctx.changed && previous && previous->docs.size() == ctx.docs.size()) return previous;
 
-    // 只有已有的文档改了内容：换进上一份快照，不重建索引。
-    if (std::shared_ptr<const LibraryState> swapped = replaceModified(previous, ctx); swapped) return swapped;
+    // 只有已有的文档改了内容：换进上一份快照，不重建索引。版本号和日志都在发布之前记好：读请求拿到哪份快照，
+    // 问的就是到哪个版本为止的变化，中间有人再保存也不会错位。
+    std::vector<std::string> swapped;
+    if (std::shared_ptr<LibraryState> state = replaceModified(previous, ctx, swapped)) {
+        state->projectionVersion = projectionLog_.changed(std::move(swapped)).number;
+        return state;
+    }
 
     auto state = std::make_shared<LibraryState>();
     finalizeState(*state, std::move(ctx.collected), std::move(ctx.docs), root_);
-    // 全量重建出来的快照和之前的没有任何关系，正文链接的图一律重算。
+    // 全量重建出来的快照和之前的没有任何关系，正文链接的图一律重算，投影也只能整份重取。
     state->linksStamp = std::make_shared<int>(0);
+    state->projectionVersion = projectionLog_.rebuilt().number;
     return state;
 }
 
@@ -541,6 +556,7 @@ bool Library::applyWritten(const DocumentData& old, std::string_view text,
     next->docs[found->second] = doc;
     // 保存的正文里链接变了（或者增删了），图要重算；只改字段、只改正文里没有链接的文字时沿用旧的代号。
     if (*doc->bodyLinks != *state->docs[found->second]->bodyLinks) next->linksStamp = std::make_shared<int>(0);
+    next->projectionVersion = projectionLog_.changed({old.path}).number;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         state_ = next;

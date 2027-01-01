@@ -111,17 +111,6 @@ std::string attachmentDisposition(const std::filesystem::path& file) {
 
 }  // namespace
 
-// 一个文件的校验器：大小加修改时间。文件只在落盘时变，换过内容两者至少有一个会变，不必读内容算哈希。
-// 取不到大小或修改时间时没有校验器，调用方就不给协商缓存，照常整包发。
-std::optional<std::string> etagOf(const std::filesystem::path& file) {
-    std::error_code ec;
-    const auto size = std::filesystem::file_size(file, ec);
-    if (ec) return std::nullopt;
-    const auto modified = std::filesystem::last_write_time(file, ec);
-    if (ec) return std::nullopt;
-    return '"' + std::to_string(size) + '-' + std::to_string(modified.time_since_epoch().count()) + '"';
-}
-
 // 请求带的 If-None-Match 里有没有当前的标签。按 RFC 9110 的弱比较：GET 用它判断时 W/"x" 和 "x" 算相等，* 对谁都成立。
 bool etagMatches(std::string_view header, std::string_view etag) {
     if (header == "*") return true;
@@ -138,6 +127,17 @@ bool etagMatches(std::string_view header, std::string_view etag) {
         start = end + 1;
     }
     return false;
+}
+
+// 一个文件的校验器：大小加修改时间。文件只在落盘时变，换过内容两者至少有一个会变，不必读内容算哈希。
+// 取不到大小或修改时间时没有校验器，调用方就不给协商缓存，照常整包发。
+std::optional<std::string> etagOf(const std::filesystem::path& file) {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(file, ec);
+    if (ec) return std::nullopt;
+    const auto modified = std::filesystem::last_write_time(file, ec);
+    if (ec) return std::nullopt;
+    return '"' + std::to_string(size) + '-' + std::to_string(modified.time_since_epoch().count()) + '"';
 }
 
 void handleRaw(const httplib::Request& req, httplib::Response& res, Library& library) {

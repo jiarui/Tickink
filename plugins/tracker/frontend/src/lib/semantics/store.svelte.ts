@@ -11,12 +11,13 @@ import { SemanticSession, type SemanticRound } from './session';
 // 这一次取要不要让引擎从头重扫，由调用的人定。保存后的重取不用：写入已经进了引擎的快照。
 let forced = false;
 
-const session = new SemanticSession(async (signal) => {
+const session = new SemanticSession(async (signal, since) => {
   const force = forced;
   forced = false;
   // 类型按界面语言取：语义本身不看显示名，但各处直接拿这一份类型排文字，省一次请求。
   const types = await fetchTypes(i18n.lang, force, signal);
-  const projection = await fetchProjection(projectionRequestOf(types), force, signal);
+  // 清单由类型算出来：带着 since 时类型要和上一轮一样才对得上，这一点由会话在拿到之后核对。
+  const projection = await fetchProjection(projectionRequestOf(types), force, signal, since);
   return { types, projection };
 });
 

@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { TypeDef } from '../api/types';
-import type { Projection, ProjectionDoc } from './projection';
+import type { Projection, ProjectionDoc, ProjectionRelation } from './projection';
 import { SemanticSession, type SemanticLoad, sameProjection } from './session';
 
 // 假时钟：计时器由测试拨动。取数由测试给：每次调用记一笔，返回什么、什么时候返回都由测试定。
 function harness() {
   const timers: { run: () => void; ms: number }[] = [];
   // 取消计时器就是从队列里拿掉：被顶掉的保存不该再去取。
-  const calls: { resolve: (load: SemanticLoad) => void; reject: (error: unknown) => void; signal: AbortSignal }[] = [];
+  const calls: { resolve: (load: SemanticLoad) => void; reject: (error: unknown) => void; signal: AbortSignal; since: number | undefined }[] = [];
   const session = new SemanticSession(
-    (signal) =>
+    (signal, since) =>
       new Promise((resolve, reject) => {
-        calls.push({ resolve, reject, signal });
+        calls.push({ resolve, reject, signal, since });
       }),
     {
       debounceMs: 400,
@@ -265,6 +265,153 @@ describe('saves', () => {
     await saved;
     expect(before.doc('T-1')?.fields.state).toBe('todo');
     expect(h.session.current.semantics?.doc('T-1')?.fields.state).toBe('done');
+  });
+});
+
+describe('deltas', () => {
+  // 回应之后会话要再走几步才会发起补取整份：等这些微任务跑完。
+  const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+  // 带 depends 的声明：增量里的边要有地方落。
+  const taskWithDeps: TypeDef = {
+    ...task,
+    fields: [
+      ...task.fields,
+      { name: 'depends', label: 'depends', required: false, symmetric: false, type: 'refs', of: ['task'], extensions: {}, extensionLines: {} },
+    ],
+  };
+  const depends = (edges: [string, string][]): ProjectionRelation => ({ relation: 'task.depends', edges });
+  // 整份：三篇，T-1 和 T-3 都依赖 T-2。
+  const whole = (version: number): SemanticLoad => ({
+    types: [taskWithDeps],
+    projection: {
+      docs: [doc('T-1', 'todo'), doc('T-2', 'todo'), doc('T-3', 'todo')],
+      relations: [depends([['T-1', 'T-2'], ['T-3', 'T-2']])],
+      version,
+    },
+  });
+  const delta = (version: number, docs: ProjectionDoc[], edges: [string, string][]): SemanticLoad => ({
+    types: [taskWithDeps],
+    projection: { docs, relations: [depends(edges)], version, delta: true },
+  });
+
+  it('the first load asks without since and the next round carries the version it got', async () => {
+    const h = harness();
+    const first = h.session.load();
+    expect(h.calls[0].since).toBeUndefined();
+    h.answer(0, whole(7));
+    await first;
+    const saved = h.session.saved();
+    h.fire();
+    expect(h.calls[1].since).toBe(7);
+    h.answer(1, delta(8, [], []));
+    const round = await saved;
+    expect(round).toMatchObject({ state: 'ready', reused: true });
+    expect(round.semantics).toBe(h.session.current.semantics);
+    // 空的增量：手里那份原样沿用，下一轮带新的版本号。
+    const again = h.session.saved();
+    h.fire();
+    expect(h.calls[2].since).toBe(8);
+    h.answer(2, delta(8, [], []));
+    await again;
+  });
+
+  it('a delta with one changed document is merged into the held projection, in the whole projection order', async () => {
+    const h = harness();
+    const first = h.session.load();
+    h.answer(0, whole(7));
+    const before = (await first).semantics!;
+    const saved = h.session.saved();
+    h.fire();
+    // T-3 改成 done，依赖改成 T-1：增量只带它和它的边。
+    h.answer(1, delta(9, [doc('T-3', 'done')], [['T-3', 'T-1']]));
+    const round = await saved;
+    expect(round.reused).toBe(false);
+    const after = round.semantics!;
+    expect(after).not.toBe(before);
+    // 合出来的是完整的一份：文档还是三篇、位置不变，边按持有方归位，T-1 的边留着。
+    expect(after.projection.docs.map((item) => item.id)).toEqual(['T-1', 'T-2', 'T-3']);
+    expect(after.doc('T-3')?.fields.state).toBe('done');
+    expect(after.projection.relations[0].edges).toEqual([['T-1', 'T-2'], ['T-3', 'T-1']]);
+    expect(after.projection.version).toBe(9);
+    // 之后哪一轮取到整份（比如引擎重建过），内容和手里的一样，就还是沿用。
+    const savedAgain = h.session.saved();
+    h.fire();
+    expect(h.calls[2].since).toBe(9);
+    h.answer(2, {
+      types: [taskWithDeps],
+      projection: {
+        docs: [doc('T-1', 'todo'), doc('T-2', 'todo'), doc('T-3', 'done')],
+        relations: [depends([['T-1', 'T-2'], ['T-3', 'T-1']])],
+        version: 20,
+      },
+    });
+    const settled = await savedAgain;
+    expect(settled.reused).toBe(true);
+    expect(settled.semantics).toBe(after);
+  });
+
+  it('a delta whose content is the same as what is held reuses the semantics: a body-only save', async () => {
+    const h = harness();
+    const first = h.session.load();
+    h.answer(0, whole(7));
+    const before = (await first).semantics!;
+    before.warm();
+    const saved = h.session.saved();
+    h.fire();
+    h.answer(1, delta(8, [doc('T-2', 'todo')], []));
+    const round = await saved;
+    expect(round.reused).toBe(true);
+    expect(round.semantics).toBe(before);
+  });
+
+  it('a delta that does not fit the held projection falls back to a whole fetch in the same round', async () => {
+    const h = harness();
+    const first = h.session.load();
+    h.answer(0, whole(7));
+    const before = (await first).semantics!;
+    const saved = h.session.saved();
+    h.fire();
+    // 手里没有 T-4：合不了。
+    h.answer(1, delta(9, [doc('T-4', 'todo')], []));
+    await flush();
+    expect(h.calls).toHaveLength(3);
+    expect(h.calls[2].since).toBeUndefined();
+    h.answer(2, whole(9));
+    const round = await saved;
+    expect(round.reused).toBe(true);
+    expect(round.semantics).toBe(before);
+  });
+
+  it('a delta that arrives after the declaration changed is not merged', async () => {
+    const h = harness();
+    const first = h.session.load();
+    h.answer(0, whole(7));
+    await first;
+    const saved = h.session.saved();
+    h.fire();
+    h.answer(1, { ...delta(9, [doc('T-3', 'done')], []), types: [task] });
+    await flush();
+    expect(h.calls).toHaveLength(3);
+    expect(h.calls[2].since).toBeUndefined();
+    // 新的声明没有 depends 字段，整份里也就没有这条关系。
+    h.answer(2, { types: [task], projection: { docs: [doc('T-1', 'todo'), doc('T-2', 'todo'), doc('T-3', 'todo')], relations: [], version: 9 } });
+    const round = await saved;
+    expect(round.reused).toBe(false);
+    expect(round.semantics?.doc('T-3')?.fields.state).toBe('todo');
+  });
+
+  it('a response without a version (an old engine) is taken as the whole and nothing is asked since', async () => {
+    const h = harness();
+    const first = h.session.load();
+    const { projection, ...rest } = whole(7);
+    delete projection.version;
+    h.answer(0, { ...rest, projection });
+    await first;
+    const saved = h.session.saved();
+    h.fire();
+    expect(h.calls[1].since).toBeUndefined();
+    h.answer(1, { ...rest, projection });
+    await saved;
   });
 });
 

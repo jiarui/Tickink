@@ -3,17 +3,20 @@
 // 轮在保存、删除、点“重新读取”时换。新结果就绪前界面保留旧结论，不闪空；旧轮的响应晚到就丢。
 // 投影回来先比语义切片（声明的字段值和原始边）：没变就沿用上一轮的同一个 Semantics 对象，已算好的结论一个不重算；
 // 变了才重新求值。保存响应里的 fields 只给调用处即时显示这一篇，这里不拿它推断整份缓存是新的。
+// 请求带着上一轮的版本号：引擎覆盖得到就只回变化了的文档和边（增量），合进手里那份再比；合不上就再取一次整份。
 
 import type { TypeDef } from '../api/types';
 import { Semantics } from './evaluate';
-import type { Projection } from './projection';
+import { applyDelta, type Projection, sameValue } from './projection';
 
 export interface SemanticLoad {
   types: TypeDef[];
   projection: Projection;
 }
 
-export type SemanticSource = (signal: AbortSignal) => Promise<SemanticLoad>;
+// since 是上一轮那份投影的版本号：给了，接口就只回这之后变化的部分（带 delta 标记），调用方合进手里那份。
+// 没有上一轮、或者上一轮合不上要整份时是 undefined。
+export type SemanticSource = (signal: AbortSignal, since: number | undefined) => Promise<SemanticLoad>;
 
 export type RoundState = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -63,24 +66,6 @@ export function sameProjection(a: Projection, b: Projection): boolean {
   return true;
 }
 
-// 投影里的值只有标量、字符串列表和对象（字段值、行号），按形状比。
-function sameValue(one: unknown, two: unknown): boolean {
-  if (one === two) return true;
-  if (typeof one !== typeof two || one === null || two === null) return false;
-  if (Array.isArray(one) || Array.isArray(two)) {
-    if (!Array.isArray(one) || !Array.isArray(two) || one.length !== two.length) return false;
-    return one.every((item, at) => sameValue(item, two[at]));
-  }
-  if (typeof one === 'object') {
-    const a = one as Record<string, unknown>;
-    const b = two as Record<string, unknown>;
-    const keys = Object.keys(a);
-    if (keys.length !== Object.keys(b).length) return false;
-    return keys.every((key) => key in b && sameValue(a[key], b[key]));
-  }
-  return false;
-}
-
 export class SemanticSession {
   private round: SemanticRound = { index: 0, state: 'idle', semantics: null, error: undefined, reused: false };
   private token = 0;
@@ -89,6 +74,8 @@ export class SemanticSession {
   private waiters: Waiter[] = [];
   private readonly listeners = new Set<(round: SemanticRound) => void>();
   private readonly source: SemanticSource;
+  // 手里那份结论对应的投影版本号；下一轮带着它要增量。没有结论时没有。
+  private version: number | undefined;
   private readonly debounceMs: number;
   private readonly setTimer: (run: () => void, ms: number) => unknown;
   private readonly clearTimer: (handle: unknown) => void;
@@ -157,18 +144,29 @@ export class SemanticSession {
     const controller = new AbortController();
     this.controller = controller;
     try {
-      const load = await this.source(controller.signal);
+      const previous = this.round.semantics;
+      let load = await this.source(controller.signal, previous === null ? undefined : this.version);
       // 期间又换了轮：这份是旧的，丢掉，不覆盖新轮。
       if (token !== this.token || this.disposed) return;
-      const previous = this.round.semantics;
-      let semantics: Semantics;
+      let semantics: Semantics | null = null;
       let reused = false;
-      if (previous !== null && sameTypes(previous.decl.types, load.types) && sameProjection(previous.projection, load.projection)) {
-        semantics = previous;
-        reused = true;
-      } else {
-        semantics = new Semantics(load.types, load.projection);
+      // 增量只对同一份声明、同一个请求清单有意义：合进手里那份；没有手里那份、声明变了、合不上，都再取一次整份。
+      if (load.projection.delta === true) {
+        const merged =
+          previous !== null && sameTypes(previous.decl.types, load.types) ? applyDelta(previous.projection, load.projection) : null;
+        if (merged !== null) {
+          reused = !merged.changed;
+          semantics = reused ? previous : new Semantics(load.types, merged.projection);
+        } else {
+          load = await this.source(controller.signal, undefined);
+          if (token !== this.token || this.disposed) return;
+        }
       }
+      if (semantics === null) {
+        reused = previous !== null && sameTypes(previous.decl.types, load.types) && sameProjection(previous.projection, load.projection);
+        semantics = reused ? previous : new Semantics(load.types, load.projection);
+      }
+      this.version = load.projection.version;
       this.publish({ index: this.round.index, state: 'ready', semantics, error: undefined, reused });
     } catch (error) {
       if (token !== this.token || this.disposed) return;

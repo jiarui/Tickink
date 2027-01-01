@@ -407,7 +407,8 @@ std::vector<const Entry*> sortedByKey(const std::vector<Entry>& entries) {
 
 std::string projectionToJsonText(const Projection& projection) {
     JsonWriter out;
-    out.raw(R"({"docs":[)");
+    // 增量在最前面声明：调用方一看第一个键就知道该修补手里那份还是整个换掉。版本号放最后，和 docs、relations 一样每份都有。
+    out.raw(projection.delta ? R"({"delta":true,"docs":[)" : R"({"docs":[)");
     bool firstDoc = true;
     for (const ProjectionDoc& doc : projection.docs) {
         if (!firstDoc) out.raw(",");
@@ -464,7 +465,9 @@ std::string projectionToJsonText(const Projection& projection) {
         out.string(relation.relation);
         out.raw("}");
     }
-    out.raw("]}");
+    out.raw(R"(],"version":)");
+    out.raw(std::to_string(projection.version));
+    out.raw("}");
     return out.take();
 }
 

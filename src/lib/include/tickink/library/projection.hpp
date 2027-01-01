@@ -8,6 +8,9 @@
 #include "tickink/model/document.hpp"
 #include "tickink/model/value.hpp"
 
+#include <cstdint>
+#include <optional>
+
 namespace tickink {
 
 // 投影请求：类型 → 要取的字段名，加上“类型.字段”写的关系清单。一次取齐语义层要用的字段值和原始边，
@@ -16,6 +19,9 @@ struct ProjectionRequest {
     // 只取声明的字段：投影是纯语义计算和行号定位用的，不是列表摘要，整篇的字段不跟着出来。
     std::map<std::string, std::vector<std::string>> types;
     std::vector<std::string> relations;
+    // 上次拿到的版本号：给了而且引擎还覆盖得到，就只回这个版本之后变化的部分。请求的字段和关系清单要和
+    // 上次一样，增量才对得上；清单变了就别带它。
+    std::optional<std::uint64_t> since;
 };
 
 // 一篇投影文档。fields 只含请求的字段，键不省略：文件里没写或者是空值时是空值，调用方统一按“缺失/空”处理。
@@ -39,6 +45,14 @@ struct ProjectionRelation {
 struct Projection {
     std::vector<ProjectionDoc> docs;
     std::vector<ProjectionRelation> relations;
+    // 这份结果对应的快照的版本号（LibraryState::projectionVersion）。调用方下次带它作 since。
+    std::uint64_t version = 0;
+    // 增量时为真：docs 只有变化了的文档（按原位置、原顺序给，id 不变），relations 里每条只有持有方变化了的边。
+    // 调用方把自己手里那份修补：docs 按原位置换进去，每条关系里把持有方落在这些文档上的旧边去掉再并入新的边。
+    // 增量只会来自换入（保存或者重扫发现已有文档改了）：文件增删、配置变化都走整份，所以没有“没了的文档”，
+    // 没变的持有方的边也不会变（边的两头只取决于它自己的字段值和全库的 id，这两样都没动）。
+    // 整份时为假，docs 和 relations 就是全部。
+    bool delta = false;
 };
 
 }  // namespace tickink

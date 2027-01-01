@@ -26,9 +26,17 @@ function median(values: number[]): number {
 
 describe.skipIf(base === undefined)('gate b: the full semantic loop on the bench library', () => {
   it('keeps body-only saves free of evaluation and the state round inside the budget', async () => {
-    const load = async (signal: AbortSignal): Promise<SemanticLoad> => {
+    // 投影请求的耗时和回的是整份还是增量：照真的会话那样带 since。
+    const projections: { ms: number; docs: number; delta: boolean }[] = [];
+    const load = async (signal: AbortSignal, since: number | undefined): Promise<SemanticLoad> => {
       const types = await json<TypeDef[]>('/api/types?lang=en', { signal });
-      const projection = await json<Projection>('/api/projection', { method: 'POST', body: JSON.stringify(projectionRequestOf(types)), signal });
+      const started = performance.now();
+      const projection = await json<Projection>('/api/projection', {
+        method: 'POST',
+        body: JSON.stringify(since === undefined ? projectionRequestOf(types) : { ...projectionRequestOf(types), since }),
+        signal,
+      });
+      projections.push({ ms: performance.now() - started, docs: projection.docs.length, delta: projection.delta === true });
       return { types, projection };
     };
     // 保存后立刻重取（去抖窗口在基准里不算工作量）。
@@ -93,6 +101,7 @@ describe.skipIf(base === undefined)('gate b: the full semantic loop on the bench
       if (measured) (i % 2 === 0 ? bodyRounds : stateRounds).push(elapsed);
     }
 
+    const saves = projections.slice(1);
     const result = {
       docs: size,
       rounds,
@@ -100,6 +109,11 @@ describe.skipIf(base === undefined)('gate b: the full semantic loop on the bench
       bodyRoundMs: median(bodyRounds),
       stateRoundMs: median(stateRounds),
       queryMs: median(queries),
+      // 第一次是整份；之后每次保存后的重取：耗时中位数、增量占几次、增量带回的文档数中位数。
+      fullProjectionMs: projections[0]?.ms ?? 0,
+      refetchMs: median(saves.map((one) => one.ms)),
+      refetchDelta: saves.filter((one) => one.delta).length,
+      refetchDocs: median(saves.map((one) => one.docs)),
       gate: kGate,
       passed: median(evaluate) <= kGate.evaluateMs && median(bodyRounds) <= kGate.bodyRoundMs && median(stateRounds) <= kGate.stateRoundMs && median(queries) <= kGate.queryMs,
     };

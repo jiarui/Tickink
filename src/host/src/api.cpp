@@ -1,6 +1,7 @@
 #include "tickink/host/http.hpp"
 
 #include <charconv>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -625,6 +626,15 @@ void handleProjection(const httplib::Request& req, httplib::Response& res, Libra
     }
     request.relations = stringListValue(*relations, "relations");
 
+    // since 是调用方手里那份的版本号：只有非负整数才认，别的形状是请求写错了。写对了但引擎覆盖不到时由引擎回整份。
+    const auto since = body.find("since");
+    if (since != body.end() && !since->is_null()) {
+        if (!since->is_number_unsigned()) {
+            throwError(errors::kBadRequest, "'since' must be a non-negative integer", {{"param", "since"}});
+        }
+        request.since = since->get<std::uint64_t>();
+    }
+
     const Projection projected = library.projection(request, req.get_param_value("refresh") == "1");
     sendJsonText(res, 200, projectionToJsonText(projected));
 }
@@ -753,7 +763,19 @@ void handleApi(const httplib::Request& req, httplib::Response& res, Library& lib
         } else if (path == "/api/types") {
             nlohmann::json out = nlohmann::json::array();
             for (const TypeDef& type : library.types(refresh)) out.push_back(toJson(type, lang));
-            sendJson(res, 200, out);
+            // 类型清单每次打开页面、每次换轮都要取，内容却几乎不变：按正文的哈希给校验器，浏览器带着旧的标签
+            // 来问就只回 304，正文不重发。清单取决于类型文件和语言，正文一样就是一样，不必另找版本号。
+            const std::string text = out.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+            const std::string etag = '"' + std::to_string(hashContent(text)) + '"';
+            // 不走 sendJsonText：它给的 no-store 会让浏览器连缓存都不存，而这里要的正是存下来下次只协商。
+            if (etagMatches(req.get_header_value("If-None-Match"), etag)) {
+                res.status = 304;
+            } else {
+                res.status = 200;
+                res.set_content(std::move(text), "application/json; charset=utf-8");
+            }
+            res.set_header("Cache-Control", "no-cache");
+            res.set_header("ETag", etag);
         } else if (path == "/api/collection") {
             sendJson(res, 200, toJson(library.collection(requireParam(req, "name"), refresh), lang));
         } else if (path == "/api/collection/titles") {

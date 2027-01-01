@@ -25,6 +25,9 @@ int httpStatusFor(std::string_view errorCode);
 void sendError(httplib::Response& res, const tickink::Error& error);
 void sendError(httplib::Response& res, int status, std::string_view code, std::string message);
 
+// 请求带的 If-None-Match 里有没有当前的标签。按 RFC 9110 的弱比较：GET 用它判断时 W/"x" 和 "x" 算相等，* 对谁都成立。
+bool etagMatches(std::string_view header, std::string_view etag);
+
 // 发一个 JSON 响应。放不进 JSON 的字节换成替换字符：请求已经做完了，不能让序列化的异常把它报成失败。
 void sendJson(httplib::Response& res, int status, const nlohmann::json& body);
 // 正文已经是 JSON 文本时用这个（投影这种几 MB 的响应直接写正文，不建树）。

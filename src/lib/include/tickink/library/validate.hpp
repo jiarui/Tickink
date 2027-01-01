@@ -58,6 +58,9 @@ struct LibraryState {
     // 按它缓存（LinkGraphCache），只改字段、只改正文里没有链接的文字时保存后的那份快照不必重建图。
     // 全量重建总是换一个新的。测试直接建的快照可以留空，那样每次都当变了。
     std::shared_ptr<const void> linksStamp;
+    // 这份快照在投影版本日志里的版本号（ProjectionLog）。全量重建和每次换入都是新版本，什么都没变的重扫沿用旧的。
+    // 测试直接建的快照是 0。
+    std::uint64_t projectionVersion = 0;
 
     const CollectionDef* collection(const std::string& name) const { return skeleton->collection(name); }
     const TypeDef* type(const std::string& name) const { return skeleton->type(name); }

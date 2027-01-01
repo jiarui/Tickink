@@ -1,6 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
@@ -1238,6 +1240,41 @@ TEST_CASE("projection dedupes requested names, keeps dropped endpoints, and vali
     ProjectionRequest unknownType;
     unknownType.types["ghost"] = {};
     CHECK(errorCodeOf(unknownType) == errors::kTypeNotFound);
+}
+
+TEST_CASE("the projection log reaches back only over swap-ins that are still in it") {
+    ProjectionLog log;
+    // 还什么都没记：0 到 0 之间什么都没变，别的版本都覆盖不到。
+    CHECK(log.since(0, 0).value().empty());
+    CHECK_FALSE(log.since(0, 1).has_value());
+    // 启动是整库重建：它之前的一切都覆盖不到，它之后什么都没变。
+    CHECK(log.rebuilt().number == 1);
+    CHECK(log.since(1, 1).value().empty());
+    CHECK_FALSE(log.since(0, 1).has_value());
+
+    // 换入：同一篇改几次就出现几次，按先后。
+    CHECK(log.changed({"a"}).number == 2);
+    log.changed({"b"});
+    log.changed({"a"});
+    CHECK(log.since(1, 4).value() == std::vector<std::string>({"a", "b", "a"}));
+    CHECK(log.since(2, 4).value() == std::vector<std::string>({"b", "a"}));
+    CHECK(log.since(4, 4).value().empty());
+    // 手里的版本比引擎现在的还新：引擎重启过，版本从头数，覆盖不到。
+    CHECK_FALSE(log.since(5, 4).has_value());
+    // 中间夹着一次整库重建：文件增删过，什么都不能保证。
+    CHECK(log.rebuilt().number == 5);
+    CHECK_FALSE(log.since(1, 5).has_value());
+    CHECK_FALSE(log.since(4, 5).has_value());
+    CHECK(log.since(5, 5).value().empty());
+
+    // 只记最近的一段：更早的版本挤出去了，要跨过它的就覆盖不到。
+    for (std::size_t i = 0; i < ProjectionLog::kCapacity; ++i) log.changed({"x"});
+    const std::uint64_t last = log.changed({"y"}).number;
+    CHECK(last == 6 + ProjectionLog::kCapacity);
+    std::vector<std::string> expected(ProjectionLog::kCapacity - 1, "x");
+    expected.push_back("y");
+    CHECK(log.since(6, last).value() == expected);
+    CHECK_FALSE(log.since(5, last).has_value());
 }
 
 TEST_CASE("attachments are only served from the attachment directories") {
