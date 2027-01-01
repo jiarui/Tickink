@@ -17,7 +17,6 @@
   import DocRedirect from './routes/DocRedirect.svelte';
   import Home from './routes/Home.svelte';
   import NotFound from './routes/NotFound.svelte';
-  import Settings from './routes/Settings.svelte';
 
   let library = $state<LibraryInfo | null>(null);
   let loadError = $state<unknown>(null);
@@ -112,7 +111,10 @@
     {:else if route.kind === 'home'}
       <Home {library} />
     {:else if route.kind === 'settings'}
-      <Settings {library} />
+      <!-- 设置页用到才加载：它带着整套种子的对照表，启动时不必下载和编译。 -->
+      {#await import('./routes/Settings.svelte') then { default: Settings }}
+        <Settings {library} />
+      {/await}
     {:else if route.kind === 'collection'}
       <CollectionPage {library} collection={route.collection} search={route.search} />
     {:else if route.kind === 'doc'}

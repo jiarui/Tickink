@@ -63,13 +63,16 @@
   const semantics = $derived(semanticStore.semantics);
   // 正在打开的这一篇。追溯由引擎按快照算，只用它的编号、类型和位置；状态从手里的字段算，作废的判断看它。
   const rootId = $derived(doc.id);
+  // 生命周期字段手里的值单独算：手里的字段每敲一个字都是新对象，根节点要是直接读它，每敲一个字就换一个根节点，
+  // 整棵树的行跟着重算。值是个字符串，没变下游就不动。
+  const lifecycle = $derived(lifecycleOfFields(types.find((item) => item.name === doc.type) ?? null, fields));
   const root: TraceNode = $derived({
-    id: doc.id,
+    id: rootId,
     type: doc.type,
     collection: doc.collection,
     folder: doc.folder,
     childFolder: doc.childFolder,
-    lifecycle: lifecycleOfFields(types.find((item) => item.name === doc.type) ?? null, fields),
+    lifecycle,
   });
   // 换了一篇文档、保存过、点了“重新读取”（等锚点落定）：这些都要重取，而且之前取过的都算旧了。显示名在这里
   // 按类型排，切换语言不用重取。

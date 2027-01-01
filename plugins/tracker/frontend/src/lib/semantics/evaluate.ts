@@ -137,6 +137,7 @@ export class Semantics {
   private readonly pendingFilters = new Map<string, string[]>();
   private readonly cycleFilters = new Map<string, string[]>();
   private readonly overlapFilters = new Map<string, string[]>();
+  private readonly unmetFilters = new Map<string, string[]>();
   // 子项组按（集合，上级编号）建的索引，第一次查子项组才建：文档在构造时都齐了，不用每次过滤整个投影。
   private childrenBy: Map<string, string[]> | undefined;
 
@@ -239,7 +240,13 @@ export class Semantics {
     const decl = this.decl.byName.get(holder);
     if (decl === undefined || !decl.enabled) return [];
     if (kind === 'unmet') {
-      return (this.docsByType.get(holder) ?? []).filter((doc) => !this.isDropped(doc.id) && this.judgmentOf(doc.id)?.met === false).map((doc) => doc.id);
+      // 按类型算一次就留着：列表每翻一页都来要同一个集合，逐篇判一遍是白算。
+      let ids = this.unmetFilters.get(holder);
+      if (ids === undefined) {
+        ids = (this.docsByType.get(holder) ?? []).filter((doc) => !this.isDropped(doc.id) && this.judgmentOf(doc.id)?.met === false).map((doc) => doc.id);
+        this.unmetFilters.set(holder, ids);
+      }
+      return ids;
     }
     if (kind === 'blocked') return this.blockedFilterOf(holder, field);
     if (kind === 'pending') return this.pendingFilterOf(holder, field);
@@ -708,11 +715,14 @@ export class Semantics {
     const link = target.shape === 'link' ? type.fields.find((item) => item.field.name === target.target) : undefined;
     const linkEdges = link === undefined ? undefined : this.targetsBy.get(`${target.type}.${link.field.name}`);
     const incoming = target.shape === 'incoming' ? this.holdersBy.get(target.target) : undefined;
+    // 按名字找字段放在循环外面：一句话要扫这个类型的每一篇，逐篇去找是把几十次比较乘上一万。
+    const filterField = target.filter === '' ? undefined : type.fields.find((item) => item.field.name === target.filter);
+    const targetField = target.shape === 'field' ? type.fields.find((item) => item.field.name === target.target) : undefined;
     for (const candidate of this.docsByType.get(target.type) ?? []) {
       // 作废的文档不参与判断：不需要满足，也不进分母。
       if (this.isDropped(candidate.id)) continue;
       // 主语筛选：字段没落在所选取值里的文档（没值的也一样）不查，也不进分母。一篇都不剩时按空集算。
-      if (target.filter !== '' && !this.takesValue(candidate.id, type.fields.find((item) => item.field.name === target.filter), target.filterValues)) continue;
+      if (target.filter !== '' && !this.takesValue(candidate.id, filterField, target.filterValues)) continue;
       // 这一篇落在哪些范围里。归属是列表时落在几个范围里就各算一次；归属是断链的文档哪个范围都不属于：
       // 它是那一篇自己的问题，由它自己的引用警告去报，这里不替它猜归属。
       const keys: string[] = [];
@@ -726,7 +736,7 @@ export class Semantics {
       if (keys.length === 0) continue;
       let hit = false;
       if (target.shape === 'field') {
-        hit = this.takesValue(candidate.id, type.fields.find((item) => item.field.name === target.target), target.values);
+        hit = this.takesValue(candidate.id, targetField, target.values);
       } else if (target.shape === 'link') {
         // 有效链接：解析得到，对面不作废，而且对面在判断的范围里（启用了 trace/v1 的类型）。断链、撞号、类型不符都不算。
         for (const other of linkEdges?.get(candidate.id) ?? []) {

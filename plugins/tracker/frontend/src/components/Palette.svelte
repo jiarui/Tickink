@@ -53,9 +53,9 @@
     };
   });
 
-  // 打了字才查文档：候选值是一次取全的编号加标题，按类型合并去重。
+  // 文档的候选：一次取全的编号加标题，按类型合并去重。只跟着候选值变，不跟着查询变：一万篇的库每敲一个字
+  // 就重建一万项，时间和内存都花在这上面；匹配留在下面那一步。
   const docItems = $derived.by(() => {
-    if (query.trim() === '') return [];
     const out: PaletteItem[] = [];
     const seen = new Set<string>();
     for (const collection of library?.collections ?? []) {
@@ -77,7 +77,8 @@
   // 面板只做一件事：跳到一篇文档。集合、视图、设置这些地方顶栏和首页都够得着，不再重复一份。
   const items = $derived<PaletteItem[]>(docItems);
 
-  const shown = $derived(matchItems(items, query));
+  // 没打字就不匹配，列表是空的。
+  const shown = $derived(query.trim() === '' ? [] : matchItems(items, query));
 
   // 查询变了列表就变：光标收回到头上。
   $effect(() => {

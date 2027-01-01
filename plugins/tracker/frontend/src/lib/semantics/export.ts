@@ -90,12 +90,12 @@ export function tableCell(text: string): string {
 
 export function exportCsv(rows: readonly ExportRow[]): string {
   // 开头的 BOM：表格软件靠它认出 UTF-8，不然中文标题是乱码。行尾按 RFC 4180 用 CRLF。
-  let out = '\uFEFFkind,id,title,other,state,met\r\n';
+  // 一行一项、最后一次接起来：两万条的表逐行往一个字符串上接，每接一次都可能把前面整段复制一遍。
+  const lines: string[] = ['\uFEFFkind,id,title,other,state,met'];
   for (const row of rows) {
-    out += [row.kind, row.id, row.title, row.other, row.state, row.met].map(csvCell).join(',');
-    out += '\r\n';
+    lines.push([row.kind, row.id, row.title, row.other, row.state, row.met].map(csvCell).join(','));
   }
-  return out;
+  return `${lines.join('\r\n')}\r\n`;
 }
 
 export interface MarkdownHead {

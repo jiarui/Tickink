@@ -23,11 +23,14 @@
     title?: string;
     // 给文字时按钮就写这几个字，不给保留原来的“⋯”。密度菜单要写出来才找得到。
     text?: string;
-    items: MenuItem[];
+    // 可以给一个现算的函数：菜单关着时不算，打开才算。树里每一行都有一个“移到…”菜单，每一项都要扫一遍整棵树，
+    // 画的时候就都算出来是平方级的白算。
+    items: MenuItem[] | (() => MenuItem[]);
     onPick: (key: string) => void;
   } = $props();
 
   let open = $state(false);
+  const shownItems = $derived(open ? (typeof items === 'function' ? items() : items) : []);
   let root: HTMLDivElement | undefined = $state();
   let button: HTMLButtonElement | undefined = $state();
   let list: HTMLDivElement | undefined = $state();
@@ -106,7 +109,7 @@
   {#if open}
     <div class="popup-list" role="menu" tabindex="-1" bind:this={list} onkeydown={onMenuKeydown}>
       {#if title !== ''}<span class="popup-title">{title}</span>{/if}
-      {#each items as item (item.key)}
+      {#each shownItems as item (item.key)}
         <button
           type="button"
           role="menuitem"

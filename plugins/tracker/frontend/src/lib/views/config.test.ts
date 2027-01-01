@@ -47,6 +47,24 @@ describe('view configuration', () => {
     });
   });
 
+  it('parses the same configuration once: the trace view asks every group head for the table view', () => {
+    const raw = [{ view: 'table', id: 'list', columns: ['id', 'title'] }];
+    // 其余参数按身份比：库信息里的类型数组、启用的视图种类都是同一个对象，各处传的是它。
+    const types = [type];
+    const first = parseViews(raw, type, implemented, 'en', types);
+    expect(parseViews(raw, type, implemented, 'en', types)).toBe(first);
+    // 换了语言、类型、启用的视图种类、类型清单或者配置本身，就是另一份。
+    expect(parseViews(raw, type, implemented, 'zh-CN', types)).not.toBe(first);
+    expect(parseViews(raw, { ...type }, implemented, 'en', types)).not.toBe(first);
+    expect(parseViews(raw, type, new Set(['table']), 'en', types)).not.toBe(first);
+    expect(parseViews(raw, type, implemented, 'en', [type])).not.toBe(first);
+    expect(parseViews([{ ...raw[0] }], type, implemented, 'en', types)).not.toBe(first);
+    // 结果照样是解析对了的。
+    expect(first.views[0]?.id).toBe('list');
+    // 不是对象的配置（空、写错类型的）走不到缓存，也照样给问题。
+    expect(parseViews(null, type, implemented, 'en', types).issues).toHaveLength(1);
+  });
+
   it('rejects an empty or non-list views value', () => {
     expect(parseViews(undefined, type, implemented, 'en').issues[0].code).toBe('VIEW_LIST_INVALID');
     expect(parseViews([], type, implemented, 'en').issues[0].code).toBe('VIEW_LIST_INVALID');

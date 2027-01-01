@@ -642,7 +642,7 @@
             <PopupMenu
               label={messages.tree.menu(doc.title || doc.id)}
               title={messages.tree.moveTo}
-              items={moveItems(doc)}
+              items={() => moveItems(doc)}
               onPick={(key) => void move(doc, key)}
             />
           {/if}

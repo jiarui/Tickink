@@ -12,8 +12,6 @@
   import TableView from '../views/TableView.svelte';
   import BoardView from '../views/BoardView.svelte';
   import TreeView from '../views/TreeView.svelte';
-  import TraceView from '../views/TraceView.svelte';
-  import MatrixView from '../views/MatrixView.svelte';
 
   let {
     view,
@@ -113,9 +111,11 @@
   {#if view.type === 'table'}
     <TableView {type} {view} {page} list={queryState} {resolve} {types} {semantics} {onSort} {onOpen} />
   {:else if type !== null}
-    <!-- 追溯视图和矩阵视图：行是列表的一页，筛选、排序、分页同表格；空状态和分页也共用下面那两段。 -->
+    <!-- 追溯视图和矩阵视图：行是列表的一页，筛选、排序、分页同表格；空状态和分页也共用下面那两段。
+         这两个镜头用到才加载（追溯的索引、矩阵的模型和导出表格都不小），首次打开多等一个本地的分片，启动时少下载少编译。 -->
     {#key view.id}
       {#if view.type === 'trace'}
+        {#await import('../views/TraceView.svelte') then { default: TraceView }}
         <TraceView
           {type}
           {view}
@@ -131,7 +131,9 @@
           {onSort}
           {onResetSort}
         />
+        {/await}
       {:else}
+        {#await import('../views/MatrixView.svelte') then { default: MatrixView }}
         <MatrixView
           {type}
           {view}
@@ -148,6 +150,7 @@
           {onSort}
           {onResetSort}
         />
+        {/await}
       {/if}
     {/key}
   {/if}

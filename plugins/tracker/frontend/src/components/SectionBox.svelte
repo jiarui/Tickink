@@ -51,6 +51,7 @@
     textarea.style.flexGrow = '';
   }
 
+  // 只在这里量：内容变了之后量一次。输入事件里再量一次是重复的，每敲一个字要强制排两次版。
   $effect(() => {
     void text;
     fit();
@@ -130,10 +131,7 @@
     {disabled}
     spellcheck="false"
     aria-label={section.title === null ? messages.doc.body : section.title}
-    oninput={(event) => {
-      fit();
-      onChange(index, (event.currentTarget as HTMLTextAreaElement).value);
-    }}
+    oninput={(event) => onChange(index, (event.currentTarget as HTMLTextAreaElement).value)}
     onfocus={() => onFocus(index)}
     onkeydown={onKeyDown}
   ></textarea>
