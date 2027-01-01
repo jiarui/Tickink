@@ -66,9 +66,6 @@
   let focusField = $state<string | null>(null);
   // 文档弹窗里改过、删过、新建过东西就加一：聚合、表格和各列跟着重新取一遍。
   let dataVersion = $state(0);
-  let lastMetaRefresh = 0;
-  let lastFacetRefresh = 0;
-  let lastDocRefresh = 0;
 
   const messages = $derived(i18n.messages);
   // props 是 getter：在派生值和效应里直接读它们，等于依赖整个路由对象，每次导航都会重算，哪怕值没变。
@@ -120,12 +117,11 @@
   $effect(() => {
     const name = listCollection;
     const lang = i18n.lang;
-    const token = refresh.token;
-    const force = token !== lastMetaRefresh;
-    lastMetaRefresh = token;
+    // “重新读取”等锚点落定再跟着取：不带 refresh=1，读刚扫出来的那份快照。
+    void refresh.settled;
     const controller = new AbortController();
     loading = true;
-    Promise.all([fetchCollection(name, force, controller.signal), fetchTypes(lang, force, controller.signal)])
+    Promise.all([fetchCollection(name, false, controller.signal), fetchTypes(lang, false, controller.signal)])
       .then(([loaded, loadedTypes]) => {
         collection = loaded;
         types = loadedTypes;
@@ -146,14 +142,12 @@
     if (collection === null) return;
     const current = expanded;
     const wanted = ids;
-    const token = refresh.token;
+    void refresh.settled;
     void dataVersion;
     // 语义条件还没算出编号集：等结论到了这个效应重跑，手里那份聚合先留着。
     if (wanted === null) return;
-    const force = token !== lastFacetRefresh;
-    lastFacetRefresh = token;
     const controller = new AbortController();
-    fetchFacets(current, force, controller.signal, wanted)
+    fetchFacets(current, false, controller.signal, wanted)
       .then((loaded) => {
         facets = loaded;
       })
@@ -168,10 +162,8 @@
     const current = queryState;
     const which = view;
     const wanted = ids;
-    const token = refresh.token;
+    void refresh.settled;
     void dataVersion;
-    const force = token !== lastDocRefresh;
-    lastDocRefresh = token;
     if (which === undefined || (which.type !== 'table' && which.type !== 'trace' && which.type !== 'matrix')) {
       page = null;
       listError = null;
@@ -184,7 +176,7 @@
     }
     const lang = i18n.lang;
     const controller = new AbortController();
-    fetchDocs(current, lang, force, controller.signal, undefined, wanted)
+    fetchDocs(current, lang, false, controller.signal, undefined, wanted)
       .then((loaded) => {
         page = loaded;
         listError = null;

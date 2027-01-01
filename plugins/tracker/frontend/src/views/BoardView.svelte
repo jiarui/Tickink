@@ -89,7 +89,6 @@
   let dragging = $state<DocSummary | null>(null);
   let overKey = $state<string | null>(null);
   let announcement = $state('');
-  let lastRefresh = 0;
 
   const messages = $derived(i18n.messages);
   const groupField = $derived(type?.fields.find((item) => item.name === view.groupBy));
@@ -168,8 +167,8 @@
     const lang = i18n.lang;
     const wanted = ids;
     void version;
-    const force = refresh.token !== lastRefresh;
-    lastRefresh = refresh.token;
+    // “重新读取”等锚点落定再跟着取：不带 refresh=1，读刚扫出来的那份快照。
+    void refresh.settled;
 
     mover.reset();
     // 聚合只是数据到达前的一个占位计数：用 untrack 读。引用看板的空栏集合已经压进 lanesKey，
@@ -202,7 +201,7 @@
       if (skipped.has(spec.key)) continue;
       // 语义条件还没算出编号集时（null）每一列都等：fetchDocs 给空页，不会把没筛的整列先画出来。
       if (wanted === null) continue;
-      fetchDocs(columnState(current, view.groupBy, spec.value, byRef), lang, force, controller.signal, columnLimit, wanted)
+      fetchDocs(columnState(current, view.groupBy, spec.value, byRef), lang, false, controller.signal, columnLimit, wanted)
         .then((page) => {
           if (controller.signal.aborted) return;
           snapshot = { ...snapshot, [spec.key]: { items: page.items, total: page.total, loading: false, error: null } };

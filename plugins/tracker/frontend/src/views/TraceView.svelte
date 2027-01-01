@@ -81,18 +81,15 @@
   const wantedHeads = $derived(flattened.wantedHeads);
   const wantedFull = $derived(flattened.wantedFull);
 
-  // 组：画出来的行要组头，展开着的行要全的组，这一轮还没有的才取。保存过、点了“重新读取”就换一轮：在途的不要了，
-  // 取到的都重取，旧数据留到新的回来为止，不闪一下“载入中”。
+  // 组：画出来的行要组头，展开着的行要全的组，这一轮还没有的才取。保存过、点了“重新读取”（等锚点落定）就换一轮：
+  // 在途的不要了，取到的都重取，旧数据留到新的回来为止，不闪一下“载入中”。强制重扫是锚点的事，这里不带 refresh=1。
   // 效应只依赖这几个派生值：多展开一行时它照常重跑，但已经取到的和在途的都不动。
   let lastData = '';
-  let lastToken = 0;
   $effect(() => {
-    const data = JSON.stringify([version, refresh.token]);
-    const force = refresh.token !== lastToken;
-    lastToken = refresh.token;
+    const data = JSON.stringify([version, refresh.settled]);
     const reload = data !== lastData;
     lastData = data;
-    trace.sync(wantedHeads, wantedFull, force, reload);
+    trace.sync(wantedHeads, wantedFull, false, reload);
   });
 
   // 视图关掉：在途的请求都不要了。这个效应不读任何状态，只在销毁时收拾一次。

@@ -69,7 +69,6 @@
   let fields = $state<Record<string, FieldValue>>({});
   let tags = $state<string[]>([]);
   let saveError = $state<unknown>(null);
-  let lastRefresh = 0;
   let changed = false;
 
   // 刚打开时的样子，拿它判断动过没有；动过了，离开之前先问一声。discardAnswer 是等着回答的那个守卫。
@@ -119,13 +118,11 @@
 
   $effect(() => {
     const lang = i18n.lang;
-    const token = refresh.token;
-    // 强制重扫只在令牌变的那一次：之后切换语言、点刷新带来的重跑照常走引擎的节流。
-    const force = token !== lastRefresh;
-    lastRefresh = token;
+    // “重新读取”等锚点落定再跟着取：不带 refresh=1，读刚扫出来的那份快照。
+    void refresh.settled;
     const abort = new AbortController();
     loading = true;
-    fetchTypes(lang, force, abort.signal)
+    fetchTypes(lang, false, abort.signal)
       .then((loadedTypes) => {
         if (abort.signal.aborted) return;
         types = loadedTypes;

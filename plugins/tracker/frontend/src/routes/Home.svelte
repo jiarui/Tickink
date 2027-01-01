@@ -26,18 +26,16 @@
   let creating = $state(false);
   let types = $state<TypeDef[]>([]);
   let typesError = $state<unknown>(null);
-  let lastTypesRefresh = 0;
 
   // 类型：卡片上“新建”的文字是“新建”加类型的标签（新建项目、新建任务），新建集合的表单里也要选类型。
   // 标签来自类型文件，呈现自己不认识哪个类型叫什么。读不到时卡片上退回类型的名字。
   $effect(() => {
     if (library === null) return;
     const lang = i18n.lang;
-    const token = refresh.token;
-    const force = token !== lastTypesRefresh;
-    lastTypesRefresh = token;
+    // “重新读取”等锚点落定再跟着取：不带 refresh=1，读刚扫出来的那份快照。
+    void refresh.settled;
     const controller = new AbortController();
-    fetchTypes(lang, force, controller.signal)
+    fetchTypes(lang, false, controller.signal)
       .then((loaded) => {
         types = loaded;
         typesError = null;

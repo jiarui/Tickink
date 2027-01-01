@@ -94,7 +94,6 @@
   const uploadError = $derived(uploader.error);
   const uploading = $derived(uploader.uploading);
   let reloadToken = $state(0);
-  let lastRefresh = 0;
   let lastReload = 0;
   let session = 0;
   let changed = false;
@@ -133,11 +132,11 @@
   $effect(() => {
     const docId = id;
     const lang = i18n.lang;
-    const token = refresh.token;
+    // “重新读取”等锚点落定再跟着取：不带 refresh=1，读刚扫出来的那份快照。
+    void refresh.settled;
     const reload = reloadToken;
-    // 强制重扫只在令牌变的那一次：之后切换语言、点刷新带来的重跑照常走引擎的节流。
-    const force = token !== lastRefresh || reload !== lastReload;
-    lastRefresh = token;
+    // 冲突之后用户明说要重读磁盘的那一次仍带 refresh=1；其余的重跑照常走引擎的节流。
+    const force = reload !== lastReload;
     lastReload = reload;
     const abort = new AbortController();
     loading = true;

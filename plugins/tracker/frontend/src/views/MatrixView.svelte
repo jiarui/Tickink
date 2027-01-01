@@ -131,25 +131,20 @@
     ...new Set([...(model?.columns.map((column) => column.id) ?? []), ...listShown]),
   ]);
 
-  // 关系：保存过、点了“重新读取”就换一轮。在途的不要了，取到的都重取，旧数据留到新的回来为止。
-  // 效应只依赖这几个派生值。
+  // 关系：保存过、点了“重新读取”（等锚点落定）就换一轮。在途的不要了，取到的都重取，旧数据留到新的回来为止。
+  // 效应只依赖这几个派生值。强制重扫是锚点的事，这里不带 refresh=1。
   let lastData = '';
-  let lastToken = 0;
   $effect(() => {
-    const data = JSON.stringify([version, refresh.token]);
-    const force = refresh.token !== lastToken;
-    lastToken = refresh.token;
+    const data = JSON.stringify([version, refresh.settled]);
     const reload = data !== lastData;
     lastData = data;
-    graph.sync(wanted, force, reload);
+    graph.sync(wanted, false, reload);
   });
 
-  // 行：翻页、点开一个数就补一次请求。强制重扫跟着令牌走，同上。
-  let lastRowsToken = 0;
+  // 行：翻页、点开一个数就补一次请求。
   $effect(() => {
-    const force = refresh.token !== lastRowsToken;
-    lastRowsToken = refresh.token;
-    graph.wantRows(wantedRows, force);
+    void refresh.settled;
+    graph.wantRows(wantedRows, false);
   });
 
   // 视图关掉：在途的请求都不要了。这个效应不读任何状态，只在销毁时收拾一次。

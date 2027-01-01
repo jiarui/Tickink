@@ -33,13 +33,13 @@
   // 类型和呈现清单都按语言重新取（label 在引擎里解析）。刷新按钮也走这里。
   $effect(() => {
     const lang = i18n.lang;
-    const token = refresh.token;
-    const key = lang + ':' + token;
+    // “重新读取”等锚点落定再跟着取：key 认落定到哪一轮，不带 refresh=1，读刚扫出来的那份快照。
+    const key = lang + ':' + refresh.settled;
     if (key === lastKey) return;
     lastKey = key;
     const controller = new AbortController();
 
-    fetchTypes(lang, token !== 0, controller.signal)
+    fetchTypes(lang, false, controller.signal)
       .then((value) => {
         types = value;
         typeError = null;
@@ -100,17 +100,16 @@
     void router.navigate(collectionHref(withDoc('?col=' + encodeURIComponent(target.collection), { id: target.id, anchor: '' })));
   }
 
-  // 正文断链默认收起、不发请求；展开、点重新读取或加载后 refresh.token 变化时才查。
+  // 正文断链默认收起、不发请求；展开、点重新读取或落定到没查过的那一轮时才查。
   let linksOpen = $state(false);
   let linksLoading = $state(false);
   let linksItems = $state<Array<{ sourceId: string; ref: string; reason: string }>>([]);
   let linksSources = $state<Record<string, { title: string; number: string; collection: string }>>({});
   let linksErrors = $state<unknown[]>([]);
-  let linksLoadedToken = $state<number | null>(null);
-  let linksLoadingForToken = $state<number | null>(null);
+  let linksLoadedFor = $state<number | null>(null);
+  let linksLoadingFor = $state<number | null>(null);
   let linksAbort: AbortController | null = null;
   let linksSeq = 0;
-  let lastLinksRefresh = 0;
 
   async function loadLinks(): Promise<void> {
     const typeList = types;
@@ -119,18 +118,16 @@
     const controller = new AbortController();
     linksAbort = controller;
     const seq = ++linksSeq;
-    const token = refresh.token;
-    // 同步先记下正在加载的 token，下面读写的状态变化不会再让下面的 $effect 重复触发同一轮。
-    linksLoadingForToken = token;
+    const settled = refresh.settled;
+    // 同步先记下正在加载的落定轮，下面读写的状态变化不会再让下面的 $effect 重复触发同一轮。
+    linksLoadingFor = settled;
     linksLoading = true;
-    const force = token !== lastLinksRefresh;
-    lastLinksRefresh = token;
     const isCurrent = () => !controller.signal.aborted && seq === linksSeq;
 
     try {
       const result = await loadBodyLinkIssues({
         types: typeList,
-        refresh: force,
+        refresh: false,
         fetchRelation,
         signal: controller.signal,
         isCurrent,
@@ -138,7 +135,7 @@
       if (result.stale || !isCurrent()) return;
       linksItems = result.items;
       linksErrors = result.errors;
-      linksLoadedToken = token;
+      linksLoadedFor = settled;
 
       // 来源编号分批取编号/标题，接口一次最多 500 个；某批失败只让那批标题退回句柄，断链列表照常显示。
       const ids = [...new Set(result.items.map((item) => item.sourceId))];
@@ -160,7 +157,7 @@
     } finally {
       if (seq === linksSeq) {
         linksLoading = false;
-        linksLoadingForToken = null;
+        linksLoadingFor = null;
       }
     }
   }
@@ -176,9 +173,9 @@
 
   // 展开且类型表已就绪才拉断链：类型还没回来时展开不先用空类型表扫一遍再误标已加载。
   $effect(() => {
-    const token = refresh.token;
+    const settled = refresh.settled;
     const typesReady = types !== null;
-    if (linksOpen && typesReady && linksLoadedToken !== token && linksLoadingForToken !== token) {
+    if (linksOpen && typesReady && linksLoadedFor !== settled && linksLoadingFor !== settled) {
       untrack(() => {
         void loadLinks();
       });
@@ -348,7 +345,7 @@
         </button>
       </p>
       {#if linksOpen}
-        {#if linksLoadedToken === null && linksErrors.length === 0}
+        {#if linksLoadedFor === null && linksErrors.length === 0}
           <p class="muted">{messages.list.loading}</p>
         {:else}
           {#if linksItems.length === 0 && linksErrors.length === 0}

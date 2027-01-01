@@ -71,9 +71,9 @@
     childFolder: doc.childFolder,
     lifecycle: lifecycleOfFields(types.find((item) => item.name === doc.type) ?? null, fields),
   });
-  // 换了一篇文档、保存过、点了“重新读取”：这些都要重取，而且之前取过的都算旧了。显示名在这里按类型排，
-  // 切换语言不用重取。
-  const baseStamp = $derived(JSON.stringify([rootId, doc.type, doc.collection, doc.folder, version, refresh.token]));
+  // 换了一篇文档、保存过、点了“重新读取”（等锚点落定）：这些都要重取，而且之前取过的都算旧了。显示名在这里
+  // 按类型排，切换语言不用重取。
+  const baseStamp = $derived(JSON.stringify([rootId, doc.type, doc.collection, doc.folder, version, refresh.settled]));
   // 展开和收起也要让下面的节点取数，但不动已经取到的。
   const openIds = $derived(panel.openIds);
 
@@ -83,23 +83,19 @@
 
   let lastBase = '';
   let seenRoot = '';
-  let lastToken = 0;
 
   // 根节点一打开就取；展开出来的节点点了才取，收起再展开用缓存，保存过才重取。效应只依赖上面几个字符串：
   // 依赖整个文档对象的话，改一个标题也会重跑。重跑不作废在途的请求（同一个节点不重复发），
-  // 请求只在换了一篇文档、换了一轮、面板关掉时作废。
+  // 请求只在换了一篇文档、换了一轮、面板关掉时作废。强制重扫是锚点的事，这里不带 refresh=1。
   $effect(() => {
     const base = baseStamp;
     void openIds;
-    // 强制重扫只在令牌变的那一次：之后保存、切换文档带来的重跑照常走引擎的节流。
-    const force = refresh.token !== lastToken;
-    lastToken = refresh.token;
     const rootChanged = rootId !== seenRoot;
     const reload = rootChanged || base !== lastBase;
     lastBase = base;
     seenRoot = rootId;
 
-    panel.sync(rootId, force, reload);
+    panel.sync(rootId, false, reload);
   });
 
   // 面板关掉时在途的请求都不要了。这个效应不读任何状态，只在销毁时收拾一次。

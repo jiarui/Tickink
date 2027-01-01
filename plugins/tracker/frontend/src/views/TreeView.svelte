@@ -109,7 +109,6 @@
   let titles = $state<Map<string, string>>(new Map());
   // 新建文件夹时在哪个文件夹下面建，null 是没在问。问完不建文件夹，开一篇放进它的草稿，保存时才建。
   let newFolderParent = $state<string | null>(null);
-  let lastRefresh = 0;
 
   // 拖动和“移到…”菜单共用的一条写路径。拖着的是哪一篇、指针下是哪个目标（行的 key，根目录区是 rootKey）。
   // 不做乐观覆盖：在途时那一行变暗，成功之后各层重取（lib/tree/mover.ts）。
@@ -165,10 +164,9 @@
     if (hasFilters(base)) return;
     const current = base;
     const lang = i18n.lang;
-    const force = refresh.token !== lastRefresh;
-    lastRefresh = refresh.token;
-    // 这几样任何一样变了都算数据换了：读进一个记号里，和上一次的比较。
-    const stamp = JSON.stringify([current, version, collection.folders, refresh.token]);
+    // 这几样任何一样变了都算数据换了：读进一个记号里，和上一次的比较。强制重扫是锚点的事，
+    // “重新读取”等它落定再跟着取，这里不带 refresh=1。
+    const stamp = JSON.stringify([current, version, collection.folders, refresh.settled]);
     const fresh = stamp !== lastStamp;
     lastStamp = stamp;
     // 数据换了，在途的和冲突的都作废；只是多展开了一个文件夹不算。
@@ -186,7 +184,7 @@
 
     for (const path of paths) {
       if (next[path].loaded) continue;
-      fetchDocs(folderState(current, path === '' ? null : path), lang, force, controller.signal, columnLimit)
+      fetchDocs(folderState(current, path === '' ? null : path), lang, false, controller.signal, columnLimit)
         .then((page) => {
           if (controller.signal.aborted) return;
           levels = { ...levels, [path]: { items: page.items, total: page.total, loaded: true } };
@@ -207,8 +205,8 @@
     const lang = i18n.lang;
     const wanted = ids;
     void version;
-    const force = refresh.token !== lastRefresh;
-    lastRefresh = refresh.token;
+    // “重新读取”等锚点落定再跟着取：不带 refresh=1，读刚扫出来的那份快照。
+    void refresh.settled;
     mover.reset();
 
     const controller = new AbortController();
@@ -217,8 +215,8 @@
       const items: DocSummary[] = [];
       let total = 0;
       for (let page = 1; ; ++page) {
-        // 强制重扫只要第一次：之后几页沿用刚扫出来的那份快照。语义条件还没算出编号集时（null）fetchDocs 给空页，不会再翻。
-        const result = await fetchDocs({ ...current, page }, lang, force && page === 1, controller.signal, filterPage, wanted);
+        // 语义条件还没算出编号集时（null）fetchDocs 给空页，不会再翻。
+        const result = await fetchDocs({ ...current, page }, lang, false, controller.signal, filterPage, wanted);
         total = result.total;
         items.push(...result.items);
         if (result.items.length === 0 || items.length >= total || items.length >= filterLimit) break;
@@ -232,17 +230,14 @@
     return () => controller.abort();
   });
 
-  // 祖先行的标题：这个集合的全部标题，一次取全。集合换了、重新读取了、里面的文档变了就重取。
-  // 强制重扫的令牌自己记一份：上面两个效应排在前面，先跑就把共用的那个记号追平了，这里读它永远算“不用强制”。
-  let lastTitlesRefresh = 0;
+  // 祖先行的标题：这个集合的全部标题，一次取全。集合换了、重新读取了（等锚点落定）、里面的文档变了就重取。
   $effect(() => {
     const name = collection.name;
     void version;
     void collection.folders;
-    const force = refresh.token !== lastTitlesRefresh;
-    lastTitlesRefresh = refresh.token;
+    void refresh.settled;
     const controller = new AbortController();
-    void fetchTitles(name, force, controller.signal)
+    void fetchTitles(name, false, controller.signal)
       .then((entries) => {
         if (controller.signal.aborted) return;
         titles = new Map(entries.map((entry) => [entry.id, entry.title]));

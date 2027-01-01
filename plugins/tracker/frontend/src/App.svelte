@@ -29,6 +29,8 @@
   const route = $derived(router.route);
   const messages = $derived(i18n.messages);
 
+  // 全库只有这一次取数盯着 refresh.token：它带 refresh=1 重扫，做完（成败都算）才宣布这一轮落定，
+  // 其余的取数等落定再不带 refresh=1 地跟上来。被新一轮顶掉的旧请求不算数，新一轮由它自己宣布。
   $effect(() => {
     const token = refresh.token;
     const force = token !== lastRefresh;
@@ -47,17 +49,15 @@
       })
       .finally(() => {
         if (!controller.signal.aborted) loading = false;
+        if (refresh.token === token) refresh.settle();
       });
     return () => controller.abort();
   });
 
-  // 语义结论：启动时取一次，顶栏的“重新读取”带着强制重扫再取。保存、删除这些换轮的地方各自调 semanticStore。
-  let lastSemanticRefresh = 0;
+  // 语义结论：启动时取一次，“重新读取”等锚点落定再跟着取，不带强制重扫。保存、删除这些换轮的地方各自调 semanticStore。
   $effect(() => {
-    const token = refresh.token;
-    const force = token !== lastSemanticRefresh;
-    lastSemanticRefresh = token;
-    void semanticStore.load(force);
+    void refresh.settled;
+    void semanticStore.load(false);
   });
 
   // 界面偏好按库分命名存：库信息回来了才知道路径，换库时换一份。
@@ -66,7 +66,6 @@
   });
 
   // 集合名单或库路径变了（含重新读取带回的新快照）就重取文档问题；语言切换只重传 lang，问题集合本身与语言无关。
-  let docIssuesLastRefresh = 0;
   let docIssuesSeq = 0;
   const libraryKey = $derived(
     library === null ? '' : library.path + '|' + library.collections.map((item) => item.name).join(','),
@@ -77,7 +76,7 @@
 
   $effect(() => {
     const key = libraryKey;
-    const token = refresh.token;
+    void refresh.settled;
     const lang = i18n.lang;
     if (key === '') return;
     const info = untrack(() => library);
@@ -85,9 +84,6 @@
       documentIssues.setLoading(false);
       return;
     }
-    // 初次进入和库信息回来都不算手动“重新读取”：只有 refresh.token 变了那一轮首请求带 refresh=1。
-    const force = token !== docIssuesLastRefresh;
-    docIssuesLastRefresh = token;
     const controller = new AbortController();
     const seq = ++docIssuesSeq;
     const isCurrent = () => !controller.signal.aborted && seq === docIssuesSeq;
@@ -95,7 +91,7 @@
     loadDocumentIssues({
       collections: info.collections,
       lang,
-      refresh: force,
+      refresh: false,
       fetchPage: queryDocs,
       signal: controller.signal,
       isCurrent,

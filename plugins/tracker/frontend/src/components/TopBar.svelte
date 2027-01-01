@@ -20,15 +20,13 @@
 
   // 下拉里写类型的标签，原始集合名跟在后面：标签来自类型文件，别的页面已经各取一份，这里也取一份。
   let types = $state<TypeDef[]>([]);
-  let lastTypesRefresh = 0;
   $effect(() => {
     if (library === null) return;
     const lang = i18n.lang;
-    const token = refresh.token;
-    const force = token !== lastTypesRefresh;
-    lastTypesRefresh = token;
+    // “重新读取”等锚点落定再跟着取：不带 refresh=1，读刚扫出来的那份快照。
+    void refresh.settled;
     const controller = new AbortController();
-    fetchTypes(lang, force, controller.signal)
+    fetchTypes(lang, false, controller.signal)
       .then((loaded) => {
         if (!controller.signal.aborted) types = loaded;
       })

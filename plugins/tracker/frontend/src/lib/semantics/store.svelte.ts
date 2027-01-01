@@ -8,7 +8,7 @@ import { projectionRequestOf } from './request';
 import { type Semantics } from './evaluate';
 import { SemanticSession, type SemanticRound } from './session';
 
-// 这一次取要不要让引擎从头重扫：只有点了“重新读取”之后的那一次要。保存后的重取不用，写入已经进了引擎的快照。
+// 这一次取要不要让引擎从头重扫，由调用的人定。保存后的重取不用：写入已经进了引擎的快照。
 let forced = false;
 
 const session = new SemanticSession(async (signal) => {
