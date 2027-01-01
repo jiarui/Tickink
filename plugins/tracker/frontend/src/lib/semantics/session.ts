@@ -14,9 +14,9 @@ export interface SemanticLoad {
   projection: Projection;
 }
 
-// since 是上一轮那份投影的版本号：给了，接口就只回这之后变化的部分（带 delta 标记），调用方合进手里那份。
-// 没有上一轮、或者上一轮合不上要整份时是 undefined。
-export type SemanticSource = (signal: AbortSignal, since: number | undefined) => Promise<SemanticLoad>;
+// since 是上一轮那份投影的版本令牌：给了，接口就只回这之后变化的部分（带 delta 标记），调用方合进手里那份。
+// 令牌不透明，前端只负责原样保存和回传，不比较大小；没有上一轮、或者上一轮合不上要整份时是 undefined。
+export type SemanticSource = (signal: AbortSignal, since: string | undefined) => Promise<SemanticLoad>;
 
 export type RoundState = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -74,8 +74,8 @@ export class SemanticSession {
   private waiters: Waiter[] = [];
   private readonly listeners = new Set<(round: SemanticRound) => void>();
   private readonly source: SemanticSource;
-  // 手里那份结论对应的投影版本号；下一轮带着它要增量。没有结论时没有。
-  private version: number | undefined;
+  // 手里那份结论对应的投影版本令牌；下一轮带着它要增量。没有结论时没有。
+  private version: string | undefined;
   private readonly debounceMs: number;
   private readonly setTimer: (run: () => void, ms: number) => unknown;
   private readonly clearTimer: (handle: unknown) => void;

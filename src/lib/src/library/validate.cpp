@@ -10,8 +10,6 @@
 #include "tickink/library/paths.hpp"
 #include "tickink/model/issue.hpp"
 #include "tickink/model/scalar.hpp"
-#include "tickink/platform/file.hpp"
-#include "tickink/platform/path.hpp"
 
 namespace tickink {
 
@@ -299,10 +297,7 @@ std::vector<std::string> attachmentDirectories(const LibraryState& state, const 
 }
 
 std::vector<std::string> allAttachmentDirectories(const LibraryState& state) {
-    std::vector<std::string> dirs;
-    dirs.reserve(state.skeleton->attachmentDirs.size());
-    for (const auto& [dir, real] : state.skeleton->attachmentDirs) dirs.push_back(dir);
-    return dirs;
+    return state.skeleton->attachmentDirs;
 }
 
 // 全部的附件目录：知识库根的 files/，加上每个类型声明的目录，只列名字。
@@ -314,18 +309,6 @@ std::vector<std::string> attachmentDirectoryNames(const LibrarySkeleton& skeleto
         if (std::find(dirs.begin(), dirs.end(), dir) == dirs.end()) dirs.push_back(dir);
     }
     return dirs;
-}
-
-void resolveAttachmentDirs(LibrarySkeleton& skeleton, const std::filesystem::path& root) {
-    for (std::string& dir : attachmentDirectoryNames(skeleton)) {
-        std::filesystem::path real;
-        if (!root.empty()) {
-            std::error_code ec;
-            real = platform::canonicalPath(root / platform::utf8ToPath(dir), ec);
-            if (ec || !std::filesystem::is_directory(real)) real.clear();
-        }
-        skeleton.attachmentDirs.emplace_back(std::move(dir), std::move(real));
-    }
 }
 
 void validateDocument(DocumentData& doc, const CollectionDef& collection, const TypeDef* type,
@@ -448,8 +431,7 @@ std::shared_ptr<const DocumentData> buildDocument(const LibrarySkeleton& skeleto
     return doc;
 }
 
-void finalizeState(LibraryState& state, Collected collected, std::vector<PendingDoc> docs,
-                   const std::filesystem::path& root) {
+void finalizeState(LibraryState& state, Collected collected, std::vector<PendingDoc> docs) {
     // 骨架建的过程中文档就要靠它查集合、类型和编号计数，所以先单独建一份，建完了再挂到快照上。
     auto built = std::make_shared<LibrarySkeleton>();
     LibrarySkeleton& shape = *built;
@@ -648,8 +630,8 @@ void finalizeState(LibraryState& state, Collected collected, std::vector<Pending
         shape.byPath.emplace(state.docs[i]->path, i);
     }
 
-    // 附件目录的真实路径随骨架算一次。
-    resolveAttachmentDirs(shape, root);
+    // 骨架只记允许的附件目录名；真实路径随请求按当时的文件系统解析。
+    shape.attachmentDirs = attachmentDirectoryNames(shape);
 
     // 配置问题按文件和行号排好。挂到快照上之后骨架就不再改。
     std::sort(shape.configIssues.begin(), shape.configIssues.end(), issueLess);

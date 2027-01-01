@@ -7,7 +7,7 @@ import { SemanticSession, type SemanticLoad, sameProjection } from './session';
 function harness() {
   const timers: { run: () => void; ms: number }[] = [];
   // 取消计时器就是从队列里拿掉：被顶掉的保存不该再去取。
-  const calls: { resolve: (load: SemanticLoad) => void; reject: (error: unknown) => void; signal: AbortSignal; since: number | undefined }[] = [];
+  const calls: { resolve: (load: SemanticLoad) => void; reject: (error: unknown) => void; signal: AbortSignal; since: string | undefined }[] = [];
   const session = new SemanticSession(
     (signal, since) =>
       new Promise((resolve, reject) => {
@@ -281,17 +281,19 @@ describe('deltas', () => {
   };
   const depends = (edges: [string, string][]): ProjectionRelation => ({ relation: 'task.depends', edges });
   // 整份：三篇，T-1 和 T-3 都依赖 T-2。
+  // 版本令牌不透明，测试用固定 epoch 的字符串核对“原样保存、原样回传”。
+  const token = (version: number): string => `epoch:${version}`;
   const whole = (version: number): SemanticLoad => ({
     types: [taskWithDeps],
     projection: {
       docs: [doc('T-1', 'todo'), doc('T-2', 'todo'), doc('T-3', 'todo')],
       relations: [depends([['T-1', 'T-2'], ['T-3', 'T-2']])],
-      version,
+      version: token(version),
     },
   });
   const delta = (version: number, docs: ProjectionDoc[], edges: [string, string][]): SemanticLoad => ({
     types: [taskWithDeps],
-    projection: { docs, relations: [depends(edges)], version, delta: true },
+    projection: { docs, relations: [depends(edges)], version: token(version), delta: true },
   });
 
   it('the first load asks without since and the next round carries the version it got', async () => {
@@ -302,7 +304,7 @@ describe('deltas', () => {
     await first;
     const saved = h.session.saved();
     h.fire();
-    expect(h.calls[1].since).toBe(7);
+    expect(h.calls[1].since).toBe('epoch:7');
     h.answer(1, delta(8, [], []));
     const round = await saved;
     expect(round).toMatchObject({ state: 'ready', reused: true });
@@ -310,7 +312,7 @@ describe('deltas', () => {
     // 空的增量：手里那份原样沿用，下一轮带新的版本号。
     const again = h.session.saved();
     h.fire();
-    expect(h.calls[2].since).toBe(8);
+    expect(h.calls[2].since).toBe('epoch:8');
     h.answer(2, delta(8, [], []));
     await again;
   });
@@ -332,17 +334,17 @@ describe('deltas', () => {
     expect(after.projection.docs.map((item) => item.id)).toEqual(['T-1', 'T-2', 'T-3']);
     expect(after.doc('T-3')?.fields.state).toBe('done');
     expect(after.projection.relations[0].edges).toEqual([['T-1', 'T-2'], ['T-3', 'T-1']]);
-    expect(after.projection.version).toBe(9);
+    expect(after.projection.version).toBe('epoch:9');
     // 之后哪一轮取到整份（比如引擎重建过），内容和手里的一样，就还是沿用。
     const savedAgain = h.session.saved();
     h.fire();
-    expect(h.calls[2].since).toBe(9);
+    expect(h.calls[2].since).toBe('epoch:9');
     h.answer(2, {
       types: [taskWithDeps],
       projection: {
         docs: [doc('T-1', 'todo'), doc('T-2', 'todo'), doc('T-3', 'done')],
         relations: [depends([['T-1', 'T-2'], ['T-3', 'T-1']])],
-        version: 20,
+        version: 'epoch:20',
       },
     });
     const settled = await savedAgain;
@@ -394,7 +396,7 @@ describe('deltas', () => {
     expect(h.calls).toHaveLength(3);
     expect(h.calls[2].since).toBeUndefined();
     // 新的声明没有 depends 字段，整份里也就没有这条关系。
-    h.answer(2, { types: [task], projection: { docs: [doc('T-1', 'todo'), doc('T-2', 'todo'), doc('T-3', 'todo')], relations: [], version: 9 } });
+    h.answer(2, { types: [task], projection: { docs: [doc('T-1', 'todo'), doc('T-2', 'todo'), doc('T-3', 'todo')], relations: [], version: 'epoch:9' } });
     const round = await saved;
     expect(round.reused).toBe(false);
     expect(round.semantics?.doc('T-3')?.fields.state).toBe('todo');

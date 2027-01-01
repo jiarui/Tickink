@@ -35,8 +35,9 @@ export interface ProjectionRelation {
 export interface Projection {
   docs: ProjectionDoc[];
   relations: ProjectionRelation[];
-  // 引擎这份快照的投影版本号，下次请求作 since 带回去。老引擎不给，按整份处理。
-  version?: number;
+  // 引擎这份快照的投影版本令牌，不透明（形如 <epoch>:<序号>），原样存着下次请求作 since 带回去。
+  // 老引擎不给，按整份处理。
+  version?: string;
   // 增量：docs 只有变化了的文档（顺序照整份里的位置，id 不变），每条关系只有持有方变化了的边。
   // 增量只来自换入（保存、重扫发现已有文档改了）：没有没了的文档，没变的持有方的边也不会变。
   delta?: boolean;

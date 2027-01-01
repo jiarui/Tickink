@@ -626,13 +626,15 @@ void handleProjection(const httplib::Request& req, httplib::Response& res, Libra
     }
     request.relations = stringListValue(*relations, "relations");
 
-    // since 是调用方手里那份的版本号：只有非负整数才认，别的形状是请求写错了。写对了但引擎覆盖不到时由引擎回整份。
+    // since 是调用方手里那份的版本令牌：只认字符串，别的形状是请求写错了。形状不对的令牌由库里报错；
+    // 字符串对但引擎覆盖不到（不是这段进程发的、落后太多、其间重建过）时由库里回整份。
     const auto since = body.find("since");
     if (since != body.end() && !since->is_null()) {
-        if (!since->is_number_unsigned()) {
-            throwError(errors::kBadRequest, "'since' must be a non-negative integer", {{"param", "since"}});
+        if (!since->is_string()) {
+            throwError(errors::kBadRequest, "'since' must be a version token from an earlier projection",
+                       {{"param", "since"}});
         }
-        request.since = since->get<std::uint64_t>();
+        request.since = since->get<std::string>();
     }
 
     const Projection projected = library.projection(request, req.get_param_value("refresh") == "1");

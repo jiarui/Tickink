@@ -477,15 +477,15 @@ std::shared_ptr<const LibraryState> Library::scan(const std::shared_ptr<const Li
     // 问的就是到哪个版本为止的变化，中间有人再保存也不会错位。
     std::vector<std::string> swapped;
     if (std::shared_ptr<LibraryState> state = replaceModified(previous, ctx, swapped)) {
-        state->projectionVersion = projectionLog_.changed(std::move(swapped)).number;
+        state->projectionVersion = projectionLog_.changed(std::move(swapped)).token;
         return state;
     }
 
     auto state = std::make_shared<LibraryState>();
-    finalizeState(*state, std::move(ctx.collected), std::move(ctx.docs), root_);
+    finalizeState(*state, std::move(ctx.collected), std::move(ctx.docs));
     // 全量重建出来的快照和之前的没有任何关系，正文链接的图一律重算，投影也只能整份重取。
     state->linksStamp = std::make_shared<int>(0);
-    state->projectionVersion = projectionLog_.rebuilt().number;
+    state->projectionVersion = projectionLog_.rebuilt().token;
     return state;
 }
 
@@ -556,7 +556,7 @@ bool Library::applyWritten(const DocumentData& old, std::string_view text,
     next->docs[found->second] = doc;
     // 保存的正文里链接变了（或者增删了），图要重算；只改字段、只改正文里没有链接的文字时沿用旧的代号。
     if (*doc->bodyLinks != *state->docs[found->second]->bodyLinks) next->linksStamp = std::make_shared<int>(0);
-    next->projectionVersion = projectionLog_.changed({old.path}).number;
+    next->projectionVersion = projectionLog_.changed({old.path}).token;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         state_ = next;

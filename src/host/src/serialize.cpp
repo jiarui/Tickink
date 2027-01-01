@@ -466,7 +466,7 @@ std::string projectionToJsonText(const Projection& projection) {
         out.raw("}");
     }
     out.raw(R"(],"version":)");
-    out.raw(std::to_string(projection.version));
+    out.string(projection.version);
     out.raw("}");
     return out.take();
 }

@@ -1,6 +1,7 @@
 #include "tickink/model/document.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <optional>
 
 namespace tickink {
@@ -104,14 +105,16 @@ std::string docIdOrderKey(std::string_view id) {
         return out;
     }
     // 前缀后面跟一个 \0：前缀只由大写字母、数字和连字符组成，\0 比它们都小，短前缀排在长前缀前面，
-    // 和直接比较前缀的结果一样。序号去掉前导零之后先比位数再逐位比：位数写成两个字节放在前面。
+    // 和直接比较前缀的结果一样。序号去掉前导零之后先比位数再逐位比：位数写成八字节大端放在前面，
+    // 任意长度的序号都不会把长度截断。
     const std::string digits = significantDigits(*number);
-    const std::size_t length = digits.size();
+    const std::uint64_t length = digits.size();
     out.push_back('\x01');
     out.append(number->prefix);
     out.push_back('\0');
-    out.push_back(static_cast<char>((length >> 8) & 0xff));
-    out.push_back(static_cast<char>(length & 0xff));
+    for (int shift = 56; shift >= 0; shift -= 8) {
+        out.push_back(static_cast<char>((length >> shift) & 0xff));
+    }
     out.append(digits);
     return out;
 }

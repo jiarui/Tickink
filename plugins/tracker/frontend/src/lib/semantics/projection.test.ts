@@ -11,12 +11,12 @@ const whole: Projection = {
     { relation: 'task.depends', edges: [['T-1', 'T-2'], ['T-3', 'T-2'], ['T-4', 'T-1']] },
     { relation: 'task.blocks', edges: [['T-2', 'T-4']] },
   ],
-  version: 3,
+  version: 'epoch:3',
 };
 
 describe('applyDelta', () => {
   it('replaces the changed documents where they were and keeps every other one as the same object', () => {
-    const delta: Projection = { docs: [doc('T-3', 'done')], relations: [{ relation: 'task.depends', edges: [] }, { relation: 'task.blocks', edges: [] }], version: 4, delta: true };
+    const delta: Projection = { docs: [doc('T-3', 'done')], relations: [{ relation: 'task.depends', edges: [] }, { relation: 'task.blocks', edges: [] }], version: 'epoch:4', delta: true };
     const merged = applyDelta(whole, delta);
     expect(merged).not.toBeNull();
     const { projection } = merged!;
@@ -24,7 +24,7 @@ describe('applyDelta', () => {
     expect(projection.docs[2].fields.state).toBe('done');
     expect(projection.docs[0]).toBe(whole.docs[0]);
     expect(projection.docs[3]).toBe(whole.docs[3]);
-    expect(projection.version).toBe(4);
+    expect(projection.version).toBe('epoch:4');
     expect(projection.delta).toBeUndefined();
     expect(merged!.changed).toBe(true);
   });
@@ -38,7 +38,7 @@ describe('applyDelta', () => {
         { relation: 'task.depends', edges: [['T-1', 'T-4'], ['T-3', 'T-1']] },
         { relation: 'task.blocks', edges: [['T-1', 'T-3']] },
       ],
-      version: 4,
+      version: 'epoch:4',
       delta: true,
     };
     const merged = applyDelta(whole, delta)!;
@@ -50,13 +50,13 @@ describe('applyDelta', () => {
   });
 
   it('an empty delta, or one whose content is what is held already, changes nothing', () => {
-    const empty: Projection = { docs: [], relations: [{ relation: 'task.depends', edges: [] }, { relation: 'task.blocks', edges: [] }], version: 4, delta: true };
-    expect(applyDelta(whole, empty)).toEqual({ projection: { ...whole, version: 4 }, changed: false });
+    const empty: Projection = { docs: [], relations: [{ relation: 'task.depends', edges: [] }, { relation: 'task.blocks', edges: [] }], version: 'epoch:4', delta: true };
+    expect(applyDelta(whole, empty)).toEqual({ projection: { ...whole, version: 'epoch:4' }, changed: false });
     // 只改了正文：文档内容一样，边也一样。
     const same: Projection = {
       docs: [doc('T-3', 'todo')],
       relations: [{ relation: 'task.depends', edges: [['T-3', 'T-2']] }, { relation: 'task.blocks', edges: [] }],
-      version: 5,
+      version: 'epoch:5',
       delta: true,
     };
     expect(applyDelta(whole, same)!.changed).toBe(false);
@@ -69,7 +69,7 @@ describe('applyDelta', () => {
         { relation: 'task.depends', edges: [['T-1', 'T-2'], ['T-1', 'T-4'], ['T-3', 'T-2'], ['T-4', 'T-1']] },
         { relation: 'task.blocks', edges: [['T-2', 'T-4']] },
       ],
-      version: 3,
+      version: 'epoch:3',
     };
     const flipped: Projection = {
       docs: [doc('T-1', 'todo')],
@@ -77,7 +77,7 @@ describe('applyDelta', () => {
         { relation: 'task.depends', edges: [['T-1', 'T-4'], ['T-1', 'T-2']] },
         { relation: 'task.blocks', edges: [] },
       ],
-      version: 4,
+      version: 'epoch:4',
       delta: true,
     };
     const merged = applyDelta(twoWays, flipped)!;
@@ -86,11 +86,11 @@ describe('applyDelta', () => {
   });
 
   it('refuses a delta that does not fit: an unknown document, a missing or extra relation', () => {
-    const unknownDoc: Projection = { docs: [doc('T-9', 'todo')], relations: [{ relation: 'task.depends', edges: [] }, { relation: 'task.blocks', edges: [] }], version: 4, delta: true };
+    const unknownDoc: Projection = { docs: [doc('T-9', 'todo')], relations: [{ relation: 'task.depends', edges: [] }, { relation: 'task.blocks', edges: [] }], version: 'epoch:4', delta: true };
     expect(applyDelta(whole, unknownDoc)).toBeNull();
-    const missingRelation: Projection = { docs: [], relations: [{ relation: 'task.depends', edges: [] }], version: 4, delta: true };
+    const missingRelation: Projection = { docs: [], relations: [{ relation: 'task.depends', edges: [] }], version: 'epoch:4', delta: true };
     expect(applyDelta(whole, missingRelation)).toBeNull();
-    const otherRelation: Projection = { docs: [], relations: [{ relation: 'task.depends', edges: [] }, { relation: 'task.other', edges: [] }], version: 4, delta: true };
+    const otherRelation: Projection = { docs: [], relations: [{ relation: 'task.depends', edges: [] }, { relation: 'task.other', edges: [] }], version: 'epoch:4', delta: true };
     expect(applyDelta(whole, otherRelation)).toBeNull();
   });
 });

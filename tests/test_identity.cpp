@@ -257,4 +257,10 @@ TEST_CASE("the sort key of a reference value orders ids exactly as comparing the
             CHECK(byKey == compareDocIds(a, b));
         }
     }
+    // 序号位数超过两个字节存得下的范围：长度字段不截断，长序号仍排在短序号之后。
+    const std::string long15 = "T-" + std::string(65535, '1');
+    const std::string long16 = "T-" + std::string(65536, '1');
+    CHECK(compareDocIds(long15, long16) < 0);
+    CHECK(docIdOrderKey(long15) < docIdOrderKey(long16));
+    CHECK((compareDocIds("T-2", long16) < 0) == (docIdOrderKey("T-2") < docIdOrderKey(long16)));
 }

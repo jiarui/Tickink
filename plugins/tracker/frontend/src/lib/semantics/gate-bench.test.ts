@@ -28,7 +28,7 @@ describe.skipIf(base === undefined)('gate b: the full semantic loop on the bench
   it('keeps body-only saves free of evaluation and the state round inside the budget', async () => {
     // 投影请求的耗时和回的是整份还是增量：照真的会话那样带 since。
     const projections: { ms: number; docs: number; delta: boolean }[] = [];
-    const load = async (signal: AbortSignal, since: number | undefined): Promise<SemanticLoad> => {
+    const load = async (signal: AbortSignal, since: string | undefined): Promise<SemanticLoad> => {
       const types = await json<TypeDef[]>('/api/types?lang=en', { signal });
       const started = performance.now();
       const projection = await json<Projection>('/api/projection', {

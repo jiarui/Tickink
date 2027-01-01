@@ -72,6 +72,10 @@ Projection Library::projection(const ProjectionRequest& request, bool refresh) {
     // 覆盖不到（落后太多、其间整库重建过、引擎重启过）时回整份，调用方整个换掉。
     std::vector<std::size_t> changedDocs;  // 变化了的文档在快照 docs 里的下标，排好序
     if (request.since) {
+        if (!ProjectionLog::wellFormed(*request.since)) {
+            throwError(errors::kBadRequest, "'since' must be a version token from an earlier projection",
+                       {{"param", "since"}});
+        }
         if (const std::optional<std::vector<std::string>> changed =
                 projectionLog_.since(*request.since, state->projectionVersion)) {
             out.delta = true;
@@ -81,6 +85,8 @@ Projection Library::projection(const ProjectionRequest& request, bool refresh) {
                 if (found != state->skeleton->byPath.end()) changedDocs.push_back(found->second);
             }
             std::sort(changedDocs.begin(), changedDocs.end());
+            // 同一篇在窗口里改了几次，日志会给出几次；文档清单按集合给，一篇只出现一次；边那边另有去重。
+            changedDocs.erase(std::unique(changedDocs.begin(), changedDocs.end()), changedDocs.end());
         }
     }
     const auto docOf = [&](const DocumentData& doc, const RequestedType& source) {

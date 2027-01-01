@@ -1243,38 +1243,60 @@ TEST_CASE("projection dedupes requested names, keeps dropped endpoints, and vali
 }
 
 TEST_CASE("the projection log reaches back only over swap-ins that are still in it") {
-    ProjectionLog log;
+    ProjectionLog log("e1");
+    const auto token = [](std::uint64_t number) { return "e1:" + std::to_string(number); };
     // 还什么都没记：0 到 0 之间什么都没变，别的版本都覆盖不到。
-    CHECK(log.since(0, 0).value().empty());
-    CHECK_FALSE(log.since(0, 1).has_value());
+    CHECK(log.since(token(0), token(0)).value().empty());
+    CHECK_FALSE(log.since(token(0), token(1)).has_value());
     // 启动是整库重建：它之前的一切都覆盖不到，它之后什么都没变。
-    CHECK(log.rebuilt().number == 1);
-    CHECK(log.since(1, 1).value().empty());
-    CHECK_FALSE(log.since(0, 1).has_value());
+    const ProjectionVersion start = log.rebuilt();
+    CHECK(start.number == 1);
+    CHECK(start.token == token(1));
+    CHECK(log.since(token(1), token(1)).value().empty());
+    CHECK_FALSE(log.since(token(0), token(1)).has_value());
 
     // 换入：同一篇改几次就出现几次，按先后。
-    CHECK(log.changed({"a"}).number == 2);
+    CHECK(log.changed({"a"}).token == token(2));
     log.changed({"b"});
     log.changed({"a"});
-    CHECK(log.since(1, 4).value() == std::vector<std::string>({"a", "b", "a"}));
-    CHECK(log.since(2, 4).value() == std::vector<std::string>({"b", "a"}));
-    CHECK(log.since(4, 4).value().empty());
-    // 手里的版本比引擎现在的还新：引擎重启过，版本从头数，覆盖不到。
-    CHECK_FALSE(log.since(5, 4).has_value());
+    CHECK(log.since(token(1), token(4)).value() == std::vector<std::string>({"a", "b", "a"}));
+    CHECK(log.since(token(2), token(4)).value() == std::vector<std::string>({"b", "a"}));
+    CHECK(log.since(token(4), token(4)).value().empty());
+    // 手里的版本比引擎现在的还新：覆盖不到。
+    CHECK_FALSE(log.since(token(5), token(4)).has_value());
     // 中间夹着一次整库重建：文件增删过，什么都不能保证。
-    CHECK(log.rebuilt().number == 5);
-    CHECK_FALSE(log.since(1, 5).has_value());
-    CHECK_FALSE(log.since(4, 5).has_value());
-    CHECK(log.since(5, 5).value().empty());
+    CHECK(log.rebuilt().token == token(5));
+    CHECK_FALSE(log.since(token(1), token(5)).has_value());
+    CHECK_FALSE(log.since(token(4), token(5)).has_value());
+    CHECK(log.since(token(5), token(5)).value().empty());
 
     // 只记最近的一段：更早的版本挤出去了，要跨过它的就覆盖不到。
     for (std::size_t i = 0; i < ProjectionLog::kCapacity; ++i) log.changed({"x"});
-    const std::uint64_t last = log.changed({"y"}).number;
-    CHECK(last == 6 + ProjectionLog::kCapacity);
+    const ProjectionVersion last = log.changed({"y"});
+    CHECK(last.number == 6 + ProjectionLog::kCapacity);
     std::vector<std::string> expected(ProjectionLog::kCapacity - 1, "x");
     expected.push_back("y");
-    CHECK(log.since(6, last).value() == expected);
-    CHECK_FALSE(log.since(5, last).has_value());
+    CHECK(log.since(token(6), last.token).value() == expected);
+    CHECK_FALSE(log.since(token(5), last.token).has_value());
+
+    // 令牌形状：<十六进制 epoch>:<十进制序号>，别的都不认。
+    CHECK(ProjectionLog::wellFormed(token(1)));
+    for (const char* bad : {"1", "e1:", ":1", "E1:1", "e1:x", "e1:-1", "e1:18446744073709551616", "e1:1:2"}) {
+        INFO(bad);
+        CHECK_FALSE(ProjectionLog::wellFormed(bad));
+    }
+
+    // 引擎重启：新实例即使序号恰好一样，令牌的 epoch 不同也认不出来，必须回整份。
+    ProjectionLog restarted("e2");
+    const ProjectionVersion fresh = restarted.rebuilt();
+    CHECK(fresh.number == 1);
+    CHECK(fresh.token == "e2:1");
+    CHECK_FALSE(log.since(fresh.token, token(5)).has_value());
+    CHECK_FALSE(restarted.since(token(1), fresh.token).has_value());
+    // 默认构造的日志各有各的 epoch。
+    ProjectionLog first;
+    ProjectionLog second;
+    CHECK(first.rebuilt().token != second.rebuilt().token);
 }
 
 TEST_CASE("attachments are only served from the attachment directories") {
@@ -1356,6 +1378,26 @@ TEST_CASE("a symlink in an attachment directory cannot lead out of the library o
     std::filesystem::remove(dir.file("files/task.yaml"));
 }
 #endif
+
+TEST_CASE("attachments uploaded into a directory that did not exist at scan time are served without a rebuild") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001"));
+    Library library(dir.path);
+
+    // 扫描时 files/ 还没有：一开始自然取不到。
+    try {
+        library.attachmentPath("files/first.png");
+        FAIL("an attachment in a directory that does not exist yet must not be found");
+    } catch (const tickink::Error& e) {
+        CHECK(e.code == errors::kNotFound);
+    }
+
+    // 首次上传现场建目录；快照没有重建，按请求现解析目录真实路径就能取到。
+    const std::string path = library.uploadAttachment("T-0001", "first.png", "png");
+    CHECK(path == "/files/first.png");
+    CHECK(std::filesystem::equivalent(library.attachmentPath("files/first.png"), dir.file("files/first.png")));
+}
 
 // 判断句对引擎只是普通字符串：不解析、不和类型声明对、不挡保存。句子对不对由界面按类型声明自己报。
 TEST_CASE("a judgment sentence is an ordinary string to the engine: never parsed, never checked against the types") {

@@ -16,6 +16,7 @@
 #include "tickink/host/instance.hpp"
 #include "tickink/host/plugin.hpp"
 #include "tickink/host/serialize.hpp"
+#include "tickink/library/projection_log.hpp"
 #include "tickink/model/error.hpp"
 #include "tickink/platform/process.hpp"
 
@@ -2351,11 +2352,16 @@ TEST_CASE("a projection that asks with since gets only what changed, and the who
     const auto post = [&](const nlohmann::json& body, bool refresh = false) {
         return client.Post(refresh ? "/api/projection?refresh=1" : "/api/projection", body.dump(), "application/json");
     };
-    // 问 since：把手里那份的版本号带上。
-    const auto since = [&](std::uint64_t version) {
+    // 问 since：把手里那份的版本令牌原样带上。
+    const auto since = [&](const std::string& version) {
         nlohmann::json body = ask;
         body["since"] = version;
         return body;
+    };
+    // 同一个 epoch 里更大的序号：形状合法，但引擎没走到那儿，应当覆盖不到。
+    const auto bumped = [](const std::string& token, std::uint64_t by) {
+        const std::size_t colon = token.find(':');
+        return token.substr(0, colon + 1) + std::to_string(std::stoull(token.substr(colon + 1)) + by);
     };
     // 按增量的规则把整份修补一遍：文档按 id 换，每条关系里持有方变化了的旧边去掉再并入新边。
     const auto merged = [](nlohmann::json whole, const nlohmann::json& delta) {
@@ -2404,8 +2410,9 @@ TEST_CASE("a projection that asks with since gets only what changed, and the who
     const nlohmann::json whole = json(first);
     REQUIRE(whole["docs"].size() == 3);
     CHECK_FALSE(whole.contains("delta"));
-    const std::uint64_t v1 = whole["version"].get<std::uint64_t>();
-    REQUIRE(v1 > 0);
+    const std::string v1 = whole["version"].get<std::string>();
+    REQUIRE_FALSE(v1.empty());
+    REQUIRE(ProjectionLog::wellFormed(v1));
 
     SECTION("nothing changed since: an empty delta at the same version") {
         const httplib::Result again = post(since(v1));
@@ -2428,7 +2435,9 @@ TEST_CASE("a projection that asks with since gets only what changed, and the who
         REQUIRE(incremental->status == 200);
         const nlohmann::json delta = json(incremental);
         CHECK(delta["delta"] == true);
-        CHECK(delta["version"].get<std::uint64_t>() > v1);
+        const std::string saved = delta["version"].get<std::string>();
+        CHECK(ProjectionLog::wellFormed(saved));
+        CHECK(saved != v1);
         REQUIRE(delta["docs"].size() == 1);
         CHECK(delta["docs"][0]["id"] == "T-0002");
         CHECK(delta["docs"][0]["fields"]["depends"] == nlohmann::json::array({"T-0001"}));
@@ -2440,12 +2449,12 @@ TEST_CASE("a projection that asks with since gets only what changed, and the who
         REQUIRE(full);
         CHECK(sortedEdges(json(full)) == merged(whole, delta));
         // 从增量的版本再问：什么都没变。
-        const nlohmann::json none = json(post(since(delta["version"].get<std::uint64_t>())));
+        const nlohmann::json none = json(post(since(saved)));
         CHECK(none["delta"] == true);
         CHECK(none["docs"] == nlohmann::json::array());
 
-        // since 的形状：只认非负整数。
-        for (const char* bad : {"-1", "\"1\"", "1.5", "true", "[]"}) {
+        // since 只认字符串令牌；不是字符串、或者形状不对的字符串都是请求写错。
+        for (const char* bad : {"-1", "\"1\"", "1.5", "true", "[]", "\"bad\"", "\"e1:\""}) {
             INFO(bad);
             nlohmann::json body = ask;
             body["since"] = nlohmann::json::parse(bad);
@@ -2453,6 +2462,8 @@ TEST_CASE("a projection that asks with since gets only what changed, and the who
             REQUIRE(rejected);
             CHECK(rejected->status == 400);
         }
+        // 形状对但 epoch 不是这个引擎的：覆盖不到，照常回整份。
+        CHECK_FALSE(json(post(since("deadbeef:1"))).contains("delta"));
         // null 等于没带：整份。
         nlohmann::json nullSince = ask;
         nullSince["since"] = nullptr;
@@ -2475,9 +2486,19 @@ TEST_CASE("a projection that asks with since gets only what changed, and the who
         CHECK(sortedEdges(json(full)) == merged(whole, delta));
         // 什么都没变的强制重扫不记新版本：再问还是空的增量。
         REQUIRE(post(ask, true));
-        const nlohmann::json none = json(post(since(delta["version"].get<std::uint64_t>())));
+        const nlohmann::json none = json(post(since(delta["version"].get<std::string>())));
         CHECK(none["delta"] == true);
         CHECK(none["docs"] == nlohmann::json::array());
+    }
+
+    SECTION("saving the same document twice still reports that document once in the delta") {
+        patchFields("T-0002", {{"depends", {"T-0001"}}});
+        patchFields("T-0002", {{"depends", {}}});
+        const nlohmann::json delta = json(post(since(v1)));
+        REQUIRE(delta["delta"] == true);
+        REQUIRE(delta["docs"].size() == 1);
+        CHECK(delta["docs"][0]["id"] == "T-0002");
+        CHECK(delta["docs"][0]["fields"]["depends"].is_null());
     }
 
     SECTION("a rebuild, a version from before the restart or one nobody has reached gives the whole") {
@@ -2488,8 +2509,8 @@ TEST_CASE("a projection that asks with since gets only what changed, and the who
         const nlohmann::json body = json(rebuilt);
         CHECK_FALSE(body.contains("delta"));
         CHECK(body["docs"].size() == 4);
-        const std::uint64_t v2 = body["version"].get<std::uint64_t>();
-        CHECK(v2 > v1);
+        const std::string v2 = body["version"].get<std::string>();
+        CHECK(v2 != v1);
         // 重建之后保存一篇，再从重建之前问：中间夹着重建，还是整份。
         patchFields("T-0004", {{"state", "done"}});
         CHECK_FALSE(json(post(since(v1))).contains("delta"));
@@ -2498,15 +2519,18 @@ TEST_CASE("a projection that asks with since gets only what changed, and the who
         CHECK(delta["delta"] == true);
         REQUIRE(delta["docs"].size() == 1);
         CHECK(delta["docs"][0]["id"] == "T-0004");
-        // 比现在还新的版本、启动之前的 0：都是整份。
-        CHECK_FALSE(json(post(since(v2 + 100))).contains("delta"));
-        CHECK_FALSE(json(post(since(0))).contains("delta"));
+        // 比现在还新的序号、别的进程的令牌：都是整份。
+        CHECK_FALSE(json(post(since(bumped(v2, 100)))).contains("delta"));
+        CHECK_FALSE(json(post(since("deadbeef:1"))).contains("delta"));
 
-        // 重启：新实例的版本号从 1 数起，旧实例手里的版本号问过去覆盖不到。
+        // 重启：新实例的版本号从 1 数起，和旧实例的 v1（序号也是 1）撞号；令牌里的 epoch 不同，必须回整份。
         Library restarted(dir.path);
         ProjectionRequest stale;
         stale.types = {{"task", {"state"}}};
-        stale.since = v2 + 100;
+        stale.since = v1;
+        CHECK_FALSE(restarted.projection(stale, false).delta);
+        // 就算序号更大（旧实例的 v2 在新实例的日志范围内），epoch 对不上也还是整份。
+        stale.since = v2;
         CHECK_FALSE(restarted.projection(stale, false).delta);
     }
 
@@ -2540,21 +2564,23 @@ TEST_CASE("the projection is written straight into json text, byte for byte as n
     relation.edges.emplace_back("T-0001", "T-0002");
     projection.relations.push_back(relation);
 
+    projection.version = "0123456789abcdef0123456789abcdef:12";
     const std::string text = projectionToJsonText(projection);
     CHECK(text == R"({"docs":[{"collection":"tasks","fieldLines":{"state":4,"title":3},"fields":{"broken":)"
                      "\"x\xEF\xBF\xBDy\""
                      R"(,"count":42,"flag":true,"ratio":3.5,"state":null,"tags":["a","b"],)"
                      R"("title":"引号 \" 反斜杠 \\ 换行\n 控制\u0001\u001f 制表\t 中文 é 😀"},)"
                      R"("id":"T-0001","number":"T-0001","path":"tasks/g000/T-0001.md","type":"task"}],)"
-                     R"("relations":[{"edges":[["T-0001","T-0002"]],"relation":"task.depends"}],"version":0})");
+                     R"("relations":[{"edges":[["T-0001","T-0002"]],"relation":"task.depends"}],)"
+                     R"("version":"0123456789abcdef0123456789abcdef:12"})");
     // 解析回来再 dump，还是这一段文字：和建树再 dump 的老写法逐字节相同。
     CHECK(nlohmann::json::parse(text).dump() == text);
-    CHECK(projectionToJsonText(Projection{}) == R"({"docs":[],"relations":[],"version":0})");
+    CHECK(projectionToJsonText(Projection{}) == R"({"docs":[],"relations":[],"version":""})");
     // 增量把 delta 放在最前面：调用方看第一个键就知道该修补手里那份还是整个换掉。
     Projection delta;
     delta.delta = true;
-    delta.version = 7;
+    delta.version = "abc:7";
     const std::string deltaText = projectionToJsonText(delta);
-    CHECK(deltaText == R"({"delta":true,"docs":[],"relations":[],"version":7})");
+    CHECK(deltaText == R"({"delta":true,"docs":[],"relations":[],"version":"abc:7"})");
     CHECK(nlohmann::json::parse(deltaText).dump() == deltaText);
 }
