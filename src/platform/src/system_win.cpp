@@ -66,7 +66,8 @@ bool openBrowser(const std::string& url) {
     const HRESULT initialized = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     const std::wstring wide(utf8ToPath(url).native());
     const HINSTANCE result = ::ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-    // 只有这次调用真的初始化了才要配对撤销：已经初始化过（S_FALSE）或者失败时调了反而错。
+    // 配对撤销只看这次调用成没成功：S_OK 和 S_FALSE（这个线程已经按同样的套间初始化过）都算成功，各要配一次；
+    // 失败（比如线程已经是多线程套间）没有初始化可撤，不配。
     if (SUCCEEDED(initialized)) ::CoUninitialize();
     return reinterpret_cast<INT_PTR>(result) > 32;
 }

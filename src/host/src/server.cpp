@@ -140,6 +140,21 @@ std::optional<std::string> etagOf(const std::filesystem::path& file) {
     return '"' + std::to_string(size) + '-' + std::to_string(modified.time_since_epoch().count()) + '"';
 }
 
+// 续传的请求带 Range 的同时带 If-Range，写着手里那半截的校验器：对得上才给那一段，对不上说明文件已经换了，
+// 必须回整包，否则接上去的是新旧两截（RFC 9110 的 If-Range）。HTTP 库只在它自己管静态目录的那条路上查这个头，
+// 处理函数给的响应不查；而它把 Range 套上去的前提是处理函数没写过状态，所以对不上时把状态写死成 200。
+// 校验器只认强比较的实体标签：写的是日期或者弱标签的一律当对不上，多传一遍整包不会出错。
+void honourIfRange(const httplib::Request& req, httplib::Response& res, std::string_view etag) {
+    if (!req.has_header("Range") || !req.has_header("If-Range")) return;
+    // 头的值是按值取出来的，先接住再切视图：直接拿视图去接，接的是马上就没的临时量。
+    const std::string header = req.get_header_value("If-Range");
+    std::string_view validator = header;
+    const auto space = [](char c) { return c == ' ' || c == '\t'; };
+    while (!validator.empty() && space(validator.front())) validator.remove_prefix(1);
+    while (!validator.empty() && space(validator.back())) validator.remove_suffix(1);
+    if (validator != etag) res.status = 200;
+}
+
 void handleRaw(const httplib::Request& req, httplib::Response& res, Library& library) {
     try {
         // 路径校验、附件目录的限制和真实路径的比较都在库里。
@@ -153,6 +168,7 @@ void handleRaw(const httplib::Request& req, httplib::Response& res, Library& lib
                 res.status = 304;
                 return;
             }
+            honourIfRange(req, res, *etag);
         }
         std::string extension = lowered(platform::pathToUtf8(real.extension()));
         if (!extension.empty()) extension.erase(extension.begin());  // 去掉开头的点
@@ -217,6 +233,7 @@ struct HttpServer::Impl {
             res.status = 304;
             return true;
         }
+        honourIfRange(req, res, *etag);
         res.set_file_content(platform::pathToUtf8(file), webContentType(file));
         return true;
     }

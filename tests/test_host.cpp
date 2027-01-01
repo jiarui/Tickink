@@ -2261,6 +2261,25 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         httplib::Headers svgHeaders;
         svgHeaders.emplace("If-None-Match", svgAgain->get_header_value("ETag"));
         CHECK(client.Get("/raw/files/doc.svg", svgHeaders)->status == 304);
+
+        // 续传带 If-Range：校验器还是换掉之前那个，对不上，Range 不套用，回整包 200，续传的不会接成新旧两截；
+        // 对得上才给那一段。写日期或弱标签的也对不上。
+        const auto ranged = [&](const std::string& validator) {
+            httplib::Headers headers;
+            headers.emplace("Range", "bytes=0-1");
+            headers.emplace("If-Range", validator);
+            return client.Get("/raw/files/a.png", headers);
+        };
+        const httplib::Result whole = ranged(etag);
+        REQUIRE(whole);
+        CHECK(whole->status == 200);
+        CHECK(whole->body == "png2");
+        CHECK(ranged("Wed, 21 Oct 2015 07:28:00 GMT")->status == 200);
+        CHECK(ranged("W/" + replaced->get_header_value("ETag"))->status == 200);
+        const httplib::Result part = ranged(replaced->get_header_value("ETag"));
+        REQUIRE(part);
+        CHECK(part->status == 206);
+        CHECK(part->body == "pn");
     }
 
     SECTION("a presentation's web directory is served under its prefix") {
@@ -2288,6 +2307,9 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK(withTag("/tracker/", "W/" + etag)->status == 304);
         CHECK(withTag("/tracker/", "*")->status == 304);
         CHECK(withTag("/tracker/", "\"other\", " + etag)->status == 304);
+        // 写坏了的（没引号、引号没闭合）当成对不上，照常给正文，不能当成 304。
+        CHECK(withTag("/tracker/", "junk")->status == 200);
+        CHECK(withTag("/tracker/", "\"unterminated")->status == 200);
         // 对不上照常给正文；单页应用的回退走同一个文件，同样能协商。
         const httplib::Result stale = withTag("/tracker/", "\"other\"");
         REQUIRE(stale);
@@ -2549,6 +2571,14 @@ TEST_CASE("a projection that asks with since gets only what changed, and the who
         // 比现在还新的序号、别的进程的令牌：都是整份。
         CHECK_FALSE(json(post(since(bumped(v2, 100)))).contains("delta"));
         CHECK_FALSE(json(post(since("deadbeef:1"))).contains("delta"));
+
+        // 挪动文档是文件改名：同样走全量重建，挪之前拿到的版本覆盖不到。
+        const std::string rev = json(client.Get("/api/doc?id=T-0002"))["rev"].get<std::string>();
+        const httplib::Result moved =
+            client.Post("/api/doc/move?id=T-0002&folder=T-0003&rev=" + rev, "{}", "application/json");
+        REQUIRE(moved);
+        REQUIRE(moved->status == 200);
+        CHECK_FALSE(json(post(since(v2))).contains("delta"));
 
         // 重启：新实例的版本号从 1 数起，和旧实例的 v1（序号也是 1）撞号；令牌里的 epoch 不同，必须回整份。
         Library restarted(dir.path);
