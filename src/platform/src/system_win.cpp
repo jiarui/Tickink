@@ -6,6 +6,7 @@
 #include <mutex>
 
 #include <windows.h>
+#include <objbase.h>
 #include <shellapi.h>
 
 namespace tickink::platform {
@@ -60,8 +61,13 @@ std::vector<std::string> utf8Arguments(int argc, char** argv) {
 }
 
 bool openBrowser(const std::string& url) {
+    // ShellExecute 要用 COM。它跑在调用方另起的线程上（不挡着监听），那个线程没人初始化过 COM；
+    // 文档要求调用方先按单线程套间初始化，shell 替调用方初始化只是实践上通常没事，没有保证。
+    const HRESULT initialized = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     const std::wstring wide(utf8ToPath(url).native());
     const HINSTANCE result = ::ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    // 只有这次调用真的初始化了才要配对撤销：已经初始化过（S_FALSE）或者失败时调了反而错。
+    if (SUCCEEDED(initialized)) ::CoUninitialize();
     return reinterpret_cast<INT_PTR>(result) > 32;
 }
 

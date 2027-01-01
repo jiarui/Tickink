@@ -111,12 +111,49 @@ std::string attachmentDisposition(const std::filesystem::path& file) {
 
 }  // namespace
 
+// 一个文件的校验器：大小加修改时间。文件只在落盘时变，换过内容两者至少有一个会变，不必读内容算哈希。
+// 取不到大小或修改时间时没有校验器，调用方就不给协商缓存，照常整包发。
+std::optional<std::string> etagOf(const std::filesystem::path& file) {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(file, ec);
+    if (ec) return std::nullopt;
+    const auto modified = std::filesystem::last_write_time(file, ec);
+    if (ec) return std::nullopt;
+    return '"' + std::to_string(size) + '-' + std::to_string(modified.time_since_epoch().count()) + '"';
+}
+
+// 请求带的 If-None-Match 里有没有当前的标签。按 RFC 9110 的弱比较：GET 用它判断时 W/"x" 和 "x" 算相等，* 对谁都成立。
+bool etagMatches(std::string_view header, std::string_view etag) {
+    if (header == "*") return true;
+    const auto space = [](char c) { return c == ' ' || c == '\t'; };
+    std::size_t start = 0;
+    while (start < header.size()) {
+        std::size_t end = header.find(',', start);
+        if (end == std::string_view::npos) end = header.size();
+        std::string_view tag = header.substr(start, end - start);
+        while (!tag.empty() && space(tag.front())) tag.remove_prefix(1);
+        while (!tag.empty() && space(tag.back())) tag.remove_suffix(1);
+        if (tag.starts_with("W/")) tag.remove_prefix(2);
+        if (tag == etag) return true;
+        start = end + 1;
+    }
+    return false;
+}
+
 void handleRaw(const httplib::Request& req, httplib::Response& res, Library& library) {
     try {
         // 路径校验、附件目录的限制和真实路径的比较都在库里。
         const std::filesystem::path real = library.attachmentPath(std::string(req.matches[1]));
 
-        res.set_header("Cache-Control", "no-cache");
+        // 附件和 web/ 一样只在落盘时变：给一个校验器，带着它来的请求对得上就回 304，图片多的文档不必每次打开都整包重传。
+        if (std::optional<std::string> etag = etagOf(real)) {
+            res.set_header("Cache-Control", "no-cache");
+            res.set_header("ETag", *etag);
+            if (etagMatches(req.get_header_value("If-None-Match"), *etag)) {
+                res.status = 304;
+                return;
+            }
+        }
         std::string extension = lowered(platform::pathToUtf8(real.extension()));
         if (!extension.empty()) extension.erase(extension.begin());  // 去掉开头的点
         if (const std::optional<std::string_view> type = inlineAttachmentType(extension)) {
@@ -154,50 +191,29 @@ struct HttpServer::Impl {
     std::string hostWithPort() const { return "127.0.0.1:" + std::to_string(port); }
 
     // 只接受 127.0.0.1 和 localhost 加当前端口。别的域名过不了这一关，DNS 重绑定的请求也就进不来。
+    // 端口是协议的默认端口时浏览器不发端口那一截（Host: 127.0.0.1），这时也不带端口地比。
     bool hostAllowed(const std::string& value) const {
-        return asciiEqualIgnoreCase(value, hostWithPort()) ||
-               asciiEqualIgnoreCase(value, "localhost:" + std::to_string(port));
-    }
-
-    // web/ 里的文件只在升级时才换，大小加修改时间就能认出换了没有：换过内容两者至少有一个会变。
-    static std::string etagOf(const std::filesystem::directory_entry& entry) {
-        std::error_code ec;
-        const auto size = entry.file_size(ec);
-        if (ec) return {};
-        const auto modified = entry.last_write_time(ec);
-        if (ec) return {};
-        return '"' + std::to_string(size) + '-' + std::to_string(modified.time_since_epoch().count()) + '"';
-    }
-
-    // 请求带的 If-None-Match 里有没有当前的标签。按 RFC 9110 的弱比较：GET 用它判断时 W/"x" 和 "x" 算相等，* 对谁都成立。
-    static bool etagMatches(std::string_view header, std::string_view etag) {
-        if (header == "*") return true;
-        const auto space = [](char c) { return c == ' ' || c == '\t'; };
-        std::size_t start = 0;
-        while (start < header.size()) {
-            std::size_t end = header.find(',', start);
-            if (end == std::string_view::npos) end = header.size();
-            std::string_view tag = header.substr(start, end - start);
-            while (!tag.empty() && space(tag.front())) tag.remove_prefix(1);
-            while (!tag.empty() && space(tag.back())) tag.remove_suffix(1);
-            if (tag.starts_with("W/")) tag.remove_prefix(2);
-            if (tag == etag) return true;
-            start = end + 1;
+        const std::string withPort = hostWithPort();
+        if (asciiEqualIgnoreCase(value, withPort) || asciiEqualIgnoreCase(value, "localhost:" + std::to_string(port))) {
+            return true;
         }
+        if (port == 80 || port == 443) return asciiEqualIgnoreCase(value, "127.0.0.1") || asciiEqualIgnoreCase(value, "localhost");
         return false;
     }
 
+    // web/ 里的文件只在升级时才换，大小加修改时间就能认出换了没有：换过内容两者至少有一个会变。
+    // assets/ 下的文件名带内容哈希，内容变了名字就变，可以一直缓存；其余的（index.html、图标）每次来协商。
     // 每次打开页面都把几百 KB 的脚本整包重传一遍是浪费：no-cache 让浏览器每次来协商，协商靠 ETag，
     // 对得上就回 304 不带正文，浏览器接着用它缓存的那份。
-    bool sendFile(const std::filesystem::path& file, const httplib::Request& req, httplib::Response& res) {
+    bool sendFile(const std::filesystem::path& file, const httplib::Request& req, httplib::Response& res, bool immutable) {
         std::error_code ec;
-        std::filesystem::directory_entry entry(file);
-        entry.refresh(ec);
-        if (ec || !entry.is_regular_file(ec) || ec) return false;
-        res.set_header("Cache-Control", "no-cache");
-        const std::string etag = etagOf(entry);
-        res.set_header("ETag", etag);
-        if (etagMatches(req.get_header_value("If-None-Match"), etag)) {
+        const auto status = std::filesystem::status(file, ec);
+        if (ec || !std::filesystem::is_regular_file(status)) return false;
+        const std::optional<std::string> etag = etagOf(file);
+        if (!etag) return false;
+        res.set_header("Cache-Control", immutable ? "public, max-age=31536000, immutable" : "no-cache");
+        res.set_header("ETag", *etag);
+        if (etagMatches(req.get_header_value("If-None-Match"), *etag)) {
             res.status = 304;
             return true;
         }
@@ -209,7 +225,9 @@ struct HttpServer::Impl {
         const std::string requested = req.matches[1];
         const std::optional<std::string> rel = normalizeConfigPath(requested);
         if (rel) {
-            if (sendFile(plugin.web / platform::utf8ToPath(*rel), req, res)) return;
+            // 构建产物里带哈希文件名的脚本和样式都在 assets/ 下，别的文件名不带哈希。
+            const bool immutable = rel->starts_with("assets/");
+            if (sendFile(plugin.web / platform::utf8ToPath(*rel), req, res, immutable)) return;
         }
         // 单页应用的回退：没有扩展名的路径都交给 index.html，由前端路由接手。
         // 带扩展名的找不到就是真没有，回 index.html 会让浏览器把 HTML 当脚本执行。
@@ -219,7 +237,7 @@ struct HttpServer::Impl {
             res.status = 404;
             return;
         }
-        if (!sendFile(plugin.web / "index.html", req, res)) res.status = 404;
+        if (!sendFile(plugin.web / "index.html", req, res, false)) res.status = 404;
     }
 
     // 所有请求先过这一关。
@@ -271,6 +289,8 @@ struct HttpServer::Impl {
             {"Referrer-Policy", "no-referrer"},
         });
         server->set_payload_max_length(kPayloadLimit);
+        // 回环上关掉 Nagle：响应头和正文分开发时，Nagle 和对端的延迟 ACK 叠起来能让小响应多等几十到两百毫秒。
+        server->set_tcp_nodelay(true);
         // 监听套接字按平台的要求设选项：Windows 上必须独占，否则“端口被占用”探测不出来。
         server->set_socket_options([](auto sock) {
             platform::prepareListeningSocket(static_cast<std::uintptr_t>(sock));

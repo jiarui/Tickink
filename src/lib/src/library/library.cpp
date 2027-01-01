@@ -163,9 +163,8 @@ std::filesystem::path Library::attachmentPath(const std::string& requested) {
 
     // 只提供附件目录下的文件。
     const std::shared_ptr<const LibraryState> state = fresh(false);
-    const std::vector<std::string> directories = allAttachmentDirectories(*state);
     bool allowed = false;
-    for (const std::string& dir : directories) {
+    for (const auto& [dir, realDir] : state->skeleton->attachmentDirs) {
         if (isUnderDirectory(*rel, dir)) allowed = true;
     }
     if (!allowed) throwError(errors::kPathInvalid, "attachment is outside the attachment directories", {{"path", requested}});
@@ -182,10 +181,10 @@ std::filesystem::path Library::attachmentPath(const std::string& requested) {
         throwError(errors::kNotFound, "attachment is not a regular file", {{"path", requested}});
     }
     // 落点还得在某个附件目录里：附件目录里的符号链接和目录联接不能把请求带到库内别的地方。
-    // 两边都取真实路径再比，文件系统不分大小写时写法上的差异才不会误伤。
-    for (const std::string& dir : directories) {
-        const std::filesystem::path realDir = platform::canonicalPath(root_ / platform::utf8ToPath(dir), ec);
-        if (ec) continue;
+    // 两边都取真实路径再比，文件系统不分大小写时写法上的差异才不会误伤。目录的真实路径随骨架算好了，
+    // 这里只解析文件自己那一次。
+    for (const auto& [dir, realDir] : state->skeleton->attachmentDirs) {
+        if (realDir.empty()) continue;
         const std::filesystem::path within = real.lexically_relative(realDir);
         if (!within.empty() && *within.begin() != "..") return real;
     }

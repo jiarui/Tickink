@@ -13,7 +13,7 @@ if(WIN32)
     src/process_win.cpp
     src/system_win.cpp
   )
-  target_link_libraries(tickink_platform PUBLIC shell32 ws2_32)
+  target_link_libraries(tickink_platform PUBLIC shell32 ole32 ws2_32)
 else()
   target_sources(tickink_platform PRIVATE
     src/instance_file_posix.cpp

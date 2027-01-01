@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <optional>
@@ -41,6 +42,9 @@ struct LibrarySkeleton {
     std::map<std::string, std::string> tombstones;
     // 用过的编号前缀（建过集合、或者有墓碑的），不再发给另一个集合。值是编号带文件夹时的那一面。
     std::map<std::string, bool> reservedPrefixes;
+    // 全部的附件目录和它们的真实路径。解析附件地址时每个请求都要拿真实路径比一次，目录只取决于类型的声明，
+    // 所以随骨架建一次（resolveAttachmentDirs）。目录可能还不存在或者取不到真实路径，这时真实路径是空的。
+    std::vector<std::pair<std::string, std::filesystem::path>> attachmentDirs;
 
     const CollectionDef* collection(const std::string& name) const;
     const TypeDef* type(const std::string& name) const;
@@ -119,7 +123,9 @@ struct Collected {
 std::shared_ptr<const DocumentData> buildDocument(const LibrarySkeleton& skeleton, PendingDoc pending);
 
 // 扫描收尾：集合之间以及集合和类型之间的交叉检查，给文档定 id、做校验、建索引。
-void finalizeState(LibraryState& state, Collected collected, std::vector<PendingDoc> docs);
+// root 是知识库根：给了就把骨架里每个附件目录的真实路径填上，不给（测试直接建快照）就只列目录的名字。
+void finalizeState(LibraryState& state, Collected collected, std::vector<PendingDoc> docs,
+                   const std::filesystem::path& root = {});
 
 // 文档在应用里能不能改：集合配置有错误是 ConfigError；frontmatter 结构损坏、type 和集合不一致是 ReadOnly；
 // 其余都能改（字段、文件名的问题在应用里处理）。扫描、写路径和界面共用这一条结论。
@@ -137,5 +143,10 @@ std::vector<std::string> attachmentDirectories(const LibraryState& state, const 
 
 // 全库的附件目录：知识库根的 files/，加上每个类型声明的目录。
 std::vector<std::string> allAttachmentDirectories(const LibraryState& state);
+
+// 给骨架里每个附件目录填上真实路径（解析符号链接、目录联接和短名之后的）。取不到（目录还没有、没有权限）的留空。
+// 附件目录只取决于类型的声明，所以随骨架算一次就够，不必每个附件请求都解析一遍。骨架挂到快照上之后不再改，
+// 所以只有 finalizeState 在它还可变的时候调它。
+void resolveAttachmentDirs(LibrarySkeleton& skeleton, const std::filesystem::path& root);
 
 }  // namespace tickink

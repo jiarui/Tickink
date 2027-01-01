@@ -2169,6 +2169,30 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         const httplib::Result missing = get("/raw/files/none.png");
         REQUIRE(missing);
         CHECK(missing->status == 404);
+
+        // 附件也带校验器：带着回来的 ETag 再要一次，对得上就是 304，不带正文。换了文件标签就换。
+        const std::string etag = image->get_header_value("ETag");
+        REQUIRE_FALSE(etag.empty());
+        CHECK(image->get_header_value("Cache-Control") == "no-cache");
+        httplib::Headers headers;
+        headers.emplace("If-None-Match", etag);
+        const httplib::Result cached = client.Get("/raw/files/a.png", headers);
+        REQUIRE(cached);
+        CHECK(cached->status == 304);
+        CHECK(cached->body.empty());
+        CHECK(cached->get_header_value("ETag") == etag);
+        dir.write("files/a.png", "png2");
+        const httplib::Result replaced = client.Get("/raw/files/a.png", headers);
+        REQUIRE(replaced);
+        CHECK(replaced->status == 200);
+        CHECK(replaced->body == "png2");
+        CHECK(replaced->get_header_value("ETag") != etag);
+        // 只能下载的那些也照样能协商：协商成功就不带下载头，正文也不发。
+        dir.write("files/doc.svg", "<svg onload=\"alert(1)\"></svg>changed");
+        const httplib::Result svgAgain = get("/raw/files/doc.svg");
+        httplib::Headers svgHeaders;
+        svgHeaders.emplace("If-None-Match", svgAgain->get_header_value("ETag"));
+        CHECK(client.Get("/raw/files/doc.svg", svgHeaders)->status == 304);
     }
 
     SECTION("a presentation's web directory is served under its prefix") {
@@ -2211,6 +2235,15 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         REQUIRE(replaced);
         CHECK(replaced->status == 200);
         CHECK(replaced->get_header_value("ETag") != script->get_header_value("ETag"));
+
+        // 构建产物里带哈希文件名的资源在 assets/ 下：内容变了名字就变，可以一直缓存，连协商都不必。
+        dir.write("plugins/tracker/web/assets/index-abc123.js", "console.log(1);");
+        const httplib::Result asset = get("/tracker/assets/index-abc123.js");
+        REQUIRE(asset);
+        CHECK(asset->status == 200);
+        CHECK(asset->get_header_value("Cache-Control") == "public, max-age=31536000, immutable");
+        CHECK(asset->get_header_value("Content-Type") == "text/javascript; charset=utf-8");
+        CHECK(index->get_header_value("Cache-Control") == "no-cache");
 
         // 插件的 web/ 是可信内容，html 和 svg 都内联提供。
         const httplib::Result logo = get("/tracker/logo.svg");

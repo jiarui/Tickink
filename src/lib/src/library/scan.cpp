@@ -458,7 +458,7 @@ std::shared_ptr<const LibraryState> Library::scan(const std::shared_ptr<const Li
     if (std::shared_ptr<const LibraryState> swapped = replaceModified(previous, ctx); swapped) return swapped;
 
     auto state = std::make_shared<LibraryState>();
-    finalizeState(*state, std::move(ctx.collected), std::move(ctx.docs));
+    finalizeState(*state, std::move(ctx.collected), std::move(ctx.docs), root_);
     return state;
 }
 

@@ -347,7 +347,16 @@ int runBrowser(const std::filesystem::path& exeDir, const std::vector<std::strin
                 if (thread.joinable()) thread.join();
             }
         } opener;
-        if (options.openBrowser) opener.thread = std::thread([address = url(port)] { platform::openBrowser(address); });
+        if (options.openBrowser) {
+            // 线程起不来（资源耗尽）不是引擎的错误，也不该带着实例记录倒下：打不开浏览器只是不方便，服务照常起。
+            // 线程构造抛的是 system_error，不是 tickink::Error，所以要在这里单独接住。
+            try {
+                opener.thread = std::thread([address = url(port)] { platform::openBrowser(address); });
+            } catch (const std::exception& e) {
+                std::cerr << "tickink: warning: cannot open the browser (" << e.what() << "); open " << url(port)
+                          << " yourself\n";
+            }
+        }
 
         server.raw().listen_after_bind();
 
