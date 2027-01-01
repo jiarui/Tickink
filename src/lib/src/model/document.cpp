@@ -94,4 +94,26 @@ int compareDocIds(std::string_view a, std::string_view b) {
     return compareStrings(a, b);
 }
 
+std::string docIdOrderKey(std::string_view id) {
+    std::string out;
+    const std::optional<DocNumber> number = parseDocNumber(id);
+    if (!number) {
+        // 不是编号的排在所有编号之后，彼此按码位：\x02 比下面编号用的 \x01 大。
+        out.push_back('\x02');
+        out.append(id);
+        return out;
+    }
+    // 前缀后面跟一个 \0：前缀只由大写字母、数字和连字符组成，\0 比它们都小，短前缀排在长前缀前面，
+    // 和直接比较前缀的结果一样。序号去掉前导零之后先比位数再逐位比：位数写成两个字节放在前面。
+    const std::string digits = significantDigits(*number);
+    const std::size_t length = digits.size();
+    out.push_back('\x01');
+    out.append(number->prefix);
+    out.push_back('\0');
+    out.push_back(static_cast<char>((length >> 8) & 0xff));
+    out.push_back(static_cast<char>(length & 0xff));
+    out.append(digits);
+    return out;
+}
+
 }  // namespace tickink

@@ -48,16 +48,18 @@ Projection Library::projection(const ProjectionRequest& request, bool refresh) {
     }
 
     // 各类型取它的全部集合，合成一张清单再按集合名排：一个集合只属于一个类型，各类型取到的互不重叠，
-    // 合起来排一遍，集合里就还是快照本来就有的顺序。
+    // 合起来排一遍，集合里就还是快照本来就有的顺序。字段定义按名字查一次就存下来，不必每篇都查。
     struct RequestedType {
-        const TypeDef* type;
-        const std::vector<std::string>* fields;
+        std::vector<const FieldDef*> fields;
     };
     std::vector<std::pair<std::string, RequestedType>> sources;
     for (const auto& [name, fields] : fieldsByType) {
         const TypeDef* type = state->type(name);
+        RequestedType requested;
+        requested.fields.reserve(fields.size());
+        for (const std::string& field : fields) requested.fields.push_back(type->field(field));
         for (const std::string& collection : collectionsOfType(*state->skeleton, name)) {
-            sources.emplace_back(collection, RequestedType{type, &fields});
+            sources.emplace_back(collection, requested);
         }
     }
     std::stable_sort(sources.begin(), sources.end(),
@@ -74,14 +76,14 @@ Projection Library::projection(const ProjectionRequest& request, bool refresh) {
             item.number = doc.number;
             item.type = doc.typeName;
             item.collection = doc.collection;
-            for (const std::string& name : *source.fields) {
-                const frontmatter::KeyBlock* block = doc.find(name);
+            for (const FieldDef* field : source.fields) {
+                const frontmatter::KeyBlock* block = doc.find(field->name);
                 // 和文档摘要同一个值：文件里有这个键就按类型规范化，没写或者是空值给空值，键不省略。
-                item.fields.emplace_back(name, block != nullptr && !block->value.isNullish()
-                                                   ? fieldValueOf(block->value, *source.type->field(name))
-                                                   : FieldValue());
+                item.fields.emplace_back(field->name,
+                                         block != nullptr && !block->value.isNullish() ? fieldValueOf(block->value, *field)
+                                                                                     : FieldValue());
                 // 行号只在文件里有这个键时才有：没写的键没有行可报。
-                if (block != nullptr) item.fieldLines.emplace_back(name, lineOf(*doc.frontmatter, *block));
+                if (block != nullptr) item.fieldLines.emplace_back(field->name, lineOf(*doc.frontmatter, *block));
             }
             out.docs.push_back(std::move(item));
         }
@@ -115,14 +117,15 @@ Projection Library::projection(const ProjectionRequest& request, bool refresh) {
             const auto [begin, end] = state->collectionRange(collectionName);
             for (std::size_t i = begin; i < end; ++i) {
                 const DocumentData& doc = *state->docs[i];
-                for (const std::string& wanted : idsOf(doc.find(fieldName))) {
+                forEachId(doc.find(fieldName), [&](std::string_view wanted) {
                     const RefResolution resolved = resolveRef(*state->skeleton, wanted, expected);
                     // 只有解析成功的算边：断链、撞号、类型不符都不进。作废的持有方照收，排除它是调用方的事。
-                    if (resolved.state != RefState::Valid || resolved.doc >= state->docs.size()) continue;
+                    if (resolved.state != RefState::Valid || resolved.doc >= state->docs.size()) return true;
                     if (seen.emplace(doc.id, state->docs[resolved.doc]->id).second) {
                         item.edges.emplace_back(doc.id, state->docs[resolved.doc]->id);
                     }
-                }
+                    return true;
+                });
             }
         }
         out.relations.push_back(std::move(item));

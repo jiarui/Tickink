@@ -688,3 +688,78 @@ TEST_CASE("hasIssues and an explicit id set narrow the list and the facets") {
     CHECK(facetCount(byIdsState->values, "todo") == 2);
     CHECK(facetCount(byIdsState->values, "doing") == 0);
 }
+
+TEST_CASE("sorting by a reference column orders numbers by value and puts the rest after them") {
+    test::TempDir dir;
+    test::makeTaskLibrary(dir);
+    dir.write("tasks/T-0001.md", test::task("T-0001", "parent: T-10\n"));
+    dir.write("tasks/T-0002.md", test::task("T-0002", "parent: T-9\n"));
+    dir.write("tasks/T-0003.md", test::task("T-0003", "parent: ~tasks/T-0002.md\n"));
+    dir.write("tasks/T-0004.md", test::task("T-0004", "parent: nonsense\n"));
+    dir.write("tasks/T-0005.md", test::task("T-0005"));
+    dir.write("tasks/T-0006.md", test::task("T-0006", "parent: P-1\n"));
+    Library library(dir.path);
+    // 编号在前：先按前缀，再按序号数值（T-9 在 T-10 前）；不是编号的按码位排在后面；没值的最后。
+    CHECK((run(library, withSort("parent", false)) ==
+           std::vector<std::string>{"T-0006", "T-0002", "T-0001", "T-0004", "T-0003", "T-0005"}));
+    // 降序只翻有值的那些，没值的照样在最后。
+    CHECK((run(library, withSort("parent", true)) ==
+           std::vector<std::string>{"T-0003", "T-0004", "T-0001", "T-0002", "T-0006", "T-0005"}));
+}
+
+TEST_CASE("facets with several conditions at once still leave each dimension's own conditions out") {
+    test::TempDir dir;
+    writeDocs(dir);
+    dir.write("tasks/T-0001.md",
+              test::task("T-0001", "state: todo\npriority: high\ntags: [frontend]\nassignee: alice\n"));
+    dir.write("tasks/官网改版/T-0002.md",
+              test::task("T-0002", "state: doing\npriority: medium\ntags: [frontend, auth]\nassignee: alice\n"));
+    dir.write("tasks/官网改版/T-0003.md", test::task("T-0003", "state: todo\npriority: low\nassignee: bob\n"));
+    Library library(dir.path);
+
+    Query query;
+    query.collection = "tasks";
+    query.tags.push_back("frontend");
+    query.conditions.push_back(Condition{Condition::Op::In, "state", {"todo", "doing"}, {}, {}});
+    query.conditions.push_back(Condition{Condition::Op::In, "priority", {"high", "medium"}, {}, {}});
+    query.conditions.push_back(Condition{Condition::Op::In, "assignee", {"alice"}, {}, {}});
+    const Facets facets = library.facets(query, true);
+    REQUIRE(facetOf(facets, "state") != nullptr);
+    REQUIRE(facetOf(facets, "priority") != nullptr);
+    REQUIRE(facetOf(facets, "assignee") != nullptr);
+    CHECK(facets.total == 2);
+    // 每个维度只去掉自己那一条，其余三条照算。
+    CHECK(facetCount(facetOf(facets, "state")->values, "todo") == 1);
+    CHECK(facetCount(facetOf(facets, "state")->values, "doing") == 1);
+    CHECK(facetCount(facetOf(facets, "state")->values, "done") == 0);
+    CHECK(facetCount(facetOf(facets, "priority")->values, "high") == 1);
+    CHECK(facetCount(facetOf(facets, "priority")->values, "medium") == 1);
+    CHECK(facetCount(facetOf(facets, "priority")->values, "low") == 0);
+    CHECK(facetCount(facetOf(facets, "assignee")->values, "alice") == 2);
+    CHECK(facetOf(facets, "assignee")->unset == 0);
+    // 标签维度去掉的是标签条件，字段条件都还在：T-0002 的 auth 也数到。
+    CHECK(facetCount(facets.tags, "frontend") == 2);
+    CHECK(facetCount(facets.tags, "auth") == 1);
+}
+
+TEST_CASE("facets keep counting each dimension when the conditions do not fit in one mask word") {
+    test::TempDir dir;
+    writeDocs(dir);
+    Library library(dir.path);
+
+    // 七十条落在同一个字段上的条件，再加一条别的字段的：位掩码要用两个字才放得下。
+    Query query;
+    query.collection = "tasks";
+    for (int i = 0; i < 70; ++i) query.conditions.push_back(Condition{Condition::Op::In, "state", {"todo"}, {}, {}});
+    query.conditions.push_back(Condition{Condition::Op::In, "priority", {"high"}, {}, {}});
+    const Facets facets = library.facets(query, true);
+    REQUIRE(facetOf(facets, "state") != nullptr);
+    REQUIRE(facetOf(facets, "priority") != nullptr);
+    CHECK(facets.total == 1);
+    // state 那一维只去掉自己的七十条，priority 的那条照算：只剩 T-0001。
+    CHECK(facetCount(facetOf(facets, "state")->values, "todo") == 1);
+    // priority 那一维去掉自己那一条，state 的七十条照算：两篇 todo 一高一低。
+    CHECK(facetCount(facetOf(facets, "priority")->values, "high") == 1);
+    CHECK(facetCount(facetOf(facets, "priority")->values, "medium") == 0);
+    CHECK(facetCount(facetOf(facets, "priority")->values, "low") == 1);
+}

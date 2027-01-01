@@ -189,7 +189,7 @@ std::unordered_set<std::string> pinnedIdentityKeys(const LibraryState& state, st
             }
         }
         // 正文里的“编号.md”链接也占号。按解析链接的同一处认定：代码段里的不算链接，引用式链接里的才算。
-        for (const std::string& target : doc->bodyLinks) {
+        for (const std::string& target : *doc->bodyLinks) {
             if (const std::optional<std::string> number = linkedDocumentNumber(target)) pin(*number);
         }
     }
@@ -877,9 +877,9 @@ Library::DocumentContent Library::patch(const DocId& id, const DocEdit& edit, co
     candidate->rev = revToString(hashContent(edited.text));
     if (candidate->frontmatter->split.ok) {
         const CollectionDef* ownCollection = state->collection(doc->collection);
-        candidate->bodyLinks = render::extractMarkdownLinks(
+        candidate->bodyLinks = std::make_shared<const std::vector<std::string>>(render::extractMarkdownLinks(
             std::string_view(edited.text).substr(candidate->frontmatter->split.bodyStart),
-            ownCollection != nullptr && ownCollection->rawHtml);
+            ownCollection != nullptr && ownCollection->rawHtml));
     }
 
     DocumentContent out;

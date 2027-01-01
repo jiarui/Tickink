@@ -346,7 +346,7 @@ std::shared_ptr<const DocumentData> buildDocument(const LibrarySkeleton& skeleto
     doc->collection = std::move(pending.collection);
     doc->rev = revToString(pending.rev);
     doc->frontmatter = std::move(pending.parsed);
-    doc->bodyLinks = std::move(pending.bodyLinks);
+    doc->bodyLinks = pending.bodyLinks ? std::move(pending.bodyLinks) : noBodyLinks();
 
     // 文档只会从集合的目录里收上来，它的集合一定在。
     const CollectionDef& collection = *skeleton.collection(doc->collection);
@@ -644,29 +644,28 @@ std::pair<std::size_t, std::size_t> LibraryState::collectionRange(const std::str
     return {static_cast<std::size_t>(begin - docs.begin()), static_cast<std::size_t>(end - docs.begin())};
 }
 
-EnumCount::EnumCount(const FieldDef& field) : field_(field) {}
+EnumCount::EnumCount(const FieldDef& field) : field_(field), counts_(field.values.size(), 0) {}
 
 void EnumCount::add(const DocumentData& doc) {
     const frontmatter::KeyBlock* block = doc.find(field_.name);
     if (block == nullptr || block->value.isNullish()) {
         ++unset_;
     } else if (block->value.isScalar()) {
-        ++counts_[block->value.text];
+        const int index = field_.valueIndex(block->value.text);
+        if (index >= 0) ++counts_[static_cast<std::size_t>(index)];
+        else ++extra_[block->value.text];
     }
 }
 
 FieldFacet EnumCount::finish() {
     FieldFacet facet;
     facet.field = field_.name;
-    facet.values.reserve(field_.values.size());
-    for (const std::string& value : field_.values) {
-        const auto found = counts_.find(value);
-        facet.values.push_back(FacetValue{value, found != counts_.end() ? found->second : 0});
+    facet.values.reserve(field_.values.size() + extra_.size());
+    for (std::size_t i = 0; i < field_.values.size(); ++i) {
+        facet.values.push_back(FacetValue{field_.values[i], counts_[i]});
     }
-    // 取值表之外也记下来（手写进去的非法取值），排在最后，筛出来才好修。
-    for (const auto& entry : counts_) {
-        if (field_.valueIndex(entry.first) < 0) facet.values.push_back(FacetValue{entry.first, entry.second});
-    }
+    // 取值表之外也记下来（手写进去的非法取值），按码位排在最后，筛出来才好修。
+    for (const auto& entry : extra_) facet.values.push_back(FacetValue{entry.first, entry.second});
     facet.unset = unset_;
     return facet;
 }

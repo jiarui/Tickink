@@ -180,6 +180,11 @@ set TICKINK_BENCH_URL=http://127.0.0.1:7654 && cd plugins\tracker\frontend && np
 - `gate-bench.test.ts` 是完整语义循环（第二道门）：平时跳过，`TICKINK_BENCH_URL` 指向一个跑在基准库上的实例才跑，在 Vitest 里用同一份 `lib/semantics/` 量全量求值、两类保存循环和编号集查询加徽章；`TICKINK_BENCH_ROUNDS` 定轮数，`TICKINK_BENCH_DOC` 定改哪一篇。实例要手工起（带 `--no-open`、非默认端口），量完停掉。
 - 基准库的类型文件是新格式（`semantics: trace/v1`，判断字段是 `type: string` 加 `judgment: true`），比种子多一个 `criterion` 类型和 `criteria` 集合（`--criteria`，默认 200 条）：判断句按锚点扫任务是语义里最贵的一条路，没有它第二道门量不到。种子迁到新格式之后两边一致。
 - 两道门都要在性能模式、杀毒空闲时量；数字和门槛见 `docs/design.md` 14.6。
+- 引擎自己的热路径（列表、聚合、排序、整条关系、投影的生成）另有一个进程内的基准，不经 HTTP：`tests/test_bench.cpp` 带 `[bench]` 标签不进 CTest，设了 `TICKINK_BENCH_LIBRARY` 才跑，每项取 15 次的最小值。几毫秒的改动只能用它看：经 HTTP 量时同一项的最小值和离群值差十倍，杀毒实时扫描每个连接。
+
+```bat
+set TICKINK_BENCH_LIBRARY=<基准库>&& build\windows-release\tests\tickink_tests.exe "[bench]"
+```
 
 ## 7. 测试怎么写
 

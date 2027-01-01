@@ -177,11 +177,14 @@ LinkResolution resolveLink(const LibraryState& state, const DocumentData& doc, s
 
 LinkGraph linkGraphOf(const LibraryState& state, const std::string& typeName) {
     LinkGraph out;
+    out.outgoing.resize(state.docs.size());
+    out.incoming.resize(state.docs.size());
+    out.missing.resize(state.docs.size());
     for (std::size_t i = 0; i < state.docs.size(); ++i) {
         const DocumentData& doc = *state.docs[i];
         if (!typeName.empty() && doc.typeName != typeName) continue;
-        if (doc.bodyLinks.empty()) continue;
-        for (const std::string& target : doc.bodyLinks) {
+        if (doc.bodyLinks->empty()) continue;
+        for (const std::string& target : *doc.bodyLinks) {
             const LinkResolution found = resolveLink(state, doc, target);
             if (found.kind == render::LinkTarget::Kind::Document) {
                 if (found.pureAnchor) continue;

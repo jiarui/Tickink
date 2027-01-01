@@ -29,7 +29,9 @@ bool isValidYmd(std::string_view text) {
     if (month < 1 || month > 12 || day < 1) return false;
     static const int kDays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
     int limit = kDays[month - 1];
-    if (month == 2 && isLeapYear(std::stoi(std::string(text.substr(0, 4))))) limit = 29;
+    if (month == 2 && isLeapYear((text[0] - '0') * 1000 + (text[1] - '0') * 100 + (text[2] - '0') * 10 + (text[3] - '0'))) {
+        limit = 29;
+    }
     return day <= limit;
 }
 

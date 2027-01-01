@@ -89,7 +89,9 @@ public:
 
 private:
     const FieldDef& field_;
-    std::map<std::string, std::size_t> counts_;
+    // 取值表里的按取值下标计数，不建树；取值表之外的（手写进去的非法取值）通常没有几个，另记一张按码位排的表。
+    std::vector<std::size_t> counts_;
+    std::map<std::string, std::size_t> extra_;
     std::size_t unset_ = 0;
 };
 
@@ -99,7 +101,7 @@ struct PendingDoc {
     std::string collection;
     std::uint64_t rev = 0;
     std::shared_ptr<const frontmatter::Parsed> parsed;
-    std::vector<std::string> bodyLinks;
+    std::shared_ptr<const std::vector<std::string>> bodyLinks;
 };
 
 struct Collected {

@@ -140,10 +140,9 @@ std::vector<std::shared_ptr<const DocSummary>> Library::backlinks(const DocId& i
     // 谁从正文链到这一篇，要看全库的正文：图按快照缓存，同一份快照只建一遍；来源不限类型和集合。
     const std::shared_ptr<const LinkGraph> links = linksCache_.get(state);
     std::vector<std::shared_ptr<const DocSummary>> out;
-    const auto sources = links->incoming.find(it->second);
-    if (sources == links->incoming.end()) return out;
+    const std::vector<std::size_t>& sources = links->incoming[it->second];
     // 图里的入向按快照顺序存；接口对外按 sortKey（前缀加补零序号）排，跨集合的来源也按编号先后列。
-    std::vector<std::size_t> ordered = sources->second;
+    std::vector<std::size_t> ordered = sources;
     std::sort(ordered.begin(), ordered.end(), [&](std::size_t a, std::size_t b) {
         return state->docs[a]->sortKey < state->docs[b]->sortKey;
     });

@@ -20,6 +20,41 @@ struct LibrarySkeleton;
 // 一个字段取值里的编号：单个值算一个，列表逐个算；空白的和重复的去掉，顺序照文件里的。
 std::vector<std::string> idsOf(const frontmatter::KeyBlock* block);
 
+// 同样的编号逐个交给 fn，不建列表也不复制字符串：整条关系、投影每篇都要走一遍这个，一万篇上省下的分配有值。
+// 去空白、去重、顺序都和 idsOf 一样。fn 返回 false 表示不再往下看。block 为空时一次也不调用。
+template <typename Fn>
+void forEachId(const frontmatter::KeyBlock* block, Fn&& fn) {
+    if (block == nullptr) return;
+    const ConfigValue& value = block->value;
+    const auto trimmed = [](const ConfigValue& item) {
+        const std::string_view text = item.text;
+        const std::size_t begin = text.find_first_not_of(" 	");
+        if (begin == std::string_view::npos) return std::string_view();
+        return text.substr(begin, text.find_last_not_of(" 	") - begin + 1);
+    };
+    if (value.isScalar()) {
+        const std::string_view id = trimmed(value);
+        if (!id.empty()) fn(id);
+        return;
+    }
+    if (!value.isSequence()) return;
+    for (std::size_t j = 0; j < value.sequence.size(); ++j) {
+        const ConfigValue& item = value.sequence[j];
+        if (!item.isScalar()) continue;
+        const std::string_view id = trimmed(item);
+        if (id.empty()) continue;
+        // 和前面出现过的比一遍就知道是不是重复，列表一般只有几项，比先收一张表省。
+        bool duplicate = false;
+        for (std::size_t i = 0; i < j; ++i) {
+            if (value.sequence[i].isScalar() && trimmed(value.sequence[i]) == id) {
+                duplicate = true;
+                break;
+            }
+        }
+        if (!duplicate && !fn(id)) return;
+    }
+}
+
 // 一个类型的全部集合，按名字排。
 std::vector<std::string> collectionsOfType(const LibrarySkeleton& skeleton, const std::string& typeName);
 

@@ -1,8 +1,12 @@
 #include <algorithm>
+#include <cstdint>
+#include <deque>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "tickink/library/validate.hpp"
@@ -55,51 +59,91 @@ bool isSortable(const Column& column) {
     return column.kind != Column::Kind::Field || column.field->type != FieldType::Refs;
 }
 
-void validateQuery(const Query& query, const TypeDef& type) {
+// 一个条件连同它查好的列和预先解析过的值。条件不随文档变，而这些在每篇文档上都要用：按名字找字段、
+// 把编号规范成身份键、把区间的两头解析成数字，都只做一次，不在每篇上重做。
+struct CompiledCondition {
+    const Condition* condition;
+    Column column;
+    std::vector<std::string> idKeys;       // in.id：条件里的值规范成身份键
+    std::optional<Number> from;            // 数字区间的两头
+    std::optional<Number> to;
+};
+
+// 查询里和类型对过的一部分：条件都合法，列和值都查好了。
+struct CompiledQuery {
+    std::vector<CompiledCondition> conditions;
+    std::vector<Column> sortColumns;
+};
+
+void validateCondition(const Condition& condition, const Column& column) {
+    bool ok = true;
+    switch (condition.op) {
+        case Condition::Op::Unset: ok = true; break;
+        case Condition::Op::Other: ok = isEnum(column); break;
+        // strings 既是列表又认 in：筛选片上多选时，命中其中任意一个就算。
+        case Condition::Op::In: ok = (!isList(column) || isStrings(column)) && !condition.values.empty(); break;
+        case Condition::Op::Contains: ok = isList(column) && !condition.values.empty(); break;
+        case Condition::Op::Range: {
+            const FieldType field = column.kind == Column::Kind::Field ? column.field->type : FieldType::String;
+            bool ordered = true;
+            if (field == FieldType::Number) {
+                // 两头都得是数字；两头都给了才比先后，而且按数值比：按字符串比的话 9 到 10 会被判成颠倒，
+                // 100 到 99.5 反倒通过。
+                const std::optional<Number> from = condition.from.empty() ? std::nullopt : parseNumber(condition.from);
+                const std::optional<Number> to = condition.to.empty() ? std::nullopt : parseNumber(condition.to);
+                ordered = (condition.from.empty() || from.has_value()) && (condition.to.empty() || to.has_value());
+                if (ordered && from && to) ordered = from->asReal <= to->asReal;
+            } else if (!condition.from.empty() && !condition.to.empty()) {
+                // 日期和时间是定长的 ISO 写法，按字典序比较就是按时间比较。
+                ordered = condition.from <= condition.to;
+            }
+            ok = !isList(column) && ordered;
+            if (column.kind == Column::Kind::Field) {
+                ok = ok && (field == FieldType::Date || field == FieldType::Datetime || field == FieldType::Number);
+            }
+            break;
+        }
+    }
+    if (!ok) {
+        throwError(errors::kBadRequest, "condition does not fit field '" + condition.field + "'");
+    }
+}
+
+CompiledQuery compileQuery(const Query& query, const TypeDef& type) {
     if (query.page < 1) throwError(errors::kBadRequest, "page must start at 1");
     if (query.pageSize < 1 || query.pageSize > kMaxPageSize) {
         throwError(errors::kBadRequest, "pageSize must be between 1 and " + std::to_string(kMaxPageSize));
     }
+    CompiledQuery out;
+    out.conditions.reserve(query.conditions.size());
     for (const Condition& condition : query.conditions) {
-        const Column column = columnOf(condition.field, type);
-        bool ok = true;
-        switch (condition.op) {
-            case Condition::Op::Unset: ok = true; break;
-            case Condition::Op::Other: ok = isEnum(column); break;
-            // strings 既是列表又认 in：筛选片上多选时，命中其中任意一个就算。
-            case Condition::Op::In: ok = (!isList(column) || isStrings(column)) && !condition.values.empty(); break;
-            case Condition::Op::Contains: ok = isList(column) && !condition.values.empty(); break;
-            case Condition::Op::Range: {
-                const FieldType field = column.kind == Column::Kind::Field ? column.field->type : FieldType::String;
-                bool ordered = true;
-                if (field == FieldType::Number) {
-                    // 两头都得是数字；两头都给了才比先后，而且按数值比：按字符串比的话 9 到 10 会被判成颠倒，
-                    // 100 到 99.5 反倒通过。
-                    const std::optional<Number> from = condition.from.empty() ? std::nullopt : parseNumber(condition.from);
-                    const std::optional<Number> to = condition.to.empty() ? std::nullopt : parseNumber(condition.to);
-                    ordered = (condition.from.empty() || from.has_value()) && (condition.to.empty() || to.has_value());
-                    if (ordered && from && to) ordered = from->asReal <= to->asReal;
-                } else if (!condition.from.empty() && !condition.to.empty()) {
-                    // 日期和时间是定长的 ISO 写法，按字典序比较就是按时间比较。
-                    ordered = condition.from <= condition.to;
-                }
-                ok = !isList(column) && ordered;
-                if (column.kind == Column::Kind::Field) {
-                    ok = ok && (field == FieldType::Date || field == FieldType::Datetime || field == FieldType::Number);
-                }
-                break;
+        CompiledCondition compiled;
+        compiled.condition = &condition;
+        compiled.column = columnOf(condition.field, type);
+        validateCondition(condition, compiled.column);
+        if (compiled.column.kind == Column::Kind::Id && condition.op == Condition::Op::In) {
+            // 按编号筛（比如追溯里“在表格中查看”带着引用值）比的是身份键：位数不同的补零写法是同一个编号。
+            compiled.idKeys.reserve(condition.values.size());
+            for (const std::string& value : condition.values) {
+                if (const std::optional<DocNumber> number = parseDocNumber(value)) compiled.idKeys.push_back(numberKey(*number));
             }
         }
-        if (!ok) {
-            throwError(errors::kBadRequest, "condition does not fit field '" + condition.field + "'");
+        if (condition.op == Condition::Op::Range && compiled.column.kind == Column::Kind::Field &&
+            compiled.column.field->type == FieldType::Number) {
+            compiled.from = condition.from.empty() ? std::nullopt : parseNumber(condition.from);
+            compiled.to = condition.to.empty() ? std::nullopt : parseNumber(condition.to);
         }
+        out.conditions.push_back(std::move(compiled));
     }
+    out.sortColumns.reserve(query.sort.size());
     for (const SortKey& key : query.sort) {
         const Column column = columnOf(key.field, type);
         if (!isSortable(column)) {
             throwError(errors::kBadRequest, "cannot sort by '" + key.field + "'", {{"field", key.field}});
         }
+        out.sortColumns.push_back(column);
     }
+    return out;
 }
 
 bool containsValue(const std::vector<std::string>& list, std::string_view value) {
@@ -113,7 +157,10 @@ bool containsAll(const std::vector<std::string>& list, const std::vector<std::st
     return true;
 }
 
-bool conditionHolds(const DocumentData& doc, const Column& column, const Condition& condition) {
+bool conditionHolds(const DocumentData& doc, const CompiledCondition& compiled) {
+    const Column& column = compiled.column;
+    const Condition& condition = *compiled.condition;
+
     if (column.kind == Column::Kind::Tags) {
         switch (condition.op) {
             case Condition::Op::Unset: return doc.tags.empty();
@@ -132,18 +179,11 @@ bool conditionHolds(const DocumentData& doc, const Column& column, const Conditi
         const std::string_view text = column.kind == Column::Kind::Id ? std::string_view(doc.id)
                                                                        : std::string_view(doc.folder);
         switch (condition.op) {
-            case Condition::Op::In: {
+            case Condition::Op::In:
                 if (containsValue(condition.values, text)) return true;
-                // 按编号筛（比如追溯里“在表格中查看”带着引用值）比的是身份键：位数不同的补零写法是同一个编号。
-                if (column.kind == Column::Kind::Id && !doc.identity.empty()) {
-                    for (const std::string& value : condition.values) {
-                        if (const std::optional<DocNumber> number = parseDocNumber(value)) {
-                            if (numberKey(*number) == doc.identity) return true;
-                        }
-                    }
-                }
-                return false;
-            }
+                // 身份键在编译条件时已经算好，这里只比。
+                return column.kind == Column::Kind::Id && !doc.identity.empty() &&
+                       containsValue(compiled.idKeys, doc.identity);
             case Condition::Op::Range:
                 return (condition.from.empty() || text >= condition.from) &&
                        (condition.to.empty() || text <= condition.to);
@@ -164,7 +204,7 @@ bool conditionHolds(const DocumentData& doc, const Column& column, const Conditi
     }
     if (condition.op == Condition::Op::Other) {
         // 兜底：没有值，或者值不在取值表里。看板的“其他”一栏用它，这样每个文档都落在某一栏里。
-        // 写成了列表或映射的值也不是取值表里的一个，一并算进来；只对枚举字段成立，validateQuery 已经把关。
+        // 写成了列表或映射的值也不是取值表里的一个，一并算进来；只对枚举字段成立，compileQuery 已经把关。
         return block == nullptr || block->value.isNullish() || !block->value.isScalar() ||
                column.field->valueIndex(block->value.text) < 0;
     }
@@ -206,14 +246,9 @@ bool conditionHolds(const DocumentData& doc, const Column& column, const Conditi
             if (column.field->type == FieldType::Number) {
                 const std::optional<Number> value = parseNumber(text);
                 if (!value) return false;
-                if (!condition.from.empty()) {
-                    const std::optional<Number> from = parseNumber(condition.from);
-                    if (!from || value->asReal < from->asReal) return false;
-                }
-                if (!condition.to.empty()) {
-                    const std::optional<Number> to = parseNumber(condition.to);
-                    if (!to || value->asReal > to->asReal) return false;
-                }
+                // 两头在编译条件时解析过；写得不合法的到不了这里，parseNumber 失败当作这一头不限。
+                if (compiled.from && value->asReal < compiled.from->asReal) return false;
+                if (compiled.to && value->asReal > compiled.to->asReal) return false;
                 return true;
             }
             // 日期和时间是定长的 ISO 写法，按字典序比较就是按时间比较。
@@ -225,33 +260,47 @@ bool conditionHolds(const DocumentData& doc, const Column& column, const Conditi
     return false;
 }
 
-// skip 是一个字段名：不算它上面的条件。聚合时用它把“自己这个维度”摘出去。
-// idFilter 是查询里带了值的编号集，没带值时是空指针：空集也是空集，一篇都不命中，不能当成没给。
-bool matches(const DocumentData& doc, const TypeDef& type, const Query& query, std::string_view skip,
-             const std::unordered_set<std::string>* idFilter) {
+// 编号集带了值就先换成集合：区间里每篇查一次，别在 matches 里线性找。空集照常过滤，一篇都不命中。
+std::unordered_set<std::string> idSetOf(const Query& query) {
+    std::unordered_set<std::string> idSet;
+    if (query.ids.has_value()) idSet.insert(query.ids->begin(), query.ids->end());
+    return idSet;
+}
+
+// 和条件、编号集无关的那几样：关键字、子文件夹、带没带问题。tags 的条件单独算，聚合标签时要把它摘出去。
+bool globallyMatches(const DocumentData& doc, const Query& query, const std::unordered_set<std::string>* idFilter) {
     if (!query.keyword.empty() && !asciiContainsIgnoreCase(doc.title, query.keyword) &&
         !asciiContainsIgnoreCase(doc.id, query.keyword)) {
         return false;
     }
     if (!query.folder.empty() && doc.folder != query.folder) return false;
-    if (skip != "tags" && !containsAll(doc.tags, query.tags)) return false;
     // 有问题就命中：错误和警告都算，和设置页问题汇总列出全部问题的口径一致。
     if (query.hasIssues && doc.issues.empty()) return false;
     if (idFilter != nullptr && idFilter->find(doc.id) == idFilter->end()) return false;
-    for (const Condition& condition : query.conditions) {
-        if (condition.field == skip) continue;
-        if (!conditionHolds(doc, columnOf(condition.field, type), condition)) return false;
+    return true;
+}
+
+bool matches(const DocumentData& doc, const CompiledQuery& compiled, const Query& query, std::string_view skip,
+             const std::unordered_set<std::string>* idFilter) {
+    if (!globallyMatches(doc, query, idFilter)) return false;
+    if (skip != "tags" && !containsAll(doc.tags, query.tags)) return false;
+    for (const CompiledCondition& condition : compiled.conditions) {
+        if (condition.condition->field == skip) continue;
+        if (!conditionHolds(doc, condition)) return false;
     }
     return true;
 }
 
+// 一行在一个排序列上的键。text 指向文档里的值，或者指向 rowKeys 里算出来的引用列比较键。
 struct SortValue {
     bool missing = true;
     double number = 0.0;
     std::string_view text;
 };
 
-SortValue sortValue(const DocumentData& doc, const Column& column) {
+// 一行在一个列上的排序键。引用列的比较键是算出来的字符串，调用方把它们收在 refKeys 里，text 指向那里。
+// 收键的容器往里加时不能搬动已有的元素：短的字符串存在对象自己里面，搬走了 text 就指到了别处。
+SortValue sortValue(const DocumentData& doc, const Column& column, std::deque<std::string>& refKeys) {
     // id 列用加载时算好的比较键，它的字节顺序就是 id 的顺序。
     if (column.kind == Column::Kind::Id) return {false, 0.0, doc.sortKey};
     if (column.kind == Column::Kind::Folder) return {false, 0.0, doc.folder};
@@ -269,6 +318,15 @@ SortValue sortValue(const DocumentData& doc, const Column& column) {
         const std::optional<Number> value = parseNumber(block->value.text);
         if (!value) return {};
         return {false, value->asReal, std::string_view()};
+    }
+    if (column.field->type == FieldType::Enum) {
+        // 按取值表里的顺序：下标当数比。
+        const int index = column.field->valueIndex(block->value.text);
+        return {false, static_cast<double>(index), std::string_view()};
+    }
+    if (column.field->type == FieldType::Ref) {
+        refKeys.push_back(docIdOrderKey(block->value.text));
+        return {false, 0.0, refKeys.back()};
     }
     return {false, 0.0, block->value.text};
 }
@@ -292,13 +350,8 @@ int compareValues(const SortValue& x, const SortValue& y, const Column& column) 
         case FieldType::Boolean:
             // false（0）排在 true（1）前面。
             return x.number < y.number ? -1 : (x.number > y.number ? 1 : 0);
-        case FieldType::Enum: {
-            // 按取值表里的顺序。
-            const int ix = column.field->valueIndex(x.text);
-            const int iy = column.field->valueIndex(y.text);
-            return ix < iy ? -1 : (ix > iy ? 1 : 0);
-        }
-        case FieldType::Ref: return compareDocIds(x.text, y.text);
+        case FieldType::Enum: return x.number < y.number ? -1 : (x.number > y.number ? 1 : 0);
+        case FieldType::Ref: return compareText(x.text, y.text);
         default: return compareText(x.text, y.text);
     }
 }
@@ -311,6 +364,89 @@ const CollectionDef& requireCollection(const LibraryState& state, const std::str
     return *collection;
 }
 
+// 位掩码：每个条件占一位，标签的条件占最后一位。多于 64 个条件就多占几个字。
+struct Mask {
+    std::vector<std::uint64_t> words;
+    explicit Mask(std::size_t bits) : words((bits + 63) / 64, 0) {}
+    void set(std::size_t bit) { words[bit / 64] |= std::uint64_t{1} << (bit % 64); }
+};
+
+// 聚合的一个维度。每个维度对“除它自己以外的其余条件”命中的文档计数。
+struct Dimension {
+    enum class Kind : std::uint8_t { Tags, Enum, Text };
+    Kind kind;
+    const FieldDef* field;  // 标签维度没有字段
+    std::size_t limit = 0;  // 取值超过这么多就整个不要（string、strings、ref）
+    Mask skip;              // 这个维度自己的条件占的位：数它时不要求这些位
+    std::optional<EnumCount> counter;
+    std::map<std::string, std::size_t> counts;
+    std::vector<std::string_view> seen;  // strings 字段这一篇的取值，查重用；容量留着复用
+    std::size_t unset = 0;
+    bool tooMany = false;
+
+    Dimension(Kind kindOf, const FieldDef* fieldOf, std::size_t bits) : kind(kindOf), field(fieldOf), skip(bits) {}
+};
+
+// 这些位里在范围内的那一些：最后一个字里超出范围的位不算。
+std::uint64_t definedBits(std::size_t word, std::size_t words, std::size_t bits) {
+    if (word + 1 < words || bits % 64 == 0) return ~std::uint64_t{0};
+    return (std::uint64_t{1} << (bits % 64)) - 1;
+}
+
+// 范围内的位是不是都置上了。
+bool allSet(const Mask& mask, std::size_t bits) {
+    for (std::size_t w = 0; w < mask.words.size(); ++w) {
+        if (mask.words[w] != definedBits(w, mask.words.size(), bits)) return false;
+    }
+    return true;
+}
+
+// 除了 skip 里的位，范围内的位是不是都置上了。
+bool allSetExcept(const Mask& mask, const Mask& skip, std::size_t bits) {
+    for (std::size_t w = 0; w < mask.words.size(); ++w) {
+        const std::uint64_t wanted = definedBits(w, mask.words.size(), bits);
+        if ((mask.words[w] | skip.words[w]) != wanted) return false;
+    }
+    return true;
+}
+
+void addTo(Dimension& dim, const DocumentData& doc) {
+    if (dim.tooMany) return;
+    if (dim.kind == Dimension::Kind::Tags) {
+        for (const std::string& tag : doc.tags) ++dim.counts[tag];
+        return;
+    }
+    if (dim.kind == Dimension::Kind::Enum) {
+        dim.counter->add(doc);
+        return;
+    }
+    const frontmatter::KeyBlock* block = doc.find(dim.field->name);
+    if (block == nullptr || block->value.isNullish()) {
+        ++dim.unset;
+    } else if (dim.field->type == FieldType::Strings) {
+        dim.seen.clear();
+        // 值不合法的文档两边都不算；空列表等于没有取值。
+        if (!block->value.forEachStringItem([&](std::string_view item) {
+                dim.seen.push_back(item);
+                return true;
+            })) {
+            return;
+        }
+        if (dim.seen.empty()) {
+            ++dim.unset;
+            return;
+        }
+        for (auto item = dim.seen.cbegin(); item != dim.seen.cend(); ++item) {
+            // 同一篇里重复写的只算一次，筛选片上的数字才和筛出来的篇数对得上。
+            if (std::find(dim.seen.cbegin(), item, *item) == item) ++dim.counts[std::string(*item)];
+        }
+        dim.tooMany = dim.counts.size() > dim.limit;
+    } else if (block->value.isScalar()) {
+        ++dim.counts[block->value.text];
+        dim.tooMany = dim.counts.size() > dim.limit;
+    }
+}
+
 }  // namespace
 
 Page<std::shared_ptr<const DocSummary>> Library::query(const Query& query, bool refresh) {
@@ -321,38 +457,49 @@ Page<std::shared_ptr<const DocSummary>> Library::query(const Query& query, bool 
     static const TypeDef kNoType;
     const TypeDef* type = state->type(collection.typeName);
     const TypeDef& fields = type != nullptr ? *type : kNoType;
-    validateQuery(query, fields);
-
-    // 编号集带了值就先换成集合：区间里每篇查一次，别在 matches 里线性找。空集照常过滤，一篇都不命中。
-    const std::unordered_set<std::string> idSet = query.ids.has_value()
-                                                     ? std::unordered_set<std::string>(query.ids->begin(), query.ids->end())
-                                                     : std::unordered_set<std::string>();
+    const CompiledQuery compiled = compileQuery(query, fields);
+    const std::unordered_set<std::string> idSet = idSetOf(query);
     const std::unordered_set<std::string>* const idFilter = query.ids.has_value() ? &idSet : nullptr;
 
     const auto [begin, end] = state->collectionRange(query.collection);
 
     std::vector<std::shared_ptr<const DocumentData>> found;
     for (std::size_t i = begin; i < end; ++i) {
-        if (matches(*state->docs[i], fields, query, std::string_view(), idFilter)) found.push_back(state->docs[i]);
+        if (matches(*state->docs[i], compiled, query, std::string_view(), idFilter)) found.push_back(state->docs[i]);
     }
 
-    // 次级键固定是 id 升序，翻页才不会重复或漏行。
-    std::vector<Column> columns;
-    for (const SortKey& key : query.sort) columns.push_back(columnOf(key.field, fields));
-    std::stable_sort(found.begin(), found.end(), [&](const auto& a, const auto& b) {
-        for (std::size_t i = 0; i < columns.size(); ++i) {
-            // 缺值的行排在最后，和升降无关：先比“缺不缺”，再按方向比值。
-            const SortValue x = sortValue(*a, columns[i]);
-            const SortValue y = sortValue(*b, columns[i]);
+    // 排序键先为每一行算好再排，键和行的下标放在一起：比较的时候顺着比过去，不用每比一次再到别处取键。
+    // 缺值的行排在最后，和升降无关，所以每一级先比“缺不缺”，有值的才比值；次级键固定是 id 升序，翻页才不会
+    // 重复或漏行。最后一级把 sortKey 也放进键里，整个比较器不再碰文档。
+    const std::size_t columns = compiled.sortColumns.size();
+    std::deque<std::string> refKeys;
+    struct Row {
+        std::vector<SortValue> keys;  // 各列的键，最后多一项是 id 的比较键
+        const DocumentData* doc;
+    };
+    std::vector<Row> rows;
+    rows.reserve(found.size());
+    for (const auto& doc : found) {
+        Row row;
+        row.keys.reserve(columns + 1);
+        for (std::size_t k = 0; k < columns; ++k) row.keys.push_back(sortValue(*doc, compiled.sortColumns[k], refKeys));
+        row.keys.push_back(SortValue{false, 0.0, doc->sortKey});
+        row.doc = doc.get();
+        rows.push_back(std::move(row));
+    }
+    std::stable_sort(rows.begin(), rows.end(), [&](const Row& a, const Row& b) {
+        for (std::size_t k = 0; k < columns; ++k) {
+            const SortValue& x = a.keys[k];
+            const SortValue& y = b.keys[k];
             if (x.missing || y.missing) {
                 if (x.missing != y.missing) return y.missing;
             } else {
-                int c = compareValues(x, y, columns[i]);
-                if (query.sort[i].descending) c = -c;
+                int c = compareValues(x, y, compiled.sortColumns[k]);
+                if (query.sort[k].descending) c = -c;
                 if (c != 0) return c < 0;
             }
         }
-        return a->sortKey < b->sortKey;
+        return a.keys[columns].text < b.keys[columns].text;
     });
 
     Page<std::shared_ptr<const DocSummary>> page;
@@ -364,7 +511,7 @@ Page<std::shared_ptr<const DocSummary>> Library::query(const Query& query, bool 
         const std::size_t last = (std::min)(first + static_cast<std::size_t>(query.pageSize), found.size());
         page.items.reserve(last - first);
         for (std::size_t i = first; i < last; ++i) {
-            page.items.push_back(summarizeDocument(*found[i], type));
+            page.items.push_back(summarizeDocument(*rows[i].doc, type));
         }
     }
     return page;
@@ -377,89 +524,87 @@ Facets Library::facets(const Query& query, bool refresh) {
     static const TypeDef kNoType;
     const TypeDef* type = state->type(collection.typeName);
     const TypeDef& fields = type != nullptr ? *type : kNoType;
-    validateQuery(query, fields);
-
-    // 编号集带了值就先换成集合：区间里每篇查一次，别在 matches 里线性找。空集照常过滤，一篇都不命中。
-    const std::unordered_set<std::string> idSet = query.ids.has_value()
-                                                     ? std::unordered_set<std::string>(query.ids->begin(), query.ids->end())
-                                                     : std::unordered_set<std::string>();
+    const CompiledQuery compiled = compileQuery(query, fields);
+    const std::unordered_set<std::string> idSet = idSetOf(query);
     const std::unordered_set<std::string>* const idFilter = query.ids.has_value() ? &idSet : nullptr;
 
     const auto [begin, end] = state->collectionRange(query.collection);
 
-    // 除某个维度之外的其余条件。
-    const auto count = [&](std::string_view skip, const auto& onDoc) {
-        for (std::size_t i = begin; i < end; ++i) {
-            const DocumentData& doc = *state->docs[i];
-            if (matches(doc, fields, query, skip, idFilter)) onDoc(doc);
+    // 一遍扫过去给每篇算出它满足哪些条件，每个维度只数“除了自己那个字段上的条件以外都满足”的文档。
+    // 按维度各扫一遍的话，条件要在每篇上重算一遍：维度有几个就多算几遍。
+    const std::size_t count = compiled.conditions.size();
+    const std::size_t bits = count + 1;  // 多出来的一位给标签的条件
+    const auto conditionsOn = [&](std::string_view field) {
+        Mask mask(bits);
+        for (std::size_t i = 0; i < count; ++i) {
+            if (compiled.conditions[i].condition->field == field) mask.set(i);
         }
+        return mask;
     };
 
-    Facets out;
-    count(std::string_view(), [&](const DocumentData&) { ++out.total; });
-
-    // 标签：按码位排序。
-    std::map<std::string, std::size_t> tagCounts;
-    count("tags", [&](const DocumentData& doc) {
-        for (const std::string& tag : doc.tags) ++tagCounts[tag];
-    });
-    for (const auto& entry : tagCounts) out.tags.push_back(FacetValue{entry.first, entry.second});
-
+    std::vector<Dimension> dims;
+    {
+        Dimension tags(Dimension::Kind::Tags, nullptr, bits);
+        tags.skip.set(count);
+        const Mask onTags = conditionsOn("tags");
+        for (std::size_t w = 0; w < tags.skip.words.size(); ++w) tags.skip.words[w] |= onTags.words[w];
+        dims.push_back(std::move(tags));
+    }
     // 每个 enum 字段一项：这一组里各个取值的篇数，外加没设置这个键的篇数。
     for (const FieldDef& field : fields.fields) {
         if (field.type != FieldType::Enum) continue;
-        EnumCount counter(field);
-        count(field.name, [&](const DocumentData& doc) { counter.add(doc); });
-        out.fields.push_back(counter.finish());
+        Dimension dim(Dimension::Kind::Enum, &field, bits);
+        dim.skip = conditionsOn(field.name);
+        dim.counter.emplace(field);
+        dims.push_back(std::move(dim));
     }
-
     // 取值有限的 string 和 strings 字段（比如负责人）和单个 ref 字段（比如里程碑）也各一项，取值按码位排序。
     // 标题每篇都不一样，不聚合；refs 是列表，依赖列表做不成筛选片，也不聚合。
     // strings 的每一项各计一次，所以一篇多人的任务在每个人的计数里都算。
     for (const FieldDef& field : fields.fields) {
-        const bool text =
-            (field.type == FieldType::String && field.name != "title") || field.type == FieldType::Strings;
+        const bool text = (field.type == FieldType::String && field.name != "title") || field.type == FieldType::Strings;
         if (!text && field.type != FieldType::Ref) continue;
-        const std::size_t limit = text ? kMaxStringFacetValues : kMaxRefFacetValues;
+        Dimension dim(Dimension::Kind::Text, &field, bits);
+        dim.skip = conditionsOn(field.name);
+        dim.limit = text ? kMaxStringFacetValues : kMaxRefFacetValues;
+        dims.push_back(std::move(dim));
+    }
 
-        std::map<std::string, std::size_t> valueCounts;
-        FieldFacet facet;
-        facet.field = field.name;
-        bool tooMany = false;
-        // strings 字段查重用的，见下。
-        std::vector<std::string_view> seen;
-        for (std::size_t i = begin; i < end && !tooMany; ++i) {
-            const DocumentData& doc = *state->docs[i];
-            if (!matches(doc, fields, query, field.name, idFilter)) continue;
-            const frontmatter::KeyBlock* block = doc.find(field.name);
-            if (block == nullptr || block->value.isNullish()) {
-                ++facet.unset;
-            } else if (field.type == FieldType::Strings) {
-                // 这一篇的取值先收在这里查重。容量留着复用，不每篇重新分配。
-                seen.clear();
-                // 值不合法的文档两边都不算；空列表等于没有取值。
-                if (!block->value.forEachStringItem([&](std::string_view item) {
-                        seen.push_back(item);
-                        return true;
-                    })) {
-                    continue;
-                }
-                if (seen.empty()) {
-                    ++facet.unset;
-                    continue;
-                }
-                for (auto item = seen.cbegin(); item != seen.cend(); ++item) {
-                    // 同一篇里重复写的只算一次，筛选片上的数字才和筛出来的篇数对得上。
-                    if (std::find(seen.cbegin(), item, *item) == item) ++valueCounts[std::string(*item)];
-                }
-                tooMany = valueCounts.size() > limit;
-            } else if (block->value.isScalar()) {
-                ++valueCounts[block->value.text];
-                tooMany = valueCounts.size() > limit;
-            }
+    Mask holds(bits);
+    std::size_t total = 0;
+    for (std::size_t i = begin; i < end; ++i) {
+        const DocumentData& doc = *state->docs[i];
+        if (!globallyMatches(doc, query, idFilter)) continue;
+        std::fill(holds.words.begin(), holds.words.end(), 0);
+        if (containsAll(doc.tags, query.tags)) holds.set(count);
+        for (std::size_t k = 0; k < count; ++k) {
+            if (conditionHolds(doc, compiled.conditions[k])) holds.set(k);
         }
-        if (tooMany) continue;
-        for (const auto& entry : valueCounts) facet.values.push_back(FacetValue{entry.first, entry.second});
+        if (allSet(holds, bits)) ++total;
+        for (Dimension& dim : dims) {
+            if (allSetExcept(holds, dim.skip, bits)) addTo(dim, doc);
+        }
+    }
+
+    Facets out;
+    out.total = total;
+    // 标签：按码位排序。
+    for (const Dimension& dim : dims) {
+        if (dim.kind == Dimension::Kind::Tags) {
+            for (const auto& entry : dim.counts) out.tags.push_back(FacetValue{entry.first, entry.second});
+        }
+    }
+    // 取值超过上限的字段不出这一行。
+    for (Dimension& dim : dims) {
+        if (dim.kind == Dimension::Kind::Tags || dim.tooMany) continue;
+        FieldFacet facet;
+        if (dim.kind == Dimension::Kind::Enum) {
+            facet = dim.counter->finish();
+        } else {
+            facet.field = dim.field->name;
+            for (const auto& entry : dim.counts) facet.values.push_back(FacetValue{entry.first, entry.second});
+            facet.unset = dim.unset;
+        }
         out.fields.push_back(std::move(facet));
     }
     return out;

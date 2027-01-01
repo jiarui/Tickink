@@ -35,11 +35,16 @@ struct DocumentData {
     std::vector<std::string> tags;
     // 正文里标准 Markdown 链接的目标，按出现的顺序，实体已经还原。分配编号时钉住悬空编号的链接从它来；
     //   图上的正文链接边也在读的时候从它解析。正文不留在内存里，所以扫描时顺手抽出来跟着索引走。
-    std::vector<std::string> bodyLinks;
+    //   和解析缓存共用同一份：重扫什么都没变时只是复制一个指针，不必每篇都把整张表抄一遍。永远有东西，
+    //   没有链接时指向 noBodyLinks()，读的地方不用判空。
+    std::shared_ptr<const std::vector<std::string>> bodyLinks;
 
     const frontmatter::KeyBlock* find(std::string_view key) const;
     bool hasErrors() const;
 };
+
+// 没有正文链接的文档共用的一份空表，不必每篇各建一个。
+std::shared_ptr<const std::vector<std::string>> noBodyLinks();
 
 // 把索引条目转成库边界上的摘要：字段按类型转成 FieldValue，解析结果不出这一层。
 // type 为空表示类型加载不出来，字段只能按通用规则给。返回可写的：列表的每一行在它上面再补两样现算的求值。

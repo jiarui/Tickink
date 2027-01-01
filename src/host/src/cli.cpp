@@ -237,7 +237,8 @@ struct Stopper {
 };
 
 int runBrowser(const std::filesystem::path& exeDir, const std::vector<std::string>& args,
-               const std::string& presentation) {
+               const std::string& presentation, const PluginSet* loaded = nullptr,
+               const std::vector<std::string>* loadedErrors = nullptr) {
     const BrowserOptions options = parseBrowser(args);
     if (options.error) return usageError(*options.error);
 
@@ -247,8 +248,10 @@ int runBrowser(const std::filesystem::path& exeDir, const std::vector<std::strin
         return kFailed;
     }
 
-    std::vector<std::string> errors;
-    const PluginSet plugins = loadPlugins(exeDir / "plugins", errors);
+    // 指定了呈现的写法在分派时已经装过一遍插件（要认呈现的名字），直接用那一份，不再读一遍全部清单。
+    std::vector<std::string> ownErrors;
+    const PluginSet plugins = loaded != nullptr ? *loaded : loadPlugins(exeDir / "plugins", ownErrors);
+    const std::vector<std::string>& errors = loadedErrors != nullptr ? *loadedErrors : ownErrors;
     printWarnings(plugins.warnings);
     if (!errors.empty()) {
         printErrors(errors);
@@ -376,10 +379,10 @@ int runCli(const std::vector<std::string>& args, const std::filesystem::path& ex
     if (first == "browser") return runBrowser(exe, rest, std::string());
 
     // tickink <呈现> browser <path>
-    std::vector<std::string> ignored;
-    const PluginSet plugins = loadPlugins(exe / "plugins", ignored);
+    std::vector<std::string> errors;
+    const PluginSet plugins = loadPlugins(exe / "plugins", errors);
     if (rest.size() >= 2 && rest[0] == "browser" && plugins.byName(first) != nullptr) {
-        return runBrowser(exe, std::vector<std::string>(rest.begin() + 1, rest.end()), first);
+        return runBrowser(exe, std::vector<std::string>(rest.begin() + 1, rest.end()), first, &plugins, &errors);
     }
 
     std::string names;

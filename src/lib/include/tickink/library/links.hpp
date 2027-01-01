@@ -46,17 +46,18 @@ std::optional<std::string> linkedDocumentNumber(std::string_view target);
 
 // 一份快照里正文链接解析之后的邻接：谁从正文链到谁。它取决于正文，而只改一篇正文时快照走的是只换这一篇的快路，
 // 所以不进快照，由 LinkGraphCache 按快照建一次。外部地址和附件既不成边也不算断链。
+// 三张表都按文档在 docs 里的下标直接索引：键本来就是 0 到 n-1，比在树里查快，也不用一篇一个节点。
 struct LinkGraph {
-    // 来源在 docs 里的下标 → 目标的下标，按正文里首次出现的顺序；同一个目标连写几次只算一条。
-    std::map<std::size_t, std::vector<std::size_t>> outgoing;
+    // 来源的下标 → 目标的下标，按正文里首次出现的顺序；同一个目标连写几次只算一条。
+    std::vector<std::vector<std::size_t>> outgoing;
     // 目标的下标 → 来源的下标，按快照里的顺序（集合、编号）。
-    std::map<std::size_t, std::vector<std::size_t>> incoming;
+    std::vector<std::vector<std::size_t>> incoming;
     struct Missing {
         std::string target;  // 正文里写的地址
         std::string reason;  // notFound、deleted 或 ambiguous
     };
     // 来源的下标 → 解析不到内部文档的链接，按正文里的顺序。
-    std::map<std::size_t, std::vector<Missing>> missing;
+    std::vector<std::vector<Missing>> missing;
 };
 
 // typeName 为空是全库的来源；写了就只收这个类型的文档作为来源（整条关系是按类型读的）。

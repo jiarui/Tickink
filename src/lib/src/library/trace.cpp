@@ -150,17 +150,19 @@ Pointing pointingsOf(const LibraryState& state, const std::string& collection, c
             out.holders[hit->second].push_back(i);
             continue;
         }
-        for (const std::string& wanted : idsOf(doc.find(field->name))) {
+        forEachId(doc.find(field->name), [&](std::string_view wanted) {
             const RefResolution resolved = resolveRef(*state.skeleton, wanted, expected);
             // 只有有效边算关联；类型不符、已删除、撞号、写错都记原因，不能任挑一篇或悄悄丢掉原因。
             if (resolved.state != RefState::Valid || resolved.doc >= state.docs.size()) {
                 const std::string target =
                     resolved.doc < state.docs.size() ? state.docs[resolved.doc]->id : std::string();
-                out.missing.push_back(RelationTrace::Missing{doc.id, wanted, std::string(refStateName(resolved.state)), target});
-                continue;
+                out.missing.push_back(
+                    RelationTrace::Missing{doc.id, std::string(wanted), std::string(refStateName(resolved.state)), target});
+                return true;
             }
             out.holders[resolved.doc].push_back(i);
-        }
+            return true;
+        });
     }
     return out;
 }
@@ -376,7 +378,7 @@ TraceRow rowOf(const DocumentData& doc, const FieldDef* byField, const Reach& re
     if (byField != nullptr) row.value = scalarValueOf(doc, byField);
     // 这一篇自己还有没有组可展开：有引用字段、有谁指向它的类型、带编号（有子项那一组），或者正文里有链接。
     // 后一样只读它自己的字段，不必为了知道能不能展开先扫一遍全库的正文链接。
-    row.expandable = !doc.number.empty() || !doc.bodyLinks.empty() || reach.withRefs.count(doc.typeName) != 0 ||
+    row.expandable = !doc.number.empty() || !doc.bodyLinks->empty() || reach.withRefs.count(doc.typeName) != 0 ||
                      reach.pointed.count(doc.typeName) != 0;
     return row;
 }
@@ -446,22 +448,13 @@ std::vector<NodeTrace> TraceService::traces(const TraceRequest& request) const {
             if (group.kind == TraceGroup::Kind::Links) {
                 // 上游组列这一篇正文链到谁，按正文里的顺序，解析不到的进 missing；下游组列谁从正文链到这一篇。
                 if (group.side == TraceGroup::Side::Upstream) {
-                    const auto targets = links.outgoing.find(at);
-                    if (targets != links.outgoing.end()) {
-                        for (const std::size_t i : targets->second) found[k].push_back(state.docs[i].get());
-                    }
-                    const auto broken = links.missing.find(at);
-                    if (broken != links.missing.end()) {
-                        for (const LinkGraph::Missing& entry : broken->second) {
-                            group.missing.push_back(entry.target);
-                            group.missingInfo.push_back({entry.target, entry.reason, std::string()});
-                        }
+                    for (const std::size_t i : links.outgoing[at]) found[k].push_back(state.docs[i].get());
+                    for (const LinkGraph::Missing& entry : links.missing[at]) {
+                        group.missing.push_back(entry.target);
+                        group.missingInfo.push_back({entry.target, entry.reason, std::string()});
                     }
                 } else {
-                    const auto sources = links.incoming.find(at);
-                    if (sources != links.incoming.end()) {
-                        for (const std::size_t i : sources->second) found[k].push_back(state.docs[i].get());
-                    }
+                    for (const std::size_t i : links.incoming[at]) found[k].push_back(state.docs[i].get());
                 }
                 continue;
             }
@@ -593,14 +586,16 @@ RelationTrace TraceService::relation(const std::string& typeName, const std::str
     if (links) {
         const LinkGraph& graph = linkGraph();
         const auto ofThisType = [&](std::size_t source) { return state.docs[source]->typeName == typeName; };
-        for (const auto& [source, entries] : graph.missing) {
+        for (std::size_t source = 0; source < graph.missing.size(); ++source) {
             if (!ofThisType(source)) continue;
-            for (const LinkGraph::Missing& entry : entries) {
+            for (const LinkGraph::Missing& entry : graph.missing[source]) {
                 out.missing.push_back(RelationTrace::Missing{state.docs[source]->id, entry.target, entry.reason, std::string()});
             }
         }
         if (!missingOnly) {
-            for (const auto& [target, sources] : graph.incoming) {
+            for (std::size_t target = 0; target < graph.incoming.size(); ++target) {
+                const std::vector<std::size_t>& sources = graph.incoming[target];
+                if (sources.empty()) continue;
                 RelationTrace::Group group;
                 group.id = state.docs[target]->id;
                 group.holders.reserve(sources.size());

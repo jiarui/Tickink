@@ -244,3 +244,17 @@ TEST_CASE("documents and trace rows carry engine-computed number, parent and chi
     REQUIRE(page.total == 1);
     CHECK(page.items[0]->id == "T-0001");
 }
+
+TEST_CASE("the sort key of a reference value orders ids exactly as comparing them does") {
+    const char* ids[] = {"T-1",       "T-0001", "T-2",     "T-10",     "T-100",    "T-99999",
+                         "T-0",       "T-00",   "T-01",    "P-1",      "REQ-001",  "REQ-SYS-001",
+                         "~tasks/x.md", "nonsense", ""};
+    for (const char* a : ids) {
+        for (const char* b : ids) {
+            const std::string keyA = docIdOrderKey(a);
+            const std::string keyB = docIdOrderKey(b);
+            const int byKey = keyA == keyB ? 0 : (keyA < keyB ? -1 : 1);
+            CHECK(byKey == compareDocIds(a, b));
+        }
+    }
+}

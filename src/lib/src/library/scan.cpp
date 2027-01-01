@@ -34,7 +34,7 @@ struct CachedFile {
     std::shared_ptr<const frontmatter::Parsed> parsed;
     // 正文链接取决于内容和提取时的 rawHtml：两者都没变重扫才不重跑 md4c，rawHtml 变了链接要按新开关重抽。
     bool rawHtml = false;
-    std::vector<std::string> bodyLinks;
+    std::shared_ptr<const std::vector<std::string>> bodyLinks = noBodyLinks();
     std::optional<TypeDef> type;
     std::optional<CollectionConfig> collection;
     std::string tombstoneHash;  // 墓碑文件的 rev= 后面的哈希；内容不对时为空，但文件仍然占着这个身份
@@ -144,7 +144,8 @@ CachedFile parseDocument(const ScanContext& ctx, const std::string& rel, bool ra
         file.rev = hashContent(bytes);
         *parsed = frontmatter::parseFrontmatter(bytes, rel);
         if (parsed->split.ok) {
-            file.bodyLinks = render::extractMarkdownLinks(std::string_view(bytes).substr(parsed->split.bodyStart), rawHtml);
+            file.bodyLinks = std::make_shared<const std::vector<std::string>>(
+                render::extractMarkdownLinks(std::string_view(bytes).substr(parsed->split.bodyStart), rawHtml));
         }
     }
     file.parsed = std::move(parsed);
@@ -281,8 +282,13 @@ void walk(ScanContext& ctx, const std::filesystem::path& dir, const std::string&
     std::filesystem::directory_iterator it(dir, std::filesystem::directory_options::skip_permission_denied, ec);
     if (ec) return;
 
-    // 先看这个目录是不是一个集合，再处理里面的文件，免得受目录项顺序影响。
-    std::vector<std::filesystem::directory_entry> entries;
+    // 先看这个目录是不是一个集合，再处理里面的文件，免得受目录项顺序影响。名字在第一遍就从路径转成 UTF-8
+    // 存下来，第二遍直接用：重扫时每个目录项要转一次，转完就扔再转一次是白做。
+    struct Entry {
+        std::filesystem::directory_entry entry;
+        std::string name;
+    };
+    std::vector<Entry> entries;
     std::optional<std::filesystem::directory_entry> configFile;
     for (const std::filesystem::directory_entry& entry : it) {
         const std::string name = utf8Name(entry.path());
@@ -295,7 +301,7 @@ void walk(ScanContext& ctx, const std::filesystem::path& dir, const std::string&
         if (name == "collection.yaml" && entry.is_regular_file(entryEc) && !entryEc) {
             configFile = entry;
         }
-        entries.push_back(entry);
+        entries.push_back(Entry{entry, name});
     }
 
     std::string ownCollection;
@@ -317,9 +323,10 @@ void walk(ScanContext& ctx, const std::filesystem::path& dir, const std::string&
         }
     }
 
-    for (const std::filesystem::directory_entry& entry : entries) {
+    for (const Entry& held : entries) {
+        const std::filesystem::directory_entry& entry = held.entry;
+        const std::string& name = held.name;
         std::error_code entryEc;
-        const std::string name = utf8Name(entry.path());
         if (name == "collection.yaml") continue;
 
         if (entry.is_directory(entryEc) && !entryEc) {
@@ -510,7 +517,8 @@ bool Library::applyWritten(const DocumentData& old, std::string_view text,
     const CollectionDef* collection = state->collection(old.collection);
     const bool rawHtml = collection != nullptr && collection->rawHtml;
     if (pending.parsed->split.ok) {
-        pending.bodyLinks = render::extractMarkdownLinks(text.substr(pending.parsed->split.bodyStart), rawHtml);
+        pending.bodyLinks = std::make_shared<const std::vector<std::string>>(
+            render::extractMarkdownLinks(text.substr(pending.parsed->split.bodyStart), rawHtml));
     }
     std::shared_ptr<const DocumentData> doc = buildDocument(*state->skeleton, pending);
     // 换进原来的位置。比较键只取决于文件名和配置，这次保存都没动它们，这里只是核对。

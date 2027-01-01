@@ -13,6 +13,11 @@ const frontmatter::KeyBlock* DocumentData::find(std::string_view key) const {
     return frontmatter != nullptr ? frontmatter->find(key) : nullptr;
 }
 
+std::shared_ptr<const std::vector<std::string>> noBodyLinks() {
+    static const std::shared_ptr<const std::vector<std::string>> kEmpty = std::make_shared<const std::vector<std::string>>();
+    return kEmpty;
+}
+
 bool DocumentData::hasErrors() const {
     return std::any_of(issues.begin(), issues.end(), [](const Issue& issue) { return issue.isError(); });
 }

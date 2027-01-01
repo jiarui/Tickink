@@ -37,4 +37,8 @@ std::string pathDocId(std::string_view relPath);
 // 编号排在路径型 id 之前，路径型 id 之间按码位比较。
 int compareDocIds(std::string_view a, std::string_view b);
 
+// 引用列排序用的比较键：按 compareDocIds 的次序排好之后，按字节比较这个键的结果和它相同。排序前每一行算一次，
+// 比较的时候就不用每对都把两个编号各解析一遍。
+std::string docIdOrderKey(std::string_view id);
+
 }  // namespace tickink
