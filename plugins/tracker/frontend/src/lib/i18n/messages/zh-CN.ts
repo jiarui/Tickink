@@ -430,7 +430,6 @@ export const zhCN = {
     },
     language: {
       title: '语言',
-      hint: '切换立即生效。顶栏也能改。',
       chinese: '中文',
       english: 'English',
     },
@@ -441,7 +440,7 @@ export const zhCN = {
       types: '类型数',
       collections: '集合数',
       reload: '重新读取',
-      layout: '文件位置：types/、<集合>/collection.yaml、.tickink/backup/。这些位置可以改。',
+      layout: '文件位置：types/、<集合>/collection.yaml、.tickink/backup/。',
       missing: '知识库读不到。',
     },
     collections: {

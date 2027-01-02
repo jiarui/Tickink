@@ -312,7 +312,6 @@
   {:else}
     <section class="settings-block">
       <h2>{messages.settings.language.title}</h2>
-      <p class="muted">{messages.settings.language.hint}</p>
       <label class="setting-field">
         <span>{messages.nav.language}</span>
         <select value={i18n.lang} onchange={pickLanguage}>

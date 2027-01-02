@@ -428,7 +428,6 @@ export const en: Messages = {
     },
     language: {
       title: 'Language',
-      hint: 'Changes apply at once. The top bar can change it too.',
       chinese: '中文',
       english: 'English',
     },
@@ -439,7 +438,7 @@ export const en: Messages = {
       types: 'Types',
       collections: 'Collections',
       reload: 'Reload from disk',
-      layout: 'Files live under types/, <collection>/collection.yaml and .tickink/backup/. These locations can be changed.',
+      layout: 'Files live under types/, <collection>/collection.yaml and .tickink/backup/.',
       missing: 'The library cannot be read.',
     },
     collections: {
