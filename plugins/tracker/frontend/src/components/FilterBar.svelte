@@ -6,9 +6,12 @@
   import type { TitleResolver } from '../lib/format/fieldValue';
   import { otherCount } from '../lib/board/board';
   import { judgedFiltersOf } from '../lib/semantics/filters';
+  import { judgmentFieldOf } from '../lib/semantics/declare';
   import { refOptions } from '../lib/refs/options.svelte';
   import { optionsOf, relationParts } from '../lib/refs/targets';
+  import { fieldAgreement } from '../lib/list/scope';
   import { filterLimitOf, tagChipLimit, usesPicker, type FilterChoice } from '../lib/list/filterChoices';
+  import { filterRows, type FilterRowKind } from '../lib/list/filterFields';
   import { isDeadline } from '../lib/due/due';
   import { relativeKinds, type RelativeKind } from '../lib/due/relative';
   import {
@@ -20,14 +23,14 @@
     type RelativeCondition,
     type SemanticCondition,
   } from '../lib/state/listState';
-  import { filterRows } from '../lib/list/filterFields';
   import FilterPicker from './FilterPicker.svelte';
 
   let {
-    type,
+    scope,
     types = [],
     facets,
     collection,
+    libraryCollections = [],
     list,
     hiddenField,
     hideFolder,
@@ -40,14 +43,19 @@
     onRemove,
     onToggleSemantic,
     onToggleRelative,
+    onCollection,
     onClear,
     children,
   }: {
-    type: TypeDef | null;
+    // 范围里还有文档可能命中的类型：筛选行按它们推。一个集合时就是它那一个类型。
+    scope: TypeDef[];
     // 库里全部的类型：按结论的条件写的是别的关系“<类型>.<字段>”，片上的文字要用它们的显示名。
     types?: TypeDef[];
     facets: Facets | null;
-    collection: Collection;
+    // 有集合时才有文件夹那一行；没有就是全库的范围。
+    collection?: Collection;
+    // 全库的范围上按集合收窄用的：库里的集合，点了进那个集合。
+    libraryCollections?: Pick<Collection, 'name' | 'type'>[];
     list: ListState;
     hiddenField?: string;
     // 树形视图里展开就是选文件夹，筛选条上不再给文件夹的下拉。
@@ -64,6 +72,8 @@
     onToggleSemantic: (condition: SemanticCondition) => void;
     // 截止日期行上的快捷片：点一下把这个关键字加进地址栏，再点一下去掉；同一个字段换一个关键字是替换。
     onToggleRelative: (condition: RelativeCondition) => void;
+    // 全库的范围上点了哪个集合：换成那个集合的范围，条件照带。
+    onCollection?: (name: string) => void;
     onClear: () => void;
     // 筛选条常驻一行右端的附加控件（表格的密度菜单）。放在这里才跟“筛选”排在一起。
     children?: Snippet;
@@ -141,11 +151,52 @@
 
   // 看板把 groupBy 这个维度交给列了，筛选条里再出现一行只会让人以为它有用。
   // 每行是什么形状（值片、日期、先搜再选、自由输入）由装配逻辑按字段类型和聚合结果定。
-  const rows = $derived(filterRows(type, facets, hiddenField));
+  const rows = $derived(filterRows(scope, facets, hiddenField));
+  // 全库的范围上从“按字段筛选”里点出来的字段：先只在这一屏上给它一行，选了值才进地址栏。
+  let picked = $state<string[]>([]);
+  const pickedRows = $derived(
+    picked
+      .filter((name) => !rows.some((row) => row.field.name === name))
+      .flatMap((name) => {
+        const field = fieldOf(name);
+        return field === undefined ? [] : [{ kind: kindFor(field), field }];
+      }),
+  );
+  // “按字段筛选”里能点的字段：范围里的字段去掉已经有一行的、标题（它有搜索框）、判断句和引用列表（做不成筛选片），
+  // 同名不同种的也不列。
+  const fieldChoices = $derived.by(() => {
+    const choices: FilterChoice[] = [];
+    const seen = new Set<string>();
+    for (const type of scope) {
+      for (const field of type.fields) {
+        if (seen.has(field.name)) continue;
+        seen.add(field.name);
+        if (field.name === 'title' || field.type === 'refs') continue;
+        if (judgmentFieldOf(type)?.name === field.name) continue;
+        if (rows.some((row) => row.field.name === field.name) || picked.includes(field.name)) continue;
+        if (fieldAgreement(field.name, scope) === 'conflict') continue;
+        choices.push({ key: `field:${field.name}`, display: field.label, value: field.name, count: null, active: false, pick: () => pickField(field.name) });
+      }
+    }
+    return choices;
+  });
   let rowText = $state<Record<string, string>>({});
 
+  function pickField(name: string): void {
+    if (!picked.includes(name)) picked = [...picked, name];
+  }
+
+  // 一个字段在没有聚合可依赖时是什么行：按类型定，值片那行靠条件里选了的值撑着。
+  function kindFor(field: FieldDef): FilterRowKind {
+    if (field.type === 'enum') return 'values';
+    if (field.type === 'date') return 'dates';
+    if (field.type === 'ref') return facets?.fields.some((item) => item.field === field.name && item.values.length > 0) ? 'values' : 'pick';
+    return 'text';
+  }
+
+  // 第一个声明这个字段的类型里的定义。
   function fieldOf(name: string): FieldDef | undefined {
-    return type?.fields.find((field) => field.name === name);
+    return scope.find((type) => type.fields.some((field) => field.name === name))?.fields.find((field) => field.name === name);
   }
 
   function valueLabel(field: string, value: string): string {
@@ -162,14 +213,18 @@
     const chosen = (value: string): boolean => condition.values.includes(value);
     const choices: FilterChoice[] = [];
     const listed = new Set<string>();
-    for (const item of facetValues(field.name)) {
+    // 枚举的取值表先列出来：一个集合时聚合里本来就有它们；范围跨了几个类型、引擎没有给这一维时，片上还有值可点，只是没有计数。
+    const facetItems = facetValues(field.name);
+    const counted = facetItems.length > 0;
+    const offered = !counted && field.type === 'enum' ? (field.values ?? []).map((value) => ({ value, count: 0 })) : facetItems;
+    for (const item of offered) {
       if (item.value === '') continue;
       listed.add(item.value);
       choices.push({
         key: `value:${item.value}`,
         display: valueLabel(field.name, item.value),
         value: item.value,
-        count: item.count,
+        count: counted ? item.count : null,
         active: chosen(item.value),
         pick: () => onToggleValue(field.name, item.value),
       });
@@ -214,7 +269,7 @@
   // 引用字段超过聚合上限、没有 facet 时的先搜再选：候选是引用字段按类型缓存的全部文档，没有计数。
   function pickChoices(field: FieldDef): FilterChoice[] {
     const condition = conditionOf(field.name);
-    const options = optionsOf(field, type?.name ?? '', refOptions);
+    const options = optionsOf(field, scope.find((type) => type.fields.some((item) => item.name === field.name))?.name ?? '', refOptions);
     const listed = new Set(options.map((option) => option.value));
     const choices: FilterChoice[] = options.map((option) => ({
       key: `value:${option.value}`,
@@ -288,18 +343,33 @@
       week: messages.list.dueWeekChip,
       month: messages.list.dueMonthChip,
     },
+    expansion: (relation, direction, target) =>
+      direction === 'forward'
+        ? messages.list.expansionForward(relationName(relation), target)
+        : messages.list.expansionReverse(relationName(relation), target),
   });
+
+  // 关系在片上的名字：类型和字段的显示名；文件夹里的层级和正文链接用追溯里的叫法。
+  function relationName(relation: string): string {
+    const parts = relationParts(relation);
+    if (parts === undefined) return messages.doc.trace.bodyLinks;
+    if (parts.field === '@children') return messages.doc.trace.children;
+    if (parts.field === '@links') return messages.doc.trace.bodyLinks;
+    return `${labels(relation).holder} · ${labels(relation).field}`;
+  }
+
+  // 关系“<类型>.<字段>”里两头的显示名；类型或字段读不到时退回名字。
+  function labels(relation: string): { holder: string; field: string } {
+    const parts = relationParts(relation);
+    const holderName = parts?.holder ?? relation;
+    const fieldName = parts?.field ?? '';
+    const holder = types.find((item) => item.name === holderName);
+    const field = holder?.fields.find((item) => item.name === fieldName);
+    return { holder: holder?.label ?? holderName, field: field?.label ?? fieldName };
+  }
 
   // 结论条件在筛选条上的文字。关系里的类型和字段换成显示名；落在集合自己这一侧的只写字段，判断不满足不写类型。
   function judgedNaming(): FilterNaming['semantic'] {
-    const labels = (relation: string) => {
-      const parts = relationParts(relation);
-      const holderName = parts?.holder ?? relation;
-      const fieldName = parts?.field ?? '';
-      const holder = types.find((item) => item.name === holderName);
-      const field = holder?.fields.find((item) => item.name === fieldName);
-      return { holder: holder?.label ?? holderName, field: field?.label ?? fieldName };
-    };
     return {
       unreferenced: (relation) => {
         const { holder, field } = labels(relation);
@@ -321,8 +391,8 @@
     };
   }
 
-  // “按结论筛选”一行：只列当前集合的类型上落得下来的条件，列哪些由类型声明推。
-  const judgedFilters = $derived(type === null ? [] : judgedFiltersOf(types.length > 0 ? types : [type], type.name));
+  // “按结论筛选”一行：一个集合只列落在它的类型上的条件；全库把每个类型的都列出来，由类型声明推。
+  const judgedFilters = $derived(judgedFiltersOf(types.length > 0 ? types : scope, collection?.type ?? null));
 
   function hasSemantic(option: SemanticCondition): boolean {
     return list.semantic.some((item) => item.kind === option.kind && item.target === option.target);
@@ -334,10 +404,31 @@
   }
 
   const active = $derived(activeFilters(list, naming));
-  // 面板里有没有东西可筛：标签、装配出来的任何一行，或者按结论筛选的那一行。一样都没有就不画筛选片；
-  // 只有 refs 关系和判断字段、没有枚举的类型就只剩后一行，漏了它整个面板都打不开。
+
+  // 全库的范围上按集合收窄的片：库里的每个集合一枚，类型标签打头。
+  const collectionChoices = $derived(
+    libraryCollections.map((entry) => {
+      const label = types.find((item) => item.name === entry.type)?.label;
+      return {
+        key: 'collection:' + entry.name,
+        display: label === undefined ? entry.name : `${label} · ${entry.name}`,
+        value: entry.name,
+        count: null,
+        active: false,
+        pick: () => onCollection?.(entry.name),
+      };
+    }),
+  );
+
+  // 面板里有没有东西可筛：标签、装配出来的任何一行、按结论筛选的那一行，或者全库范围上的集合行和字段选择器。
+  // 一样都没有就不画筛选片；只有 refs 关系和判断字段、没有枚举的类型就只剩后一行，漏了它整个面板都打不开。
   const showPanel = $derived(
-    list.tags.length > 0 || (facets !== null && facets.tags.length > 0) || rows.length > 0 || judgedFilters.length > 0,
+    list.tags.length > 0 ||
+      (facets !== null && facets.tags.length > 0) ||
+      rows.length > 0 ||
+      judgedFilters.length > 0 ||
+      collectionChoices.length > 0 ||
+      fieldChoices.length > 0,
   );
 
   interface FolderRow {
@@ -353,7 +444,7 @@
     return out;
   }
 
-  const folders = $derived(flatten(collection.folders));
+  const folders = $derived(flatten(collection?.folders ?? []));
 </script>
 
 <div class="filter-compact">
@@ -405,6 +496,22 @@
 
 {#if expanded}
   <div class="filters" id="filter-panel">
+    <!-- 全库的范围：按集合收窄。点一枚就换成那个集合的范围，条件照带。 -->
+    {#if onCollection !== undefined && collectionChoices.length > 1}
+      {@const items = collectionChoices}
+      <div class="filter-row" role="group" aria-label={messages.list.collections}>
+        <span class="filter-label">{messages.list.collections}</span>
+        {#if usesPicker(items, tagChipLimit)}
+          <FilterPicker label={messages.list.collections} choices={items} />
+        {:else}
+          <div class="chips">
+            {#each items as item (item.key)}
+              <button type="button" class="chip" onclick={item.pick}>{item.display}</button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {/if}
     {#if showPanel && (facets?.tags.length ?? 0) > 0}
       {@const tagItems = tagChoices()}
       <div class="filter-row" role="group" aria-label={messages.list.tags}>
@@ -423,7 +530,15 @@
       </div>
     {/if}
 
-    {#each rows as row (row.field.name)}
+    <!-- 范围跨几个类型时共同的字段维度很少：从这里按字段加一行条件，范围随之收窄，更多的行长出来。 -->
+    {#if fieldChoices.length > 0}
+      <div class="filter-row">
+        <span class="filter-label">{messages.list.pickField}</span>
+        <FilterPicker label={messages.list.pickField} choices={fieldChoices} />
+      </div>
+    {/if}
+
+    {#each [...rows, ...pickedRows] as row (row.field.name)}
       {@const field = row.field}
       {#if row.kind === 'values'}
         {@const choices = valueChoices(field)}

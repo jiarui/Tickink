@@ -4,7 +4,8 @@
 import type { SemanticCondition } from '../state/listState';
 import type { Semantics } from './evaluate';
 
-// 一条冲着别的类型的文档去的条件：它的落点类型里没有当前集合的类型。
+// 一条冲着别的类型的文档去的条件：它的落点类型里没有当前集合的类型。全库的范围（collectionType 是 null）上没有这回事，
+// 编号集来自哪里就列哪里。
 export interface ElsewhereCondition {
   condition: SemanticCondition;
   // 这条条件筛的是哪些类型的文档，空时是前提不满足、哪里都落不了。
@@ -32,7 +33,7 @@ export function semanticQuery(
   const elsewhere: ElsewhereCondition[] = [];
   for (const condition of conditions) {
     const types = semantics.filterTargets(condition.kind, condition.target);
-    if (types.length > 0 && types.indexOf(collectionType ?? '') === -1) elsewhere.push({ condition, types });
+    if (collectionType !== null && types.length > 0 && types.indexOf(collectionType) === -1) elsewhere.push({ condition, types });
   }
   if (elsewhere.length > 0) return { ids: [], elsewhere };
   let ids: string[] | undefined;

@@ -1,16 +1,14 @@
 // 问题汇总的纯逻辑：不发请求、不 import Svelte，接口函数全部经参数注入，方便在 Vitest 里用假接口核对。
 import { isAbort } from '../api/client';
-import type { PageListQuery } from '../query/shapes';
+import type { ListQuery } from '../query/shapes';
 import type { Collection, DocSummary, Issue, LibraryInfo, PageResult, Presentations, TypeDef } from '../api/types';
 import { parseViews } from '../views/config';
 import { implementedViews } from './overview';
 
 export interface LoadDocumentIssuesOptions {
-  // 库信息里的集合带着两个计数：都是 0 的集合没有带问题的文档，不为它发那一串分页查询。
-  collections: Array<{ name: string; docErrors: number; docWarnings: number }>;
   lang: string;
   pageSize?: number;
-  fetchPage: (query: PageListQuery, lang: string, refresh: boolean, signal?: AbortSignal) => Promise<PageResult>;
+  fetchPage: (query: ListQuery, lang: string, refresh: boolean, signal?: AbortSignal) => Promise<PageResult>;
   signal?: AbortSignal;
   isCurrent?: () => boolean;
 }
@@ -74,32 +72,24 @@ function isAbortedError(problem: unknown): boolean {
   return isAbort(problem) || (problem as { name?: unknown } | null)?.name === 'AbortError';
 }
 
-// 各集合之间没有依赖，一起发；快照由调用方保证是新的（锚点已经落定），所以一律不带强制重扫。
-// 同一集合里按页接着翻，拿到空页或者够数就停。
+// 一条查询：全库里带问题的文档，按页取到空页或者够数为止。快照由调用方保证是新的（锚点已经落定），一律不带强制重扫。
 export async function loadDocumentIssues(opts: LoadDocumentIssuesOptions): Promise<{ docs: DocSummary[]; stale: boolean }> {
   const pageSize = opts.pageSize ?? 500;
   const isStale = (): boolean => opts.signal?.aborted === true || (opts.isCurrent !== undefined && !opts.isCurrent());
   const stale = { docs: [] as DocSummary[], stale: true as const };
   if (opts.signal?.aborted) return stale;
 
-  const oneCollection = async (collection: { name: string }): Promise<DocSummary[]> => {
+  try {
     const docs: DocSummary[] = [];
     let collected = 0;
     for (let page = 1; ; page += 1) {
-      const res = await opts.fetchPage({ scope: { collection: collection.name }, hasIssues: true, page, pageSize }, opts.lang, false, opts.signal);
+      const res = await opts.fetchPage({ scope: { all: true }, hasIssues: true, page, pageSize }, opts.lang, false, opts.signal);
       docs.push(...res.items);
       collected += res.items.length;
       if (res.items.length === 0 || collected >= res.total || page >= 1000) break;
     }
-    return docs;
-  };
-
-  try {
-    // 两个计数都是 0 的集合没有带问题的文档：hasIssues 查它只会得到空页，一个请求也不发。
-    const withIssues = opts.collections.filter((collection) => collection.docErrors + collection.docWarnings > 0);
-    const lists = await Promise.all(withIssues.map(oneCollection));
     if (isStale()) return stale;
-    return { docs: lists.flat(), stale: false };
+    return { docs, stale: false };
   } catch (problem) {
     // 取消不算错：调用方已经不要这一轮了。别的错误原样抛给调用方。
     if (isAbortedError(problem) || isStale()) return stale;

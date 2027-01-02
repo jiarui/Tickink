@@ -1,5 +1,6 @@
 import type { Facets, FieldDef, TypeDef } from '../api/types';
 import { judgmentFieldOf } from '../semantics/declare';
+import { fieldAgreement } from './scope';
 
 // 筛选面板一行的形状，按字段的类型和聚合结果装配，不含任何业务的名字：
 // - values：值片，点击在条件里累积。枚举字段恒出；字符串、字符串列表和单个引用字段要聚合里有值才出。
@@ -15,14 +16,33 @@ export interface FilterRow {
   field: FieldDef;
 }
 
-export function filterRows(type: TypeDef | null, facets: Facets | null, hiddenField?: string): FilterRow[] {
+// 范围里的字段，按首次出现的声明顺序；每个字段取第一个声明它的类型里的定义。范围跨几个类型时只留每个类型都有的
+// 同一种字段：同名不同种的值对不上，不是每个类型都有的要等范围收窄（或者从“按字段筛选”里点出来）。判断句是
+// 哪一类的字段也按第一个声明它的类型看。
+function fieldsOf(types: readonly TypeDef[]): FieldDef[] {
+  const out: FieldDef[] = [];
+  const seen = new Set<string>();
+  for (const type of types) {
+    const judgmentField = judgmentFieldOf(type)?.name;
+    for (const field of type.fields) {
+      if (seen.has(field.name)) continue;
+      seen.add(field.name);
+      if (field.name === judgmentField) continue;
+      if (types.length > 1 && (fieldAgreement(field.name, types) === 'conflict' || fieldAgreement(field.name, types) === 'partial')) continue;
+      out.push(field);
+    }
+  }
+  return out;
+}
+
+export function filterRows(types: readonly TypeDef[], facets: Facets | null, hiddenField?: string): FilterRow[] {
   const rows: FilterRow[] = [];
-  if (type === null) return rows;
-  // 判断字段是一句话，不是可枚举的标签：列成取值片会是几十条长句子，它的结论走“按判断筛选”那一行。
-  const judgmentField = judgmentFieldOf(type)?.name;
-  for (const field of type.fields) {
-    if (field.name === hiddenField || field.name === judgmentField) continue;
+  if (types.length === 0) return rows;
+  for (const field of fieldsOf(types)) {
+    if (field.name === hiddenField) continue;
     if (field.type === 'enum') {
+      // 取值表不同的枚举跨类型没有共同的维度，引擎不聚合它，筛选片上也就没有值可点。
+      if (types.length > 1 && fieldAgreement(field.name, types) !== 'ordered') continue;
       rows.push({ kind: 'values', field });
       continue;
     }

@@ -3,9 +3,8 @@
 // 纯逻辑，不认识 Svelte。
 import type { Collection, ReachedResult, TraceGroup, TraceSide, TypeDef } from '../api/types';
 import type { Messages } from '../i18n/messages/zh-CN';
-import { collectionHref } from '../router/route';
-import { buildSearch, type ListState } from '../state/listState';
-import { implementedViews, parseViews, tableViewOf } from '../views/config';
+import { basePath, listHref } from '../router/route';
+import type { SemanticCondition } from '../state/listState';
 import { independenceOf } from '../semantics/declare';
 import type { GroupSemantics, JudgmentResult } from '../semantics/evaluate';
 import {
@@ -25,18 +24,9 @@ import {
   type Verdict,
 } from './judgments';
 import {
-  blockedListState,
-  definitionsOf,
   groupListState,
-  overlapListState,
-  pendingListState,
-  cycleListState,
-  tableCollectionsOf,
-  tableSideOf,
+  semanticListState,
   typeLabelOf,
-  unsourcedListState,
-  unreachedListState,
-  unreferencedListState,
   type GroupDefs,
   type TraceNode,
 } from './relations';
@@ -159,171 +149,34 @@ export function headOf(
   };
 }
 
-// “在表格中查看”落到这几个集合里第一个有表格视图的，地址由 stateOf 按集合给。stateOf 给不出（null）就没有链接。
-export function tableViewHref(
-  collections: Pick<Collection, 'name' | 'views'>[],
-  names: readonly string[],
-  type: TypeDef | null,
-  types: TypeDef[],
-  lang: string,
-  stateOf: (collection: string) => ListState | null,
-): string | undefined {
-  for (const name of names) {
-    const views = collections.find((item) => item.name === name)?.views;
-    const tableId = tableViewOf(parseViews(views, type, implementedViews, lang, types).views)?.id;
-    if (tableId === undefined) continue;
-    const state = stateOf(name);
-    if (state === null) return undefined;
-    return collectionHref(buildSearch({ ...state, view: tableId }));
-  }
-  return undefined;
+// 组头上的两条链接，都走 relations.ts 的交接规则：目标只可能在一个集合里就带 col=，否则落首页的全库表格。
+// “在表格中查看”是这一组的文档：关系上的展开当筛选。组是入向并了别的关系之类带不出的，没有链接。
+export function groupTableHref(group: TraceGroup, node: TraceNode, base = basePath()): string | undefined {
+  const state = groupListState(group, node);
+  return state === null ? undefined : listHref(state, base);
 }
 
-// “在表格中查看”：落到这一组的集合里第一个有表格视图的，带上这一组的条件。两头都读的相关两头都有文档时
-// 带不出条件，不给。
-export function tableHref(
-  group: TraceGroup,
-  node: TraceNode,
-  types: TypeDef[],
-  collections: Pick<Collection, 'name' | 'views'>[],
-  lang: string,
-): string | undefined {
-  const side = tableSideOf(group);
-  if (side === null) return undefined;
-  const defs = definitionsOf(group, types);
-  // 列的文档来自好几个类型时，条件只能带进其中一个集合，其余的在那张表里看不见：不给链接。
-  if (defs.target === null) return undefined;
-  return tableViewHref(collections, tableCollectionsOf(group, side), defs.target, types, lang, (name) =>
-    groupListState(group, node, types, name, side),
-  );
-}
-
-// “未覆盖”的徽章旁边的“在表格中查看”：这一篇所在的集合里所有没被指向的。组是空的，普通的“在表格中查看”
-// 带不出东西，所以另给一条：带着“没有被指向”的条件落回这个集合的表格视图。
-export function uncoveredHrefOf(
-  semantics: GroupSemantics | undefined,
-  node: TraceNode,
+// 组头徽章旁“在表格中查看全部”的条件：关系是 defs 里的那一条（持有方.字段）。组不是字段关系（上级、子项、
+// 正文链接）时没有；重合只在有独立性声明时才有。
+export function relationCondition(
+  kind: 'unreferenced' | 'unreached' | 'unsourced' | 'blocked' | 'pending' | 'cycle' | 'overlap',
   defs: GroupDefs,
-  types: TypeDef[],
-  collections: Pick<Collection, 'name' | 'views'>[],
-  lang: string,
-): string | undefined {
-  const { holder, field } = defs;
-  if (holder === null || field === null || !isUncovered(semantics)) return undefined;
-  return tableViewHref(collections, [node.collection], nodeTypeOf(node, types), types, lang, (name) =>
-    unreferencedListState({ holder, field }, name),
-  );
-}
-
-// “没到”的徽章旁边的“在表格中查看”：这一篇所在的集合里所有没到的。准则都满足时清单是空的，不给链接。
-export function unreachedHrefOf(
-  semantics: GroupSemantics | undefined,
-  node: TraceNode,
-  defs: GroupDefs,
-  types: TypeDef[],
-  collections: Pick<Collection, 'name' | 'views'>[],
-  lang: string,
-): string | undefined {
+): SemanticCondition | undefined {
   const { holder, field } = defs;
   if (holder === null || field === null) return undefined;
-  const reached = semantics?.reached;
-  if (reached === undefined || reached.reached) return undefined;
-  return tableViewHref(collections, [node.collection], nodeTypeOf(node, types), types, lang, (name) =>
-    unreachedListState({ holder, field }, name),
-  );
+  if (kind === 'overlap' && independenceOf(holder, field) === undefined) return undefined;
+  return { kind, target: `${holder.name}.${field.name}` };
 }
 
-// 清单落在这一篇自己的集合里，所以视图按这一篇自己的类型认，不是按组里列出来的类型。
-function nodeTypeOf(node: TraceNode, types: TypeDef[]): TypeDef | null {
-  return types.find((item) => item.name === node.type) ?? null;
-}
-
-// “无来源”的徽章旁边的“在表格中查看”：这一篇所在的集合里所有没写这个字段的。组是空的，普通的
-// “在表格中查看”带不出东西，所以另给一条：带着“无来源”的语义条件落回这个集合的表格视图。
-export function unsourcedHrefOf(
-  semantics: GroupSemantics | undefined,
-  node: TraceNode,
-  defs: GroupDefs,
+// 一条语义条件的清单在表格里看。
+export function semanticListHref(
+  condition: SemanticCondition,
   types: TypeDef[],
-  collections: Pick<Collection, 'name' | 'views'>[],
-  lang: string,
-): string | undefined {
-  const { holder, field } = defs;
-  if (holder === null || field === null || !isUnsourced(semantics)) return undefined;
-  return tableViewHref(collections, [node.collection], holder, types, lang, (name) =>
-    unsourcedListState({ holder, field }, name),
-  );
+  collections: Pick<Collection, 'name' | 'type'>[],
+  base = basePath(),
+): string {
+  return listHref(semanticListState(condition, types, collections), base);
 }
-
-// “阻塞”的徽章旁边的“在表格中查看”：这一篇所在的集合里所有被阻塞的。阻塞只挂在 depends 的上游组上，节点是持有方。
-export function blockedHrefOf(
-  semantics: GroupSemantics | undefined,
-  node: TraceNode,
-  defs: GroupDefs,
-  types: TypeDef[],
-  collections: Pick<Collection, 'name' | 'views'>[],
-  lang: string,
-): string | undefined {
-  const { holder, field } = defs;
-  if (holder === null || field === null || (semantics?.blocked ?? 0) <= 0) return undefined;
-  return tableViewHref(collections, [node.collection], nodeTypeOf(node, types), types, lang, (name) =>
-    blockedListState({ holder, field }, name),
-  );
-}
-
-// “还没做完”的徽章旁边的“在表格中查看”：这一篇所在的集合里所有还指向没做完的。它挂在 affects 的下游组上，
-// 节点是被指着的那一头，和没到、未覆盖一样落回自己的集合。
-export function pendingHrefOf(
-  semantics: GroupSemantics | undefined,
-  node: TraceNode,
-  defs: GroupDefs,
-  types: TypeDef[],
-  collections: Pick<Collection, 'name' | 'views'>[],
-  lang: string,
-): string | undefined {
-  const { holder, field } = defs;
-  if (holder === null || field === null || (semantics?.pending ?? 0) <= 0) return undefined;
-  return tableViewHref(collections, [node.collection], nodeTypeOf(node, types), types, lang, (name) =>
-    pendingListState({ holder, field }, name),
-  );
-}
-
-// “依赖成环”的徽章旁边的“在表格中查看”：这一篇所在的集合里所有在环上的。节点是持有方（depends 的上游组）。
-export function cycleHrefOf(
-  semantics: GroupSemantics | undefined,
-  node: TraceNode,
-  defs: GroupDefs,
-  types: TypeDef[],
-  collections: Pick<Collection, 'name' | 'views'>[],
-  lang: string,
-): string | undefined {
-  const { holder, field } = defs;
-  if (holder === null || field === null || semantics?.cycle === undefined) return undefined;
-  return tableViewHref(collections, [node.collection], nodeTypeOf(node, types), types, lang, (name) =>
-    cycleListState({ holder, field }, name),
-  );
-}
-
-// “重合”的徽章旁边的“在表格中查看”：所有两头有一样值的持有方。自己指向的组里节点就是持有方，落在它自己的集合；
-// 对面指过来的组里持有方是列出来的类型，落在那个类型有表格视图的集合。列出来的集合没带类型时认不出，就不给。
-export function overlapHrefOf(
-  semantics: GroupSemantics | undefined,
-  node: TraceNode,
-  group: TraceGroup,
-  defs: GroupDefs,
-  types: TypeDef[],
-  collections: (Pick<Collection, 'name' | 'views'> & { type?: string })[],
-  lang: string,
-): string | undefined {
-  const { holder, field } = defs;
-  if (holder === null || field === null || (semantics?.overlap ?? 0) <= 0) return undefined;
-  if (independenceOf(holder, field) === undefined) return undefined;
-  const state = (name: string) => overlapListState({ holder, field }, name);
-  if (group.ids !== null) return tableViewHref(collections, [node.collection], nodeTypeOf(node, types), types, lang, state);
-  const names = collections.filter((entry) => entry.type === holder.name).map((entry) => entry.name);
-  return tableViewHref(collections, names, holder, types, lang, state);
-}
-
 // 行上判断的徽章的文字：满足、不满足、未判。
 export function verdictText(verdict: Verdict, trace: Trace): string {
   return verdict === 'met' ? trace.met : verdict === 'unmet' ? trace.unmet : trace.noVerdict;

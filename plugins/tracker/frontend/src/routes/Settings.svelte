@@ -105,7 +105,6 @@
     }
     const key = JSON.stringify([library.path, refresh.settled, library.collections.map((item) => item.name)]);
     if (key === docsLoadedFor || key === docsLoadingFor) return;
-    const info = untrack(() => library);
     // 文案在界面上按问题码翻译，取数不跟着语言重来；读 lang 会让语言切换带着重跑并取消在途请求。
     const lang = untrack(() => i18n.lang);
     docsAbort?.abort();
@@ -116,7 +115,6 @@
     const isCurrent = () => !controller.signal.aborted && seq === docsSeq;
     documentIssues.setLoading(true);
     loadDocumentIssues({
-      collections: info.collections,
       lang,
       fetchPage: (query, lang, refresh, signal) => postQuery(query, lang, refresh, signal),
       signal: controller.signal,

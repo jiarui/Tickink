@@ -20,6 +20,7 @@ import {
   withPage,
   withSort,
   withView,
+  withExpansion,
   withoutCondition,
   withoutSort,
   type FilterNaming,
@@ -130,6 +131,7 @@ describe('active filters', () => {
       overlap: (target) => `重合：${target}`,
     },
     relative: { overdue: '逾期', today: '今天', week: '7 天内', month: '本月' },
+    expansion: (relation, direction, target) => `${relation}：${direction === 'forward' ? `${target} 指向的` : `指向 ${target} 的`}`,
   };
 
   it('lists every condition except the keyword', () => {
@@ -455,5 +457,100 @@ describe('view switching', () => {
     expect(next.view).toBe('board');
     expect(next.page).toBe(2);
     expect(withView(state, undefined).view).toBeUndefined();
+  });
+});
+
+// 集合是范围的取值之一，不是页面的默认值：地址里不写 col 就是全库。
+describe('a scope without a collection', () => {
+  it('leaves the collection out of the state and of the address', () => {
+    const state = parseListState('?view=table&q=x&in.state=todo');
+    expect(state.collection).toBeUndefined();
+    expect(state.view).toBe('table');
+    expect(buildSearch(state)).toBe('?view=table&q=x&in.state=todo');
+    // 空的 col 当没写。
+    expect(parseListState('?col=&q=x').collection).toBeUndefined();
+    expect(buildSearch(parseListState('?col=&q=x'))).toBe('?q=x');
+  });
+});
+
+// 关系上的展开当筛选：地址栏里是 points.<关系>=<编号>（这篇指向谁）和 pointing.<关系>=<编号>（谁指向这篇）。
+describe('an expansion as a filter', () => {
+  const naming: FilterNaming = {
+    group: (field) => field,
+    value: (field, value) => `${field}=${value}`,
+    unset: '未设置',
+    other: '其他',
+    pair: (label, value) => `${label}：${value}`,
+    range: (field, from, to) => `${field}：${from || '…'} 至 ${to || '…'}`,
+    semantic: {
+      unreferenced: () => '',
+      unsourced: () => '',
+      unreached: () => '',
+      unmet: () => '',
+      blocked: () => '',
+      pending: () => '',
+      cycle: () => '',
+      overlap: () => '',
+    },
+    relative: { overdue: '', today: '', week: '', month: '' },
+    expansion: (relation, direction, target) => `${relation}：${direction === 'forward' ? `${target} 指向的` : `指向 ${target} 的`}`,
+  };
+
+  it('round-trips both sides of one relation, pointed first', () => {
+    const search = '?col=tasks&points.task.depends=T-0001&pointing.task.depends=T-0002';
+    const state = parseListState(search);
+    expect(state.expansion).toEqual({ relation: 'task.depends', forward: ['T-0001'], reverse: ['T-0002'] });
+    expect(buildSearch(state)).toBe(search);
+    // 同一个编号写两遍只算一个；值里有分隔符也照样编解码。
+    const dup = parseListState('?points.a.b=X&points.a.b=X');
+    expect(dup.expansion).toEqual({ relation: 'a.b', forward: ['X'], reverse: [] });
+    expect(buildSearch(dup)).toBe('?points.a.b=X');
+  });
+
+  it('keeps the first relation and ignores a different one; the prefixes do not clash with the range keys', () => {
+    // from.<字段> 仍是区间的起点：c.d 不是一个关系，是一条普通条件。
+    const state = parseListState('?points.a.b=X&from.c.d=Y&points.e.f=Z&from.due=2026-01-01');
+    expect(state.expansion).toEqual({ relation: 'a.b', forward: ['X'], reverse: [] });
+    expect(state.conditions).toEqual([
+      { field: 'c.d', values: [], unset: false, other: false, from: 'Y', to: '' },
+      { field: 'due', values: [], unset: false, other: false, from: '2026-01-01', to: '' },
+    ]);
+    // 拼回去按固定的顺序：条件在前，展开在后。
+    expect(buildSearch(state)).toBe('?from.c.d=Y&from.due=2026-01-01&points.a.b=X');
+  });
+
+  it('counts as a filter, clears with the rest, and is copied on clone', () => {
+    const state = parseListState('?pointing.task.project=P-0001');
+    expect(hasFilters(state)).toBe(true);
+    expect(clearFilters(state).expansion).toBeUndefined();
+    const copy = clone(state);
+    copy.expansion!.forward.push('P-0002');
+    expect(state.expansion!.forward).toEqual([]);
+  });
+
+  it('lists each side as chips and removes one side alone', () => {
+    const state = parseListState('?points.task.depends=T-0001&pointing.task.depends=T-0002&pointing.task.depends=T-0003');
+    expect(activeFilters(state, naming).map((item) => item.key)).toEqual([
+      'points:task.depends=T-0001',
+      'pointing:task.depends=T-0002',
+      'pointing:task.depends=T-0003',
+    ]);
+    expect(activeFilters(state, naming)[1].text).toBe('task.depends：指向 T-0002 的');
+    // 去掉一片：那一头的那个编号没了，别的照旧；两头都空了整条展开就没有了。
+    const one = removeFilter(state, 'pointing:task.depends=T-0002');
+    expect(one.expansion).toEqual({ relation: 'task.depends', forward: ['T-0001'], reverse: ['T-0003'] });
+    const two = removeFilter(one, 'points:task.depends=T-0001');
+    expect(two.expansion).toEqual({ relation: 'task.depends', forward: [], reverse: ['T-0003'] });
+    expect(removeFilter(two, 'pointing:task.depends=T-0003').expansion).toBeUndefined();
+    expect(removeFilter(state, 'pointing:task.other=T-0002').expansion).toEqual(state.expansion);
+  });
+
+  it('is replaced whole by withExpansion, which resets the page', () => {
+    const base = parseListState('?col=tasks&page=3&points.a.b=X');
+    const next = withExpansion(base, 'c.d', { forward: ['Y'], reverse: ['Z'] });
+    expect(next.expansion).toEqual({ relation: 'c.d', forward: ['Y'], reverse: ['Z'] });
+    expect(next.page).toBe(1);
+    expect(base.expansion).toEqual({ relation: 'a.b', forward: ['X'], reverse: [] });
+    expect(withExpansion(base, 'c.d', {}).expansion).toBeUndefined();
   });
 });

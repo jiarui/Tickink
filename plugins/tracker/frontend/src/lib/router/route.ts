@@ -1,6 +1,10 @@
+import type { ListState } from '../state/listState';
+import { buildSearch } from '../state/listState';
+
 export type Route =
   | { kind: 'entry' }
-  | { kind: 'home' }
+  // 首页带着列表状态：表格视图和筛选都在查询串里，卡片视图不带。
+  | { kind: 'home'; search: string }
   | { kind: 'settings' }
   | { kind: 'collection'; collection: string; search: string }
   | { kind: 'doc'; id: string; anchor: string }
@@ -16,7 +20,7 @@ export function parseRoute(pathname: string, search: string, base = basePath()):
   let path = pathname;
   if (base !== '' && path.startsWith(base)) path = path.slice(base.length);
   if (path === '' || path === '/') return { kind: 'entry' };
-  if (path === '/home') return { kind: 'home' };
+  if (path === '/home') return { kind: 'home', search };
   if (path === '/settings') return { kind: 'settings' };
   if (path === '/c') {
     const collection = new URLSearchParams(search).get('col');
@@ -44,6 +48,17 @@ export function settingsHref(base = basePath()): string {
 // search 形如 "?col=…"，原样拼在前缀后面。
 export function collectionHref(search: string, base = basePath()): string {
   return base + '/c' + search;
+}
+
+// 首页上的列表：search 形如 "?view=table&…"，没有就是卡片视图。
+export function homeListHref(search: string, base = basePath()): string {
+  return base + '/home' + search;
+}
+
+// 一个列表状态的地址：写了集合是集合页，没写是全库，落首页的表格视图。search 以 ? 开头或为空。
+export function listHref(state: ListState, base = basePath()): string {
+  if (state.collection !== undefined) return collectionHref(buildSearch(state), base);
+  return homeListHref(buildSearch({ ...state, view: 'table' }), base);
 }
 
 export function docHref(id: string, anchor = '', base = basePath()): string {
@@ -96,6 +111,15 @@ export function withDraft(search: string, open: boolean): string {
   } else {
     params.delete('draft');
   }
+  const text = params.toString();
+  return text === '' ? '' : '?' + text;
+}
+
+// 写上或者去掉 view。列表状态里的视图照常是 view 参数；首页用它在两个视图之间切。
+export function withView(search: string, view: string | null): string {
+  const params = new URLSearchParams(search);
+  if (view === null) params.delete('view');
+  else params.set('view', view);
   const text = params.toString();
   return text === '' ? '' : '?' + text;
 }

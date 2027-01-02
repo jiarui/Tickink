@@ -6,9 +6,12 @@ import type { ConditionState, ListState, RelativeCondition } from '../state/list
 import { droppedValuesOf, doneValuesOf, lifecycleFieldOf } from '../semantics/declare';
 import { deadlineFieldsOf } from '../due/due';
 import { countOf } from '../trace/judgments';
-import { tableViewHref } from '../trace/head';
+import { listHref } from '../router/route';
+import { withDerivedTable } from '../list/scope';
+import { implementedViews, parseViews, tableViewOf } from '../views/config';
 
-// 卡片上的一枚：一个取值，或者合成一个数的“作废”。href 有就是进表格的链接，没有（那个集合没有表格视图）就只画徽章。
+// 卡片上的一枚：一个取值，或者合成一个数的“作废”。href 有就是进表格的链接；那个集合一个可用视图都没有、
+// 配置又占了 table 这个 id 时没有，就只画徽章。
 export interface CardHit {
   // 取值本身。“作废”那一枚是出现过的作废取值连起来，用 NUL 隔开：取值是 YAML 标量，不会含它。
   value: string;
@@ -43,6 +46,13 @@ export function homeListState(
   return { collection, q: '', tags: [], conditions, semantic: [], relative, folder: undefined, sort: [], page: 1 };
 }
 
+// 卡片上每一枚进哪个表格视图：配置里的表格视图；没有就追加一个推出来的（表格对任何范围都在）。
+// 配置里一个可用视图都没有时推出来的就是唯一的视图；有配置视图却占了 table 这个 id 时不追加，就没有链接。
+function tableViewId(collection: Pick<Collection, 'name' | 'views'>, type: TypeDef | null, types: TypeDef[], lang: string): string | undefined {
+  const views = withDerivedTable(parseViews(collection.views, type, implementedViews, lang, types).views, type, '');
+  return tableViewOf(views)?.id;
+}
+
 // 生命周期字段的分布。类型没有生命周期字段（没启用 trace/v1，或者推不出来）、聚合还没到，或者聚合里对不上这个字段
 //（类型刚改过）时是 null：不猜，卡片上就没有分布。
 export function cardDistribution(
@@ -59,11 +69,15 @@ export function cardDistribution(
   const droppedValues = droppedValuesOf(type, field) ?? [];
 
   const labelOf = (value: string): string => field.labels?.[value] ?? value;
-  // 每一枚都进那个集合的第一个可用表格视图，带着“字段等于这些取值之一”。没有表格视图时是 undefined。
+  // 每一枚都进那个集合的表格视图，带着“字段等于这些取值之一”。没有可进的表格视图时是 undefined。
+  const view = tableViewId(collection, type, types, lang);
   const hrefOf = (values: string[]): string | undefined =>
-    tableViewHref([collection], [collection.name], type, types, lang, () =>
-      homeListState(collection.name, [{ field: field.name, values, unset: false, other: false, from: '', to: '' }]),
-    );
+    view === undefined
+      ? undefined
+      : listHref({
+          ...homeListState(collection.name, [{ field: field.name, values, unset: false, other: false, from: '', to: '' }]),
+          view,
+        });
 
   // 取值表里出现过的取值，按声明顺序；取值表之外的（手写错了的）和没设置的不列，同追溯的组头。作废的另成一枚。
   const values: CardHit[] = [];
@@ -118,10 +132,9 @@ export function cardDue(
   const field = dueFieldOf(type);
   const lifecycle = lifecycleFieldOf(type);
   if (field === undefined || lifecycle === undefined) return [];
+  const view = tableViewId(collection, type, types, lang);
   const hrefOf = (kind: 'overdue' | 'week'): string | undefined =>
-    tableViewHref([collection], [collection.name], type, types, lang, () =>
-      homeListState(collection.name, [], [{ kind, field: field.name }]),
-    );
+    view === undefined ? undefined : listHref({ ...homeListState(collection.name, [], [{ kind, field: field.name }]), view });
   const out: CardDue[] = [];
   for (const [kind, facets] of [
     ['overdue', overdue],

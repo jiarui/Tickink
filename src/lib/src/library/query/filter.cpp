@@ -159,36 +159,52 @@ std::vector<CompiledType> compileForScope(const Query& query, const std::vector<
         }
     }
 
-    // 排序列在每个类型里都得有，而且得是同一种字段；枚举的取值表也要一样，否则下标没有可比性。
+    // 排序列在每个还有文档可能命中的类型里都得有，而且得是同一种字段；枚举的取值表也要一样，否则下标没有可比性。
+    // 条件已经把范围收窄到声明了它的类型：过不了条件的类型一篇也不会出来，不必在它里面找排序列。
+    // 校验过的列给每一个类型都放一份：比较时各类型的列是同一份定义，取首类型的那一份也不会是空的。
     for (std::size_t k = 0; k < query.sort.size(); ++k) {
         std::optional<FieldType> kind;
         const FieldDef* firstEnum = nullptr;
-        for (CompiledType& compiled : out) {
+        std::optional<Column> validated;
+        for (const CompiledType& compiled : out) {
+            if (!isActive(compiled)) continue;
             const TypeDef& fields = compiled.type != nullptr ? *compiled.type : kNoType;
             const Column column = columnOf(query.sort[k].field, fields);
             if (!isSortable(column)) {
                 throwError(errors::kBadRequest, "cannot sort by '" + query.sort[k].field + "'",
                            {{"field", query.sort[k].field}});
             }
-            compiled.sortColumns.push_back(column);
-            if (column.kind != Column::Kind::Field) continue;
-            if (kind && *kind != column.field->type) {
-                throwError(errors::kBadRequest, "cannot sort by '" + query.sort[k].field +
-                                                     "': the field is not the same kind in every type",
-                           {{"field", query.sort[k].field}});
-            }
-            kind = column.field->type;
-            if (column.field->type == FieldType::Enum) {
-                if (firstEnum && !sameValues(*firstEnum, *column.field)) {
+            if (column.kind == Column::Kind::Field) {
+                if (kind && *kind != column.field->type) {
                     throwError(errors::kBadRequest, "cannot sort by '" + query.sort[k].field +
-                                                         "': the enum values differ between types",
+                                                         "': the field is not the same kind in every type",
                                {{"field", query.sort[k].field}});
                 }
-                firstEnum = column.field;
+                kind = column.field->type;
+                if (column.field->type == FieldType::Enum) {
+                    if (firstEnum && !sameValues(*firstEnum, *column.field)) {
+                        throwError(errors::kBadRequest, "cannot sort by '" + query.sort[k].field +
+                                                         "': the enum values differ between types",
+                                   {{"field", query.sort[k].field}});
+                    }
+                    firstEnum = column.field;
+                }
             }
+            if (!validated) validated = column;
+        }
+        // 一个类型都过不了条件时结果是空的，排序列不必校验；每个类型的列清单还是一样长。
+        for (CompiledType& compiled : out) {
+            if (validated) compiled.sortColumns.push_back(*validated);
         }
     }
     return out;
+}
+
+bool isActive(const CompiledType& compiled) {
+    for (const CompiledCondition& condition : compiled.conditions) {
+        if (!condition.column) return false;
+    }
+    return true;
 }
 
 bool conditionHolds(const DocumentData& doc, const CompiledCondition& compiled) {

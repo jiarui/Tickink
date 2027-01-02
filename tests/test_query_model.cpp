@@ -29,6 +29,7 @@ const char* const kTaskType = R"yaml(fields:
 const char* const kMilestoneType = R"yaml(fields:
   title: { type: string, required: true }
   state: { type: enum, values: [planned, reached] }
+  goal: { type: string }
 )yaml";
 // 备注没有 state，due 是字符串：同名字段在别的类型里是另一种字段。
 const char* const kNoteType = R"yaml(fields:
@@ -66,8 +67,9 @@ void makeLibrary(const test::TempDir& dir) {
     dir.write("milestones/collection.yaml", std::string("type: milestone\nidPrefix: M\n") + kViews);
     dir.write("notes/collection.yaml", std::string("type: note\nidPrefix: N\n") + kViews);
 
-    dir.write("tasks/T-0001.md", document("task", "一", "state: todo\nmilestone: M-0001\ndepends: [T-0002]\n"));
-    dir.write("tasks/T-0002.md", document("task", "二", "state: done\nmilestone: M-0002\ndue: 2026-01-02\n"));
+    // T-0001 依赖 T-0002，T-0002 依赖 T-0003：both 的两头都有文档。T-0001 的正文链到里程碑一。
+    dir.write("tasks/T-0001.md", document("task", "一", "state: todo\nmilestone: M-0001\ndepends: [T-0002]\n", "正文\n\n[里程碑一](M-0001.md)\n"));
+    dir.write("tasks/T-0002.md", document("task", "二", "state: done\nmilestone: M-0002\ndepends: [T-0003]\ndue: 2026-01-02\n"));
     dir.write("tasks/T-0003.md", document("task", "三", "milestone: M-0001\n"));
     dir.write("tasks/T-0004.md", document("task", "四", "state: weird\nmilestone: M-0003\n"));
     dir.write("tasks/T-0001/T-0005.md", document("task", "五", "state: todo\n"));
@@ -317,6 +319,69 @@ TEST_CASE("an aggregation only offers the dimensions that are the same field in 
     CHECK(filtered.fields[0].values[3].value == "weird");
 }
 
+TEST_CASE("a condition narrows the scope for the sort key and the aggregation dimensions too") {
+    test::TempDir dir;
+    makeLibrary(dir);
+    Library library(dir.path);
+
+    // in.milestone 只有任务声明：过不了条件的里程碑和备注不参与排序列的核对，按任务的取值表排。
+    Query byState;
+    byState.conditions.push_back(cond(Condition::Op::In, "milestone", {"M-0001"}));
+    byState.sort.push_back(SortKey{"state", false});
+    CHECK(idsOf(byState, library) == std::vector<std::string>{"T-0001", "A-0001", "T-0003"});
+    // 备注的 due 是字符串，原先让全库里按 due 排不了；它过不了条件，不再挡着。
+    Query byDue;
+    byDue.conditions.push_back(cond(Condition::Op::In, "milestone", {"M-0001"}));
+    byDue.sort.push_back(SortKey{"due", false});
+    CHECK(codeOf([&] { library.run(byDue, true); }) == "");
+
+    // 收窄不了的照旧：处处都有的字段不收窄范围，排序列仍得在每个类型里。
+    Query everywhere;
+    everywhere.conditions.push_back(cond(Condition::Op::In, "title", {"一"}));
+    everywhere.sort.push_back(SortKey{"milestone", false});
+    CHECK(codeOf([&] { library.run(everywhere, true); }) == errors::kBadRequest);
+    // 声明了条件的类型里有人没有排序列，或者排序列的种类对不上，也照旧报。
+    Query lacksDue;
+    lacksDue.conditions.push_back(cond(Condition::Op::In, "state", {"todo"}));
+    lacksDue.sort.push_back(SortKey{"due", false});
+    CHECK(codeOf([&] { library.run(lacksDue, true); }) == errors::kBadRequest);
+    Query tablesDiffer;
+    tablesDiffer.conditions.push_back(cond(Condition::Op::In, "state", {"todo"}));
+    tablesDiffer.sort.push_back(SortKey{"state", false});
+    CHECK(codeOf([&] { library.run(tablesDiffer, true); }) == errors::kBadRequest);
+
+    // 两条条件的字段分属两个类型：一个类型都过不了，结果是空，排序列不必核对。
+    const Condition onlyTasks = cond(Condition::Op::In, "milestone", {"M-0001"});
+    const Condition onlyMilestones = cond(Condition::Op::Unset, "goal", {});
+    Query none;
+    none.conditions = {onlyTasks, onlyMilestones};
+    none.sort.push_back(SortKey{"milestone", false});
+    CHECK(idsOf(none, library).empty());
+
+    // 聚合的维度也只看过了条件的类型：和只查任务时一样，总数按条件算。
+    Query facets;
+    facets.conditions = {onlyTasks};
+    facets.groupBy = std::vector<std::string>();
+    const Facets narrowed = std::get<Facets>(library.run(facets, true));
+    CHECK(narrowed.total == 3);
+    REQUIRE(narrowed.fields.size() == 2);
+    CHECK(narrowed.fields[0].field == "state");
+    CHECK(narrowed.fields[1].field == "milestone");
+    Query named;
+    named.conditions = {onlyTasks};
+    named.groupBy = std::vector<std::string>{"state"};
+    const Facets one = std::get<Facets>(library.run(named, true));
+    REQUIRE(one.fields.size() == 1);
+    CHECK(one.fields[0].field == "state");
+    // 一个类型都过不了：聚合是空的，点名的维度不必对得上任何类型。
+    Query nothing;
+    nothing.conditions = {onlyTasks, onlyMilestones};
+    nothing.groupBy = std::vector<std::string>{"goal"};
+    const Facets empty = std::get<Facets>(library.run(nothing, true));
+    CHECK(empty.total == 0);
+    CHECK(empty.fields.empty());
+}
+
 TEST_CASE("a reference field is matched by identity, the way trace resolves references") {
     test::TempDir dir;
     makeLibrary(dir);
@@ -386,6 +451,15 @@ TEST_CASE("an expansion with targets is a filter: the list is the other side of 
           std::vector<std::string>{"M-0001", "T-0002"});
     CHECK(sorted(idsOf(withExpand(Query(), "*", Expand::Direction::Reverse, {"T-0001"}), library)) ==
           std::vector<std::string>{"N-0001", "T-0005"});
+    // both 对具名关系同样成立：两头都要，一篇只列一次。T-0002 依赖 T-0003，T-0001 依赖 T-0002；T-0001 的正文
+    // 链到 M-0001，N-0001 的正文链到 T-0001。
+    CHECK(sorted(idsOf(withExpand(Query(), "task.depends", Expand::Direction::Both, {"T-0002"}), library)) ==
+          std::vector<std::string>{"T-0001", "T-0003"});
+    CHECK(sorted(idsOf(withExpand(Query(), "@links", Expand::Direction::Both, {"T-0001"}), library)) ==
+          std::vector<std::string>{"M-0001", "N-0001"});
+    // 只有一头有文档时就是那一头。
+    CHECK(idsOf(withExpand(Query(), "task.milestone", Expand::Direction::Both, {"M-0001"}), library) ==
+          std::vector<std::string>{"A-0001", "T-0001", "T-0003"});
     // 找不到的 target 只是空集。
     CHECK(idsOf(withExpand(Query(), "task.milestone", Expand::Direction::Reverse, {"M-9999"}), library).empty());
     // 写法不对。
@@ -650,14 +724,15 @@ TEST_CASE("plans agree: a trace group is a list filtered by the expansion, proje
         CHECK(sorted(memberIds(*inbound)) ==
               sorted(idsOf(withExpand(Query(), "task.milestone", Expand::Direction::Reverse, {milestone}), library)));
     }
-    // 每篇任务的 * 展开，是它各组第一页的并。
+    // 每篇任务的 * 展开，是它各组第一页的并：一篇文档经两条关系连到同一个节点时只列一次。
     for (const char* const task : {"T-0001", "T-0002", "T-0004"}) {
-        std::vector<std::string> expected;
+        std::set<std::string> expected;
         const DocumentTrace trace = traceOf(library, task);
         for (const TraceGroup& group : trace.groups) {
-            for (const std::string& id : memberIds(group)) expected.push_back(id);
+            for (const std::string& id : memberIds(group)) expected.insert(id);
         }
-        CHECK(sorted(idsOf(withExpand(Query(), "*", Expand::Direction::Both, {task}), library)) == sorted(expected));
+        const std::vector<std::string> listed = sorted(idsOf(withExpand(Query(), "*", Expand::Direction::Both, {task}), library));
+        CHECK(std::set<std::string>(listed.begin(), listed.end()) == expected);
     }
 
     // 投影里一条关系的边，就是整条关系按目标分组再摊开的那些对。
@@ -749,10 +824,10 @@ TEST_CASE("the parameters have to add up to one of the shapes") {
     backwards.groupBy = std::vector<std::string>{"target"};
     CHECK(paramOf([&] { library.run(backwards, true); }) == "groupBy");
 
-    // 列表上的展开：一次一条，both 只配 *。
+    // 列表上的展开：一次一条；both 对具名关系同样成立。
     Query both;
     both = withExpand(std::move(both), "task.milestone", Expand::Direction::Both, {"M-0001"});
-    CHECK(paramOf([&] { library.run(both, true); }) == "direction");
+    CHECK(codeOf([&] { library.run(both, true); }) == "");
     Query two;
     two = withExpand(std::move(two), "task.milestone", Expand::Direction::Reverse, {"M-0001"});
     two = withExpand(std::move(two), "task.depends", Expand::Direction::Reverse, {"M-0001"});

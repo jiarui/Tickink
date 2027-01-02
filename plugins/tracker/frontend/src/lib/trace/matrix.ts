@@ -8,9 +8,10 @@ import { doneValuesOf, droppedValuesOf, judgmentFieldOf } from '../semantics/dec
 import type { Semantics } from '../semantics/evaluate';
 import type { BoardTone, MatrixView } from '../views/config';
 import { relationNamed, type RelationDef, type RelationIndex } from './graph';
-import { tableViewHref, tableHref } from './head';
+import { groupTableHref } from './head';
+import { listHref } from '../router/route';
 import type { Verdict } from './judgments';
-import { unreferencedListState, unsourcedListState, unmetListState, type TraceNode } from './relations';
+import { semanticListState, type TraceNode } from './relations';
 
 // 最多画这么多列，多出来的并成一列。
 export const columnLimit = 100;
@@ -282,55 +283,27 @@ export function buildMatrix(
 }
 
 // 并成一列的格子上“在表格中查看”：行是持有方时看这一行并进去的那些；列是被指向的那一头时看指向这一行的全部，
-// 其中就有并进去的。引用列表的条件地址栏里表达不了，这样的关系没有链接。
-export function mergedHref(
-  model: MatrixModel,
-  row: MatrixRow,
-  link: MatrixLink,
-  types: TypeDef[],
-  collections: Pick<Collection, 'name' | 'type' | 'views'>[],
-  lang: string,
-): string | undefined {
-  if (!link.rowsHold) return tableHref(model.mergedGroup, row.node, types, collections, lang);
+// 其中就有并进去的。走的也是组的交接规则（relations.ts 的 groupListState）。
+export function mergedHref(model: MatrixModel, row: MatrixRow, link: MatrixLink): string | undefined {
+  if (!link.rowsHold) return groupTableHref(model.mergedGroup, row.node);
   // 没有并进去的就没有要看的东西：空的一组在表格里是整个集合。
   const ids = [...row.overflow.keys()];
   if (ids.length === 0) return undefined;
-  return tableHref({ ...model.mergedGroup, ids, total: ids.length }, row.node, types, collections, lang);
+  return groupTableHref({ ...model.mergedGroup, ids, total: ids.length }, row.node);
 }
 
-// “无来源”的清单在表格里看：持有方的集合里第一个有表格视图的，带“无来源”的语义条件（作废的不算）。
-export function unlinkedHref(
-  link: MatrixLink,
-  types: TypeDef[],
-  collections: Pick<Collection, 'name' | 'type' | 'views'>[],
-  lang: string,
-): string | undefined {
-  const state = (collection: string) => unsourcedListState(link, collection);
-  return tableViewHref(collections, collectionsOfType(collections, link.holder.name), link.holder, types, lang, state);
+// 矩阵顶上三份清单“在表格中查看”：带各自的语义条件，落在持有方的集合里（只可能是一个集合时），否则是全库。
+export function unlinkedHref(link: MatrixLink, types: TypeDef[], collections: Pick<Collection, 'name' | 'type'>[]): string {
+  return listHref(semanticListState({ kind: 'unsourced', target: `${link.holder.name}.${link.field.name}` }, types, collections));
 }
 
-// 矩阵顶上“未覆盖”的清单在表格里看：行所在的类型的集合里第一个有表格视图的，带上“没有被指向”的条件。
-// 关系指向好几个类型时清单是合在一起的，表格却是一个集合的，所以按行的类型落，不按关系的目标。
-export function uncoveredHref(
-  link: MatrixLink,
-  rowType: TypeDef,
-  types: TypeDef[],
-  collections: Pick<Collection, 'name' | 'type' | 'views'>[],
-  lang: string,
-): string | undefined {
-  const state = (collection: string) => unreferencedListState(link, collection);
-  return tableViewHref(collections, collectionsOfType(collections, rowType.name), rowType, types, lang, state);
+// “未覆盖”的清单：关系指向好几个类型时清单是合在一起的，条件仍写关系，由语义层算出编号集。
+export function uncoveredHref(link: MatrixLink, types: TypeDef[], collections: Pick<Collection, 'name' | 'type'>[]): string {
+  return listHref(semanticListState({ kind: 'unreferenced', target: `${link.holder.name}.${link.field.name}` }, types, collections));
 }
 
-// 矩阵顶上“不满足”的清单在表格里看：持有方的集合里第一个有表格视图的，带着“判断不满足”的条件。
-export function unmetHref(
-  link: MatrixLink,
-  types: TypeDef[],
-  collections: Pick<Collection, 'name' | 'type' | 'views'>[],
-  lang: string,
-): string | undefined {
-  const state = (collection: string) => unmetListState(link.holder, collection);
-  return tableViewHref(collections, collectionsOfType(collections, link.holder.name), link.holder, types, lang, state);
+export function unmetHref(link: MatrixLink, types: TypeDef[], collections: Pick<Collection, 'name' | 'type'>[]): string {
+  return listHref(semanticListState({ kind: 'unmet', target: link.holder.name }, types, collections));
 }
 
 // 格子的色调。none 是没有值：空心的小方块，不是一个色调。dropped 是作废的取值：它不参与判断，比中性再淡一层。

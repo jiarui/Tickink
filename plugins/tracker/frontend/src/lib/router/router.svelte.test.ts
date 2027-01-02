@@ -67,7 +67,7 @@ describe('the popstate navigation guard', () => {
     pop();
     await vi.waitFor(() => expect(router.pathname).toBe('/home'));
     expect(pushState).not.toHaveBeenCalled();
-    expect(router.route).toEqual({ kind: 'home' });
+    expect(router.route).toEqual({ kind: 'home', search: '' });
   });
 
   it('treats a throwing guard as a refusal', async () => {
@@ -99,7 +99,7 @@ describe('the popstate navigation guard', () => {
     await vi.waitFor(() => expect(router.pathname).toBe('/home'));
     expect(calls).toBe(2); // 新目标重新过了一次守卫
     expect(pushState).not.toHaveBeenCalled();
-    expect(router.route).toEqual({ kind: 'home' });
+    expect(router.route).toEqual({ kind: 'home', search: '' });
   });
 
   it('does not start a second round while one is still waiting for the guard', async () => {

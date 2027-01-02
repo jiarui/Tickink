@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import type { DocSummary, FieldDef, PageResult, TypeDef } from '../lib/api/types';
   import type { TableView as TableViewConfig } from '../lib/views/config';
-  import { isSortableColumn } from '../lib/views/config';
+  import { isSortableAcross } from '../lib/list/scope';
   import type { ListState } from '../lib/state/listState';
   import { i18n } from '../lib/i18n/index.svelte';
   import { fieldText, type TitleResolver } from '../lib/format/fieldValue';
@@ -17,7 +17,7 @@
   import DueBadge from '../components/DueBadge.svelte';
 
   let {
-    type,
+    scope,
     view,
     page,
     list,
@@ -27,7 +27,8 @@
     onSort,
     onOpen,
   }: {
-    type: TypeDef | null;
+    // 范围里还有文档可能命中的类型：列的名字、能不能排按它们推，每一格按那一行自己的类型显示。
+    scope: TypeDef[];
     view: TableViewConfig;
     page: PageResult | null;
     list: ListState;
@@ -48,8 +49,6 @@
   const badges = $derived(
     new Map((semantics?.rowBadges(page?.items.map((doc) => doc.id) ?? []) ?? []).map((item) => [item.id, item])),
   );
-  // 类型里声明成截止的日期列：这几格的日期后面跟一枚逾期或临期的提醒，别的日期列（构建日期、开始日期）不跟。
-  const deadlineColumns = $derived(new Set(deadlineFieldsOf(type).map((field) => field.name)));
 
   // 文档弹窗关掉后把焦点还给那一行。改过东西时表格是重新取数之后才重建的，所以要跟着这一页看。
   $effect(() => {
@@ -62,8 +61,14 @@
     link.focus();
   });
 
+  // 一行自己的类型：全库的范围里各行类型不同，格子的文字按它排。
+  function typeOf(doc: DocSummary): TypeDef | null {
+    return scope.find((type) => type.name === doc.type) ?? null;
+  }
+
+  // 第一个声明这个字段的类型里的定义。
   function fieldOf(name: string): FieldDef | undefined {
-    return type?.fields.find((field) => field.name === name);
+    return scope.find((type) => type.fields.some((field) => field.name === name))?.fields.find((field) => field.name === name);
   }
 
   function labelOf(column: string): string {
@@ -79,7 +84,11 @@
   }
 
   function textOf(doc: DocSummary, column: string): string {
-    return fieldText(doc, column, type, i18n.lang, resolve, fieldContext);
+    return fieldText(doc, column, typeOf(doc), i18n.lang, resolve, fieldContext);
+  }
+
+  function typeLabel(doc: DocSummary): string {
+    return typeOf(doc)?.label ?? doc.type;
   }
 
   function open(event: MouseEvent, id: string): void {
@@ -87,11 +96,12 @@
     onOpen(id);
   }
 
-  // 列宽记在这台浏览器里，按集合加视图分。拖动手柄时改本地的一份，松手才落进偏好；
-  // 换了集合或视图，偏好里那一份换上来。
+  // 列宽记在这台浏览器里，按范围加视图分：一个集合是集合名，全库是 *。拖动手柄时改本地的一份，松手才落进偏好；
+  // 换了范围或视图，偏好里那一份换上来。
+  const widthsKey = $derived(list.collection ?? '*');
   let widths = $state<Record<string, number>>({});
   $effect(() => {
-    widths = viewPrefs.widthsOf(list.collection, view.id);
+    widths = viewPrefs.widthsOf(widthsKey, view.id);
   });
   const hasWidths = $derived(Object.keys(widths).length > 0);
 
@@ -123,7 +133,7 @@
     };
     const up = (): void => {
       // 整张表的宽度一起落进偏好，下次固定布局还是这个分配。
-      viewPrefs.setWidths(list.collection, view.id, widths);
+      viewPrefs.setWidths(widthsKey, view.id, widths);
       removeEventListener('pointermove', move);
       removeEventListener('pointerup', up);
     };
@@ -133,7 +143,7 @@
 
   // 双击手柄：这一列回到自动宽度。
   function resetWidth(column: string): void {
-    viewPrefs.setColumnWidth(list.collection, view.id, column, undefined);
+    viewPrefs.setColumnWidth(widthsKey, view.id, column, undefined);
   }
 </script>
 
@@ -146,7 +156,7 @@
     <thead>
       <tr>
         {#each view.columns as column (column)}
-          {@const sortable = isSortableColumn(column, type)}
+          {@const sortable = isSortableAcross(column, scope)}
           <th
             scope="col"
             aria-sort={sortOf(column) === 'asc' ? 'ascending' : sortOf(column) === 'desc' ? 'descending' : 'none'}
@@ -185,16 +195,22 @@
       {:else}
         {#each page.items as doc (doc.id)}
           {@const parent = parentOf(doc)}
-          <!-- 这一行每个截止字段各看一眼，对着今天的日期；做完、作废的一行一枚也没有。 -->
-          {@const dues = deadlineColumns.size > 0 ? dueBadgesOf(type, doc.fields, today.value) : []}
+          <!-- 这一行自己的类型里声明成截止的日期列：这几格的日期后面跟一枚逾期或临期的提醒，对着今天的日期看；
+               做完、作废的一行一枚也没有。别的日期列（构建日期、开始日期）不跟。 -->
+          {@const rowType = typeOf(doc)}
+          {@const dues = rowType === null ? [] : dueBadgesOf(rowType, doc.fields, today.value)}
+          {@const deadlines = new Set(deadlineFieldsOf(rowType).map((field) => field.name))}
           <tr class:has-errors={doc.hasErrors} data-id={doc.id}>
             {#each view.columns as column (column)}
-              <td class={column === 'id' ? 'cell-id' : ''}>
+              <td class={column === 'id' || column === 'type' ? 'cell-id' : ''}>
                 {#if column === 'id'}
                   <a href={docHref(doc.id)} onclick={(event) => open(event, doc.id)}>{doc.id}</a>
                   {#if parent !== null && !view.columns.includes('title')}
                     {@render parentLink(parent)}
                   {/if}
+                {:else if column === 'type'}
+                  <!-- 全库的范围里各行类型不同：这一格说清它是哪种文档，悬停带上集合名。 -->
+                  <span title={doc.collection}>{typeLabel(doc)}</span>
                 {:else if column === 'title'}
                   <a class="cell-title" href={docHref(doc.id)} onclick={(event) => open(event, doc.id)}>
                     {textOf(doc, column) || messages.doc.noTitle}
@@ -213,7 +229,7 @@
                   </span>
                 {:else}
                   {textOf(doc, column)}
-                  {#if deadlineColumns.has(column)}
+                  {#if deadlines.has(column)}
                     {@const due = dues.find((item) => item.field === column)?.status}
                     {#if due !== undefined}<DueBadge status={due} />{/if}
                   {/if}

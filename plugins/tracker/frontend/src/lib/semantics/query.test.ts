@@ -78,7 +78,7 @@ const projection: Projection = {
 };
 const semantics = new Semantics(types, projection);
 
-const conditionsOf = (search: string) => parseListState(search, 'requirements').semantic;
+const conditionsOf = (search: string) => parseListState('?col=requirements&' + search.replace(/^\?/, '')).semantic;
 
 describe('semantic conditions on a list', () => {
   it('means no ids at all when the address carries none: the list goes on as before', () => {

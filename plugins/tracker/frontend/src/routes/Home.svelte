@@ -5,9 +5,9 @@
   import { errorText, i18n } from '../lib/i18n/index.svelte';
   import { formatCount } from '../lib/format/format';
   import { cardDistribution, cardDue, dueFieldOf, homeListState } from '../lib/home/distribution';
-  import { expandRelative } from '../lib/state/listState';
+  import { expandRelative, hasFilters, parseListState } from '../lib/state/listState';
   import { today } from '../lib/due/clock.svelte';
-  import { collectionHref, settingsHref, withDraft } from '../lib/router/route';
+  import { collectionHref, homeListHref, settingsHref, withDoc, withDraft, withView } from '../lib/router/route';
   import { router } from '../lib/router/router.svelte';
   import { docErrorCount, hasErrorIssue } from '../lib/settings/issues';
   import { refresh } from '../lib/state/refresh.svelte';
@@ -17,9 +17,35 @@
   import Banner from '../components/Banner.svelte';
   import CollectionDialog from '../components/CollectionDialog.svelte';
   import IssueList from '../components/IssueList.svelte';
+  import ListPage from '../components/ListPage.svelte';
+  import ViewTabs from '../components/ViewTabs.svelte';
 
-  let { library }: { library: LibraryInfo | null } = $props();
+  // 首页是拥有跨集合能力的那一页：两个视图。「集合」是每个集合一张卡片（地址里不带 view），「全部文档」是全库的表格
+  // （view=table）。search 是列表状态：表格视图的筛选、排序、分页和打开的文档都在里面。
+  let { library, search = '' }: { library: LibraryInfo | null; search?: string } = $props();
   const messages = $derived(i18n.messages);
+
+  // 地址栏里带着列表的键（筛选、排序、页码）而没有 view 时是表格视图：卡片视图显示不出那些条件，地址栏里不能留着看不见的东西。
+  // 这时把 view=table 补上（replaceState）。
+  const listState = $derived(parseListState(withDraft(withDoc(search, null), false)));
+  const requestedView = $derived(new URLSearchParams(search).get('view'));
+  const tableView = $derived(
+    requestedView === 'table' || (requestedView === null && (hasFilters(listState) || listState.sort.length > 0 || listState.page > 1)),
+  );
+
+  $effect(() => {
+    if (tableView && requestedView !== 'table') void router.navigate(homeListHref(withView(search, 'table')), { replace: true });
+  });
+
+  const tabs = $derived([
+    { id: 'collections', name: messages.home.title, type: 'cards' },
+    { id: 'table', name: messages.home.tableView, type: 'table' },
+  ]);
+
+  // 切到表格视图条件照带；切回卡片就什么条件都不带，卡片不是列表。
+  function tabHref(id: string): string {
+    return id === 'table' ? homeListHref(withView(search, 'table')) : homeListHref('');
+  }
 
   // 新建集合的小窗。
   let creating = $state(false);
@@ -183,11 +209,11 @@
   }
 </script>
 
-<section class="page">
+{#snippet pageHeader(title: string, count: number)}
   <header class="page-header">
     <div class="page-title">
-      <h1>{messages.home.title}</h1>
-      {#if library}<span class="muted">{messages.home.count(library.collections.reduce((sum, item) => sum + item.docCount, 0))}</span>{/if}
+      <h1>{title}</h1>
+      {#if library}<span class="muted">{messages.home.count(count)}</span>{/if}
     </div>
     {#if library !== null}
       <div class="actions">
@@ -197,16 +223,15 @@
   </header>
 
   {#if library}<p class="home-path">{library.path}</p>{/if}
+{/snippet}
 
+{#snippet libraryAlerts()}
   {#if creating && typesError !== null}
     <Banner tone="error" title={messages.newCollection.noTypes}>
       <p>{errorText(typesError, i18n.lang)}</p>
     </Banner>
   {/if}
-
-  {#if library === null}
-    <p class="muted">{messages.home.missing}</p>
-  {:else}
+  {#if library !== null}
     {#if library.issues.length > 0}
       <Banner tone={hasErrorIssue(library.issues) ? 'error' : 'warning'} title={messages.home.problems}>
         <IssueList issues={library.issues} lang={i18n.lang} />
@@ -217,7 +242,27 @@
         <p><a href={settingsHref()} onclick={goSettingsPage}>{messages.home.openIssues}</a></p>
       </Banner>
     {/if}
+  {/if}
+{/snippet}
 
+<!-- 表格视图：列表页自己管筛选、表格和弹窗，页头、横幅和页签由这里给进它的页头位置。 -->
+{#if tableView}
+  <ListPage {library} {search}>
+    {#snippet header(total)}
+      {@render pageHeader(messages.home.tableView, total)}
+      {@render libraryAlerts()}
+      <ViewTabs views={tabs} current="table" hrefFor={tabHref} />
+    {/snippet}
+  </ListPage>
+{:else}
+  <section class="page">
+    {@render pageHeader(messages.home.title, library?.collections.reduce((sum, item) => sum + item.docCount, 0) ?? 0)}
+    {@render libraryAlerts()}
+    <ViewTabs views={tabs} current="collections" hrefFor={tabHref} />
+
+    {#if library === null}
+      <p class="muted">{messages.home.missing}</p>
+    {:else}
     {#if library.collections.length === 0}
       <div class="empty">
         <p>{messages.home.empty}</p>
@@ -284,8 +329,9 @@
         {/each}
       </div>
     {/if}
-  {/if}
-</section>
+    {/if}
+  </section>
+{/if}
 
 {#if creating}
   <CollectionDialog types={types.filter((item) => item.valid)} onClose={() => (creating = false)} onCreated={created} />

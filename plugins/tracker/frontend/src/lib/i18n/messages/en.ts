@@ -31,6 +31,8 @@ export const en: Messages = {
   },
   home: {
     title: 'Collections',
+    // The home page's other view: a table over the whole library. The cards view keeps the home page's old title.
+    tableView: 'All documents',
     empty: 'This library has no collections yet. Run tickink init to copy the seed files, or click "New collection".',
     count: (n: number) => counted(n, 'en', '# document', '# documents'),
     // 集合卡片上的“新建”：文字是“新建”加类型的标签，标签来自类型文件。
@@ -85,6 +87,8 @@ export const en: Messages = {
       tags: 'Tags',
       created: 'Created',
       updated: 'Updated',
+      // Only on a library-wide table spanning several types: which type of document this row is.
+      type: 'Type',
     },
     errorRow: 'This document has problems',
     childOf: (id: string) => `Sub-item of ${id}`,
@@ -99,7 +103,8 @@ export const en: Messages = {
     densityCompact: 'Compact',
     densityNormal: 'Normal',
     densityRoomy: 'Roomy',
-    viewMissing: 'The view configured for this collection has no implementation.',
+    // The derived table view: the tab and header name when the configuration has no table view.
+    tableView: 'Table',
     views: 'Views',
     viewIssues: 'The view configuration has problems',
     configReadonly: 'This collection has configuration errors and is read-only.',
@@ -110,6 +115,12 @@ export const en: Messages = {
     rangeBoth: (field: string, from: string, to: string) => `${field}: ${from} to ${to}`,
     rangeFrom: (field: string, from: string) => `${field}: from ${from}`,
     rangeTo: (field: string, to: string) => `${field}: until ${to}`,
+    // Chips for an expansion used as a filter: what target points to along the relation, or what points at target.
+    expansionForward: (relation: string, target: string) => `${relation}: what ${target} points to`,
+    expansionReverse: (relation: string, target: string) => `${relation}: pointing at ${target}`,
+    // Two rows the filter bar gains on a library-wide list: narrow by collection, add a row for a field.
+    collections: 'Collections',
+    pickField: 'Filter by field',
     // 按结论的条件，片写成“结论词: 说明”，和追溯面板的徽章同一口径。
     // 类型的 label 是单数而且大写，所以只放在 any / some / every / no 后面：那里的单数是合语法的。其余的位置用 documents 加 counted。
     // 没有任何文档沿这条关系指向它（需求没有被任务落实）。

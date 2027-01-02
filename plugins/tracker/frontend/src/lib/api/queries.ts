@@ -23,7 +23,7 @@ import type {
 import type { ListState } from '../state/listState';
 import type { CollectionSpec } from '../collections/defaults';
 import type { Projection, ProjectionRequest } from '../semantics/projection';
-import { facetsQuery, headsQuery, listQuery, projectionQuery, relationQuery, rowsQuery, titlesQuery, traceQuery } from '../query/build';
+import { facetsQuery, headsQuery, listQuery, projectionQuery, relationQuery, rowsQuery, titlesQuery, traceQuery, type QueryContext } from '../query/build';
 import type { FacetsQuery, ListQuery, ProjectionQuery, Query, RelationQuery, TitlesQuery, TraceQuery } from '../query/shapes';
 
 export type { TitleEntry };
@@ -72,7 +72,7 @@ export function postQuery(query: Query, lang = '', refresh = false, signal?: Abo
 // 引擎一篇都不列；null 表示条件在等语义结论，这次不发查询，给一个空页。
 const emptyPage = (pageSize: number): PageResult => ({ items: [], total: 0, page: 1, pageSize });
 
-// 看板每列只要 50 张，但要知道“还有多少”，所以 size 可调。
+// 看板每列只要 50 张，但要知道“还有多少”，所以 size 可调。context 只在全库范围上用：展开和语义条件隐含的类型。
 export function fetchDocs(
   state: ListState,
   lang: string,
@@ -80,14 +80,21 @@ export function fetchDocs(
   signal?: AbortSignal,
   pageSize?: number,
   ids?: string[] | null,
+  context?: QueryContext,
 ): Promise<PageResult> {
   if (ids === null) return Promise.resolve(emptyPage(pageSize ?? 50));
-  return postQuery(listQuery(state, ids, pageSize), lang, refresh, signal);
+  return postQuery(listQuery(state, ids, pageSize, context), lang, refresh, signal);
 }
 
-export function fetchFacets(state: ListState, refresh: boolean, signal?: AbortSignal, ids?: string[] | null): Promise<Facets> {
+export function fetchFacets(
+  state: ListState,
+  refresh: boolean,
+  signal?: AbortSignal,
+  ids?: string[] | null,
+  context?: QueryContext,
+): Promise<Facets> {
   if (ids === null) return Promise.resolve({ total: 0, tags: [], fields: [] });
-  return postQuery(facetsQuery(state, ids), undefined, refresh, signal);
+  return postQuery(facetsQuery(state, ids, context), undefined, refresh, signal);
 }
 
 // 一次取齐语义计算要用的字段值和原始边，不分页、不带 rev。since 是手里那份的版本令牌（不透明字符串）：

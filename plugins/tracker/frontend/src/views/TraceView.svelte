@@ -14,7 +14,7 @@
   import { router } from '../lib/router/router.svelte';
   import type { Semantics } from '../lib/semantics/evaluate';
   import { lifecycleFieldOf } from '../lib/trace/judgments';
-  import { linkMissingReasonText, markOf, tableHref } from '../lib/trace/head';
+  import { groupTableHref, linkMissingReasonText, markOf } from '../lib/trace/head';
   import type { TraceNode } from '../lib/trace/relations';
   import { createTraceView } from '../lib/trace/view.svelte';
   import { viewRows, type ViewRow } from '../lib/trace/viewRows';
@@ -126,7 +126,7 @@
 
   // 超过一页时组尾的“还有 N 篇”：组头上的链接带得出条件时那里已经有了，这里只在没有链接时说明还有多少篇。
   function moreHref(group: TraceGroup, node: TraceNode): string | undefined {
-    return tableHref(group, node, types, collections, i18n.lang);
+    return groupTableHref(group, node);
   }
 
   function sortItems() {

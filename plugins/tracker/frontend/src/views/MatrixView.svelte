@@ -257,13 +257,13 @@
     );
   }
 
-  const unlinkedTable = $derived(link === null ? undefined : unlinkedHref(link, types, collections, i18n.lang));
+  const unlinkedTable = $derived(link === null ? undefined : unlinkedHref(link, types, collections));
   // “未覆盖”的清单超过 50 篇时，剩下的到表格里看：带着“没有被指向”的条件落到行所在的类型的集合里。
   const uncoveredTable = $derived(
-    link === null || type === null ? undefined : uncoveredHref(link, type, types, collections, i18n.lang),
+    link === null || type === null ? undefined : uncoveredHref(link, types, collections),
   );
   // “不满足”的清单一样：带着“判断不满足”的条件落到持有方的集合里。
-  const unmetTable = $derived(link === null ? undefined : unmetHref(link, types, collections, i18n.lang));
+  const unmetTable = $derived(link === null ? undefined : unmetHref(link, types, collections));
   // 列头写的是哪一头：行是持有方时列是被指向的类型，反过来也是。行是持有方时关系只指向一个类型。
   const columnType = $derived(
     link === null ? '' : (link.rowsHold ? (link.target ?? link.holder) : link.holder).label,
@@ -529,7 +529,7 @@
             {/each}
             {#if model.merged > 0}
               {@const count = row.overflow.size}
-              {@const href = count > 0 && link !== null ? mergedHref(model, row, link, types, collections, i18n.lang) : undefined}
+              {@const href = count > 0 && link !== null ? mergedHref(model, row, link) : undefined}
               <td class="matrix-cell matrix-merged">
                 {#if count > 0}
                   {#if href !== undefined}

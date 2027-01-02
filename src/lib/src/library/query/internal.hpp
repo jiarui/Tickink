@@ -158,8 +158,13 @@ struct CompiledType {
 };
 
 // 范围里每种类型编一遍，再核对：一条条件在所有类型里都找不到字段是 unknown field；一条条件在声明了它的类型上
-// 不合法是 BAD_REQUEST。排序列在每个类型里都得有、种类相同，枚举的取值表也要相同。
+// 不合法是 BAD_REQUEST。排序列在每个还有文档可能命中的类型里都得有、种类相同，枚举的取值表也要相同：条件把范围
+// 收窄到声明了它的类型，过不了条件的类型不参与这项核对。
 std::vector<CompiledType> compileForScope(const Query& query, const std::vector<const TypeDef*>& types);
+
+// 这个类型还有没有文档能过全部条件：有一条条件的字段它没有，就一篇也不会出来。排序列的核对和聚合的维度都只看
+// 这样的类型。
+bool isActive(const CompiledType& compiled);
 
 bool conditionHolds(const DocumentData& doc, const CompiledCondition& compiled);
 

@@ -12,10 +12,11 @@
   let {
     views,
     view,
-    type,
+    scope,
     types,
     facets,
     collection,
+    libraryCollections,
     list,
     hiddenField,
     hideFolder,
@@ -29,15 +30,19 @@
     onRemove,
     onToggleSemantic,
     onToggleRelative,
+    onCollection,
     onClear,
   }: {
     views: ViewConfig[];
     view: ViewConfig | undefined;
-    type: TypeDef | null;
-    // 库里全部的类型，给筛选条写按判断的条件用的。
+    // 范围里还有文档可能命中的类型，筛选行按它们推。
+    scope: TypeDef[];
+    // 库里全部的类型，给筛选条写按结论的条件用的。
     types?: TypeDef[];
     facets: Facets | null;
-    collection: Collection;
+    // 有集合时才有文件夹那一行。
+    collection?: Collection;
+    libraryCollections?: Pick<Collection, 'name' | 'type'>[];
     list: ListState;
     hiddenField?: string;
     hideFolder: boolean;
@@ -51,6 +56,7 @@
     onRemove: (key: string) => void;
     onToggleSemantic: (condition: SemanticCondition) => void;
     onToggleRelative: (condition: RelativeCondition) => void;
+    onCollection?: (name: string) => void;
     onClear: () => void;
   } = $props();
 
@@ -73,10 +79,11 @@
     <ViewTabs {views} current={view.id} hrefFor={viewHref} />
   {/if}
   <FilterBar
-    {type}
+    {scope}
     {types}
     {facets}
     {collection}
+    {libraryCollections}
     {list}
     {hiddenField}
     {hideFolder}
@@ -89,6 +96,7 @@
     {onRemove}
     {onToggleSemantic}
     {onToggleRelative}
+    {onCollection}
     {onClear}
   >
     {#if view?.type === 'table'}

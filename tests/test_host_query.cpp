@@ -115,6 +115,12 @@ TEST_CASE("POST /api/query serves every shape of the query model") {
         REQUIRE(pointing);
         REQUIRE(json(pointing)["items"].size() == 1);
         CHECK(json(pointing)["items"][0]["id"] == "T-0001");
+        // both 对具名关系也成立：两头都要。
+        const httplib::Result both = post(
+            R"json({"scope":{"all":true},"expand":[{"relation":"task.depends","direction":"both","target":["T-0002"]}]})json");
+        REQUIRE(both);
+        CHECK(json(both)["total"] == 1);
+        CHECK(json(both)["items"][0]["id"] == "T-0001");
         CHECK(json(post(R"json({"scope":{"collection":"tasks"},"conditions":[{"op":"in","field":"milestone","values":["M-1"]}]})json"))["total"] == 1);
         // ids 键在就按它过滤，空数组是空页；有问题的文档照 hasIssues 来。
         CHECK(json(post(R"json({"scope":{"collection":"tasks"},"ids":[]})json"))["total"] == 0);

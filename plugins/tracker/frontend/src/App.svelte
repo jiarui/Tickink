@@ -81,8 +81,9 @@
 
   $effect(() => {
     const name = library?.name ?? 'TickInk';
-    // 文档开在集合页上时标题由弹窗写：只有它知道文档的标题。
-    if (route.kind === 'collection' && (docOf(route.search) !== null || draftOpen(route.search))) return;
+    // 文档开在列表页上（集合页或首页的表格视图）时标题由弹窗写：只有它知道文档的标题。
+    if ((route.kind === 'collection' || route.kind === 'home') && docOf(route.search) !== null) return;
+    if (route.kind === 'collection' && draftOpen(route.search)) return;
     const page =
       route.kind === 'home'
         ? messages.nav.home
@@ -110,7 +111,7 @@
         </Banner>
       </div>
     {:else if route.kind === 'home'}
-      <Home {library} />
+      <Home {library} search={route.search} />
     {:else if route.kind === 'settings'}
       <!-- 设置页用到才加载：它带着整套种子的对照表，启动时不必下载和编译。分片取不到要说出原因并给出路，不能空白。 -->
       {#await import('./routes/Settings.svelte') then { default: Settings }}

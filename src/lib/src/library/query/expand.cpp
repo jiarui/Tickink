@@ -234,35 +234,39 @@ std::vector<std::size_t> expandSet(const LibraryState& state, const Expand& expa
         const auto hit = skeleton.byId.find(id);
         if (hit != skeleton.byId.end()) targets.push_back(hit->second);
     }
+    // 正向是从 target 走出去的，反向是指进 target 的；both 两头都要，去重留给末尾。
+    const bool forward = expand.direction != Expand::Direction::Reverse;
+    const bool reverse = expand.direction != Expand::Direction::Forward;
     if (expand.relation == "*") {
         // 全部邻域：和追溯同一套组头和取数，只是把各组合起来、不截断。
         for (const NodeGroups& node : traceCore(state, expand.target, expand.direction, TraceGrouping::PerRelation, *links)) {
             for (const std::vector<std::size_t>& list : node.found) out.insert(out.end(), list.begin(), list.end());
         }
-    } else if (expand.relation == kLinksRelation) {
-        // 不限来源类型的正文链接：谁的正文链到 target（反向），或 target 的正文链到谁（正向）。
-        for (const std::size_t at : targets) {
-            const std::vector<std::size_t>& side =
-                expand.direction == Expand::Direction::Reverse ? links->incoming[at] : links->outgoing[at];
-            out.insert(out.end(), side.begin(), side.end());
-        }
     } else {
-        const NamedRelation relation = parseRelation(skeleton, expand.relation);
-        if (relation.links) {
+        const bool anySource = expand.relation == kLinksRelation;
+        const NamedRelation relation = anySource ? NamedRelation{} : parseRelation(skeleton, expand.relation);
+        if (anySource || relation.links) {
+            // 正文链接：不限来源类型的（谁的正文链到 target，或 target 的正文链到谁）或限定一种来源类型的。
             for (const std::size_t at : targets) {
-                const std::vector<std::size_t>& side =
-                    expand.direction == Expand::Direction::Reverse ? links->incoming[at] : links->outgoing[at];
-                out.insert(out.end(), side.begin(), side.end());
+                if (reverse) {
+                    const std::vector<std::size_t>& side = links->incoming[at];
+                    out.insert(out.end(), side.begin(), side.end());
+                }
+                if (forward) {
+                    const std::vector<std::size_t>& side = links->outgoing[at];
+                    out.insert(out.end(), side.begin(), side.end());
+                }
             }
         } else {
             const RelationScan scan = allPointings(state, *relation.holder, relation.field);
-            if (expand.direction == Expand::Direction::Reverse) {
+            if (reverse) {
                 // 指进 target 的：持有方。
                 for (const std::size_t at : targets) {
                     const auto hit = scan.holders.find(at);
                     if (hit != scan.holders.end()) out.insert(out.end(), hit->second.begin(), hit->second.end());
                 }
-            } else {
+            }
+            if (forward) {
                 // 从 target 走出去的：被指向的那一侧。边是 (持有方, 被指向方)。
                 const std::unordered_set<std::size_t> wanted(targets.begin(), targets.end());
                 for (const auto& [holder, target] : scan.edges) {

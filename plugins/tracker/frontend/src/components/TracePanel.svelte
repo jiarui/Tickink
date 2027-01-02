@@ -12,7 +12,7 @@
   import type { CreateTarget } from '../lib/state/draft';
   import { createTracePanel } from '../lib/trace/panel.svelte';
   import { isUnsourced, lifecycleFieldOf, lifecycleOfFields } from '../lib/trace/judgments';
-  import { linkMissingReasonText, tableHref } from '../lib/trace/head';
+  import { groupTableHref, linkMissingReasonText } from '../lib/trace/head';
   import {
     definitionsOf,
     draftTargetOf,
@@ -316,7 +316,7 @@
                   {/if}
                 </div>
               {:else if row.kind === 'more'}
-                {@const href = tableHref(row.group, row.node, types, collections, i18n.lang)}
+                {@const href = groupTableHref(row.group, row.node)}
                 <p class="trace-note">
                   {messages.board.more(formatCount(row.more, i18n.lang))}
                   {#if href !== undefined}

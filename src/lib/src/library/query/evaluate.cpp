@@ -315,9 +315,8 @@ QueryShape shapeOf(const Query& query) {
         }
 
         if (!expand.target.empty()) {
-            // 列表，展开当筛选。
+            // 列表，展开当筛选。两头都要（both）对具名关系同样成立：对称的关系一头请求就列全。
             if (expand.by || expand.missingOnly) badShape("expand", "an expansion used as a filter takes no 'by' and no 'missingOnly'");
-            if (expand.direction == Expand::Direction::Both) badShape("direction", "'both' only goes with *");
             if (query.groupBy) badShape("groupBy", "a list is not grouped; drop groupBy or the targets");
             if (query.fields == Fields::Ids) badShape("fields", "'ids' rows only go with a whole relation");
             if (query.by && query.fields != Fields::Compact) badShape("by", "'by' goes with compact rows");

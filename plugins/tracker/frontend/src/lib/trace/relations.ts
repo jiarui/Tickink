@@ -1,10 +1,11 @@
 // 追溯面板上对一组能做的事：组头怎么称呼、“新建”建到哪儿、“在表格中查看”带什么条件。
-// 组的构成由引擎算好送来（GET /api/doc/trace），这里不重复那套规则。纯逻辑，不认识 Svelte 和消息表。
+// 组的构成由引擎算好送来，这里不重复那套规则。纯逻辑，不认识 Svelte 和消息表。
 import type { Collection, FieldDef, TraceGroup, TypeDef } from '../api/types';
 import { quickCreateTarget, type QuickTarget } from '../refs/quickCreate';
 import { collectionsOfType } from '../refs/titles';
+import { semanticTargetsOf } from '../semantics/filters';
 import type { CreateTarget } from '../state/draft';
-import type { ListState, SemanticCondition } from '../state/listState';
+import { withExpansion, type ListState, type SemanticCondition } from '../state/listState';
 import type { Numbering } from '../tree/tree';
 
 // 追溯只用到集合的这几样：名字、类型和编号方式。
@@ -52,88 +53,29 @@ export function typeLabelOf(defs: GroupDefs, group: TraceGroup, separator: strin
   return group.targetTypes.join(separator);
 }
 
-// 按判断的清单条件，落在 collection 这个集合里。语义条件都由 lib/semantics 在本轮的结论上算出编号集再查，
-// 不发给引擎当查询参数。入口是矩阵顶上的清单、追溯里的徽章和筛选条的分组。
-function semanticListState(condition: SemanticCondition, collection: string): ListState {
-  return { collection, q: '', tags: [], conditions: [], semantic: [condition], relative: [], folder: undefined, sort: [], page: 1 };
+const emptyList = (): ListState => ({ q: '', tags: [], conditions: [], semantic: [], relative: [], folder: undefined, sort: [], page: 1 });
+
+// 交接落在哪里：目标只可能在一个集合里就带上那个集合（进它配置好的视图），否则不带，落首页的全库表格。
+// 这一条对追溯组、徽章旁的清单、矩阵顶上的清单和条件冲着别的集合去时的去处都一样。
+function scopeOf(names: readonly string[]): Pick<ListState, 'collection'> {
+  const unique = [...new Set(names)];
+  return { collection: unique.length === 1 ? unique[0] : undefined };
 }
 
-const relationOf = (relation: { holder: { name: string }; field: { name: string } }): string => `${relation.holder.name}.${relation.field.name}`;
-
-// “没被指向”的清单条件：没有任何未作废的文档沿这条关系指向它。界面上在 trace: derive 的关系上叫它“未覆盖”。
-export function unreferencedListState(
-  relation: { holder: { name: string }; field: { name: string } },
-  collection: string,
-): ListState {
-  return semanticListState({ kind: 'unreferenced', target: relationOf(relation) }, collection);
-}
-
-// “没到”的清单条件：指着它的准则没有全部满足，或者一条都没有。
-export function unreachedListState(
-  relation: { holder: { name: string }; field: { name: string } },
-  collection: string,
-): ListState {
-  return semanticListState({ kind: 'unreached', target: relationOf(relation) }, collection);
-}
-
-// “不满足”的清单条件：这类文档里自己的判断不满足的。只写类型，落在它们自己的集合里。
-export function unmetListState(holder: { name: string }, collection: string): ListState {
-  return semanticListState({ kind: 'unmet', target: holder.name }, collection);
-}
-
-// “无来源”的清单条件：持有方的这个引用字段没有设置的，作废的不算。条件落在持有方的集合里。矩阵顶上的清单和
-// 追溯面板里的“无来源”徽章都从这里进表格。不用“字段未设置”的结构条件：那个把作废的文档也带进来。
-export function unsourcedListState(
-  relation: { holder: { name: string }; field: { name: string } },
-  collection: string,
-): ListState {
-  return semanticListState({ kind: 'unsourced', target: relationOf(relation) }, collection);
-}
-
-// “被阻塞”的清单条件：depends 的这条关系里还有没到 done 的上游。落在持有方的集合里。
-export function blockedListState(
-  relation: { holder: { name: string }; field: { name: string } },
-  collection: string,
-): ListState {
-  return semanticListState({ kind: 'blocked', target: relationOf(relation) }, collection);
-}
-
-// “还没做完”的清单条件：affects 指向的那一篇，指向它的持有方还有没到 done 的。落在被指向的那一头的集合里。
-export function pendingListState(
-  relation: { holder: { name: string }; field: { name: string } },
-  collection: string,
-): ListState {
-  return semanticListState({ kind: 'pending', target: relationOf(relation) }, collection);
-}
-
-// “依赖成环”的清单条件：depends 关系里在环上的持有方。落在持有方的集合里。
-export function cycleListState(
-  relation: { holder: { name: string }; field: { name: string } },
-  collection: string,
-): ListState {
-  return semanticListState({ kind: 'cycle', target: relationOf(relation) }, collection);
-}
-
-// “重合”的清单条件：独立性的两头有一样的值的持有方。落在持有方的集合里。
-export function overlapListState(
-  relation: { holder: { name: string }; field: { name: string } },
-  collection: string,
-): ListState {
-  return semanticListState({ kind: 'overlap', target: relationOf(relation) }, collection);
+// 一条语义条件的清单：由 lib/semantics 在本轮的结论上算出编号集再查，不发给引擎当查询参数。入口是矩阵顶上的
+// 清单、追溯里的徽章和筛选条的分组。落在哪些类型上由类型声明推，再换成集合。
+export function semanticListState(condition: SemanticCondition, types: TypeDef[], collections: Pick<Collection, 'name' | 'type'>[]): ListState {
+  const names = semanticTargetsOf(condition.kind, condition.target, types).flatMap((name) => collectionsOfType(collections, name));
+  return { ...emptyList(), ...scopeOf(names), semantic: [condition] };
 }
 
 // 子项那一页：同一个集合里、放在这篇同名文件夹里的文档，按编号排。只含这一层。
 export function childrenListState(node: Pick<TraceNode, 'childFolder' | 'collection'>): ListState {
   return {
+    ...emptyList(),
     collection: node.collection,
-    q: '',
-    tags: [],
-    conditions: [],
-    semantic: [],
-    relative: [],
     folder: node.childFolder,
     sort: [{ field: 'id', descending: false }],
-    page: 1,
   };
 }
 
@@ -186,55 +128,35 @@ export function quickTargetOf(
   );
 }
 
-// “在表格中查看”按哪一头带条件：按编号取的组是 ids，按条件取的组是 query。两头都读的相关放不进一张表
-// （地址栏里的条件只有“并且”）：哪一头有文档就按哪一头带，两头都有就不给。没有可带的是 null。
-export type TableSide = 'ids' | 'query';
-export function tableSideOf(group: TraceGroup): TableSide | null {
-  // 正文链接的地址不是编号，进不了按编号或字段筛选的表格。
-  if (group.kind === 'links') return null;
-  if (group.ids === null) return 'query';
-  if (group.inbound.length === 0) return 'ids';
-  // 引用指向的编号找不到不算有文档。
-  const own = group.ids.length - group.missing.length;
-  const theirs = group.total - own;
-  if (own > 0 && theirs === 0) return 'ids';
-  return own === 0 && theirs > 0 ? 'query' : null;
-}
-
-// “在表格中查看”可以落到哪些集合，按带条件的那一头算。调用方挑第一个有表格视图的。
-export function tableCollectionsOf(group: TraceGroup, side: TableSide = group.ids !== null ? 'ids' : 'query'): string[] {
-  if (group.kind === 'links') return [];
-  return side === 'ids' ? group.collections : group.inbound.map((entry) => entry.collection);
-}
-
-// 地址栏里“在表格中查看”最多带上这么多编号：地址有长度上限。
-const tableIdLimit = 300;
-
-// “在表格中查看”带的列表状态：这一组的文档在它的集合里看。按编号取的组带 in.id；子项只看那个文件夹；按条件取的
-// 单个引用带 in.<字段>。引用列表的条件是 has.<字段>，地址栏的列表状态里没有这种写法，给不出；相关两头都读的
-// 组有好几个入向项，同样给不出。
-export function groupListState(
-  group: TraceGroup,
-  node: TraceNode,
-  types: TypeDef[],
-  collection: string,
-  side: TableSide = group.ids !== null ? 'ids' : 'query',
-): ListState | null {
-  if (group.kind === 'links') return null;
-  const rest = (): Omit<ListState, 'collection' | 'conditions'> => ({ q: '', tags: [], semantic: [], relative: [], folder: undefined, sort: [], page: 1 });
-  const condition = (field: string, values: string[]) => ({ field, values, unset: false, other: false, from: '', to: '' });
+// “在表格中查看”带的列表状态：这一组的文档就是一条关系上的展开当筛选，精确、不限篇数。
+// - 上游和相关自己这一头：这篇沿关系指向的（points）；下游和相关的对面那一头：沿关系指向这篇的（pointing）；
+//   同一个关系两头都有文档时两头都要。
+// - 上级是这篇沿 @children 指向的，正文链接是 @links 上的两头（正文链接不限类型，落全库的表格）；
+//   子项本来就在这篇的集合里，照旧按文件夹看。
+// - 相关的两头是两条不同的关系（并了别的字段）而且两头都有文档时，一条展开只能带出一头，不给。
+// 落在哪个集合看这一组有文档的几头只可能在几个集合里：一个就带上它（进它配置的视图），否则全库。
+export function groupListState(group: TraceGroup, node: TraceNode): ListState | null {
   if (group.kind === 'children') return childrenListState(node);
-  if (side === 'ids') {
-    return { collection, ...rest(), conditions: [condition('id', group.ids?.slice(0, tableIdLimit) ?? [])] };
+  if (group.kind === 'parent') {
+    return withExpansion({ ...emptyList(), ...scopeOf(group.collections) }, `${node.type}.@children`, { forward: [node.id] });
   }
-  // 入向的各项说的是同一条关系时（追溯视图里一个关系一组，同一个类型有好几个集合时入向就有好几项），落在
-  // 调用方要的那个集合上；说的是好几条关系（两头都读的相关并了好几个字段）就带不出条件。
+  if (group.kind === 'links') {
+    return group.side === 'downstream'
+      ? withExpansion(emptyList(), '@links', { reverse: [node.id] })
+      : withExpansion(emptyList(), '@links', { forward: [node.id] });
+  }
+  // 两头各有没有文档：只有两头都读了的组才要分（相关的、对称的关系）。自己这一头看编号里找得到的，对面那一头
+  // 看总数减去它。引用指向的编号找不到不算有文档。
+  const own = group.ids !== null ? group.ids.length - group.missing.length : 0;
+  const twoSided = group.ids !== null && group.inbound.length > 0;
+  const forward = group.ids !== null && (!twoSided || own > 0);
+  const reverse = group.inbound.length > 0 && (!twoSided || group.total - own > 0);
   const first = group.inbound[0];
-  const sameRelation =
-    first !== undefined && group.inbound.every((entry) => entry.type === first.type && entry.field === first.field);
-  const single = sameRelation ? group.inbound.find((entry) => entry.collection === collection) : undefined;
-  if (single === undefined || single.field === '') return null;
-  const field = types.find((item) => item.name === single.type)?.fields.find((item) => item.name === single.field);
-  if (field?.type !== 'ref') return null;
-  return { collection, ...rest(), conditions: [condition(single.field, [node.id])] };
+  if (group.inbound.length > 0 && (first === undefined || !group.inbound.every((entry) => entry.type === first.type && entry.field === first.field))) return null;
+  if (forward && reverse && first !== undefined && (first.type !== group.holderType || first.field !== group.field)) return null;
+  const names = [...(forward ? group.collections : []), ...(reverse ? group.inbound.map((entry) => entry.collection) : [])];
+  return withExpansion({ ...emptyList(), ...scopeOf(names) }, `${group.holderType}.${group.field}`, {
+    forward: forward ? [node.id] : [],
+    reverse: reverse ? [node.id] : [],
+  });
 }

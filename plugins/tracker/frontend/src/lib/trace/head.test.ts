@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { FieldDef, TraceGroup, TypeDef } from '../api/types';
 import type { GroupSemantics } from '../semantics/evaluate';
 import { zhCN } from '../i18n/messages/zh-CN';
-import { groupTitle, headOf, linkMissingReasonText, tableHref, type HeadView } from './head';
+import { groupTableHref, groupTitle, headOf, linkMissingReasonText, type HeadView } from './head';
 import { definitionsOf, type TraceNode } from './relations';
 
 const field = (name: string, label: string, extra: Partial<FieldDef> = {}): FieldDef => ({
@@ -299,7 +299,6 @@ describe('body link groups', () => {
   const taskType = type('task', '任务', [field('title', '标题')]);
   const allTypes = [...types, taskType];
   const node: TraceNode = { id: 'T-0001', type: 'task', collection: 'tasks', folder: '', childFolder: 'T-0001' };
-  const tables = [{ name: 'tasks', type: 'task', views: [{ view: 'table', id: 'list', name: 'List', columns: ['id'] }] }];
 
   it('titles upstream body links and downstream body backlinks separately, and keeps other titles', () => {
     const upLinks = group({ key: 'up:@links', kind: 'links', side: 'upstream', holderType: 'task', field: '', ids: null, total: 0 });
@@ -315,7 +314,7 @@ describe('body link groups', () => {
     expect(groupTitle(childGroup, definitionsOf(childGroup, types), traceText)).toBe(traceText.children);
   });
 
-  it('gives links groups no table href even when they have ids, collections and a table view', () => {
+  it('gives links groups a table href on @links: what the document links to forward, what links back to it backward', () => {
     const forIds = group({
       key: 'up:@links',
       kind: 'links',
@@ -340,8 +339,9 @@ describe('body link groups', () => {
       ids: null,
       total: 2,
     });
-    expect(tableHref(forIds, node, allTypes, tables, 'zh-CN')).toBeUndefined();
-    expect(tableHref(forQuery, node, allTypes, tables, 'zh-CN')).toBeUndefined();
+    // 正文链接不限类型：落首页的全库表格，不带集合。
+    expect(groupTableHref(forIds, node, '/tracker')).toBe('/tracker/home?view=table&points.%40links=T-0001');
+    expect(groupTableHref(forQuery, node, '/tracker')).toBe('/tracker/home?view=table&pointing.%40links=T-0001');
   });
 
   it('maps broken body link reasons and falls back to not found', () => {

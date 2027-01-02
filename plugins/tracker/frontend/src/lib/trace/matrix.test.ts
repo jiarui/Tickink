@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { Collection, DocSummary, FieldDef, FieldValue, RelationTrace, TypeDef } from '../api/types';
-import { buildSearch, type SemanticKind } from '../state/listState';
 import type { MatrixView } from '../views/config';
 import type { Projection } from '../semantics/projection';
 import { Semantics } from '../semantics/evaluate';
@@ -20,7 +19,6 @@ import {
   verdictTone,
   type MatrixLink,
 } from './matrix';
-import { unreferencedListState, unmetListState } from './relations';
 
 const field = (name: string, extra: Partial<FieldDef>): FieldDef => ({
   name,
@@ -446,47 +444,21 @@ describe('the tones of the cells', () => {
 });
 
 describe('the links into the table view', () => {
-  const search = (href: string | undefined): string | undefined =>
-    href === undefined ? undefined : href.slice(href.indexOf('/c'));
-  const state = (collection: string, condition: { field: string; values: string[]; unset?: boolean }): string =>
-    '/c' +
-    buildSearch({
-      collection,
-      q: '',
-      tags: [],
-      conditions: [{ field: condition.field, values: condition.values, unset: condition.unset === true, other: false, from: '', to: '' }],
-      semantic: [],
-      relative: [],
-      folder: undefined,
-      sort: [],
-      page: 1,
-      view: 'list',
-    });
-  const semanticState = (collection: string, kind: SemanticKind, target: string): string =>
-    '/c' +
-    buildSearch({
-      collection,
-      q: '',
-      tags: [],
-      conditions: [],
-      semantic: [{ kind, target }],
-      relative: [],
-      folder: undefined,
-      sort: [],
-      page: 1,
-      view: 'list',
-    });
+  // 地址里只留查询串前面那段路径之后的部分，方便比对。
+  const search = (href: string | undefined): string | undefined => {
+    if (href === undefined) return undefined;
+    const at = href.indexOf('/c?') >= 0 ? href.indexOf('/c?') : href.indexOf('/home?');
+    return href.slice(at);
+  };
 
-  it('from a merged cell: by the field when the rows are pointed at, by id when the rows hold the field', () => {
+  it('from a merged cell: the group as an expansion, by the field when the rows are pointed at, by the overflow when the rows hold it', () => {
     const ofTargets = linkOf(view('task', 'requirement', 'task'), requirement, types) as MatrixLink;
     const many = Array.from({ length: columnLimit + 2 }, (_, at) => `T-${String(at + 1).padStart(4, '0')}`);
     const index = relation('task', 'requirement', 'requirement', { 'REQ-0001': many });
     const model = buildMatrix([doc('REQ-0001', 'requirement')], ofTargets, [index], collections, semanticsOf([], {}));
     expect(model.merged).toBe(2);
-    // 指向这一行的全在表格里，其中就有并进去的。
-    expect(search(mergedHref(model, model.rows[0]!, ofTargets, types, collections, 'en'))).toBe(
-      state('tasks', { field: 'requirement', values: ['REQ-0001'] }),
-    );
+    // 指向这一行的全在表格里，其中就有并进去的：持有方只可能在任务的集合里，进它配置的默认视图。
+    expect(search(mergedHref(model, model.rows[0]!, ofTargets))).toBe('/c?col=tasks&pointing.task.requirement=REQ-0001');
 
     const ofHolders = linkOf(view('task', 'requirement', 'requirement'), task, types) as MatrixLink;
     const targets = Array.from({ length: columnLimit + 3 }, (_, at) => `REQ-${String(at + 1).padStart(4, '0')}`);
@@ -500,32 +472,25 @@ describe('the links into the table view', () => {
     expect(byIds.merged).toBe(3);
     expect(byIds.rows[0]?.overflow.size).toBe(3);
     // 只带并进去的那三篇。
-    const href = search(mergedHref(byIds, byIds.rows[0]!, ofHolders, types, collections, 'en')) ?? '';
-    expect(href).toContain(`in.id=${targets[100]}`);
-    expect(href).toContain(`in.id=${targets[102]}`);
-    expect(href).not.toContain(`in.id=${targets[0]}`);
+    const href = search(mergedHref(byIds, byIds.rows[0]!, ofHolders)) ?? '';
+    expect(href).toContain('points.task.requirement=T-0001');
+    expect(href).toContain('/c?col=requirements&points.task.requirement=T-0001');
     // 没有并的就不用给。
     const narrow = relation('task', 'requirement', 'requirement', { 'REQ-0001': ['T-0001'] });
     const none = buildMatrix([doc('T-0001', 'task')], ofHolders, [narrow], collections, semanticsOf([], {}));
-    expect(mergedHref(none, none.rows[0]!, ofHolders, types, collections, 'en')).toBeUndefined();
+    expect(mergedHref(none, none.rows[0]!, ofHolders)).toBeUndefined();
   });
 
-  it('from the list of the unlinked: the unsourced condition, in the first collection of the holder type with a table', () => {
+  it('from the list of the unlinked and the uncovered: the semantic condition, in the one collection its documents can only be in', () => {
     const link = linkOf(view('task', 'requirement', 'task'), requirement, types) as MatrixLink;
     // 不再用“字段未设置”的结构条件：那个把作废的也带进来。
-    expect(search(unlinkedHref(link, types, collections, 'en'))).toBe(semanticState('tasks', 'unsourced', 'task.requirement'));
-    // 持有方的集合没有表格视图就没有链接。
-    expect(unlinkedHref(link, types, [{ name: 'tasks', type: 'task', views: [] }], 'en')).toBeUndefined();
-  });
-
-  it('from the list of the uncovered: the relation as the condition, in the first collection of the pointed-to type with a table', () => {
-    const link = linkOf(view('task', 'requirement', 'task'), requirement, types) as MatrixLink;
-    const href = search(uncoveredHref(link, requirement, types, collections, 'en')) ?? '';
-    expect(href).toContain('/c?col=requirements');
-    expect(href).toContain('unreferenced.task.requirement=1');
-    expect(buildSearch(unreferencedListState(link, 'requirements'))).toBe('?col=requirements&unreferenced.task.requirement=1');
-    // 被指向的类型的集合没有表格视图就没有链接。
-    expect(uncoveredHref(link, requirement, types, [{ name: 'requirements', type: 'requirement', views: [] }], 'en')).toBeUndefined();
+    expect(search(unlinkedHref(link, types, collections))).toBe('/c?col=tasks&unsourced.task.requirement=1');
+    expect(search(uncoveredHref(link, types, collections))).toBe('/c?col=requirements&unreferenced.task.requirement=1');
+    // 持有方有好几个集合时落不到其中一个，是全库的表格。
+    const two = [...collections, { name: 'tasks/archive', type: 'task' }];
+    expect(search(unlinkedHref(link, types, two))).toBe('/home?view=table&unsourced.task.requirement=1');
+    // 配置里有没有表格视图不再影响：表格对任何范围都在。
+    expect(search(unlinkedHref(link, types, [{ name: 'tasks', type: 'task' }]))).toBe('/c?col=tasks&unsourced.task.requirement=1');
   });
 });
 
@@ -600,18 +565,15 @@ describe('a matrix over a relation on a type with a judgment field', () => {
     ]);
   });
 
-  it("lands the list of the unmet in the holder's first collection with a table, the type alone as the condition", () => {
+  it('lands the list of the unmet in the holder\'s collection, the type alone as the condition', () => {
     // 不满足的是持有方自己的判断：条件只写类型，清单落在持有方的集合里，不按行的类型落。
     const tables = [
-      { name: 'milestones', type: 'milestone', views: [{ view: 'table', id: 'list', name: 'List', columns: ['id'] }] },
-      { name: 'criteria', type: 'criterion', views: [{ view: 'table', id: 'list', name: 'List', columns: ['id'] }] },
+      { name: 'milestones', type: 'milestone', views: [] },
+      { name: 'criteria', type: 'criterion', views: [] },
     ];
-    const href = unmetHref(link, gateTypes, tables, 'en') ?? '';
-    expect(href).toContain('/c?col=criteria');
-    expect(href).toContain('unmet.criterion=1');
-    expect(buildSearch(unmetListState(criterion, 'criteria'))).toBe('?col=criteria&unmet.criterion=1');
-    // 持有方的集合没有表格视图就没有链接。
-    expect(unmetHref(link, gateTypes, [tables[0]!], 'en')).toBeUndefined();
+    expect(unmetHref(link, gateTypes, tables)).toContain('/c?col=criteria&unmet.criterion=1');
+    // 库里没有准则的集合：全库的表格带着条件，语义层算出空集。
+    expect(unmetHref(link, gateTypes, [tables[0]!])).toContain('/home?view=table&unmet.criterion=1');
   });
 });
 

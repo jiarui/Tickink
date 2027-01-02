@@ -88,11 +88,12 @@ void addTo(Dimension& dim, const DocumentData& doc) {
 }
 
 // 一个字段在范围里的每个类型里是不是同一种字段（枚举还要取值表一样）。同名的字段在每个类型里声明得一样才合成
-// 一个维度，否则各类型的取值对不上，这个维度不给。类型里没有这个字段的，不算一样。
-bool sameFieldEverywhere(const std::vector<CompiledType>& types, const FieldDef& field) {
-    for (const CompiledType& compiled : types) {
-        if (compiled.type == nullptr) return false;
-        const FieldDef* mine = compiled.type->field(field.name);
+// 一个维度，否则各类型的取值对不上，这个维度不给。类型里没有这个字段的，不算一样。只看还有文档可能命中的类型：
+// 条件把范围收窄到声明了它的类型，别的类型一篇也不进聚合。
+bool sameFieldEverywhere(const std::vector<const CompiledType*>& types, const FieldDef& field) {
+    for (const CompiledType* compiled : types) {
+        if (compiled->type == nullptr) return false;
+        const FieldDef* mine = compiled->type->field(field.name);
         if (mine == nullptr || mine->type != field.type) return false;
         if (field.type == FieldType::Enum && mine->values != field.values) return false;
     }
@@ -113,9 +114,17 @@ Facets runFacets(const LibraryState& state, const Query& query, const ResolvedSc
     const std::unordered_set<std::string> idSet = idSetOf(query);
     const std::unordered_set<std::string>* const idFilter = query.ids.has_value() ? &idSet : nullptr;
 
-    // 维度从第一个类型的声明来，只留每个类型里都一样的字段；点名了 groupBy 就只留点名的。
-    const TypeDef& fields = types.empty() || types.front().type == nullptr ? kNoType : *types.front().type;
-    const std::vector<CompiledCondition>& conditions = types.empty() ? std::vector<CompiledCondition>() : types.front().conditions;
+    // 维度只看还有文档可能命中的类型：条件把范围收窄到声明了它的类型，过不了的类型一篇也不进聚合。
+    // 维度从其中第一个类型的声明来，只留每个类型里都一样的字段；点名了 groupBy 就只留点名的。
+    // 一个类型都过不了条件时聚合是空的：没有维度，点名的维度不必对得上任何类型。
+    std::vector<const CompiledType*> active;
+    for (const CompiledType& compiled : types) {
+        if (isActive(compiled)) active.push_back(&compiled);
+    }
+    const TypeDef& fields = active.empty() || active.front()->type == nullptr ? kNoType : *active.front()->type;
+    // 条件的位图按条件数定宽，随便哪个类型的都一样宽：没有活跃的类型时拿第一个类型的撑着，逐篇判断时自会全不命中。
+    const CompiledType* const source = active.empty() ? (types.empty() ? nullptr : &types.front()) : active.front();
+    const std::vector<CompiledCondition>& conditions = source == nullptr ? std::vector<CompiledCondition>() : source->conditions;
     const std::size_t count = conditions.size();
     const std::size_t bits = count + 1;  // 多出来的一位给标签的条件
     const auto conditionsOn = [&](std::string_view field) {
@@ -129,7 +138,7 @@ Facets runFacets(const LibraryState& state, const Query& query, const ResolvedSc
     const auto wanted = [&](const std::string& name) {
         return !named || std::find(query.groupBy->begin(), query.groupBy->end(), name) != query.groupBy->end();
     };
-    if (named) {
+    if (named && !active.empty()) {
         for (const std::string& name : *query.groupBy) {
             if (name != "tags" && fields.field(name) == nullptr) {
                 throwError(errors::kBadRequest, "unknown field '" + name + "'", {{"field", name}});
@@ -147,7 +156,7 @@ Facets runFacets(const LibraryState& state, const Query& query, const ResolvedSc
     }
     // 每个 enum 字段一项：这一组里各个取值的篇数，外加没设置这个键的篇数。
     for (const FieldDef& field : fields.fields) {
-        if (field.type != FieldType::Enum || !wanted(field.name) || !sameFieldEverywhere(types, field)) continue;
+        if (field.type != FieldType::Enum || !wanted(field.name) || !sameFieldEverywhere(active, field)) continue;
         Dimension dim(Dimension::Kind::Enum, &field, bits);
         dim.skip = conditionsOn(field.name);
         dim.counter.emplace(field);
@@ -158,7 +167,7 @@ Facets runFacets(const LibraryState& state, const Query& query, const ResolvedSc
     // strings 的每一项各计一次，所以一篇多人的任务在每个人的计数里都算。
     for (const FieldDef& field : fields.fields) {
         const bool text = (field.type == FieldType::String && field.name != "title") || field.type == FieldType::Strings;
-        if ((!text && field.type != FieldType::Ref) || !wanted(field.name) || !sameFieldEverywhere(types, field)) continue;
+        if ((!text && field.type != FieldType::Ref) || !wanted(field.name) || !sameFieldEverywhere(active, field)) continue;
         Dimension dim(Dimension::Kind::Text, &field, bits);
         dim.skip = conditionsOn(field.name);
         dim.limit = text ? kMaxStringFacetValues : kMaxRefFacetValues;

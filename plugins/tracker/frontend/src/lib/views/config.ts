@@ -445,40 +445,12 @@ function isRef(field: FieldDef): boolean {
 
 // 集合配置里的 views 归呈现管：库只保证它是合法 YAML。
 // types 是库里的全部类型：矩阵视图的 link 可以写在别的类型上，校验它要看全部。不传时只认得集合自己的类型。
-interface ParsedCache {
-  type: TypeDef | null;
-  implemented: ReadonlySet<string>;
-  lang: string;
-  types: TypeDef[];
-  result: ParsedViews;
-}
-
-// 解析过的配置按配置数组的身份记着，其余参数按身份比：追溯视图里每个组头都要问一次“这个集合的表格视图是哪个”，
-// 一屏几十个组头不该各解析一遍。配置和类型都来自库信息，换了一份就是另一个对象，旧的留给 WeakMap 回收。
-const parsedConfigs = new WeakMap<object, ParsedCache>();
-
 export function parseViews(
   raw: unknown,
   type: TypeDef | null,
   implemented: ReadonlySet<string>,
   lang: string,
   types: TypeDef[] = [],
-): ParsedViews {
-  const cached = typeof raw === 'object' && raw !== null ? parsedConfigs.get(raw) : undefined;
-  if (cached !== undefined && cached.type === type && cached.implemented === implemented && cached.lang === lang && cached.types === types) {
-    return cached.result;
-  }
-  const result = parseViewsUncached(raw, type, implemented, lang, types);
-  if (typeof raw === 'object' && raw !== null) parsedConfigs.set(raw, { type, implemented, lang, types, result });
-  return result;
-}
-
-function parseViewsUncached(
-  raw: unknown,
-  type: TypeDef | null,
-  implemented: ReadonlySet<string>,
-  lang: string,
-  types: TypeDef[],
 ): ParsedViews {
   const issues: ViewIssue[] = [];
   const views: ViewConfig[] = [];

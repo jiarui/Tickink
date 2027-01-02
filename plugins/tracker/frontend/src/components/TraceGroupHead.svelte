@@ -1,24 +1,12 @@
 <script lang="ts">
-  import type { Collection, TraceGroup, TypeDef } from '../lib/api/types';
+  import type { TraceGroup, TypeDef } from '../lib/api/types';
   import type { Snippet } from 'svelte';
   import { i18n } from '../lib/i18n/index.svelte';
   import { formatCount } from '../lib/format/format';
   import { router } from '../lib/router/router.svelte';
   import type { Semantics } from '../lib/semantics/evaluate';
-  import { definitionsOf, type TraceNode, typeLabelOf } from '../lib/trace/relations';
-  import {
-    blockedHrefOf,
-    cycleHrefOf,
-    groupTitle,
-    headOf,
-    markOf,
-    overlapHrefOf,
-    pendingHrefOf,
-    tableHref,
-    unsourcedHrefOf,
-    uncoveredHrefOf,
-    unreachedHrefOf,
-  } from '../lib/trace/head';
+  import { definitionsOf, typeLabelOf, type LibraryShape, type TraceNode } from '../lib/trace/relations';
+  import { groupTableHref, groupTitle, headOf, markOf, relationCondition, semanticListHref } from '../lib/trace/head';
 
   // 追溯的一组的组头：方向标记、关系的名字、篇数、分布和判断，加上“在表格中查看”。文档下的面板和集合上的
   // 追溯视图共用。组是引擎给的结构，判断由 lib/semantics 给（本轮的结论，按整条关系算，不看第一页）；
@@ -34,8 +22,8 @@
     group: TraceGroup;
     node: TraceNode;
     types: TypeDef[];
-    // 重合的徽章落在持有方的集合里：对面指过来的那一组要知道哪个集合是哪个类型的，所以集合带着类型。
-    collections: (Pick<Collection, 'name' | 'views'> & { type?: string })[];
+    // 交接按“目标只可能在一个集合里就带 col=”挑去处：只要集合的名字和类型。
+    collections: LibraryShape[];
     semantics: Semantics | null;
     children?: Snippet;
   } = $props();
@@ -48,17 +36,18 @@
   // 类型；作废的判断看状态，作废的一篇不再给它下判断。
   const nodeType = $derived(types.find((item) => item.name === node.type) ?? null);
   const view = $derived(headOf(group, concluded, defs, messages.doc.trace, nodeType, node.lifecycle ?? ''));
-  const href = $derived(tableHref(group, node, types, collections, i18n.lang));
-  // 未覆盖的组是空的：普通的那条链接带不出东西，另给一条到这个集合里所有没被指向的。无来源的组一样。
-  const uncoveredHref = $derived(uncoveredHrefOf(concluded, node, defs, types, collections, i18n.lang));
-  const unsourcedHref = $derived(unsourcedHrefOf(concluded, node, defs, types, collections, i18n.lang));
-  // 没到的准则那一组也一样：另给一条到这个集合里所有没到的。
-  const unreachedHref = $derived(unreachedHrefOf(concluded, node, defs, types, collections, i18n.lang));
-  // 阻塞、还没做完、成环、重合四种徽章也和未覆盖、无来源一样，各带一条到全量清单的链接。
-  const blockedHref = $derived(blockedHrefOf(concluded, node, defs, types, collections, i18n.lang));
-  const pendingHref = $derived(pendingHrefOf(concluded, node, defs, types, collections, i18n.lang));
-  const cycleHref = $derived(cycleHrefOf(concluded, node, defs, types, collections, i18n.lang));
-  const overlapHref = $derived(overlapHrefOf(concluded, node, group, defs, types, collections, i18n.lang));
+  const href = $derived(groupTableHref(group, node));
+  // 徽章旁“在表格中查看全部”的链接：七种结论各一条，条件是 defs 里的那条关系；徽章没亮的那个不画。
+  type ListKind = 'unreferenced' | 'unreached' | 'unsourced' | 'blocked' | 'pending' | 'cycle' | 'overlap';
+  const listKinds: readonly ListKind[] = ['unreferenced', 'unreached', 'unsourced', 'blocked', 'pending', 'cycle', 'overlap'];
+  const lists = $derived.by(() => {
+    const out: Partial<Record<ListKind, string>> = {};
+    for (const kind of listKinds) {
+      const condition = relationCondition(kind, defs);
+      if (condition !== undefined) out[kind] = semanticListHref(condition, types, collections);
+    }
+    return out;
+  });
   // 方向标记是图形：读屏和悬停时说全称。
   const sideText = $derived(
     group.side === 'upstream'
@@ -104,15 +93,15 @@
   <!-- 列的是指着这一篇的准则时：到了，或者没到和原因。按此刻的库判，不写进文件；没到的徽章旁边给一条到清单的链接。 -->
   {#if view.arrival !== ''}
     <span class="badge {view.arrivalReached ? 'enum ' : 'warn '}trace-arrival">{view.arrival}</span>
-    {#if !view.arrivalReached && unreachedHref !== undefined}
-      <a href={unreachedHref} onclick={(event) => openTable(event, unreachedHref)}>{messages.doc.trace.showAll}</a>
+    {#if !view.arrivalReached && lists.unreached !== undefined}
+      <a href={lists.unreached} onclick={(event) => openTable(event, lists.unreached!)}>{messages.doc.trace.showAll}</a>
     {/if}
   {/if}
   <!-- 未覆盖的组是空的，没有进展可画：说明它没有被谁落实。 -->
   {#if view.uncovered}
     <span class="badge warn">{messages.doc.trace.uncovered(typeLabelOf(defs, group, ' / '))}</span>
-    {#if uncoveredHref !== undefined}
-      <a href={uncoveredHref} onclick={(event) => openTable(event, uncoveredHref)}>{messages.doc.trace.showAll}</a>
+    {#if lists.unreferenced !== undefined}
+      <a href={lists.unreferenced} onclick={(event) => openTable(event, lists.unreferenced!)}>{messages.doc.trace.showAll}</a>
     {/if}
   {:else}
     <!-- 进展：列的文档的类型里每个写了 done 的枚举字段各一句。 -->
@@ -123,41 +112,41 @@
   <!-- 无来源的组也是空的：这一篇没有写它的来处，徽章旁边同样给一条到“字段未设置”的清单的链接。 -->
   {#if view.unsourced}
     <span class="badge warn">{messages.doc.trace.unsourced}</span>
-    {#if unsourcedHref !== undefined}
-      <a href={unsourcedHref} onclick={(event) => openTable(event, unsourcedHref)}>{messages.doc.trace.showAll}</a>
+    {#if lists.unsourced !== undefined}
+      <a href={lists.unsourced} onclick={(event) => openTable(event, lists.unsourced!)}>{messages.doc.trace.showAll}</a>
     {/if}
   {/if}
   {#if view.blocked > 0}
     <span class="badge danger">{messages.doc.trace.blocked(defs.field?.label ?? '', view.blocked)}</span>
-    {#if blockedHref !== undefined}
-      <a href={blockedHref} onclick={(event) => openTable(event, blockedHref)}>{messages.doc.trace.showAll}</a>
+    {#if lists.blocked !== undefined}
+      <a href={lists.blocked} onclick={(event) => openTable(event, lists.blocked!)}>{messages.doc.trace.showAll}</a>
     {/if}
   {/if}
   <!-- 指向这一篇的里面还有没做完的：只提醒，不是这一篇自己的问题，所以不上危险色。 -->
   {#if view.pending > 0}
     <span class="badge warn">{messages.doc.trace.pending(view.pending)}</span>
-    {#if pendingHref !== undefined}
-      <a href={pendingHref} onclick={(event) => openTable(event, pendingHref)}>{messages.doc.trace.showAll}</a>
+    {#if lists.pending !== undefined}
+      <a href={lists.pending} onclick={(event) => openTable(event, lists.pending!)}>{messages.doc.trace.showAll}</a>
     {/if}
   {/if}
   <!-- 评审人也是作者这一类：只认得字面一样，提醒人来看，同样不上危险色。 -->
   {#if view.overlap !== ''}
     <span class="badge warn trace-overlap">{view.overlap}</span>
-    {#if overlapHref !== undefined}
-      <a href={overlapHref} onclick={(event) => openTable(event, overlapHref)}>{messages.doc.trace.showAll}</a>
+    {#if lists.overlap !== undefined}
+      <a href={lists.overlap} onclick={(event) => openTable(event, lists.overlap!)}>{messages.doc.trace.showAll}</a>
     {/if}
   {/if}
   <!-- 依赖成环：这一篇在环上，列出环上的文档。和行上的“循环”不是一回事。 -->
   {#if view.cycle !== ''}
     <span class="badge danger trace-dep-cycle">{view.cycle}</span>
-    {#if cycleHref !== undefined}
-      <a href={cycleHref} onclick={(event) => openTable(event, cycleHref)}>{messages.doc.trace.showAll}</a>
+    {#if lists.cycle !== undefined}
+      <a href={lists.cycle} onclick={(event) => openTable(event, lists.cycle!)}>{messages.doc.trace.showAll}</a>
     {/if}
   {/if}
   <span class="trace-space"></span>
-  <!-- “在表格中查看”是切到那个集合的入口，只要那个集合有表格视图就给；超过一页时前面写明还有多少篇。 -->
+  <!-- “在表格中查看”是这一组的文档在表格里看：精确、不限篇数。带不出条件（入向并了别的关系）的组不给；超过一页时前面写明还有多少篇。 -->
   {#if group.total > 0 && href !== undefined}
-    <a href={href} onclick={(event) => openTable(event, href)}>
+    <a href={href} onclick={(event) => openTable(event, href!)}>
       {#if group.total > group.items.length}
         {messages.board.more(formatCount(group.total - group.items.length, i18n.lang))} · {messages.board.showInTable}
       {:else}

@@ -5,6 +5,7 @@
 import type { FieldFacet, FieldValue, Issue, JudgmentProblem, ReachedResult, TraceGroup, TypeDef } from '../api/types';
 import type { Projection, ProjectionDoc } from './projection';
 import { type Declarations, type FieldDecl, type TypeDecl, isRefField, readDeclarations } from './declare';
+import { semanticTargets } from './filters';
 import { type JudgmentMismatch, type JudgmentSpec, conditionProblem, parseJudgment } from './condition';
 
 // 一篇的判断求值：met 是 true 满足、false 不满足、null 判不了（没写、切不出一句话、锚点解析不出来、或者要查的一篇
@@ -259,39 +260,10 @@ export class Semantics {
     return semantics.unreached ?? [];
   }
 
-  // 八种语义条件各落在哪些类型的文档上：unreferenced、unreached、pending 落在关系的被指向方，其余落在持有方自己。
-  // 前提不满足时是空的。列表拿它核对条件是不是冲着这个集合的类型来的：不是就本地给空页，不发查询。
+  // 八种语义条件各落在哪些类型的文档上。口径在 filters.ts 的 semanticTargets，和交接链接算去处的是同一份。
+  // 列表拿它核对条件是不是冲着这个集合的类型来的：不是就本地给空页，不发查询。
   filterTargets(kind: SemanticFilter, target: string): string[] {
-    const dot = target.indexOf('.');
-    const holder = this.decl.byName.get(dot === -1 ? target : target.slice(0, dot));
-    if (holder === undefined || !holder.enabled) return [];
-    if (kind === 'unmet') return holder.judgment === undefined ? [] : [holder.def.name];
-    const fieldName = dot === -1 ? '' : target.slice(dot + 1);
-    const field = holder.fields.find((item) => item.field.name === fieldName);
-    if (field === undefined || !isRefField(field.field)) return [];
-    // 无来源只看持有方自己写了字段没有，关系另一头没启用也算。
-    if (kind === 'unsourced') return [holder.def.name];
-    if (!this.targetsEnabled(field)) return [];
-    if (kind === 'blocked') {
-      // 落在持有方：depends 只指向一种类型（混杂的组不下判断）、而且那一种写了 done，才谈得上阻塞。
-      const judgeable =
-        field.trace === 'depends' &&
-        field.expectedTypes.length === 1 &&
-        this.decl.byName.get(field.expectedTypes[0])?.lifecycle?.done !== undefined;
-      return judgeable ? [holder.def.name] : [];
-    }
-    if (kind === 'cycle') {
-      // 落在持有方：只有 depends 而且指回持有方自己的类型才可能成环。
-      return field.trace === 'depends' && field.expectedTypes.includes(holder.def.name) ? [holder.def.name] : [];
-    }
-    if (kind === 'overlap') return field.independent === undefined ? [] : [holder.def.name];
-    if (kind === 'pending') {
-      // 落在被指向的那一头：关系得是 affects，持有方要有写了 done 的生命周期字段。
-      const judgeable = field.trace === 'affects' && holder.lifecycle?.done !== undefined;
-      return judgeable ? [...field.expectedTypes] : [];
-    }
-    if (kind === 'unreached' && holder.judgment === undefined) return [];
-    return field.expectedTypes;
+    return semanticTargets(this.decl, kind, target);
   }
 
   // 阻塞的持有方：depends 的边上有不作废、目标类型写了 done、而且还没到 done 的上游。作废的目标不算没做完，

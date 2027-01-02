@@ -1,32 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FieldDef, TraceGroup, TypeDef } from '../api/types';
-import {
-  blockedListState,
-  cycleListState,
-  definitionsOf,
-  draftTargetOf,
-  groupListState,
-  overlapListState,
-  pendingListState,
-  quickTargetOf,
-  tableCollectionsOf,
-  tableSideOf,
-  typeLabelOf,
-  type LibraryShape,
-  type TraceNode,
-  unreachedListState,
-} from './relations';
-import { buildSearch } from '../state/listState';
-import type { GroupSemantics } from '../semantics/evaluate';
-import {
-  blockedHrefOf,
-  cycleHrefOf,
-  overlapHrefOf,
-  pendingHrefOf,
-  tableHref,
-  uncoveredHrefOf,
-  unreachedHrefOf,
-} from './head';
+import { definitionsOf, draftTargetOf, groupListState, quickTargetOf, typeLabelOf, type LibraryShape, type TraceNode } from './relations';
+import { groupTableHref, relationCondition, semanticListHref } from './head';
 
 const field = (name: string, extra: Partial<FieldDef>): FieldDef => ({
   name,
@@ -96,16 +71,6 @@ const group = (partial: Partial<TraceGroup> = {}): TraceGroup => ({
   total: 0,
   items: [],
   missing: [],
-  ...partial,
-});
-// 语义层给一组的结论，默认只有篇数。
-const semantics = (partial: Partial<GroupSemantics> = {}): GroupSemantics => ({
-  total: 0,
-  nonDropped: 0,
-  lifecycleDistribution: null,
-  progress: [],
-  uncovered: false,
-  unsourced: false,
   ...partial,
 });
 const downstream = (collection: string, holder: TypeDef, name: string): TraceGroup =>
@@ -247,10 +212,7 @@ describe('what the actions of a group do', () => {
     ).toBeNull();
   });
 
-  it('gives links groups no table condition and no way to create documents', () => {
-    const tables = [
-      { name: 'tasks', type: 'task', views: [{ view: 'table', id: 'list', name: 'List', columns: ['id'] }] },
-    ];
+  it('gives links groups a table address on @links and no way to create documents', () => {
     const linksGroups: TraceGroup[] = [
       group({
         key: 'up:@links',
@@ -278,7 +240,7 @@ describe('what the actions of a group do', () => {
         ids: null,
         total: 1,
       }),
-      // 就算上游组带了编号或集合，links 组也不进表格、不就地新建。
+      // 就算上游组带了编号或集合，links 组也不就地新建。
       group({
         key: 'up:@links',
         side: 'upstream',
@@ -294,53 +256,72 @@ describe('what the actions of a group do', () => {
     const doc = node({ id: 'T-0001', type: 'task' });
     for (const links of linksGroups) {
       const defs = definitionsOf(links, types);
-      expect(tableSideOf(links)).toBeNull();
-      expect(tableCollectionsOf(links)).toEqual([]);
-      expect(tableCollectionsOf(links, 'ids')).toEqual([]);
-      expect(tableCollectionsOf(links, 'query')).toEqual([]);
-      expect(groupListState(links, doc, types, 'tasks')).toBeNull();
+      // 上游是这篇正文链出去的，下游是链到这篇的；正文链接不限类型，落全库的表格，不带集合。
+      const state = groupListState(links, doc)!;
+      expect(state.collection).toBeUndefined();
+      expect(state.expansion?.relation).toBe('@links');
+      expect(state.expansion?.forward).toEqual(links.side === 'upstream' ? ['T-0001'] : []);
+      expect(state.expansion?.reverse).toEqual(links.side === 'downstream' ? ['T-0001'] : []);
       expect(draftTargetOf(links, defs, doc, collections)).toBeNull();
       expect(quickTargetOf(links, defs, doc, types, collections, 'zh-CN')).toBeNull();
-      expect(tableHref(links, doc, types, tables, 'zh-CN')).toBeUndefined();
     }
+    expect(groupTableHref(linksGroups[0]!, doc, '/tracker')).toBe('/tracker/home?view=table&points.%40links=T-0001');
   });
 });
 
 describe('where "show in table" leads', () => {
   const doc = node({ id: 'T-0001', type: 'task' });
 
-  it('carries the condition of a batch of numbers, or of the folder', () => {
-    const need = upstream('requirement', { holderType: 'task', targetTypes: ['requirement'], ids: ['REQ-001'], collections: ['requirements'] });
-    expect(groupListState(need, doc, types, 'requirements')).toEqual({
+  it('is the group as an expansion: what the document points to forward, what points at it backward, children by folder', () => {
+    const need = upstream('requirement', {
+      holderType: 'task',
+      targetTypes: ['requirement'],
+      ids: ['REQ-001'],
+      collections: ['requirements'],
+    });
+    expect(groupListState(need, doc)).toEqual({
       collection: 'requirements',
       q: '',
       tags: [],
-      conditions: [{ field: 'id', values: ['REQ-001'], unset: false, other: false, from: '', to: '' }],
+      conditions: [],
       semantic: [],
       relative: [],
       folder: undefined,
       sort: [],
       page: 1,
+      expansion: { relation: 'task.requirement', forward: ['T-0001'], reverse: [] },
     });
-    expect(groupListState(children(task, 'tasks'), doc, types, 'tasks')?.folder).toBe('T-0001');
-  });
-
-  it('has no address for a reference list on the query side; an upstream list goes by numbers', () => {
-    const depends = downstream('tasks', task, 'depends');
-    expect(groupListState(depends, doc, types, 'tasks')).toBeNull();
-    // 上游的引用列表是按编号取的，照样能落到表格里。
+    // 引用列表也是同一条路：不限篇数，不再截到 300 个编号；任务有两个集合，落全库的表格。
     const up = upstream('depends', { ids: ['T-0002', 'T-0003'], collections: ['tasks', 'tasks/archive'] });
-    expect(tableCollectionsOf(up)).toEqual(['tasks', 'tasks/archive']);
-    expect(groupListState(up, doc, types, 'tasks')?.conditions[0].values).toEqual(['T-0002', 'T-0003']);
-    // 单个引用的下游带 in.<字段>，用的是入向那一头的字段，不是组里自己的名字。
-    const guardian = downstream('tasks', task, 'guardian');
-    expect(groupListState(guardian, doc, types, 'tasks')?.conditions).toEqual([
-      { field: 'guardian', values: ['T-0001'], unset: false, other: false, from: '', to: '' },
-    ]);
+    expect(groupListState(up, doc)).toMatchObject({
+      collection: undefined,
+      expansion: { relation: 'task.depends', forward: ['T-0001'], reverse: [] },
+    });
+    // 下游是指向这篇的：沿关系指进来的那一头。引用列表和单个引用一样。
+    expect(groupListState(downstream('tasks', task, 'depends'), doc)).toMatchObject({
+      collection: 'tasks',
+      expansion: { relation: 'task.depends', forward: [], reverse: ['T-0001'] },
+    });
+    expect(groupListState(children(task, 'tasks'), doc)?.folder).toBe('T-0001');
+    // 上级是这篇沿 @children 指向的。
+    const parent = group({
+      key: 'up:@parent',
+      side: 'upstream',
+      kind: 'parent',
+      holderType: 'task',
+      field: '',
+      collections: ['tasks'],
+      inbound: [],
+      ids: ['T-0009'],
+    });
+    expect(groupListState(parent, doc)).toMatchObject({
+      collection: 'tasks',
+      expansion: { relation: 'task.@children', forward: ['T-0001'], reverse: [] },
+    });
   });
 
-  it('lands on the collection asked for when a group spans every collection of a type', () => {
-    // 追溯视图里一个关系一组：同一个类型有好几个集合时，入向说的是同一条关系，落在调用方要的那个集合上。
+  it('lands on the one collection the listed documents can only be in, or on the whole library', () => {
+    // 同一个类型有好几个集合：入向说的仍是同一条关系，但落不到其中一个集合上，是全库的表格。
     const spread: TraceGroup = {
       ...downstream('tasks', task, 'guardian'),
       inbound: [
@@ -348,174 +329,30 @@ describe('where "show in table" leads', () => {
         { collection: 'tasks/archive', type: 'task', field: 'guardian' },
       ],
     };
-    expect(groupListState(spread, doc, types, 'tasks/archive')).toMatchObject({
-      collection: 'tasks/archive',
-      conditions: [{ field: 'guardian', values: ['T-0001'] }],
+    expect(groupListState(spread, doc)).toMatchObject({
+      collection: undefined,
+      expansion: { relation: 'task.guardian', reverse: ['T-0001'] },
     });
-    expect(groupListState(spread, doc, types, 'tasks')?.collection).toBe('tasks');
-    // 不在入向里的集合不行；入向说的是好几条关系时带不出条件。
-    expect(groupListState(spread, doc, types, 'notes')).toBeNull();
-    const several: TraceGroup = {
-      ...spread,
-      inbound: [...spread.inbound, { collection: 'notes', type: 'note', field: 'other' }],
-    };
-    expect(groupListState(several, doc, types, 'tasks')).toBeNull();
-  });
-
-  it('gives no address into the table when the listed documents come from several types', () => {
-    const tables = [
-      { name: 'requirements', type: 'requirement', views: [{ view: 'table', id: 'list', name: 'List', columns: ['id'] }] },
-      { name: 'testcases', type: 'testcase', views: [{ view: 'table', id: 'list', name: 'List', columns: ['id'] }] },
-    ];
-    // 指向需求和测试用例两个类型的引用：条件带得出来，但只能进其中一个集合，其余的在那张表里看不见。
+    expect(groupTableHref(spread, doc, '/tracker')).toBe('/tracker/home?view=table&pointing.task.guardian=T-0001');
+    expect(groupTableHref(downstream('tasks', task, 'guardian'), doc, '/tracker')).toBe('/tracker/c?col=tasks&pointing.task.guardian=T-0001');
+    // 指向需求和测试用例两个类型的引用：各在各自的集合里，也是全库。
     const wide = upstream('subject', {
       ids: ['REQ-001', 'T-0001'],
       targetTypes: ['requirement', 'testcase'],
       collections: ['requirements', 'testcases'],
     });
-    expect(tableHref(wide, doc, types, tables, 'en')).toBeUndefined();
-    // 只指向一个类型时照常落到它的集合。
-    const single = upstream('subject', { ids: ['REQ-001'], targetTypes: ['requirement'], collections: ['requirements'] });
-    expect(tableHref(single, doc, types, tables, 'en')).toContain('col=requirements');
+    expect(groupListState(wide, doc)?.collection).toBeUndefined();
+    // 入向是好几条关系：一条展开带不出。
+    const several: TraceGroup = {
+      ...spread,
+      inbound: [...spread.inbound, { collection: 'notes', type: 'note', field: 'other' }],
+    };
+    expect(groupListState(several, doc)).toBeNull();
   });
 
-  it('lands the unreached badge on the list of everything not reached in this collection', () => {
-    // 准则指着需求。没到的徽章旁边那条链接带着 unreached 条件，落到被指着的那一头的集合里。
-    const criterion = type('criterion', 'Criterion', [
-      field('milestone', { type: 'ref', of: ['requirement'], label: 'Milestone', extensions: { trace: 'derive' } }),
-    ]);
-    const released = type('requirement', 'Requirement', [field('state', { type: 'string' })]);
-    // 表格视图的列只有需求自己的一个字段：视图要按这一篇自己的类型认，按组里列出来的准则认就一列都不剩。
-    const tables = [
-      { name: 'requirements', type: 'requirement', views: [{ view: 'table', id: 'list', name: 'List', columns: ['state'] }] },
-    ];
-    const open = node({ id: 'REQ-0001', type: 'requirement' });
-    const all = [criterion, released];
-    const listed = (extra: Partial<TraceGroup>): TraceGroup => ({ ...downstream('criteria', criterion, 'milestone'), ...extra });
-    expect(buildSearch(unreachedListState({ holder: criterion, field: criterion.fields[0] }, 'requirements'))).toBe(
-      '?col=requirements&unreached.criterion.milestone=1',
-    );
-    const listedGroup = listed({});
-    const defs = definitionsOf(listedGroup, all);
-    expect(unreachedHrefOf(semantics({ reached: { reached: false, total: 2, met: 1, unjudged: 0 } }), open, defs, all, tables, 'en')).toContain(
-      'col=requirements&view=list&unreached.criterion.milestone=1',
-    );
-    // 到了的时候清单是空的；语义层没判（这一篇作废、结论没到）时没有徽章。几种都不给链接。
-    expect(unreachedHrefOf(semantics({ reached: { reached: true, total: 1, met: 1, unjudged: 0 } }), open, defs, all, tables, 'en')).toBeUndefined();
-    expect(unreachedHrefOf(semantics(), open, defs, all, tables, 'en')).toBeUndefined();
-    expect(unreachedHrefOf(undefined, open, defs, all, tables, 'en')).toBeUndefined();
-    // 未覆盖的那条链接是同一个道理。
-    expect(uncoveredHrefOf(semantics({ uncovered: true }), open, defs, all, tables, 'en')).toContain(
-      'col=requirements&view=list&unreferenced.criterion.milestone=1',
-    );
-    expect(uncoveredHrefOf(semantics(), open, defs, all, tables, 'en')).toBeUndefined();
-  });
-
-  it('lands the blocked and cycle badges on the lists of everything blocked or on a cycle in this collection', () => {
-    const tables = [{ name: 'tasks', type: 'task', views: [{ view: 'table', id: 'list', name: 'List', columns: ['guardian'] }] }];
-    const member = node({ id: 'T-0001', type: 'task' });
-    const listed = upstream('depends', { ids: ['T-0002'], collections: ['tasks'] });
-    const defs = definitionsOf(listed, types);
-    const depends = task.fields.find((item) => item.name === 'depends')!;
-    expect(buildSearch(blockedListState({ holder: task, field: depends }, 'tasks'))).toBe('?col=tasks&blocked.task.depends=1');
-    expect(buildSearch(cycleListState({ holder: task, field: depends }, 'tasks'))).toBe('?col=tasks&cycle.task.depends=1');
-    expect(blockedHrefOf(semantics({ blocked: 2 }), member, defs, types, tables, 'en')).toContain(
-      'col=tasks&view=list&blocked.task.depends=1',
-    );
-    expect(cycleHrefOf(semantics({ cycle: { members: ['T-0001', 'T-0002'], path: ['T-0001', 'T-0002', 'T-0001'], file: '', line: 0 } }), member, defs, types, tables, 'en')).toContain(
-      'col=tasks&view=list&cycle.task.depends=1',
-    );
-    // 没有阻塞的、不在环上的：没有徽章，也就没有链接。
-    expect(blockedHrefOf(semantics({ blocked: 0 }), member, defs, types, tables, 'en')).toBeUndefined();
-    expect(blockedHrefOf(semantics(), member, defs, types, tables, 'en')).toBeUndefined();
-    expect(cycleHrefOf(semantics(), member, defs, types, tables, 'en')).toBeUndefined();
-  });
-
-  it('lands the pending and overlap badges on the lists of documents still waiting or overlapping', () => {
-    const need = type('need', 'Need', [field('state', {})]);
-    const report = type('report', 'Report', [
-      field('state', {}),
-      field('affects', { type: 'refs', of: ['need'], label: 'Affects', extensions: { trace: 'affects' } }),
-    ]);
-    const page = type('page', 'Page', [field('author', { type: 'strings' })]);
-    const review = type('review', 'Review', [
-      field('reviewer', { type: 'strings' }),
-      field('target', { type: 'ref', of: ['page'], label: 'Target', extensions: { independent: { by: 'reviewer', from: 'author' } } }),
-    ]);
-    const all = [need, report, page, review];
-    const tables = [
-      { name: 'reports', type: 'report', views: [{ view: 'table', id: 'list', name: 'List', columns: ['state'] }] },
-      { name: 'needs', type: 'need', views: [{ view: 'table', id: 'list', name: 'List', columns: ['state'] }] },
-      { name: 'reviews', type: 'review', views: [{ view: 'table', id: 'list', name: 'List', columns: ['reviewer'] }] },
-    ];
-    const affects = report.fields.find((item) => item.name === 'affects')!;
-    expect(buildSearch(pendingListState({ holder: report, field: affects }, 'needs'))).toBe('?col=needs&pending.report.affects=1');
-    expect(buildSearch(overlapListState({ holder: review, field: review.fields[1] }, 'reviews'))).toBe(
-      '?col=reviews&overlap.review.target=1',
-    );
-    // 还没做完挂在 affects 的下游组上：节点是被指着的那一头，链接落回它自己的集合。
-    const about = node({ id: 'N-0001', type: 'need', collection: 'needs' });
-    const aboutGroup = group({
-      key: 'down:reports:affects',
-      side: 'downstream',
-      holderType: 'report',
-      field: 'affects',
-      targetTypes: ['need'],
-      collections: [],
-      inbound: [{ collection: 'reports', type: 'report', field: 'affects' }],
-      ids: null,
-    });
-    const aboutDefs = definitionsOf(aboutGroup, all);
-    expect(pendingHrefOf(semantics({ pending: 1 }), about, aboutDefs, all, tables, 'en')).toContain(
-      'col=needs&view=list&pending.report.affects=1',
-    );
-    expect(pendingHrefOf(semantics({ pending: 0 }), about, aboutDefs, all, tables, 'en')).toBeUndefined();
-    // 重合两头都有：自己指向的组里节点是持有方，落在自己的集合；对面指过来的组里持有方是列出来的评审记录。
-    const own = node({ id: 'R-0001', type: 'review', collection: 'reviews' });
-    const ownGroup = upstream('target', { holderType: 'review', targetTypes: ['page'], ids: ['P-0001'], collections: ['pages'] });
-    const ownDefs = definitionsOf(ownGroup, all);
-    expect(overlapHrefOf(semantics({ overlap: 1 }), own, ownGroup, ownDefs, all, tables, 'en')).toContain(
-      'col=reviews&view=list&overlap.review.target=1',
-    );
-    const seen = node({ id: 'P-0001', type: 'page', collection: 'pages' });
-    const seenGroup = group({
-      key: 'down:pages:target',
-      side: 'downstream',
-      holderType: 'review',
-      field: 'target',
-      targetTypes: ['page'],
-      collections: [],
-      inbound: [{ collection: 'reviews', type: 'review', field: 'target' }],
-      ids: null,
-    });
-    const seenDefs = definitionsOf(seenGroup, all);
-    expect(overlapHrefOf(semantics({ overlap: 1 }), seen, seenGroup, seenDefs, all, tables, 'en')).toContain(
-      'col=reviews&view=list&overlap.review.target=1',
-    );
-    // 集合没带类型时认不出持有方是哪个类型，不给链接；没有重合时不带链接。
-    expect(
-      overlapHrefOf(semantics({ overlap: 1 }), seen, seenGroup, seenDefs, all, [{ name: 'reviews', views: tables[2].views }], 'en'),
-    ).toBeUndefined();
-    expect(overlapHrefOf(semantics({ overlap: 0 }), own, ownGroup, ownDefs, all, tables, 'en')).toBeUndefined();
-    // 没声明 independent 的关系没有重合。
-    const plain = upstream('depends', { ids: ['T-0002'], collections: ['tasks'] });
-    expect(
-      overlapHrefOf(semantics({ overlap: 1 }), node({ id: 'T-0001', type: 'task' }), plain, definitionsOf(plain, types), types, [
-        { name: 'tasks', type: 'task', views: [{ view: 'table', id: 'list', name: 'List', columns: ['guardian'] }] },
-      ], 'en'),
-    ).toBeUndefined();
-  });
-
-  it('follows the end of a two-way relation that holds the documents, and gives up when both do', () => {
-    const ticket = type('ticket', 'Ticket', [
-      field('relates', { type: 'ref', of: ['issue'], label: 'Relates', symmetric: true }),
-    ]);
-    const issue = type('issue', 'Issue', [
-      field('tickets', { type: 'ref', of: ['ticket'], label: 'Tickets', symmetric: true }),
-    ]);
-    const both = [ticket, issue];
+  it('takes the end of a two-way relation that holds the documents, both when they are the same relation, and gives up when both do', () => {
     const me = node({ id: 'T-0001', type: 'ticket', collection: 'tickets' });
-    // 两头都读了的一组：自己指向的按编号，指向自己的按条件。
+    // 两头都读了的一组：自己指向的按编号，指向自己的按条件，对面是另一条关系（issue.tickets）。
     const merged = (extra: Partial<TraceGroup> = {}): TraceGroup =>
       group({
         key: 'rel:relates',
@@ -529,30 +366,63 @@ describe('where "show in table" leads', () => {
         total: 1,
         ...extra,
       });
-    // 普通的组：按编号取的走编号，按条件取的走条件。
-    expect(tableSideOf(upstream('guardian', { ids: [] }))).toBe('ids');
-    expect(tableSideOf(downstream('tasks', task, 'depends'))).toBe('query');
-    // 只有自己指向的那一头有文档：按编号。
-    expect(tableSideOf(merged())).toBe('ids');
-    expect(tableCollectionsOf(merged(), 'ids')).toEqual(['issues']);
-    // 自己没指向谁、对面指向自己：按条件，落在持有字段的那些文档所在的集合。
-    expect(tableSideOf(merged({ ids: [], total: 1 }))).toBe('query');
-    expect(tableCollectionsOf(merged({ ids: [], total: 1 }), 'query')).toEqual(['issues']);
-    expect(groupListState(merged({ ids: [], total: 1 }), me, both, 'issues', 'query')?.conditions[0]).toMatchObject({
-      field: 'tickets',
-      values: ['T-0001'],
+    // 只有自己指向的那一头有文档：按编号那一头，落在编号所在的集合。
+    expect(groupListState(merged(), me)).toMatchObject({
+      collection: 'issues',
+      expansion: { relation: 'ticket.relates', forward: ['T-0001'], reverse: [] },
     });
-    // 两头都有：一张表放不下“或者”，不给。
-    expect(tableSideOf(merged({ total: 2 }))).toBeNull();
+    // 自己没指向谁、对面指向自己：按条件那一头，落在持有字段的那些文档所在的集合。
+    expect(groupListState(merged({ ids: [], total: 1 }), me)).toMatchObject({
+      collection: 'issues',
+      expansion: { relation: 'ticket.relates', forward: [], reverse: ['T-0001'] },
+    });
+    // 两头都有文档、又是两条不同的关系：一张表放不下“或者”，不给。
+    expect(merged({ total: 2 })).not.toBeNull();
+    expect(groupListState(merged({ total: 2 }), me)).toBeNull();
     // 引用指向的编号找不到不算有文档。
-    expect(tableSideOf(merged({ missing: ['T-0009'] }))).toBe('query');
+    expect(groupListState(merged({ missing: ['T-0009'], total: 1 }), me)).toMatchObject({
+      expansion: { forward: [], reverse: ['T-0001'] },
+    });
+    // 两头是同一条关系且两头都有文档：两头都要，一篇只列一次；落不到一个集合，是全库。
+    const both = merged({ inbound: [{ collection: 'tickets', type: 'ticket', field: 'relates' }], total: 2 });
+    expect(groupListState(both, me)).toMatchObject({
+      collection: undefined,
+      expansion: { relation: 'ticket.relates', forward: ['T-0001'], reverse: ['T-0001'] },
+    });
   });
 
-  it('names the collections a group can lead to', () => {
-    expect(tableCollectionsOf(downstream('tasks', task, 'depends'))).toEqual(['tasks']);
-    const need = upstream('requirement', { collections: ['requirements'] });
-    expect(tableCollectionsOf(need)).toEqual(['requirements']);
-    const depends = upstream('depends', { collections: ['tasks', 'tasks/archive'] });
-    expect(tableCollectionsOf(depends)).toEqual(['tasks', 'tasks/archive']);
+  it('puts the semantic lists on the one collection their documents can only be in, or on the whole library', () => {
+    // 准则带着判断、指着需求。
+    const criterion = type('criterion', 'Criterion', [
+      field('condition', { type: 'string', extensions: { judgment: true } }),
+      field('milestone', { type: 'ref', of: ['requirement'], label: 'Milestone', extensions: { trace: 'derive' } }),
+    ]);
+    const released = type('requirement', 'Requirement', [field('state', { type: 'string' })]);
+    const all = [criterion, released];
+    const listed = downstream('criteria', criterion, 'milestone');
+    expect(relationCondition('unreached', definitionsOf(listed, all))).toEqual({ kind: 'unreached', target: 'criterion.milestone' });
+    // 没到的清单落在被指着的那一头（需求）的集合里，进它配置的默认视图。
+    const notReached = { kind: 'unreached', target: 'criterion.milestone' } as const;
+    expect(semanticListHref(notReached, all, collections, '/tracker')).toBe('/tracker/c?col=requirements&unreached.criterion.milestone=1');
+    // 不满足落在准则自己的集合；库里没有那个集合时是全库的表格（一篇都不会列）。
+    expect(semanticListHref({ kind: 'unmet', target: 'criterion' }, all, collections, '/tracker')).toBe('/tracker/home?view=table&unmet.criterion=1');
+    // 同一个类型有好几个集合：落不到其中一个，是全库。
+    const two = [...collections, collection('requirements/archive', 'requirement')];
+    expect(semanticListHref(notReached, all, two, '/tracker')).toBe('/tracker/home?view=table&unreached.criterion.milestone=1');
+    // 前提不满足的条件哪里都落不了：仍是全库的表格带着它，语义层算出空集。
+    expect(semanticListHref({ kind: 'overlap', target: 'criterion.milestone' }, all, collections, '/tracker')).toBe(
+      '/tracker/home?view=table&overlap.criterion.milestone=1',
+    );
+    // 重合只在没有独立性声明的关系上没有条件。
+    expect(relationCondition('overlap', definitionsOf(upstream('depends'), types))).toBeUndefined();
+    const review = type('review', 'Review', [
+      field('target', { type: 'ref', of: ['page'], extensions: { independent: { by: 'a', from: 'b' } } }),
+    ]);
+    expect(relationCondition('overlap', definitionsOf(downstream('reviews', review, 'target'), [review]))).toEqual({
+      kind: 'overlap',
+      target: 'review.target',
+    });
+    // 上级、子项、正文链接的组没有字段关系。
+    expect(relationCondition('unreached', definitionsOf(children(task, 'tasks'), types))).toBeUndefined();
   });
 });

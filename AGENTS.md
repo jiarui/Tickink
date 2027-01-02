@@ -51,7 +51,7 @@ Linux 换成 `linux-release` / `linux-debug`，不用包一层。前端检查不
 
 - 库不包含 HTTP，也不知道宿主和呈现的存在。宿主调用库，库从不调用宿主。`platform/` 不依赖库。
 - 引擎只做类型化文档图的结构：字段类型、编号、引用解析、三种原始边（字段引用、`@children`、`@links`）、通用查询。它不解释语义：类型文件里的 `semantics`、`trace`、`done`、`dropped`、`independent`、`judgment` 和界面提示 `ask`、`placeholder`、`focus`、`filter`、`deadline` 原样进 `extensions`（行号进 `extensionLines`），写错了也不报，只校验 `symmetric` 的形状。查询只出原始邻接和成员，不出没被指向、没设置的清单，不找环，不下判断；`unset` 只是单篇文档的键在不在。要给引擎加“认得某个业务声明”的代码之前先停下来问。
-- **文档集的读只有 `POST /api/query`。** 请求体是一条 `Query`（`model/query.hpp`），参数的组合推得出六种形状（列表、聚合、追溯、整条关系、投影、标题清单），`shapeOf` 认不出的组合是 `BAD_REQUEST`；不加判别字段，`Query` 里也没有任何字段装得下一条 `Query`。求值在 `library/query/`：范围、关系目录、筛选、展开、行、聚合各一个文件，`evaluate.cpp` 按形状分发，列表不排序时按快照顺序取页的快路径不能动。再加读接口先写计划：算子够就加一条计划，要新算子先问。前端拼查询走 `lib/query/build.ts`（纯逻辑，带 Vitest），传输只有 `lib/api/queries.ts` 的 `postQuery`（按形状重载，请求和响应的类型关联）；`fetchDocs`、`fetchTrace` 这些函数名留着，不要再开第二个传输。测试里拼查询用 `tests/support/queries.hpp`，和前端同一份清单。改 `library/query/` 之前先读 `docs/design.md` 的 8.7 和 8.9。
+- **文档集的读只有 `POST /api/query`。** 请求体是一条 `Query`（`model/query.hpp`），参数的组合推得出六种形状（列表、聚合、追溯、整条关系、投影、标题清单），`shapeOf` 认不出的组合是 `BAD_REQUEST`；不加判别字段，`Query` 里也没有任何字段装得下一条 `Query`。求值在 `library/query/`：范围、关系目录、筛选、展开、行、聚合各一个文件，`evaluate.cpp` 按形状分发，列表不排序时按快照顺序取页的快路径不能动。再加读接口先写计划：算子够就加一条计划，要新算子先问。前端拼查询走 `lib/query/build.ts`（纯逻辑，带 Vitest），传输只有 `lib/api/queries.ts` 的 `postQuery`（按形状重载，请求和响应的类型关联）；列表页（`components/ListPage.svelte`）不设默认范围，`ListState.collection` 可空、不写就是全库，范围里类型相关的显示规则在 `lib/list/scope.ts`，交接（追溯组、清单落到哪）只有 `lib/trace/relations.ts` 的 `groupListState`、`semanticListState` 一条规则，不要再去找“第一个有表格视图的集合”；`fetchDocs`、`fetchTrace` 这些函数名留着，不要再开第二个传输。测试里拼查询用 `tests/support/queries.hpp`，和前端同一份清单。改 `library/query/` 之前先读 `docs/design.md` 的 8.7 和 8.9。
 - 引擎内部的路径一律是 UTF-8 字符串，用 `/` 分隔；只在系统接口的边界用 `platform::utf8ToPath`、`pathToUtf8`、`tryPathToUtf8` 转换。
 - 库里不直接打印，也不写日志文件。请求没做成就 `throwError(码, 英文 message, params, details)`，HTTP 状态码由宿主按码决定（`httpStatusFor`）。不致命但该让人知道的事（比如本地副本写不进去）走构造时注入的 `Logger`，`browser` 命令把它接到 stderr。
 - `Library` 的公开方法可以从多个线程调用，重扫在状态锁之外做。改 `scan.cpp`、`write.cpp`、`library.cpp` 之前先读 `docs/design.md` 的 8.3 和 8.4；改 frontmatter 的改写之前先读 4.3。
@@ -77,8 +77,8 @@ Linux 换成 `linux-release` / `linux-debug`，不用包一层。前端检查不
 - 文案全部进消息表。`messages/zh-CN.ts` 是键和函数签名的来源，`en.ts` 的类型由它推导。问题码分两层：引擎的结构码在 `model/issue.hpp` 的 `issue_code`，`trace/v1` 的语义码（`TYPE_SEMANTICS_MISSING`、`TYPE_FIELD_TRACE_INVALID` 这些）常量在 `lib/semantics/`，但两层都必须登记进前端 `codes.ts` 和两张消息表（Vitest 逐个核对有文案）。请求错误码走原流程：`model/error.hpp` 的 `errors::`、`httpStatusFor`、`tests/test_host.cpp` 的状态码表和设计文档 8.8；问题码进附录 A 对应的那张表。
 - 数字用 `Intl` 排版，单复数用 `lib/i18n/plural.ts` 的 `counted()`。
 - 写文档的接口只有 `PATCH /api/doc`，前端只经 `lib/api/queries.ts` 的 `saveDoc` 发，不要另开写入口。文档弹窗的自动保存用 `SaveController`（`lib/save/`，同一时间最多一个在途请求），看板用 `CardMover`（`lib/board/mover.ts`，每张卡片最多一个在途），两者都是把发送函数注入进来的纯逻辑。拖拽和“移到…”菜单都走 `BoardView.svelte` 的 `move()`，再进 `CardMover.move`。树里挪动文档是结构调整不是写内容，走 `POST /api/doc/move`（`moveDoc`），同样拖拽和菜单都走 `TreeView.svelte` 的 `move()` 进 `TreeMover.move`（`lib/tree/mover.ts`），不做乐观覆盖。
-- 文档开在集合页上的弹窗里，`doc` 是集合页地址上的一个参数（`route.ts` 的 `docOf`、`withDoc`），不进列表状态。开关弹窗、关闭（×、Esc、遮罩、后退）都是一次导航，离开守卫原样适用，不要给关闭另开一条绕过 `router.navigate` 的路。
-- Svelte 5 的 props 是 getter。在 `$derived` 和 `$effect` 里直接读 `Collection.svelte` 的 `search`、`collection` 这类来自路由的 prop，等于依赖整个路由对象，每次导航都会重算。先包成只含字符串的派生值（`listSearch`、`listCollection`），再往下用。
+- 文档开在列表页（集合页、首页的表格视图）上的弹窗里，`doc` 是页面地址上的一个参数（`route.ts` 的 `docOf`、`withDoc`），不进列表状态。开关弹窗、关闭（×、Esc、遮罩、后退）都是一次导航，离开守卫原样适用，不要给关闭另开一条绕过 `router.navigate` 的路。
+- Svelte 5 的 props 是 getter。在 `$derived` 和 `$effect` 里直接读 `Collection.svelte` 的 `search`、`collection` 这类来自路由的 prop，等于依赖整个路由对象，每次导航都会重算。先包成只含字符串的派生值（`listSearch`、`listCollection`），再往下用。`ListPage` 是集合页和首页表格视图共用的那一页，两边只差页头，不要为首页另抄一份列表。
 - `ref`/`refs` 字段的 `of` 写的是类型名，不是集合名（集合名不稳定）。`of` 写得不对只报警告（`TYPE_FIELD_OF_INVALID`），不让类型失效。
 - `.cmd` 文件里只能有 ASCII（cmd 按 OEM 代码页读批处理），`.gitattributes` 让它检出为 CRLF；`.ps1` 里有中文时要留 BOM。
 

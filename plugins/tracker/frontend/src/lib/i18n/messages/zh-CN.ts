@@ -31,6 +31,8 @@ export const zhCN = {
   },
   home: {
     title: '集合',
+    // 首页的另一个视图：全库的表格。卡片视图叫“集合”，和首页原来的标题一样。
+    tableView: '全部文档',
     empty: '这个知识库还没有集合。运行 tickink init 拷入种子，或者点“新建集合”。',
     count: (n: number) => `${formatCount(n, 'zh-CN')} 篇文档`,
     // 集合卡片上的“新建”：文字是“新建”加类型的标签，标签来自类型文件。
@@ -84,6 +86,8 @@ export const zhCN = {
     next: '下一页',
     columns: {
       id: '编号',
+      // 全库的范围跨了多个类型时才有的一列：这一行是哪种类型的文档。
+      type: '类型',
       folder: '文件夹',
       tags: '标签',
       created: '创建时间',
@@ -97,7 +101,7 @@ export const zhCN = {
     to: '到',
     loading: '载入中…',
     total: (n: number) => `共 ${formatCount(n, 'zh-CN')} 篇`,
-    // 筛选生效时的命中计数：命中的是条件留下来的，共的是整个集合。
+    // 筛选生效时的命中计数：命中的是条件留下来的，共的是整个范围。
     hits: (hits: number, whole: number) =>
       `命中 ${formatCount(hits, 'zh-CN')} / 共 ${formatCount(whole, 'zh-CN')} 篇`,
     // 表格行距的三档。跟列宽一样只记在这台浏览器里，不进知识库的文件。
@@ -105,13 +109,20 @@ export const zhCN = {
     densityCompact: '紧凑',
     densityNormal: '标准',
     densityRoomy: '宽松',
-    viewMissing: '集合配置里的视图没有可用的实现。',
+    // 推出来的表格视图：配置里没有表格视图时页签上的名字。
+    tableView: '表格',
     viewIssues: '视图配置有问题',
     views: '视图',
     configReadonly: '这个集合的配置有错误，暂时只读。',
     filters: '筛选',
     showFilters: '展开筛选',
     hideFilters: '收起筛选',
+    // 关系上展开当筛选的片：列的是 target 沿这条关系指向的，还是沿这条关系指向 target 的。
+    expansionForward: (relation: string, target: string) => `${relation}：${target} 指向的`,
+    expansionReverse: (relation: string, target: string) => `${relation}：指向 ${target} 的`,
+    // 全库范围的筛选条上多出来的两行：按集合收窄，按字段加一行条件。
+    collections: '集合',
+    pickField: '按字段筛选',
     pair: (label: string, value: string) => `${label}：${value}`,
     rangeBoth: (field: string, from: string, to: string) => `${field}：${from} 至 ${to}`,
     rangeFrom: (field: string, from: string) => `${field}：不早于 ${from}`,

@@ -1,13 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { collectionHref, docHref, docOf, homeHref, parseRoute, settingsHref, withDoc } from './route';
+import {
+  collectionHref,
+  docHref,
+  docOf,
+  homeHref,
+  homeListHref,
+  listHref,
+  parseRoute,
+  settingsHref,
+  withDoc,
+  withView,
+} from './route';
+import { parseListState } from '../state/listState';
 
 const base = '/tracker';
 
 describe('routes', () => {
-  it('parses the entry and the home page', () => {
+  it('parses the entry and the home page, carrying the search for the home table view', () => {
     expect(parseRoute('/tracker/', '', base)).toEqual({ kind: 'entry' });
     expect(parseRoute('/tracker', '', base)).toEqual({ kind: 'entry' });
-    expect(parseRoute('/tracker/home', '', base)).toEqual({ kind: 'home' });
+    expect(parseRoute('/tracker/home', '', base)).toEqual({ kind: 'home', search: '' });
+    expect(parseRoute('/tracker/home', '?view=table&q=x', base)).toEqual({ kind: 'home', search: '?view=table&q=x' });
     expect(parseRoute('/tracker/settings', '', base)).toEqual({ kind: 'settings' });
   });
 
@@ -36,6 +49,18 @@ describe('routes', () => {
     expect(docHref('T-0001', '', base)).toBe('/tracker/d?id=T-0001');
     expect(docHref('~tasks/会议记录.md', '', base)).toContain('tasks%2F');
     expect(docHref('T-0001', 'intro', base)).toBe('/tracker/d?id=T-0001&anchor=intro');
+  });
+
+  // 一个列表状态的地址：写了集合是集合页，没写是首页的表格视图（全库的范围只有那一个视图，地址里写明）。
+  it('sends a list state to the collection page or, without a collection, to the home table view', () => {
+    expect(listHref(parseListState('?col=tasks&in.state=todo'), base)).toBe('/tracker/c?col=tasks&in.state=todo');
+    expect(listHref(parseListState('?q=x&page=2'), base)).toBe('/tracker/home?view=table&q=x&page=2');
+    expect(homeListHref('?view=table', base)).toBe('/tracker/home?view=table');
+    expect(homeListHref('', base)).toBe('/tracker/home');
+    // view 写上或者去掉，其余参数原样留着。
+    expect(withView('?q=x', 'table')).toBe('?q=x&view=table');
+    expect(withView('?view=table&q=x', null)).toBe('?q=x');
+    expect(withView('?view=table', null)).toBe('');
   });
 
   it('reads and replaces the document opened over a collection', () => {

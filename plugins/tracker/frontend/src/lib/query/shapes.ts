@@ -52,9 +52,6 @@ export interface ListQuery extends Filter {
   by?: string;
 }
 
-// 按一个集合的列表：设置页翻问题文档用的那种，范围恒有一个集合名。
-export type PageListQuery = Omit<ListQuery, 'scope'> & { scope: { collection: string } };
-
 export interface FacetsQuery extends Filter {
   scope: Scope;
   // 有值就是聚合：空数组是默认的维度，非空只聚这几维。

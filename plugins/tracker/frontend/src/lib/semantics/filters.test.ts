@@ -116,3 +116,20 @@ describe('judgment filters offered for one collection type', () => {
     expect(judgedFiltersOf([], 'task')).toEqual([]);
   });
 });
+
+// 全库的范围：每个启用了 trace/v1 的类型的都列出来，按类型的声明顺序各走一遍“自己这一头在前、指过来的在后”，合起来去重。
+describe('judgment filters offered for the whole library', () => {
+  it('is the union over every enabled type, deduplicated, in type order', () => {
+    expect(judgedFiltersOf(types, null)).toEqual([
+      { kind: 'unsourced', target: 'task.requirement' },
+      { kind: 'blocked', target: 'task.depends' },
+      { kind: 'cycle', target: 'task.depends' },
+      { kind: 'unreferenced', target: 'task.requirement' },
+      { kind: 'pending', target: 'issue.affects' },
+      { kind: 'unreached', target: 'criterion.milestone' },
+      { kind: 'unmet', target: 'criterion' },
+      { kind: 'overlap', target: 'review.target' },
+    ]);
+    expect(judgedFiltersOf([], null)).toEqual([]);
+  });
+});

@@ -98,7 +98,7 @@ describe('what a draft starts with when the list is filtered', () => {
     ...task,
     fields: [...task.fields, field('project', { type: 'ref', of: ['project'] }), field('requirement', { type: 'ref', of: ['requirement'] })],
   };
-  const filtered = (search: string) => parseListState(search, 'tasks');
+  const filtered = (search: string) => parseListState('?col=tasks&' + search.replace(/^\?/, ''));
 
   it('carries the one reference value the list is filtered by', () => {
     expect(initialFromSingleRefFilters(linked, filtered('?in.project=P-0001'))).toEqual({ project: 'P-0001' });

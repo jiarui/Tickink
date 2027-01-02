@@ -2,6 +2,8 @@
 // 查询串的参数和接口的查询参数一一对应，不做中间映射；只有两样例外，它们写在地址栏里，但不发给引擎：
 // 按判断的语义条件由 lib/semantics/query 在本轮的语义结果上算成编号集再查；相对日期条件（逾期、今天、7 天内、本月）
 // 在发请求时按当天的日期展开成区间（expandRelative），地址栏里留着关键字，链接放上几天还是同一个意思。
+// 集合不是页面的默认值而是范围的一个取值：col 不写就是全库。一条关系上的展开当筛选写成 points.<关系>=<编号>（这篇指向谁）
+// 和 pointing.<关系>=<编号>（谁指向这篇），同一关系两边都写就是两头都要；一次只能有一条展开。
 
 import { relativeKinds, relativeRange, type RelativeKind } from '../due/relative';
 
@@ -13,6 +15,14 @@ export interface ConditionState {
   other: boolean;
   from: string;
   to: string;
+}
+
+// 一条关系当筛选：列的是关系的另一侧。forward 是这些编号沿关系指向的，reverse 是沿关系指向这些编号的；
+// 两边都有就是两头都要。relation 写“类型.字段”、“类型.@children”、“类型.@links”或“@links”。
+export interface ExpansionState {
+  relation: string;
+  forward: string[];
+  reverse: string[];
 }
 
 // 语义条件的八种，地址栏里的前缀就是它的名字。前四种是连没连上、做完了没有和判断求值；后四种是其余四种提醒：
@@ -51,7 +61,8 @@ export interface SortKeyState {
 }
 
 export interface ListState {
-  collection: string;
+  // 范围：一个集合，不写是全库。
+  collection?: string;
   view?: string;
   q: string;
   tags: string[];
@@ -60,12 +71,16 @@ export interface ListState {
   semantic: SemanticCondition[];
   // 相对日期的条件。入口是筛选条日期行上的快捷片和首页的集合卡片；常驻成片，点一下去掉。
   relative: RelativeCondition[];
+  // 一条关系上的展开当筛选。入口是追溯组的“在表格中查看”和反向链接；常驻成片，点一下去掉。
+  expansion?: ExpansionState;
   folder?: string;
   sort: SortKeyState[];
   page: number;
 }
 
 const prefixes = ['in.', 'unset.', 'other.', 'from.', 'to.'];
+const forwardPrefix = 'points.';
+const reversePrefix = 'pointing.';
 
 function conditionFor(state: ListState, field: string): ConditionState {
   let condition = state.conditions.find((item) => item.field === field);
@@ -81,10 +96,19 @@ function isEmpty(item: ConditionState): boolean {
   return item.values.length === 0 && !item.unset && !item.other && item.from === '' && item.to === '';
 }
 
-export function parseListState(search: string, collection = ''): ListState {
+// 地址栏里的一条展开：先出现的关系说了算，后面别的关系不看；同一关系的两边都写就是两头都要。
+function addExpansion(state: ListState, side: 'forward' | 'reverse', relation: string, target: string): void {
+  if (state.expansion === undefined) state.expansion = { relation, forward: [], reverse: [] };
+  if (state.expansion.relation !== relation) return;
+  const list = side === 'forward' ? state.expansion.forward : state.expansion.reverse;
+  if (!list.includes(target)) list.push(target);
+}
+
+export function parseListState(search: string): ListState {
   const params = new URLSearchParams(search);
+  const collection = params.get('col');
   const state: ListState = {
-    collection: params.get('col') ?? collection,
+    collection: collection === null || collection === '' ? undefined : collection,
     view: params.get('view') ?? undefined,
     q: params.get('q') ?? '',
     tags: params.getAll('tag'),
@@ -100,6 +124,14 @@ export function parseListState(search: string, collection = ''): ListState {
   if (Number.isInteger(page) && page >= 1) state.page = page;
 
   for (const [key, value] of params) {
+    if (key.startsWith(forwardPrefix) && key.length > forwardPrefix.length) {
+      addExpansion(state, 'forward', key.slice(forwardPrefix.length), value);
+      continue;
+    }
+    if (key.startsWith(reversePrefix) && key.length > reversePrefix.length) {
+      addExpansion(state, 'reverse', key.slice(reversePrefix.length), value);
+      continue;
+    }
     const prefix = prefixes.find((item) => key.startsWith(item) && key.length > item.length);
     if (prefix === undefined) {
       if (key === 'sort' && value !== '') {
@@ -136,7 +168,7 @@ export function parseListState(search: string, collection = ''): ListState {
   return state;
 }
 
-// 筛选参数：地址栏里除集合和视图之外的那一部分，只有普通结构条件。语义条件和相对日期条件不在其中（它们各占
+// 筛选参数：地址栏里除集合和视图之外的那一部分，只有普通结构条件和关系上的展开。语义条件和相对日期条件不在其中（它们各占
 // 一个键，由 buildSearch 另写）；发给引擎的请求体由 lib/query/build.ts 从同一个状态拼，不再有查询串。
 export function filterParams(state: ListState): URLSearchParams {
   const params = new URLSearchParams();
@@ -149,6 +181,11 @@ export function filterParams(state: ListState): URLSearchParams {
     if (condition.from !== '') params.set('from.' + condition.field, condition.from);
     if (condition.to !== '') params.set('to.' + condition.field, condition.to);
   }
+  if (state.expansion !== undefined) {
+    // 先指向的、后被指向的：同一个地址拼回去总是这个顺序。
+    for (const target of state.expansion.forward) params.append(forwardPrefix + state.expansion.relation, target);
+    for (const target of state.expansion.reverse) params.append(reversePrefix + state.expansion.relation, target);
+  }
   if (state.folder) params.set('folder', state.folder);
   for (const key of state.sort) params.append('sort', (key.descending ? '-' : '') + key.field);
   if (state.page > 1) params.set('page', String(state.page));
@@ -156,12 +193,13 @@ export function filterParams(state: ListState): URLSearchParams {
 }
 
 // 地址栏：集合和视图也在里面，刷新、后退、分享都能回到同一屏。语义条件和相对日期条件也写在这里，都是关键字。
+// 全库的范围不写 col：没有集合就是全部。
 export function buildSearch(state: ListState): string {
   const params = filterParams(state);
   for (const item of state.semantic) params.set(`${item.kind}.${item.target}`, '1');
   for (const item of state.relative) params.set(`${item.kind}.${item.field}`, '1');
   const search = new URLSearchParams();
-  search.set('col', state.collection);
+  if (state.collection !== undefined) search.set('col', state.collection);
   if (state.view) search.set('view', state.view);
   for (const [key, value] of params) search.append(key, value);
   const text = search.toString();
@@ -193,6 +231,7 @@ export function hasFilters(state: ListState): boolean {
     state.conditions.length > 0 ||
     state.semantic.length > 0 ||
     state.relative.length > 0 ||
+    state.expansion !== undefined ||
     state.folder !== undefined
   );
 }
@@ -215,10 +254,14 @@ export interface FilterNaming {
   semantic: Record<SemanticKind, (target: string) => string>;
   // 相对日期条件的文字，按关键字给：逾期、今天、7 天内、本月。字段名由 pair 配在前面。
   relative: Record<RelativeKind, string>;
+  // 关系上展开的文字：列的是 relation 这条关系上 target 指向的（forward），还是指向 target 的（reverse）。
+  expansion: (relation: string, direction: 'forward' | 'reverse', target: string) => string;
 }
 
 const semanticKey = 'semantic:';
 const relativeKey = 'relative:';
+const forwardKey = 'points:';
+const reverseKey = 'pointing:';
 
 // 语义条件在 activeFilters 里的键：种类加目标，点一下就去掉（见 removeFilter）。
 function semanticFilterKey(item: SemanticCondition): string {
@@ -252,6 +295,15 @@ export function activeFilters(state: ListState, naming: FilterNaming): ActiveFil
   for (const item of state.relative) {
     out.push({ key: relativeFilterKey(item), text: naming.pair(naming.group(item.field), naming.relative[item.kind]) });
   }
+  if (state.expansion !== undefined) {
+    const { relation } = state.expansion;
+    for (const target of state.expansion.forward) {
+      out.push({ key: `${forwardKey}${relation}=${encodeURIComponent(target)}`, text: naming.expansion(relation, 'forward', target) });
+    }
+    for (const target of state.expansion.reverse) {
+      out.push({ key: `${reverseKey}${relation}=${encodeURIComponent(target)}`, text: naming.expansion(relation, 'reverse', target) });
+    }
+  }
   if (state.folder !== undefined) out.push({ key: 'folder', text: naming.pair(naming.group('folder'), state.folder) });
   return out;
 }
@@ -260,6 +312,17 @@ export function activeFilters(state: ListState, naming: FilterNaming): ActiveFil
 export function removeFilter(state: ListState, key: string): ListState {
   const next = clone(state);
   const condition = (field: string) => next.conditions.find((item) => item.field === field);
+  // 关系上展开的一片：去掉那一头的那个编号；两头都空了整条展开就没有了。
+  const dropTarget = (prefix: string, side: 'forward' | 'reverse'): void => {
+    const at = key.indexOf('=', prefix.length);
+    const expansion = next.expansion;
+    if (expansion === undefined || expansion.relation !== key.slice(prefix.length, at)) return;
+    const target = decodeURIComponent(key.slice(at + 1));
+    const list = side === 'forward' ? expansion.forward : expansion.reverse;
+    const index = list.indexOf(target);
+    if (index >= 0) list.splice(index, 1);
+    if (expansion.forward.length === 0 && expansion.reverse.length === 0) next.expansion = undefined;
+  };
   if (key === 'folder') {
     next.folder = undefined;
   } else if (key.startsWith('tag:')) {
@@ -271,6 +334,10 @@ export function removeFilter(state: ListState, key: string): ListState {
   } else if (key.startsWith(relativeKey)) {
     const [kind, field] = key.slice(relativeKey.length).split(':', 2) as [RelativeKind, string];
     next.relative = next.relative.filter((item) => item.kind !== kind || item.field !== field);
+  } else if (key.startsWith(forwardKey)) {
+    dropTarget(forwardKey, 'forward');
+  } else if (key.startsWith(reverseKey)) {
+    dropTarget(reverseKey, 'reverse');
   } else if (key.startsWith('in:')) {
     const at = key.indexOf('=', 3);
     const current = condition(key.slice(3, at));
@@ -358,7 +425,22 @@ export function clearFilters(state: ListState): ListState {
   next.conditions = [];
   next.semantic = [];
   next.relative = [];
+  next.expansion = undefined;
   next.folder = undefined;
+  next.page = 1;
+  return next;
+}
+
+// 一条关系上的展开当筛选：换掉原有的那一条（一次只能有一条），两头各给各的编号。页码只对表格有意义，回到第一页。
+export function withExpansion(
+  state: ListState,
+  relation: string,
+  sides: { forward?: string[]; reverse?: string[] },
+): ListState {
+  const next = clone(state);
+  const forward = [...(sides.forward ?? [])];
+  const reverse = [...(sides.reverse ?? [])];
+  next.expansion = forward.length > 0 || reverse.length > 0 ? { relation, forward, reverse } : undefined;
   next.page = 1;
   return next;
 }
@@ -437,12 +519,14 @@ export function withoutSort(state: ListState): ListState {
 }
 
 export function clone(state: ListState): ListState {
+  const expansion = state.expansion;
   return {
     ...state,
     tags: [...state.tags],
     conditions: state.conditions.map((item) => ({ ...item, values: [...item.values] })),
     semantic: state.semantic.map((item) => ({ ...item })),
     relative: state.relative.map((item) => ({ ...item })),
+    expansion: expansion === undefined ? undefined : { relation: expansion.relation, forward: [...expansion.forward], reverse: [...expansion.reverse] },
     sort: state.sort.map((item) => ({ ...item })),
   };
 }

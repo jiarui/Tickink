@@ -140,11 +140,19 @@ describe('cardDistribution', () => {
     expect(only?.dropped?.href).toBe('/c?col=samples&view=list&in.state=rejected');
   });
 
-  it('gives the badges without links when the collection has no usable table view', () => {
+  it('links to the derived table when the configured views have no table, and gives nothing to link when they took its id', () => {
+    // 表格对任何范围都在：配置里只有看板时追加一个推出来的表格视图，id 是 table。
     const board = { name: 'samples', views: [{ view: 'kanban', id: 'board', groupBy: 'state' }] };
     const out = cardDistribution(board, stateType, facetsOf(state, { planned: 2, cancelled: 1 }), [stateType], 'zh-CN');
-    expect(out?.values.map((hit) => [hit.value, hit.href])).toEqual([['planned', undefined]]);
-    expect(out?.dropped?.href).toBeUndefined();
+    expect(out?.values.map((hit) => [hit.value, hit.href])).toEqual([['planned', '/c?col=samples&view=table&in.state=planned']]);
+    expect(out?.dropped?.href).toBe('/c?col=samples&view=table&in.state=cancelled');
+    // 配置里一个可用视图都没有：推出来的表格就是唯一的视图。
+    expect(cardDistribution({ name: 'samples', views: [] }, stateType, facetsOf(state, { planned: 2 }), [stateType], 'zh-CN')?.values[0]?.href).toBe(
+      '/c?col=samples&view=table&in.state=planned',
+    );
+    // 配置占了 table 这个 id 又没有表格视图：不追加推出来的那一个，徽章没有链接。
+    const taken = { name: 'samples', views: [{ view: 'kanban', id: 'table', groupBy: 'state' }] };
+    expect(cardDistribution(taken, stateType, facetsOf(state, { planned: 2 }), [stateType], 'zh-CN')?.values[0]?.href).toBeUndefined();
   });
 });
 
@@ -225,9 +233,12 @@ describe('cardDue', () => {
     ]);
   });
 
-  it('gives the numbers without links when the collection has no usable table view', () => {
+  it('links to the derived table when the configured views have no table', () => {
     const board = { name: 'samples', views: [{ view: 'kanban', id: 'board', groupBy: 'state' }] };
     const facets = facetsOf(taskState, { todo: 3 });
-    expect(cardDue(board, taskType, facets, facets, [taskType], 'zh-CN').map((item) => item.href)).toEqual([undefined, undefined]);
+    expect(cardDue(board, taskType, facets, facets, [taskType], 'zh-CN').map((item) => item.href)).toEqual([
+      '/c?col=samples&view=table&overdue.due=1',
+      '/c?col=samples&view=table&week.due=1',
+    ]);
   });
 });

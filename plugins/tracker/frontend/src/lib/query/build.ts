@@ -1,9 +1,28 @@
 // 查询的构造函数：把界面上的几样东西（列表状态、一个编号、一条关系、投影清单）拼成一条 Query。
 // 纯逻辑，不认识 Svelte、DOM 和接口。交接用的变换也放这里：追溯组交给列表，就是一条带展开的列表。
-import type { TraceGrouping } from '../api/types';
+import type { TraceGrouping, TypeDef } from '../api/types';
 import type { ProjectionRequest } from '../semantics/projection';
+import type { Semantics } from '../semantics/evaluate';
+import { impliedTypes } from '../list/scope';
 import type { ListState } from '../state/listState';
-import type { FacetsQuery, ListQuery, ProjectionQuery, QueryCondition, RelationQuery, Scope, TitlesQuery, TraceQuery } from './shapes';
+import type { Expansion, FacetsQuery, ListQuery, ProjectionQuery, QueryCondition, RelationQuery, Scope, TitlesQuery, TraceQuery } from './shapes';
+
+// 拼列表和聚合时要用的上下文：关系上的展开和语义条件把范围隐含在哪些类型上，要按类型声明和本轮的语义结论推。
+// 只查一个集合时用不上。
+export interface QueryContext {
+  types: TypeDef[];
+  semantics: Semantics | null;
+}
+
+const noContext: QueryContext = { types: [], semantics: null };
+
+// 范围：写了集合就是一个集合；全库的时候，展开和语义条件隐含的类型比引擎知道的多，写进 scope 让排序列和聚合维度
+// 按它们算；什么都隐含不了就是全库。
+export function scopeOf(state: ListState, context: QueryContext = noContext): Scope {
+  if (state.collection !== undefined) return { collection: state.collection };
+  const implied = impliedTypes(state, context.types, context.semantics);
+  return implied.length === 0 ? { all: true } : { types: implied };
+}
 
 const conditionsOf = (state: ListState): QueryCondition[] | undefined => {
   const out: QueryCondition[] = [];
@@ -32,10 +51,22 @@ const filterOf = (state: ListState) => {
   return filter;
 };
 
-// 列表：范围是列表状态里的那个集合。ids 是语义条件算出来的编号集：给了就带上这个键（空数组也带，
+// 关系上的展开当筛选：两头都有是 both，编号先指向的后被指向的，重复的只留第一次。
+const expansionOf = (state: ListState): Expansion | undefined => {
+  const expansion = state.expansion;
+  if (expansion === undefined || (expansion.forward.length === 0 && expansion.reverse.length === 0)) return undefined;
+  const direction =
+    expansion.forward.length > 0 && expansion.reverse.length > 0 ? 'both' : expansion.reverse.length > 0 ? 'reverse' : 'forward';
+  const target = [...expansion.forward, ...expansion.reverse.filter((id) => !expansion.forward.includes(id))];
+  return { relation: expansion.relation, direction, target };
+};
+
+// 列表：范围由列表状态推。ids 是语义条件算出来的编号集：给了就带上这个键（空数组也带，
 // 引擎见到它就一篇都不列），不给就不按编号过滤。
-export function listQuery(state: ListState, ids?: string[], pageSize?: number): ListQuery {
-  const query: ListQuery = { scope: { collection: state.collection }, ...filterOf(state) };
+export function listQuery(state: ListState, ids?: string[], pageSize?: number, context: QueryContext = noContext): ListQuery {
+  const query: ListQuery = { scope: scopeOf(state, context), ...filterOf(state) };
+  const expansion = expansionOf(state);
+  if (expansion !== undefined) query.expand = [expansion];
   const sort = sortOf(state);
   if (sort) query.sort = sort;
   if (state.page > 1) query.page = state.page;
@@ -45,8 +76,8 @@ export function listQuery(state: ListState, ids?: string[], pageSize?: number): 
 }
 
 // 聚合：同样的筛选，维度用引擎的默认一套（标签、每个枚举字段、取值有限的几种字段）。
-export function facetsQuery(state: ListState, ids?: string[]): FacetsQuery {
-  return { scope: { collection: state.collection }, ...filterOf(state), groupBy: [], ...(ids !== undefined ? { ids } : {}) };
+export function facetsQuery(state: ListState, ids?: string[], context: QueryContext = noContext): FacetsQuery {
+  return { scope: scopeOf(state, context), ...filterOf(state), groupBy: [], ...(ids !== undefined ? { ids } : {}) };
 }
 
 const groupingKeys = (grouping: TraceGrouping): ('relation' | 'collection')[] =>
