@@ -136,8 +136,8 @@ export function parseListState(search: string, collection = ''): ListState {
   return state;
 }
 
-// 发给引擎的筛选参数：只有普通结构条件。语义条件和相对日期条件不在其中，前者经不起引擎的解释，后者要先展开
-//（expandRelative）。
+// 筛选参数：地址栏里除集合和视图之外的那一部分，只有普通结构条件。语义条件和相对日期条件不在其中（它们各占
+// 一个键，由 buildSearch 另写）；发给引擎的请求体由 lib/query/build.ts 从同一个状态拼，不再有查询串。
 export function filterParams(state: ListState): URLSearchParams {
   const params = new URLSearchParams();
   if (state.q !== '') params.set('q', state.q);
@@ -166,13 +166,6 @@ export function buildSearch(state: ListState): string {
   for (const [key, value] of params) search.append(key, value);
   const text = search.toString();
   return text === '' ? '' : '?' + text;
-}
-
-// 接口查询：集合名是 name，筛选参数和地址栏相同（语义条件和相对日期条件除外）。
-export function buildQuery(state: ListState): URLSearchParams {
-  const params = filterParams(state);
-  params.set('name', state.collection);
-  return params;
 }
 
 // 把相对日期条件按当天的日期换成区间，发给引擎的查询用这个；地址栏里照旧写关键字（buildSearch 用展开之前的状态）。

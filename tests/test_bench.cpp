@@ -3,6 +3,8 @@
 // 量的库由环境变量 TICKINK_BENCH_LIBRARY 指定，没设就跳过。
 #include <catch2/catch_test_macros.hpp>
 
+#include "support/queries.hpp"
+
 #include <chrono>
 #include <cstdlib>
 #include <functional>
@@ -13,7 +15,7 @@
 
 #include "tickink/library/library.hpp"
 #include "tickink/library/projection.hpp"
-#include "tickink/library/trace.hpp"
+#include "tickink/library/query.hpp"
 #include "tickink/model/query.hpp"
 #include "tickink/platform/path.hpp"
 
@@ -42,44 +44,44 @@ TEST_CASE("the hot paths of the library on a big knowledge base", "[bench]") {
     library.info(true);
 
     Query list;
-    list.collection = "tasks";
-    WARN("list (id order)         " << bestMs(15, [&] { library.query(list, false); }) << " ms");
+    list.scope = Scope::collection("tasks");
+    WARN("list (id order)         " << bestMs(15, [&] { test::query(library, list, false); }) << " ms");
     // 紧跟着一次扫描量：读请求两秒内不重扫，量的只是现算问题计数和拼库信息。
     WARN("library info            " << bestMs(15, [&] { library.info(false); }) << " ms");
     Query sorted = list;
     sorted.sort.push_back(SortKey{"priority", true});
-    WARN("list by priority        " << bestMs(15, [&] { library.query(sorted, false); }) << " ms");
+    WARN("list by priority        " << bestMs(15, [&] { test::query(library, sorted, false); }) << " ms");
     Query byDue = list;
     byDue.sort.push_back(SortKey{"due", false});
-    WARN("list by due             " << bestMs(15, [&] { library.query(byDue, false); }) << " ms");
+    WARN("list by due             " << bestMs(15, [&] { test::query(library, byDue, false); }) << " ms");
     Query filtered = list;
     filtered.conditions.push_back(Condition{Condition::Op::In, "state", {"todo", "doing"}, {}, {}});
     filtered.conditions.push_back(Condition{Condition::Op::In, "priority", {"high", "medium"}, {}, {}});
     filtered.sort.push_back(SortKey{"due", true});
-    WARN("list filtered + sorted  " << bestMs(15, [&] { library.query(filtered, false); }) << " ms");
+    WARN("list filtered + sorted  " << bestMs(15, [&] { test::query(library, filtered, false); }) << " ms");
     Query facets;
-    facets.collection = "tasks";
-    WARN("facets (no filter)      " << bestMs(15, [&] { library.facets(facets, false); }) << " ms");
+    facets.scope = Scope::collection("tasks");
+    WARN("facets (no filter)      " << bestMs(15, [&] { test::facets(library, facets, false); }) << " ms");
     Query facetsFiltered = filtered;
-    WARN("facets (3 conditions)   " << bestMs(15, [&] { library.facets(facetsFiltered, false); }) << " ms");
-    WARN("relation depends + by   " << bestMs(15, [&] { library.relation("task", "depends", std::string("state"), false); })
+    WARN("facets (3 conditions)   " << bestMs(15, [&] { test::facets(library, facetsFiltered, false); }) << " ms");
+    WARN("relation depends + by   " << bestMs(15, [&] { test::relation(library, "task", "depends", std::string("state"), false); })
                                << " ms");
-    WARN("relation @links         " << bestMs(15, [&] { library.relation("task", kLinksRelation, std::nullopt, false); })
+    WARN("relation @links         " << bestMs(15, [&] { test::relation(library, "task", kLinksRelation, std::nullopt, false); })
                                << " ms");
     WARN("trace rows x50          " << bestMs(15, [&] {
             std::vector<DocId> ids;
             for (int i = 1; i <= 50; ++i) ids.push_back("T-" + std::string(4 - (i / 10 > 0 ? 1 : 0), '0') + std::to_string(i));
-            library.traceRows(ids, std::string("state"), false);
+            test::rows(library, ids, std::string("state"), false);
         }) << " ms");
-    ProjectionRequest projection;
+    test::ProjectionSpec projection;
     projection.types = {{"task", {"state", "priority", "milestone", "depends", "project"}},
                         {"criterion", {"milestone", "condition"}}};
     projection.relations = {"task.milestone", "task.depends", "task.project", "criterion.milestone"};
-    WARN("projection (library)    " << bestMs(8, [&] { library.projection(projection, false); }) << " ms");
+    WARN("projection (library)    " << bestMs(8, [&] { test::projection(library, projection, false); }) << " ms");
 
     // 改问题档次的保存放在最后：它会改掉第一篇的依赖。给第一篇加上一个悬空的依赖是警告，再去掉就干净了，每次保存
     // 都换一档。文档内容的派生量一旦被放进骨架，这类保存就要复制骨架，会在这一行上先看出来。
-    const std::string target = library.query(list, false).items.front()->id;
+    const std::string target = test::query(library, list, false).items.front()->id;
     std::string rev = library.document(target, false)->rev;
     bool dangling = false;
     WARN("save changing level     " << bestMs(15, [&] {

@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include "support/queries.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -29,10 +30,10 @@ using namespace tickink::host;
 namespace {
 
 const char* const kTrackerManifest =
-    R"({"name":"tracker","version":"0.1.0","requiresApi":5,"label":{"zh-CN":"追踪","en":"Tracker"},"prefix":"/tracker","views":["table","kanban"],"default":true,"seed":"seed"})";
+    R"({"name":"tracker","version":"0.1.0","requiresApi":6,"label":{"zh-CN":"追踪","en":"Tracker"},"prefix":"/tracker","views":["table","kanban"],"default":true,"seed":"seed"})";
 // 非默认呈现要写带前缀的视图类型名，就是它出现在集合配置里的那个名字。
 const char* const kNotesManifest =
-    R"({"name":"notes","version":"0.2.0","requiresApi":5,"label":"Notes","prefix":"/notes","views":["notes.graph"]})";
+    R"({"name":"notes","version":"0.2.0","requiresApi":6,"label":"Notes","prefix":"/notes","views":["notes.graph"]})";
 
 void makePlugin(const test::TempDir& dir, const char* name, const std::string& manifest, bool withWeb = true) {
     // 清单是空的就当这个插件没有清单。
@@ -136,7 +137,7 @@ TEST_CASE("a presentation with a broken manifest is skipped with a warning") {
         {"missing manifest", "", "no manifest.json"},
         {"invalid json", "{ not json", "not valid JSON"},
         {"not an object", "[1, 2]", "must be a JSON object"},
-        {"api mismatch", replaceAll(good, "\"requiresApi\":5", "\"requiresApi\":3"), "requiresApi is 3"},
+        {"api mismatch", replaceAll(good, "\"requiresApi\":6", "\"requiresApi\":5"), "requiresApi is 5"},
         {"name differs from the directory", replaceAll(good, "\"name\":\"tracker\"", "\"name\":\"other\""),
          "must match the directory name"},
         {"prefix without slash", replaceAll(good, "\"prefix\":\"/tracker\"", "\"prefix\":\"tasks\""), "'prefix' must be"},
@@ -595,7 +596,7 @@ TEST_CASE("the declarations the engine does not interpret reach the front-end in
     serving.join();
 }
 
-TEST_CASE("query bodies intersect big id sets with conditions, paging and facets, and projection gives fields and edges") {
+TEST_CASE("a list intersects big id sets with conditions, paging and facets, and a projection gives fields and edges") {
     test::TempDir dir;
     test::makeTaskLibrary(dir);
     // T-0001 用 CRLF、带 BOM，priority 上面还压了一行注释：投影报出的行号要和真实文件对得上。
@@ -629,32 +630,22 @@ TEST_CASE("query bodies intersect big id sets with conditions, paging and facets
         return client.Post(path, body, "application/json");
     };
 
-    SECTION("hasIssues arrives over get and over post") {
+    SECTION("hasIssues is a boolean in the body: error and warning both count") {
         // 只有 T-0003 有问题（一条警告）：错误和警告都算。
-        const httplib::Result byGet = client.Get("/api/collection/docs?name=tasks&hasIssues=1");
-        REQUIRE(byGet);
-        CHECK(json(byGet)["total"] == 1);
-        CHECK(json(byGet)["items"][0]["id"] == "T-0003");
-        const httplib::Result facetsGet = client.Get("/api/collection/facets?name=tasks&hasIssues=1");
-        REQUIRE(facetsGet);
-        CHECK(json(facetsGet)["total"] == 1);
-        // 值不是 1 就当没写。
-        const httplib::Result off = client.Get("/api/collection/docs?name=tasks&hasIssues=0");
-        REQUIRE(off);
-        CHECK(json(off)["total"] == 5);
-
-        // POST 体里是布尔：docs 和 facets 都按它过滤，非布尔是 BAD_REQUEST。
-        const httplib::Result byPost = post("/api/query/docs", R"json({"collection":"tasks","hasIssues":true})json");
+        const httplib::Result byPost = post("/api/query", R"json({"scope":{"collection":"tasks"},"hasIssues":true})json");
         REQUIRE(byPost);
         REQUIRE(byPost->status == 200);
         CHECK(json(byPost)["total"] == 1);
         CHECK(json(byPost)["items"][0]["id"] == "T-0003");
         const httplib::Result facetsPost =
-            post("/api/query/facets", R"json({"collection":"tasks","hasIssues":true})json");
+            post("/api/query", R"json({"scope":{"collection":"tasks"},"groupBy":[],"hasIssues":true})json");
         REQUIRE(facetsPost);
         CHECK(facetsPost->status == 200);
         CHECK(json(facetsPost)["total"] == 1);
-        const httplib::Result badFlag = post("/api/query/docs", R"json({"collection":"tasks","hasIssues":1})json");
+        const httplib::Result off = post("/api/query", R"json({"scope":{"collection":"tasks"},"hasIssues":false})json");
+        REQUIRE(off);
+        CHECK(json(off)["total"] == 5);
+        const httplib::Result badFlag = post("/api/query", R"json({"scope":{"collection":"tasks"},"hasIssues":1})json");
         REQUIRE(badFlag);
         CHECK(badFlag->status == 400);
         CHECK(code(badFlag) == errors::kBadRequest);
@@ -692,7 +683,7 @@ TEST_CASE("query bodies intersect big id sets with conditions, paging and facets
         nlohmann::json ids = nlohmann::json::array({"T-0001", "T-0003", "T-0004"});
         for (int i = 0; i < 1200; ++i) ids.push_back("T-9" + std::to_string(10000 + i));
         const nlohmann::json body = {
-            {"collection", "tasks"},
+            {"scope", {{"collection", "tasks"}}},
             {"ids", ids},
             {"conditions", nlohmann::json::array({nlohmann::json{
                 {"op", "in"}, {"field", "state"}, {"values", nlohmann::json::array({"todo", "done"})}}})},
@@ -700,7 +691,7 @@ TEST_CASE("query bodies intersect big id sets with conditions, paging and facets
             {"page", 1},
             {"pageSize", 2},
         };
-        const httplib::Result docs = post("/api/query/docs", body.dump());
+        const httplib::Result docs = post("/api/query", body.dump());
         REQUIRE(docs);
         REQUIRE(docs->status == 200);
         const nlohmann::json page = json(docs);
@@ -713,7 +704,7 @@ TEST_CASE("query bodies intersect big id sets with conditions, paging and facets
         // 第二页只剩剩下的一篇。
         nlohmann::json nextPage = body;
         nextPage["page"] = 2;
-        const httplib::Result page2 = post("/api/query/docs", nextPage.dump());
+        const httplib::Result page2 = post("/api/query", nextPage.dump());
         REQUIRE(page2);
         CHECK(json(page2)["total"] == 3);
         REQUIRE(json(page2)["items"].size() == 1);
@@ -724,7 +715,8 @@ TEST_CASE("query bodies intersect big id sets with conditions, paging and facets
         facetsBody.erase("sort");
         facetsBody.erase("page");
         facetsBody.erase("pageSize");
-        const httplib::Result facets = post("/api/query/facets", facetsBody.dump());
+        facetsBody["groupBy"] = nlohmann::json::array();
+        const httplib::Result facets = post("/api/query", facetsBody.dump());
         REQUIRE(facets);
         CHECK(json(facets)["total"] == 3);
         // 先接住整份响应再找：从临时对象里取出的子项，语句一完就悬空。
@@ -741,27 +733,28 @@ TEST_CASE("query bodies intersect big id sets with conditions, paging and facets
     }
 
     SECTION("an empty id set is an empty result, a missing one is not a filter") {
-        const httplib::Result none = post("/api/query/docs", R"json({"collection":"tasks","ids":[]})json");
+        const httplib::Result none = post("/api/query", R"json({"scope":{"collection":"tasks"},"ids":[]})json");
         REQUIRE(none);
         CHECK(json(none)["total"] == 0);
         CHECK(json(none)["items"].empty());
-        const httplib::Result facetsNone = post("/api/query/facets", R"json({"collection":"tasks","ids":[]})json");
+        const httplib::Result facetsNone =
+            post("/api/query", R"json({"scope":{"collection":"tasks"},"groupBy":[],"ids":[]})json");
         REQUIRE(facetsNone);
         CHECK(json(facetsNone)["total"] == 0);
 
-        const httplib::Result all = post("/api/query/docs", R"json({"collection":"tasks"})json");
+        const httplib::Result all = post("/api/query", R"json({"scope":{"collection":"tasks"}})json");
         REQUIRE(all);
         CHECK(json(all)["total"] == 5);
         REQUIRE(json(all)["items"].size() == 5);
         CHECK(json(all)["items"][0]["id"] == "T-0001");
-        const httplib::Result allFacets = post("/api/query/facets", R"json({"collection":"tasks"})json");
+        const httplib::Result allFacets = post("/api/query", R"json({"scope":{"collection":"tasks"},"groupBy":[]})json");
         REQUIRE(allFacets);
         CHECK(json(allFacets)["total"] == 5);
     }
 
     SECTION("broken requests are rejected") {
-        // 带 Content-Type 的写请求必须是 JSON：三个 POST 都先过守卫。
-        for (const char* path : {"/api/query/docs", "/api/query/facets", "/api/projection"}) {
+        // 带 Content-Type 的写请求必须是 JSON：查询的 POST 也先过守卫。
+        for (const char* path : {"/api/query"}) {
             INFO(path);
             const httplib::Result wrongType = client.Post(path, "{}", "text/plain");
             REQUIRE(wrongType);
@@ -775,27 +768,24 @@ TEST_CASE("query bodies intersect big id sets with conditions, paging and facets
         }
 
         // ids 键在就必须是字符串数组，写成 null 不能退化成“不过滤全集合”。
-        for (const char* path : {"/api/query/docs", "/api/query/facets"}) {
-            INFO(path);
-            const httplib::Result nullIds = post(path, R"json({"collection":"tasks","ids":null})json");
-            REQUIRE(nullIds);
-            CHECK(nullIds->status == 400);
-            CHECK(code(nullIds) == errors::kBadRequest);
-            const httplib::Result scalarIds =
-                post(path, R"json({"collection":"tasks","ids":"T-0001"})json");
-            REQUIRE(scalarIds);
-            CHECK(scalarIds->status == 400);
-        }
-        // projection 的 types 每个值也必须是字段名列表，null 不当空列表收。
+        const httplib::Result nullIds = post("/api/query", R"json({"scope":{"collection":"tasks"},"ids":null})json");
+        REQUIRE(nullIds);
+        CHECK(nullIds->status == 400);
+        CHECK(code(nullIds) == errors::kBadRequest);
+        const httplib::Result scalarIds = post("/api/query", R"json({"scope":{"collection":"tasks"},"ids":"T-0001"})json");
+        REQUIRE(scalarIds);
+        CHECK(scalarIds->status == 400);
+        // 投影的字段清单每个值也必须是字段名列表，null 不当空列表收。
         const httplib::Result nullFields =
-            post("/api/projection", R"json({"types":{"task":null},"relations":[]})json");
+            post("/api/query", R"json({"scope":{"types":["task"]},"fields":{"task":null}})json");
         REQUIRE(nullFields);
         CHECK(nullFields->status == 400);
         CHECK(code(nullFields) == errors::kBadRequest);
 
         // op 只认那几种通用条件：按判断的条件由调用方先算成 ids。
-        const httplib::Result badOp =
-            post("/api/query/docs", R"json({"collection":"tasks","conditions":[{"op":"unreferenced","field":"task.depends"}]})json");
+        const httplib::Result badOp = post(
+            "/api/query",
+            R"json({"scope":{"collection":"tasks"},"conditions":[{"op":"unreferenced","field":"task.depends"}]})json");
         REQUIRE(badOp);
         CHECK(badOp->status == 400);
         CHECK(code(badOp) == errors::kBadRequest);
@@ -803,7 +793,8 @@ TEST_CASE("query bodies intersect big id sets with conditions, paging and facets
 
     SECTION("projection gives the requested fields, the real lines and the resolved edges") {
         const httplib::Result projected =
-            post("/api/projection", R"json({"types":{"task":["state","priority"]},"relations":["task.depends"]})json");
+            post("/api/query",
+                 R"json({"scope":{"types":["task"]},"fields":{"task":["state","priority"]},"expand":[{"relation":"task.depends"}]})json");
         REQUIRE(projected);
         CHECK(projected->status == 200);
         const nlohmann::json projection = json(projected);
@@ -840,13 +831,14 @@ TEST_CASE("query bodies intersect big id sets with conditions, paging and facets
 
         // 同一关系名重复请求也只回一条。
         const httplib::Result dupRel = post(
-            "/api/projection", R"json({"types":{"task":["state"]},"relations":["task.depends","task.depends"]})json");
+            "/api/query",
+            R"json({"scope":{"types":["task"]},"fields":{"task":["state"]},"expand":[{"relation":"task.depends"},{"relation":"task.depends"}]})json");
         REQUIRE(dupRel);
         REQUIRE(dupRel->status == 200);
         CHECK(json(dupRel)["relations"].size() == 1);
 
         // 一个字段都不要的类型也列出它的文档：被指向的目标常常没有语义字段，到了没到和导出照样要数到它。
-        const httplib::Result bare = post("/api/projection", R"json({"types":{"task":[]},"relations":[]})json");
+        const httplib::Result bare = post("/api/query", R"json({"scope":{"types":["task"]},"fields":{"task":[]}})json");
         REQUIRE(bare);
         CHECK(bare->status == 200);
         CHECK(json(bare)["docs"].size() == 5);
@@ -856,7 +848,7 @@ TEST_CASE("query bodies intersect big id sets with conditions, paging and facets
 
         // 类型不存在是 404。
         const httplib::Result noType =
-            post("/api/projection", R"json({"types":{"nope":["state"]},"relations":[]})json");
+            post("/api/query", R"json({"scope":{"types":["nope"]},"fields":{"nope":["state"]}})json");
         REQUIRE(noType);
         CHECK(noType->status == 404);
         CHECK(code(noType) == errors::kTypeNotFound);
@@ -866,7 +858,7 @@ TEST_CASE("query bodies intersect big id sets with conditions, paging and facets
     serving.join();
 }
 
-TEST_CASE("the list endpoints take only structural conditions: the semantic prefixes of the address bar are not engine parameters") {
+TEST_CASE("a list takes only structural conditions: a judgment op in the body is a mistake, a structural one that does not fit is too") {
     test::TempDir dir;
     dir.write("types/task.yaml",
               "fields:\n"
@@ -887,45 +879,31 @@ TEST_CASE("the list endpoints take only structural conditions: the semantic pref
     std::thread serving([&server] { server.raw().listen_after_bind(); });
     httplib::Client client("127.0.0.1", port);
     client.set_connection_timeout(std::chrono::milliseconds(2000));
-    const auto get = [&](const char* path) { return client.Get(path); };
-    const auto post = [&](const char* path, const std::string& body) {
-        return client.Post(path, body, "application/json");
-    };
+    const auto post = [&](const std::string& body) { return client.Post("/api/query", body, "application/json"); };
     const auto json = [](const httplib::Result& res) { return nlohmann::json::parse(res->body); };
     const auto code = [&](const httplib::Result& res) { return json(res)["code"].get<std::string>(); };
     httplib::Result ready;
     for (int i = 0; i < 100 && !ready; ++i) {
-        ready = get("/api/ping");
+        ready = client.Get("/api/ping");
         if (!ready) std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
     REQUIRE(ready);
 
-    // unreferenced.、unsourced.、unreached.、unmet. 是界面地址栏上的写法：界面把它算成 ids 走 POST 查询，不发给引擎。
-    // 真发过来了，引擎也不认得这个参数名，按未知参数忽略：一篇都筛不掉，也不报错。
-    for (const char* prefix : {"unreferenced", "unsourced", "unreached", "unmet"}) {
-        INFO(prefix);
-        const std::string query = std::string("/api/collection/docs?name=tasks&") + prefix + ".task.depends=1";
-        const httplib::Result docs = get(query.c_str());
-        REQUIRE(docs);
-        REQUIRE(docs->status == 200);
-        CHECK(json(docs)["total"] == 3);
-        const std::string facetsPath = std::string("/api/collection/facets?name=tasks&") + prefix + ".task.depends=1";
-        const httplib::Result facets = get(facetsPath.c_str());
-        REQUIRE(facets);
-        CHECK(json(facets)["total"] == 3);
-    }
-    // 结构条件照旧：没写依赖的是两篇。
-    CHECK(json(get("/api/collection/docs?name=tasks&unset.depends=1"))["total"] == 2);
-    // POST 体里 op 也只认那几种通用的：按判断的条件写进去是请求写错了。
+    // op 只认那几种通用的：按判断的条件由调用方先算成 ids 走列表，写进条件里是请求写错了。
     const httplib::Result badOp = post(
-        "/api/query/docs", R"json({"collection":"tasks","conditions":[{"op":"unreferenced","field":"task.depends"}]})json");
+        R"json({"scope":{"collection":"tasks"},"conditions":[{"op":"unreferenced","field":"task.depends"}]})json");
     REQUIRE(badOp);
     CHECK(badOp->status == 400);
     CHECK(code(badOp) == errors::kBadRequest);
+    // 结构条件照旧：没写依赖的是两篇。
+    const httplib::Result unset = post(
+        R"json({"scope":{"collection":"tasks"},"conditions":[{"op":"unset","field":"depends"}]})json");
+    REQUIRE(unset);
+    CHECK(json(unset)["total"] == 2);
     // 结构条件写错了才是 400。
-    for (const char* path : {"/api/collection/docs?name=tasks&in.nope=x",
-                             "/api/collection/docs?name=tasks&other.title=x"}) {
-        const httplib::Result bad = get(path);
+    for (const char* body : {R"json({"scope":{"collection":"tasks"},"conditions":[{"op":"in","field":"nope","values":["x"]}]})json",
+                             R"json({"scope":{"collection":"tasks"},"conditions":[{"op":"other","field":"title"}]})json"}) {
+        const httplib::Result bad = post(body);
         REQUIRE(bad);
         CHECK(bad->status == 400);
         CHECK(code(bad) == errors::kBadRequest);
@@ -934,7 +912,7 @@ TEST_CASE("the list endpoints take only structural conditions: the semantic pref
     serving.join();
 }
 
-TEST_CASE("the trace endpoints give the groups of one document and the whole of one relation") {
+TEST_CASE("a neighbourhood gives the groups of one document or of many, and a whole relation says who points at whom") {
     test::TempDir dir;
     dir.write("types/task.yaml",
               "fields:\n"
@@ -968,15 +946,52 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
     client.set_connection_timeout(std::chrono::milliseconds(2000));
     for (int i = 0; i < 100 && !client.Get("/api/ping"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
 
-    const auto get = [&](const char* path) { return client.Get(path); };
     const auto json = [](const httplib::Result& res) { return nlohmann::json::parse(res->body); };
     const auto code = [&](const httplib::Result& res) { return json(res)["code"].get<std::string>(); };
+    // 追溯和整条关系都是一条 Query 的形状：这里按原来几个端点的样子拼请求体。
+    const auto post = [&](const nlohmann::json& body) { return client.Post("/api/query", body.dump(), "application/json"); };
+    const auto neighbourhood = [&](std::vector<std::string> ids, const char* grouping = "collection",
+                                   std::optional<int> pageSize = 50) {
+        const nlohmann::json groupBy =
+            std::string(grouping) == "relation"
+                ? nlohmann::json::array({"relation"})
+                : (std::string(grouping) == "collection" ? nlohmann::json::array({"relation", "collection"})
+                                                        : nlohmann::json::array({"relation", grouping}));
+        nlohmann::json body = {
+            {"scope", {{"all", true}}},
+            {"expand", nlohmann::json::array({{{"relation", "*"}, {"direction", "both"}, {"target", ids}}})},
+            {"groupBy", groupBy},
+            {"fields", "compact"},
+        };
+        if (pageSize) body["pageSize"] = *pageSize;
+        return post(body);
+    };
+    const auto traceOf = [&](const char* id, const char* grouping = "collection", std::optional<int> pageSize = 50) {
+        return neighbourhood({id}, grouping, pageSize);
+    };
+    // 一批节点的组头：pageSize 0 是只要组。
+    const auto heads = [&](std::vector<std::string> ids, const char* grouping = "collection") {
+        return neighbourhood(std::move(ids), grouping, 0);
+    };
+    const auto groupsOf = [&](const httplib::Result& res) { return json(res)["items"][0]["groups"]; };
+    const auto wholeOf = [&](const std::string& relation, std::optional<std::string> by = std::nullopt,
+                             bool missingOnly = false) {
+        nlohmann::json expand = {{"relation", relation}};
+        if (by) expand["by"] = *by;
+        if (missingOnly) expand["missingOnly"] = true;
+        return post(nlohmann::json({
+            {"scope", {{"all", true}}},
+            {"expand", nlohmann::json::array({expand})},
+            {"groupBy", nlohmann::json::array({"target"})},
+            {"fields", "ids"},
+        }));
+    };
 
     SECTION("one document: every group in one answer") {
-        const httplib::Result trace = get("/api/doc/trace?id=T-0001");
+        const httplib::Result trace = traceOf("T-0001");
         REQUIRE(trace);
         CHECK(trace->status == 200);
-        const nlohmann::json groups = json(trace)["groups"];
+        const nlohmann::json groups = groupsOf(trace);
         REQUIRE(groups.size() == 4);
         CHECK(groups[0]["key"] == "up:depends");
         CHECK(groups[0]["side"] == "upstream");
@@ -1025,24 +1040,33 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
         CHECK(groups[3]["items"] == nlohmann::json::array());
 
         // 找不到的编号在 missing 里，不占篇数。
-        const nlohmann::json broken = json(get("/api/doc/trace?id=T-0002"))["groups"][0];
+        const nlohmann::json broken = groupsOf(traceOf("T-0002"))[0];
         CHECK(broken["total"] == 1);
         CHECK(broken["missing"] == std::vector<std::string>{"T-0099"});
 
-        CHECK(get("/api/doc/trace")->status == 400);
-        CHECK(code(get("/api/doc/trace")) == errors::kBadRequest);
-        CHECK(get("/api/doc/trace?id=T-0099")->status == 404);
-        CHECK(code(get("/api/doc/trace?id=T-0099")) == errors::kDocNotFound);
-        CHECK(get("/api/doc/trace?id=T-0001&pageSize=0")->status == 400);
-        CHECK(get("/api/doc/trace?id=T-0001&pageSize=501")->status == 400);
-        CHECK(get("/api/doc/trace?id=T-0001&pageSize=x")->status == 400);
-        CHECK(get("/api/doc/trace?id=T-0001&groupBy=nope")->status == 400);
-        CHECK(code(get("/api/doc/trace?id=T-0001&groupBy=nope")) == errors::kBadRequest);
-        CHECK(get("/api/doc/trace?id=T-0001&groupBy=%ff")->status == 400);
+        // 没有目标、页大小越界、分组键不认识、正文不是合法 UTF-8，都是 400。
+        CHECK(neighbourhood({})->status == 400);
+        CHECK(code(neighbourhood({})) == errors::kBadRequest);
+        CHECK(traceOf("T-0001", "collection", 501)->status == 400);
+        const httplib::Result notANumber = post(nlohmann::json{
+            {"scope", {{"all", true}}},
+            {"expand", nlohmann::json::array({{{"relation", "*"}, {"direction", "both"}, {"target", nlohmann::json::array({"T-0001"})}}})},
+            {"groupBy", nlohmann::json::array({"relation"})},
+            {"fields", "compact"},
+            {"pageSize", "x"},
+        });
+        CHECK(notANumber->status == 400);
+        CHECK(traceOf("T-0001", "nope")->status == 400);
+        CHECK(code(traceOf("T-0001", "nope")) == errors::kBadRequest);
+        // 找不到的编号只是不在结果里，不再是 404。
+        const httplib::Result absent = traceOf("T-0099");
+        REQUIRE(absent);
+        CHECK(absent->status == 200);
+        CHECK(json(absent)["items"].empty());
     }
 
     SECTION("many documents: the groups of each, without the rows") {
-        const httplib::Result batch = get("/api/doc/traces?id=T-0001&id=T-0099&id=T-0002");
+        const httplib::Result batch = heads({"T-0001", "T-0099", "T-0002"});
         REQUIRE(batch);
         CHECK(batch->status == 200);
         const nlohmann::json body = json(batch);
@@ -1061,7 +1085,7 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
         CHECK(groups[0]["items"] == nlohmann::json::array());
         // 找不到的编号照旧列出来。
         CHECK(items[1]["groups"][0]["missing"] == std::vector<std::string>{"T-0099"});
-        const nlohmann::json alone = json(get("/api/doc/trace?id=T-0001"))["groups"];
+        const nlohmann::json alone = groupsOf(traceOf("T-0001"));
         for (std::size_t at = 0; at < groups.size(); ++at) {
             nlohmann::json bare = alone[at];
             bare["items"] = nlohmann::json::array();
@@ -1073,43 +1097,50 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
 
     SECTION("groups one per relation") {
         // 这里的类型都只有一个集合：组数不变，键里换成持有方的类型，入向的各项都列出来。
-        const httplib::Result whole = get("/api/doc/trace?id=T-0001&groupBy=relation");
+        const httplib::Result whole = traceOf("T-0001", "relation");
         REQUIRE(whole);
         CHECK(whole->status == 200);
-        const nlohmann::json groups = json(whole)["groups"];
+        const nlohmann::json groups = groupsOf(whole);
         REQUIRE(groups.size() == 4);
         CHECK(groups[1]["key"] == "down:note:task");
         CHECK(groups[2]["key"] == "down:task:depends");
         CHECK(groups[2]["inbound"][0]["collection"] == "tasks");
         // 行、篇数和按集合分的一样。
-        const nlohmann::json split = json(get("/api/doc/trace?id=T-0001"))["groups"];
+        const nlohmann::json split = groupsOf(traceOf("T-0001"));
         CHECK(groups[2]["items"] == split[2]["items"]);
-        CHECK(json(get("/api/doc/trace?id=T-0001&groupBy=collection"))["groups"] == split);
+        CHECK(groupsOf(traceOf("T-0001", "collection")) == split);
 
-        const httplib::Result batch = get("/api/doc/traces?id=T-0001&groupBy=relation");
+        const httplib::Result batch = heads({"T-0001"}, "relation");
         REQUIRE(batch);
-        const nlohmann::json heads = json(batch)["items"][0]["groups"];
-        REQUIRE(heads.size() == groups.size());
-        for (std::size_t at = 0; at < heads.size(); ++at) {
+        const nlohmann::json bareHeads = json(batch)["items"][0]["groups"];
+        REQUIRE(bareHeads.size() == groups.size());
+        for (std::size_t at = 0; at < bareHeads.size(); ++at) {
             nlohmann::json bare = groups[at];
             bare["items"] = nlohmann::json::array();
-            CHECK(heads[at] == bare);
+            CHECK(bareHeads[at] == bare);
         }
     }
 
-    SECTION("a batch of traces needs at least one id and at most a page of them") {
-        CHECK(get("/api/doc/traces")->status == 400);
-        CHECK(code(get("/api/doc/traces")) == errors::kBadRequest);
-        std::string many = "/api/doc/traces?";
-        // 值要各不相同：HTTP 库把一模一样的“键=值”并成一个参数。
-        for (int at = 0; at < 501; ++at) many += "id=T-" + std::to_string(at) + '&';
-        CHECK(get(many.c_str())->status == 400);
-        CHECK(code(get(many.c_str())) == errors::kBadRequest);
-        CHECK(get("/api/doc/traces?id=T-0001&groupBy=%ff")->status == 400);
+    SECTION("a neighbourhood takes one to a page of targets") {
+        CHECK(heads({})->status == 400);
+        CHECK(code(heads({})) == errors::kBadRequest);
+        std::vector<std::string> many;
+        for (int at = 0; at < 501; ++at) many.push_back("T-" + std::to_string(at));
+        CHECK(heads(many)->status == 400);
+        CHECK(code(heads(many)) == errors::kBadRequest);
+        // 正文不是合法的 UTF-8：JSON 解析就过不去。
+        const httplib::Result invalid = client.Post(
+            "/api/query",
+            "{\"scope\":{\"all\":true},\"expand\":[{\"relation\":\"*\",\"direction\":\"both\",\"target\":[\"\xff\"]}],"
+            "\"groupBy\":[\"relation\"],\"fields\":\"compact\"}",
+            "application/json");
+        REQUIRE(invalid);
+        CHECK(invalid->status == 400);
+        CHECK(code(invalid) == errors::kBadRequest);
     }
 
     SECTION("one relation: who points at whom") {
-        const httplib::Result relation = get("/api/trace?relation=task.depends&by=state");
+        const httplib::Result relation = wholeOf("task.depends", "state");
         REQUIRE(relation);
         CHECK(relation->status == 200);
         const nlohmann::json whole = json(relation);
@@ -1139,17 +1170,21 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
         CHECK(whole["missing"] ==
               nlohmann::json::array({{{"id", "T-0002"}, {"ref", "T-0099"}, {"reason", "notFound"}, {"target", ""}}}));
 
-        // 不要 by 就没有分布。旧的 cycles 参数不再认得：带着它照样回答，没有环。
-        const httplib::Result plain = get("/api/trace?relation=task.depends");
+        // 不要 by 就没有分布。旧的 cycles 参数不再认得：写进请求体是请求写错了。
+        const httplib::Result plain = wholeOf("task.depends");
         REQUIRE(plain);
         CHECK(json(plain)["groups"][0].count("distribution") == 0);
-        const httplib::Result withCycles = get("/api/trace?relation=task.depends&cycles=1");
+        const httplib::Result withCycles = post(nlohmann::json({
+            {"scope", {{"all", true}}},
+            {"expand", nlohmann::json::array({{{"relation", "task.depends"}}})},
+            {"groupBy", nlohmann::json::array({"target"})},
+            {"cycles", true},
+        }));
         REQUIRE(withCycles);
-        CHECK(withCycles->status == 200);
-        CHECK(json(withCycles) == json(plain));
+        CHECK(withCycles->status == 400);
 
         // 没写 trace 的关系照样是一条关系。
-        const httplib::Result derive = get("/api/trace?relation=note.task");
+        const httplib::Result derive = wholeOf("note.task");
         REQUIRE(derive);
         CHECK(derive->status == 200);
         CHECK(json(derive)["relation"]["list"] == false);
@@ -1157,25 +1192,25 @@ TEST_CASE("the trace endpoints give the groups of one document and the whole of 
         CHECK(json(derive)["relation"]["targetTypes"] == std::vector<std::string>{"task"});
         CHECK(json(derive)["groups"][0]["holders"] == std::vector<std::string>{"N-0001"});
 
-        CHECK(get("/api/trace")->status == 400);
-        CHECK(code(get("/api/trace")) == errors::kBadRequest);
-        CHECK(get("/api/trace?relation=task")->status == 400);
-        CHECK(get("/api/trace?relation=.depends")->status == 400);
-        CHECK(get("/api/trace?relation=task.")->status == 400);
-        CHECK(get("/api/trace?relation=nope.depends")->status == 404);
-        CHECK(code(get("/api/trace?relation=nope.depends")) == errors::kTypeNotFound);
-        CHECK(get("/api/trace?relation=task.title")->status == 400);
-        CHECK(get("/api/trace?relation=task.nope")->status == 400);
-        CHECK(code(get("/api/trace?relation=task.nope")) == errors::kBadRequest);
-        CHECK(get("/api/trace?relation=task.depends&by=title")->status == 400);
-        CHECK(get("/api/trace?relation=task.depends&by=nope")->status == 400);
+        CHECK(wholeOf("")->status == 400);
+        CHECK(code(wholeOf("")) == errors::kBadRequest);
+        CHECK(wholeOf("task")->status == 400);
+        CHECK(wholeOf(".depends")->status == 400);
+        CHECK(wholeOf("task.")->status == 400);
+        CHECK(wholeOf("nope.depends")->status == 404);
+        CHECK(code(wholeOf("nope.depends")) == errors::kTypeNotFound);
+        CHECK(wholeOf("task.title")->status == 400);
+        CHECK(wholeOf("task.nope")->status == 400);
+        CHECK(code(wholeOf("task.nope")) == errors::kBadRequest);
+        CHECK(wholeOf("task.depends", "title")->status == 400);
+        CHECK(wholeOf("task.depends", "nope")->status == 400);
     }
 
     server.raw().stop();
     serving.join();
 }
 
-TEST_CASE("body links are one relation over http, missing alone on request, and backlinks list their sources") {
+TEST_CASE("body links are one relation over http, missing alone on request, and an expansion by @links lists the sources") {
     test::TempDir dir;
     // semantics 和 trace 是引擎不解释的键：要原样到前端，各带自己所在的行。
     dir.write("types/task.yaml",
@@ -1206,7 +1241,39 @@ TEST_CASE("body links are one relation over http, missing alone on request, and 
 
     const auto get = [&](const std::string& path) { return client.Get(path); };
     const auto json = [](const httplib::Result& res) { return nlohmann::json::parse(res->body); };
-    const auto code = [&](const httplib::Result& res) { return json(res)["code"].get<std::string>(); };
+    const auto post = [&](const std::string& path, const nlohmann::json& body) {
+        return client.Post(path, body.dump(), "application/json");
+    };
+    // 整条关系和邻域都是一条 Query 的形状；反向链接是 @links 上的反向展开当筛选的列表。
+    const auto wholeOf = [&](const std::string& relation, std::optional<std::string> by = std::nullopt,
+                             bool missingOnly = false) {
+        nlohmann::json expand = {{"relation", relation}};
+        if (by) expand["by"] = *by;
+        if (missingOnly) expand["missingOnly"] = true;
+        return post("/api/query", nlohmann::json({
+            {"scope", {{"all", true}}},
+            {"expand", nlohmann::json::array({expand})},
+            {"groupBy", nlohmann::json::array({"target"})},
+            {"fields", "ids"},
+        }));
+    };
+    const auto traceOf = [&](const char* id) {
+        return post("/api/query", nlohmann::json{
+            {"scope", {{"all", true}}},
+            {"expand", nlohmann::json::array({{{"relation", "*"}, {"direction", "both"}, {"target", nlohmann::json::array({id})}}})},
+            {"groupBy", nlohmann::json::array({"relation", "collection"})},
+            {"fields", "compact"},
+            {"pageSize", 50},
+        });
+    };
+    const auto groupsOf = [&](const httplib::Result& res) { return json(res)["items"][0]["groups"]; };
+    const auto backlinksOf = [&](const char* id, const char* path = "/api/query") {
+        return post(path, nlohmann::json{
+            {"scope", {{"all", true}}},
+            {"expand", nlohmann::json::array({{{"relation", "@links"}, {"direction", "reverse"}, {"target", nlohmann::json::array({id})}}})},
+            {"sort", nlohmann::json::array({"id"})},
+        });
+    };
     const auto groupOf = [](const nlohmann::json& groups, const char* key) {
         for (const auto& group : groups) {
             if (group["key"] == key) return group;
@@ -1215,7 +1282,7 @@ TEST_CASE("body links are one relation over http, missing alone on request, and 
     };
 
     SECTION("the whole relation is grouped by the linked document and judges nothing") {
-        const httplib::Result whole = get("/api/trace?relation=note.@links");
+        const httplib::Result whole = wholeOf("note.@links");
         REQUIRE(whole);
         CHECK(whole->status == 200);
         const nlohmann::json body = json(whole);
@@ -1228,11 +1295,11 @@ TEST_CASE("body links are one relation over http, missing alone on request, and 
         // 只有邻接和断链：没有清单、没有环、没有任何判断，键都不出现。
         CHECK(body.size() == 3);
         // 来源类型没有枚举字段：by 写什么都不行。
-        CHECK(get("/api/trace?relation=note.@links&by=state")->status == 400);
+        CHECK(wholeOf("note.@links", "state")->status == 400);
     }
 
     SECTION("missing only: no groups, on the links relation and on a field relation alike") {
-        const httplib::Result links = get("/api/trace?relation=task.@links&missingOnly=1");
+        const httplib::Result links = wholeOf("task.@links", std::nullopt, true);
         REQUIRE(links);
         CHECK(links->status == 200);
         const nlohmann::json body = json(links);
@@ -1241,19 +1308,19 @@ TEST_CASE("body links are one relation over http, missing alone on request, and 
         CHECK(body["missing"][0] == nlohmann::json({{"id", "T-0001"}, {"ref", "T-0099.md"},
                                                      {"reason", "notFound"}, {"target", ""}}));
 
-        const httplib::Result field = get("/api/trace?relation=task.depends&missingOnly=1&by=state");
+        const httplib::Result field = wholeOf("task.depends", "state", true);
         REQUIRE(field);
         const nlohmann::json depedency = json(field);
         CHECK(depedency["groups"] == nlohmann::json::array());
         REQUIRE(depedency["missing"].size() == 1);
         CHECK(depedency["missing"][0]["ref"] == "T-0099");
         // 不带 missingOnly 的同一个请求照常给组。
-        CHECK(json(get("/api/trace?relation=note.@links"))["groups"].size() == 1);
+        CHECK(json(wholeOf("note.@links"))["groups"].size() == 1);
     }
 
     SECTION("the trace of a document carries the groups with kind links") {
-        const nlohmann::json from = json(get("/api/doc/trace?id=T-0001&pageSize=50"));
-        const nlohmann::json up = groupOf(from["groups"], "up:@links");
+        const nlohmann::json from = groupsOf(traceOf("T-0001"));
+        const nlohmann::json up = groupOf(from, "up:@links");
         REQUIRE_FALSE(up.is_null());
         CHECK(up["kind"] == "links");
         CHECK(up["side"] == "upstream");
@@ -1266,13 +1333,13 @@ TEST_CASE("body links are one relation over http, missing alone on request, and 
         CHECK(up["missing"] == nlohmann::json::array({"T-0099.md"}));
         CHECK(up["missingInfo"][0] == nlohmann::json({{"ref", "T-0099.md"}, {"reason", "notFound"}, {"target", ""}}));
         // 备注从正文链到它：下游那一组列的是备注。
-        const nlohmann::json mine = groupOf(from["groups"], "down:@links");
+        const nlohmann::json mine = groupOf(from, "down:@links");
         REQUIRE_FALSE(mine.is_null());
         REQUIRE(mine["items"].size() == 1);
         CHECK(mine["items"][0]["id"] == "N-0001");
 
-        const nlohmann::json to = json(get("/api/doc/trace?id=N-0001&pageSize=50"));
-        const nlohmann::json down = groupOf(to["groups"], "down:@links");
+        const nlohmann::json to = groupsOf(traceOf("N-0001"));
+        const nlohmann::json down = groupOf(to, "down:@links");
         REQUIRE_FALSE(down.is_null());
         CHECK(down["kind"] == "links");
         CHECK(down["side"] == "downstream");
@@ -1281,20 +1348,20 @@ TEST_CASE("body links are one relation over http, missing alone on request, and 
         CHECK(down["items"][0]["id"] == "T-0001");
     }
 
-    SECTION("backlinks list the documents whose body links here") {
-        const httplib::Result sources = get("/api/doc/backlinks?id=T-0001");
+    SECTION("the sources of the body links here are a list over the @links expansion") {
+        const httplib::Result sources = backlinksOf("T-0001");
         REQUIRE(sources);
         CHECK(sources->status == 200);
-        const nlohmann::json body = json(sources);
+        const nlohmann::json body = json(sources)["items"];
         REQUIRE(body.size() == 1);
         CHECK(body[0]["id"] == "N-0001");
         CHECK(body[0]["type"] == "note");
         // 形状和列表里的摘要一样，带字段。
         CHECK(body[0]["fields"]["title"] == "N-0001");
 
-        const httplib::Result other = get("/api/doc/backlinks?id=N-0001");
+        const httplib::Result other = backlinksOf("N-0001");
         REQUIRE(other);
-        const nlohmann::json otherBody = json(other);
+        const nlohmann::json otherBody = json(other)["items"];
         REQUIRE(otherBody.size() == 1);
         CHECK(otherBody[0]["id"] == "T-0001");
 
@@ -1304,23 +1371,24 @@ TEST_CASE("body links are one relation over http, missing alone on request, and 
         const httplib::Result patched = client.Patch("/api/doc?id=N-0001", patch.dump(), "application/json");
         REQUIRE(patched);
         REQUIRE(patched->status == 200);
-        CHECK(json(get("/api/doc/backlinks?id=T-0001")).empty());
-        CHECK(json(get("/api/doc/backlinks?id=T-0001&refresh=1")).empty());
+        CHECK(json(backlinksOf("T-0001"))["items"].empty());
+        CHECK(json(backlinksOf("T-0001", "/api/query?refresh=1"))["items"].empty());
 
         // 在外部直接改盘：backlinks 的 refresh=1 要真的重扫才看得到；再重扫一次也还在。
         dir.write("notes/N-0001.md", "---\ntype: note\ntitle: N-0001\n---\n又链回 [任务](T-0001.md) 了。\n");
-        const httplib::Result refreshed = get("/api/doc/backlinks?id=T-0001&refresh=1");
+        const httplib::Result refreshed = backlinksOf("T-0001", "/api/query?refresh=1");
         REQUIRE(refreshed);
-        REQUIRE(json(refreshed).size() == 1);
-        CHECK(json(refreshed)[0]["id"] == "N-0001");
-        const httplib::Result again = get("/api/doc/backlinks?id=T-0001&refresh=1");
+        REQUIRE(json(refreshed)["items"].size() == 1);
+        CHECK(json(refreshed)["items"][0]["id"] == "N-0001");
+        const httplib::Result again = backlinksOf("T-0001", "/api/query?refresh=1");
         REQUIRE(again);
-        CHECK(json(again).size() == 1);
+        CHECK(json(again)["items"].size() == 1);
 
-        const httplib::Result missing = get("/api/doc/backlinks?id=T-9999");
+        // 找不到的文档只是没有来源，不是错。
+        const httplib::Result missing = backlinksOf("T-9999");
         REQUIRE(missing);
-        CHECK(missing->status == 404);
-        CHECK(code(missing) == errors::kDocNotFound);
+        CHECK(missing->status == 200);
+        CHECK(json(missing)["items"].empty());
     }
 
     SECTION("types carry the keys the engine does not interpret, each with its line") {
@@ -1400,7 +1468,7 @@ TEST_CASE("body links are one relation over http, missing alone on request, and 
     serving.join();
 }
 
-TEST_CASE("trace rows come by id, and the folder hierarchy is one relation") {
+TEST_CASE("rows come from a list over ids, and the folder hierarchy is one relation") {
     test::TempDir dir;
     dir.write("types/task.yaml",
               "fields:\n"
@@ -1429,47 +1497,62 @@ TEST_CASE("trace rows come by id, and the folder hierarchy is one relation") {
     client.set_connection_timeout(std::chrono::milliseconds(2000));
     for (int i = 0; i < 100 && !client.Get("/api/ping"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
 
-    const auto get = [&](const std::string& path) { return client.Get(path); };
     const auto json = [](const httplib::Result& res) { return nlohmann::json::parse(res->body); };
     const auto code = [&](const httplib::Result& res) { return json(res)["code"].get<std::string>(); };
+    const auto post = [&](const nlohmann::json& body) { return client.Post("/api/query", body.dump(), "application/json"); };
+    // 按编号取行是编号集加紧凑行的列表：快照顺序的一页，顺序照请求由调用方排。
+    const auto rowsOf = [&](std::vector<std::string> ids, std::optional<std::string> by = std::nullopt) {
+        nlohmann::json body = {{"scope", {{"all", true}}}, {"ids", ids}, {"fields", "compact"}, {"pageSize", 500}};
+        if (by) body["by"] = *by;
+        return post(body);
+    };
+    const auto wholeOf = [&](const std::string& relation, std::optional<std::string> by = std::nullopt) {
+        nlohmann::json expand = {{"relation", relation}};
+        if (by) expand["by"] = *by;
+        return post(nlohmann::json({
+            {"scope", {{"all", true}}},
+            {"expand", nlohmann::json::array({expand})},
+            {"groupBy", nlohmann::json::array({"target"})},
+            {"fields", "ids"},
+        }));
+    };
 
-    SECTION("rows by id: in the order asked, ids that are not there left out") {
-        const httplib::Result rows = get("/api/trace/rows?id=T-0003&id=T-0099&id=T-0001");
+    SECTION("rows by id: a page in snapshot order, ids that are not there left out") {
+        const httplib::Result rows = rowsOf({"T-0003", "T-0099", "T-0001"});
         REQUIRE(rows);
         CHECK(rows->status == 200);
         const nlohmann::json body = json(rows);
-        REQUIRE(body.size() == 1);
+        REQUIRE(body.size() == 4);
         REQUIRE(body["items"].size() == 2);
-        CHECK(body["items"][0]["id"] == "T-0003");
-        CHECK(body["items"][0]["folder"] == "T-0042");
-        CHECK(body["items"][1]["id"] == "T-0001");
-        CHECK(body["items"][1]["title"] == "T-0001");
-        CHECK(body["items"][1]["folder"] == "");
+        // 快照顺序（集合名、编号），不是请求里的顺序；调用方按自己的顺序排回去。
+        CHECK(body["items"][0]["id"] == "T-0001");
+        CHECK(body["items"][0]["title"] == "T-0001");
+        CHECK(body["items"][0]["folder"] == "");
+        CHECK(body["items"][1]["id"] == "T-0003");
+        CHECK(body["items"][1]["folder"] == "T-0042");
         // 行是紧凑的，和单篇追溯里的行一样是这十项；状态不带，要状态就给 by。
-        CHECK(body["items"][1].size() == 10);
-        CHECK_FALSE(body["items"][1].contains("lifecycle"));
+        CHECK(body["items"][0].size() == 10);
+        CHECK_FALSE(body["items"][0].contains("lifecycle"));
 
         // by 显式指定另一个枚举字段时，它的取值放在 value 里；类型里没有这个字段、或者它不是枚举字段时不带 value，不报错。
-        const nlohmann::json byPriority = json(get("/api/trace/rows?id=T-0001&id=T-0002&by=priority"));
+        const nlohmann::json byPriority = json(rowsOf({"T-0001", "T-0002"}, "priority"));
         REQUIRE(byPriority["items"].size() == 2);
         CHECK(byPriority["items"][0]["value"] == "high");
         CHECK(byPriority["items"][1]["value"] == "");
         // 状态取哪个字段由界面按类型声明挑：by=state 时 value 就是它。
-        CHECK(json(get("/api/trace/rows?id=T-0001&by=state"))["items"][0]["value"] == "done");
-        CHECK_FALSE(json(get("/api/trace/rows?id=T-0001&by=title"))["items"][0].contains("value"));
-        CHECK(get("/api/trace/rows?id=T-0001&by=%ff")->status == 400);
-
-        CHECK(get("/api/trace/rows")->status == 400);
-        CHECK(code(get("/api/trace/rows")) == errors::kBadRequest);
-        CHECK(get("/api/trace/rows?id=")->status == 400);
-        std::string many = "/api/trace/rows?";
-        for (int i = 0; i < 501; ++i) many += "id=T-" + std::to_string(i) + '&';
-        CHECK(get(many)->status == 400);
-        CHECK(code(get(many)) == errors::kBadRequest);
+        CHECK(json(rowsOf({"T-0001"}, "state"))["items"][0]["value"] == "done");
+        CHECK_FALSE(json(rowsOf({"T-0001"}, "title"))["items"][0].contains("value"));
+        // 空的编号集是空页；by 只跟紧凑行走。
+        CHECK(json(rowsOf({}))["items"].empty());
+        const httplib::Result byOnFull = post(nlohmann::json({
+            {"scope", {{"all", true}}}, {"ids", nlohmann::json::array({"T-0001"})}, {"by", "state"}}));
+        REQUIRE(byOnFull);
+        CHECK(byOnFull->status == 400);
+        CHECK(code(byOnFull) == errors::kBadRequest);
     }
 
     SECTION("the folder hierarchy: parents with their children, missing parents in missing") {
-        const httplib::Result relation = get("/api/trace?relation=task.@children&by=state");
+        const httplib::Result relation = wholeOf("task.@children", "state");
         REQUIRE(relation);
         CHECK(relation->status == 200);
         const nlohmann::json whole = json(relation);
@@ -1491,11 +1574,10 @@ TEST_CASE("trace rows come by id, and the folder hierarchy is one relation") {
             nlohmann::json::array({{{"id", "T-0003"}, {"ref", "T-0042"}, {"reason", "notFound"}, {"target", ""}}}));
         CHECK(whole.size() == 3);
 
-        // 带着不再认得的 cycles 参数也照常回答；写错的照旧是那两种错。
-        CHECK(get("/api/trace?relation=task.@children&cycles=1")->status == 200);
-        CHECK(get("/api/trace?relation=nope.@children")->status == 404);
-        CHECK(code(get("/api/trace?relation=nope.@children")) == errors::kTypeNotFound);
-        CHECK(get("/api/trace?relation=task.@children&by=title")->status == 400);
+        // 写错的照旧是那两种错。
+        CHECK(wholeOf("nope.@children")->status == 404);
+        CHECK(code(wholeOf("nope.@children")) == errors::kTypeNotFound);
+        CHECK(wholeOf("task.@children", "title")->status == 400);
     }
 
     server.raw().stop();
@@ -1601,6 +1683,7 @@ TEST_CASE("the api takes and gives a strings field as an array and filters it by
 
     const auto json = [](const httplib::Result& res) { return nlohmann::json::parse(res->body); };
     const auto code = [&](const httplib::Result& res) { return json(res)["code"].get<std::string>(); };
+    const auto post = [&](const std::string& body) { return client.Post("/api/query?lang=en", body, "application/json"); };
 
     const httplib::Result types = client.Get("/api/types?lang=en");
     REQUIRE(types);
@@ -1641,22 +1724,22 @@ TEST_CASE("the api takes and gives a strings field as an array and filters it by
     CHECK(json(reread)["fields"]["flagged"] == true);
 
     // “其中之一”命中任意一个人；“含有”要求都在；列表字段不能排序。
-    const httplib::Result any = client.Get("/api/collection/docs?name=tasks&in.assignee=bob");
+    const httplib::Result any = post(R"json({"scope":{"collection":"tasks"},"conditions":[{"op":"in","field":"assignee","values":["bob"]}]})json");
     REQUIRE(any);
     CHECK(json(any)["total"] == 1);
     CHECK(json(any)["items"][0]["id"] == "T-0001");
-    const httplib::Result either = client.Get("/api/collection/docs?name=tasks&in.assignee=carol&in.assignee=bob");
+    const httplib::Result either = post(R"json({"scope":{"collection":"tasks"},"conditions":[{"op":"in","field":"assignee","values":["carol","bob"]}]})json");
     REQUIRE(either);
     CHECK(json(either)["total"] == 2);
-    const httplib::Result both = client.Get("/api/collection/docs?name=tasks&has.assignee=alice&has.assignee=bob");
+    const httplib::Result both = post(R"json({"scope":{"collection":"tasks"},"conditions":[{"op":"has","field":"assignee","values":["alice","bob"]}]})json");
     REQUIRE(both);
     CHECK(json(both)["total"] == 1);
-    const httplib::Result sorted = client.Get("/api/collection/docs?name=tasks&sort=assignee");
+    const httplib::Result sorted = post(R"json({"scope":{"collection":"tasks"},"sort":["assignee"]})json");
     REQUIRE(sorted);
     CHECK(sorted->status == 400);
 
     // 聚合按人计数。
-    const httplib::Result facets = client.Get("/api/collection/facets?name=tasks");
+    const httplib::Result facets = post(R"json({"scope":{"collection":"tasks"},"groupBy":[]})json");
     REQUIRE(facets);
     REQUIRE(json(facets)["fields"].size() == 1);
     CHECK(json(facets)["fields"][0]["field"] == "assignee");
@@ -1736,6 +1819,9 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
     for (int i = 0; i < 100 && !client.Get("/api/ping"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
 
     const auto get = [&](const char* path) { return client.Get(path); };
+    const auto post = [&](const char* path, const std::string& body) {
+        return client.Post(path, body, "application/json");
+    };
     const auto json = [](const httplib::Result& res) { return nlohmann::json::parse(res->body); };
     const auto code = [&](const httplib::Result& res) { return json(res)["code"].get<std::string>(); };
 
@@ -1759,29 +1845,33 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK(json(info)["collections"][0]["name"] == "tasks");
         CHECK(json(info)["collections"][0]["docCount"] == 2);
 
-        const httplib::Result docs = get("/api/collection/docs?name=tasks&in.state=doing&lang=zh-CN");
+        const httplib::Result docs = post(
+            "/api/query?lang=zh-CN",
+            R"json({"scope":{"collection":"tasks"},"conditions":[{"op":"in","field":"state","values":["doing"]}]})json");
         REQUIRE(docs);
         REQUIRE(json(docs)["items"].size() == 1);
         CHECK(json(docs)["items"][0]["id"] == "T-0002");
         CHECK(json(docs)["total"] == 1);
 
         // 引用字段的候选值：一个集合里编号正常的文档，只有编号和标题，不分页。
-        const httplib::Result titles = get("/api/collection/titles?name=tasks");
+        const httplib::Result titles = post("/api/query", R"json({"scope":{"collection":"tasks"},"fields":"titles"})json");
         REQUIRE(titles);
         CHECK(titles->status == 200);
-        REQUIRE(json(titles).size() == 2);
-        CHECK(json(titles)[0] == nlohmann::json({{"id", "T-0001"}, {"title", "任务 T-0001"}}));
-        CHECK(json(titles)[1]["id"] == "T-0002");
-        CHECK(get("/api/collection/titles")->status == 400);
-        CHECK(get("/api/collection/titles?name=nope")->status == 404);
+        REQUIRE(json(titles)["items"].size() == 2);
+        CHECK(json(titles)["items"][0] == nlohmann::json({{"id", "T-0001"}, {"title", "任务 T-0001"}}));
+        CHECK(json(titles)["items"][1]["id"] == "T-0002");
+        CHECK(post("/api/query", R"json({"scope":{"all":true},"fields":"titles"})json")->status == 400);
+        CHECK(post("/api/query", R"json({"scope":{"collection":"nope"},"fields":"titles"})json")->status == 404);
 
         // 兜底条件 other.<字段>：两篇的状态都在取值表里，“其他”里一篇也没有。参数不被当成没看见：不认的话会列出两篇。
-        const httplib::Result other = get("/api/collection/docs?name=tasks&other.state=1");
+        const httplib::Result other = post(
+            "/api/query", R"json({"scope":{"collection":"tasks"},"conditions":[{"op":"other","field":"state"}]})json");
         REQUIRE(other);
         CHECK(other->status == 200);
         CHECK(json(other)["total"] == 0);
         // 只对枚举字段成立。
-        const httplib::Result otherOnText = get("/api/collection/docs?name=tasks&other.title=1");
+        const httplib::Result otherOnText = post(
+            "/api/query", R"json({"scope":{"collection":"tasks"},"conditions":[{"op":"other","field":"title"}]})json");
         REQUIRE(otherOnText);
         CHECK(otherOnText->status == 400);
         CHECK(code(otherOnText) == errors::kBadRequest);
@@ -1793,7 +1883,7 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
             return nlohmann::json();
         };
 
-        const httplib::Result facets = get("/api/collection/facets?name=tasks");
+        const httplib::Result facets = post("/api/query", R"json({"scope":{"collection":"tasks"},"groupBy":[]})json");
         REQUIRE(facets);
         CHECK(json(facets)["fields"][0]["field"] == "state");
         CHECK(json(facets)["fields"][0]["values"][0]["count"] == 1);
@@ -1848,7 +1938,7 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK(parsed[0]["issues"][0]["line"] == 1);
 
         // 文档照常列得出来。
-        const httplib::Result docs = get("/api/collection/docs?name=tasks");
+        const httplib::Result docs = post("/api/query", R"json({"scope":{"collection":"tasks"}})json");
         REQUIRE(docs);
         CHECK(docs->status == 200);
         CHECK(json(docs)["total"] == 2);
@@ -1859,21 +1949,24 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK(json(doc)["editability"] == "configError");
     }
 
-    SECTION("a query parameter name that is not UTF-8 is a bad request") {
-        // 字段名取自参数的键，错误对象也会原样带上它。不先查的话，错误对象自己序列化不出来，请求以 500 结束。
-        for (const char* path : {"/api/collection/docs?name=tasks&in.%FF=abc", "/api/collection/docs?name=tasks&%FF=%FF",
-                                 "/api/collection/facets?name=tasks&has.%FE=1"}) {
-            INFO(path);
-            const httplib::Result res = get(path);
+    SECTION("a body that is not UTF-8 is a bad request") {
+        // 条件里的字段名和值会原样进错误对象。请求体不是合法 UTF-8 的话 JSON 解析就过不去，报 400，不会以 500 结束。
+        for (const std::string& body :
+             {std::string("{\"scope\":{\"collection\":\"tasks\"},\"conditions\":[{\"op\":\"in\",\"field\":\"\xff\",\"values\":[\"a\"]}]}"),
+              std::string("{\"scope\":{\"collection\":\"tasks\"},\"conditions\":[{\"op\":\"in\",\"field\":\"state\",\"values\":[\"\xff\"]}]}"),
+              std::string("{\"scope\":{\"collection\":\"tasks\"},\"\xfe\":1}")}) {
+            INFO(body.size());
+            const httplib::Result res = post("/api/query", body);
             REQUIRE(res);
             CHECK(res->status == 400);
             CHECK(code(res) == errors::kBadRequest);
         }
-        // 值不合法的也是 400，报的是值所属的那个参数。
-        const httplib::Result badValue = get("/api/collection/docs?name=tasks&in.state=%FF");
+        // 字段不存在报的是这个字段。
+        const httplib::Result badValue = post(
+            "/api/query", R"json({"scope":{"collection":"tasks"},"conditions":[{"op":"in","field":"nope","values":["x"]}]})json");
         REQUIRE(badValue);
         CHECK(badValue->status == 400);
-        CHECK(json(badValue)["params"]["param"] == "in.state");
+        CHECK(json(badValue)["params"]["field"] == "nope");
     }
 
     SECTION("the presentation manifest api") {
@@ -2188,10 +2281,14 @@ TEST_CASE("the http layer serves the library, the attachments and the presentati
         CHECK(noCollection->status == 404);
         CHECK(code(noCollection) == errors::kCollectionNotFound);
         CHECK(json(noCollection)["params"]["collection"] == "nope");
-        const httplib::Result badPage = get("/api/collection/docs?name=tasks&page=0");
+        const httplib::Result badPage = post("/api/query", R"json({"scope":{"collection":"tasks"},"page":0})json");
         REQUIRE(badPage);
         CHECK(badPage->status == 400);
         CHECK(code(badPage) == errors::kBadRequest);
+        const httplib::Result noScope = post("/api/query", R"json({"q":"x"})json");
+        REQUIRE(noScope);
+        CHECK(noScope->status == 400);
+        CHECK(json(noScope)["params"]["param"] == "scope");
         const httplib::Result badBody = client.Post("/api/render", "{", "application/json");
         REQUIRE(badBody);
         CHECK(badBody->status == 400);
@@ -2397,9 +2494,13 @@ TEST_CASE("a projection that asks with since gets only what changed, and the who
     for (int i = 0; i < 100 && !client.Get("/api/ping"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
 
     const auto json = [](const httplib::Result& res) { return nlohmann::json::parse(res->body); };
-    const nlohmann::json ask = {{"types", {{"task", {"state", "depends"}}}}, {"relations", {"task.depends"}}};
+    const nlohmann::json ask = {
+        {"scope", {{"types", {"task"}}}},
+        {"fields", {{"task", {"state", "depends"}}}},
+        {"expand", nlohmann::json::array({{{"relation", "task.depends"}}})},
+    };
     const auto post = [&](const nlohmann::json& body, bool refresh = false) {
-        return client.Post(refresh ? "/api/projection?refresh=1" : "/api/projection", body.dump(), "application/json");
+        return client.Post(refresh ? "/api/query?refresh=1" : "/api/query", body.dump(), "application/json");
     };
     // 问 since：把手里那份的版本令牌原样带上。
     const auto since = [&](const std::string& version) {
@@ -2582,13 +2683,13 @@ TEST_CASE("a projection that asks with since gets only what changed, and the who
 
         // 重启：新实例的版本号从 1 数起，和旧实例的 v1（序号也是 1）撞号；令牌里的 epoch 不同，必须回整份。
         Library restarted(dir.path);
-        ProjectionRequest stale;
+        test::ProjectionSpec stale;
         stale.types = {{"task", {"state"}}};
         stale.since = v1;
-        CHECK_FALSE(restarted.projection(stale, false).delta);
+        CHECK_FALSE(test::projection(restarted, stale, false).delta);
         // 就算序号更大（旧实例的 v2 在新实例的日志范围内），epoch 对不上也还是整份。
         stale.since = v2;
-        CHECK_FALSE(restarted.projection(stale, false).delta);
+        CHECK_FALSE(test::projection(restarted, stale, false).delta);
     }
 
     server.raw().stop();

@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <functional>
 #include <map>
+#include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "tickink/model/issue.hpp"
@@ -116,18 +118,6 @@ nlohmann::json toJson(const TraceRow& row) {
     return out;
 }
 
-nlohmann::json toJson(const std::vector<TraceRow>& rows) {
-    nlohmann::json items = nlohmann::json::array();
-    for (const TraceRow& row : rows) items.push_back(toJson(row));
-    return {{"items", std::move(items)}};
-}
-
-nlohmann::json toJson(const DocumentTrace& trace) {
-    nlohmann::json groups = nlohmann::json::array();
-    for (const TraceGroup& group : trace.groups) groups.push_back(toJson(group));
-    return {{"groups", std::move(groups)}};
-}
-
 nlohmann::json toJson(const std::vector<NodeTrace>& traces) {
     nlohmann::json items = nlohmann::json::array();
     for (const NodeTrace& trace : traces) {
@@ -136,6 +126,60 @@ nlohmann::json toJson(const std::vector<NodeTrace>& traces) {
         items.push_back({{"id", trace.id}, {"groups", std::move(groups)}});
     }
     return {{"items", std::move(items)}};
+}
+
+nlohmann::json toJson(const Page<std::shared_ptr<const DocSummary>>& page, std::string_view lang) {
+    nlohmann::json items = nlohmann::json::array();
+    for (const auto& doc : page.items) items.push_back(toJson(*doc, lang));
+    return {
+        {"items", std::move(items)},
+        {"total", page.total},
+        {"page", page.page},
+        {"pageSize", page.pageSize},
+    };
+}
+
+nlohmann::json toJson(const Page<TraceRow>& page) {
+    nlohmann::json items = nlohmann::json::array();
+    for (const TraceRow& row : page.items) items.push_back(toJson(row));
+    return {
+        {"items", std::move(items)},
+        {"total", page.total},
+        {"page", page.page},
+        {"pageSize", page.pageSize},
+    };
+}
+
+nlohmann::json toJson(const Facets& facets) {
+    const auto values = [](const std::vector<FacetValue>& input) {
+        nlohmann::json out = nlohmann::json::array();
+        for (const FacetValue& value : input) out.push_back({{"value", value.value}, {"count", value.count}});
+        return out;
+    };
+    nlohmann::json fields = nlohmann::json::array();
+    for (const FieldFacet& facet : facets.fields) {
+        fields.push_back({{"field", facet.field}, {"values", values(facet.values)}, {"unset", facet.unset}});
+    }
+    return {{"total", facets.total}, {"tags", values(facets.tags)}, {"fields", std::move(fields)}};
+}
+
+nlohmann::json toJson(const QueryResult& result, std::string_view lang) {
+    return std::visit(
+        [&](const auto& value) -> nlohmann::json {
+            using T = std::decay_t<decltype(value)>;
+            if constexpr (std::is_same_v<T, Projection>) {
+                return nlohmann::json::parse(projectionToJsonText(value));
+            } else if constexpr (std::is_same_v<T, std::vector<DocRef>>) {
+                nlohmann::json items = nlohmann::json::array();
+                for (const DocRef& doc : value) items.push_back({{"id", doc.id}, {"title", doc.title}});
+                return {{"items", std::move(items)}};
+            } else if constexpr (std::is_same_v<T, Page<std::shared_ptr<const DocSummary>>>) {
+                return toJson(value, lang);
+            } else {
+                return toJson(value);
+            }
+        },
+        result);
 }
 
 nlohmann::json toJson(const RelationTrace& trace) {

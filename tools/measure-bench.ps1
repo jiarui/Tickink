@@ -50,6 +50,11 @@ function Invoke-Json {
     return Invoke-RestMethod -Uri $Uri -Method $Method -TimeoutSec 10
 }
 
+function Invoke-Query {
+    param([string]$Body)
+    return Invoke-Json -Uri "$base/api/query" -Method Post -Body $Body
+}
+
 function Measure-Ms {
     param([scriptblock]$Action)
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
@@ -96,12 +101,12 @@ $results['rescan_ms'] = Measure-Ms { Invoke-Json -Uri "$base/api/library?refresh
 # 3. 列表请求。
 Write-Host "  measuring list..."
 $list = @()
-for ($i = 0; $i -lt $Rounds; $i++) { $list += Measure-Ms { Invoke-Json -Uri "$base/api/collection/docs?name=tasks&pageSize=50" } }
+for ($i = 0; $i -lt $Rounds; $i++) { $list += Measure-Ms { Invoke-Query '{"scope":{"collection":"tasks"},"pageSize":50}' } }
 $results['list_ms'] = [math]::Round(($list | Measure-Object -Average).Average, 1)
 
 # 4. 一次 PATCH：改一个字段，从发出到 200。每次用响应里最新的 rev。
 Write-Host "  finding a document to patch..."
-$found = Invoke-Json -Uri "$base/api/collection/docs?name=tasks&pageSize=1"
+$found = Invoke-Query '{"scope":{"collection":"tasks"},"pageSize":1}' 
 if ($found.items.Count -eq 0) { throw "library has no documents" }
 $docId = $found.items[0].id
 $rev = $found.items[0].rev
@@ -123,57 +128,59 @@ $boardTimes = @()
 for ($i = 0; $i -lt $Rounds; $i++) {
     $total = 0.0
     foreach ($state in @('todo','doing','done')) {
-        $total += Measure-Ms { Invoke-Json -Uri "$base/api/collection/docs?name=tasks&in.state=$state&pageSize=50" }
+        $total += Measure-Ms { Invoke-Query ('{"scope":{"collection":"tasks"},"conditions":[{"op":"in","field":"state","values":["' + $state + '"]}],"pageSize":50}') }
     }
-    $total += Measure-Ms { Invoke-Json -Uri "$base/api/collection/facets?name=tasks" }
+    $total += Measure-Ms { Invoke-Query '{"scope":{"collection":"tasks"},"groupBy":[]}' }
     $boardTimes += [math]::Round($total, 1)
 }
 $results['board_backend_ms'] = [math]::Round(($boardTimes | Measure-Object -Average).Average, 1)
 
 # 6. 追溯的几项，都是读的时候现算、不建索引。单篇追溯量上面改过的那一篇；整条关系是任务的依赖，
 #    响应里带每个被依赖方的持有方编号；带分布是再加 by=state；正文链接是 @links 关系，只要断链是 missingOnly=1；
-#    反向链接是 /api/doc/backlinks。引擎不出没被指向的清单、不找环，这两项没有可量的了。
+#    反向链接是 @links 上的反向展开当筛选的列表。引擎不出没被指向的清单、不找环，这两项没有可量的了。
 #    和其他项一样经过 Invoke-RestMethod，所以含 PowerShell 解析 JSON 的时间：整条关系的响应有 100 到 300 KB，
 #    这部分比引擎算的还多。要看引擎自己的耗时，用 curl 取十几次的最小值。
 Write-Host "  measuring trace..."
 $traceTimes = @()
-for ($i = 0; $i -lt $Rounds; $i++) { $traceTimes += Measure-Ms { Invoke-Json -Uri "$base/api/doc/trace?id=$docId" } }
+$traceBody = '{"scope":{"all":true},"expand":[{"relation":"*","direction":"both","target":["' + $docId + '"]}],"groupBy":["relation","collection"],"fields":"compact","pageSize":50}'
+for ($i = 0; $i -lt $Rounds; $i++) { $traceTimes += Measure-Ms { Invoke-Query $traceBody } }
 $results['trace_doc_ms'] = [math]::Round(($traceTimes | Measure-Object -Average).Average, 1)
 
 $relationTimes = @()
-for ($i = 0; $i -lt $Rounds; $i++) { $relationTimes += Measure-Ms { Invoke-Json -Uri "$base/api/trace?relation=task.depends" } }
+for ($i = 0; $i -lt $Rounds; $i++) { $relationTimes += Measure-Ms { Invoke-Query '{"scope":{"all":true},"expand":[{"relation":"task.depends"}],"groupBy":["target"],"fields":"ids"}' } }
 $results['trace_relation_ms'] = [math]::Round(($relationTimes | Measure-Object -Average).Average, 1)
 
 $byTimes = @()
-for ($i = 0; $i -lt $Rounds; $i++) { $byTimes += Measure-Ms { Invoke-Json -Uri "$base/api/trace?relation=task.depends&by=state" } }
+for ($i = 0; $i -lt $Rounds; $i++) { $byTimes += Measure-Ms { Invoke-Query '{"scope":{"all":true},"expand":[{"relation":"task.depends","by":"state"}],"groupBy":["target"],"fields":"ids"}' } }
 $results['trace_relation_by_ms'] = [math]::Round(($byTimes | Measure-Object -Average).Average, 1)
 
 $linkTimes = @()
-for ($i = 0; $i -lt $Rounds; $i++) { $linkTimes += Measure-Ms { Invoke-Json -Uri "$base/api/trace?relation=task.@links" } }
+for ($i = 0; $i -lt $Rounds; $i++) { $linkTimes += Measure-Ms { Invoke-Query '{"scope":{"all":true},"expand":[{"relation":"task.@links"}],"groupBy":["target"],"fields":"ids"}' } }
 $results['trace_links_ms'] = [math]::Round(($linkTimes | Measure-Object -Average).Average, 1)
 
 $missingTimes = @()
-for ($i = 0; $i -lt $Rounds; $i++) { $missingTimes += Measure-Ms { Invoke-Json -Uri "$base/api/trace?relation=task.@links&missingOnly=1" } }
+for ($i = 0; $i -lt $Rounds; $i++) { $missingTimes += Measure-Ms { Invoke-Query '{"scope":{"all":true},"expand":[{"relation":"task.@links","missingOnly":true}],"groupBy":["target"],"fields":"ids"}' } }
 $results['trace_missing_ms'] = [math]::Round(($missingTimes | Measure-Object -Average).Average, 1)
 
 $backlinkTimes = @()
-for ($i = 0; $i -lt $Rounds; $i++) { $backlinkTimes += Measure-Ms { Invoke-Json -Uri "$base/api/doc/backlinks?id=$docId" } }
+$backlinkBody = '{"scope":{"all":true},"expand":[{"relation":"@links","direction":"reverse","target":["' + $docId + '"]}],"sort":["id"]}'
+for ($i = 0; $i -lt $Rounds; $i++) { $backlinkTimes += Measure-Ms { Invoke-Query $backlinkBody } }
 $results['backlinks_ms'] = [math]::Round(($backlinkTimes | Measure-Object -Average).Average, 1)
 
 # 7. 投影和编号集查询：语义层每轮取一次投影（这里是 PowerShell 口径，几 MB 的 JSON 解析比引擎生成还慢）；
 #    列表上的语义条件由界面算成 ids 走 POST 查询，这里拿第一页的编号当集合。
 #    完整的链路（拉取、解析、切片比对、保存循环、页行徽章）以 Node 的 tools/measure-semantic-bench.mjs 为准。
 Write-Host "  measuring projection and id-set queries..."
-$projectionBody = '{"types":{"task":["state","priority","milestone","depends","project"],"criterion":["milestone","condition"]},"relations":["task.milestone","task.depends","task.project","criterion.milestone"]}'
+$projectionBody = '{"scope":{"types":["task","criterion"]},"fields":{"task":["state","priority","milestone","depends","project"],"criterion":["milestone","condition"]},"expand":[{"relation":"task.milestone"},{"relation":"task.depends"},{"relation":"task.project"},{"relation":"criterion.milestone"}]}'
 $projectionTimes = @()
-for ($i = 0; $i -lt $Rounds; $i++) { $projectionTimes += Measure-Ms { Invoke-Json -Uri "$base/api/projection" -Method Post -Body $projectionBody } }
+for ($i = 0; $i -lt $Rounds; $i++) { $projectionTimes += Measure-Ms { Invoke-Query $projectionBody } }
 $results['projection_ms'] = [math]::Round(($projectionTimes | Measure-Object -Average).Average, 1)
 
-$firstPage = Invoke-Json -Uri "$base/api/collection/docs?name=tasks&pageSize=50"
+$firstPage = Invoke-Query '{"scope":{"collection":"tasks"},"pageSize":50}'
 $idSet = @($firstPage.items | ForEach-Object { $_.id })
-$idBody = @{ collection = 'tasks'; ids = $idSet; page = 1; pageSize = 50 } | ConvertTo-Json -Compress
+$idBody = @{ scope = @{ collection = 'tasks' }; ids = $idSet; page = 1; pageSize = 50 } | ConvertTo-Json -Compress -Depth 5
 $idTimes = @()
-for ($i = 0; $i -lt $Rounds; $i++) { $idTimes += Measure-Ms { Invoke-Json -Uri "$base/api/query/docs" -Method Post -Body $idBody } }
+for ($i = 0; $i -lt $Rounds; $i++) { $idTimes += Measure-Ms { Invoke-Query $idBody } }
 $results['query_ids_ms'] = [math]::Round(($idTimes | Measure-Object -Average).Average, 1)
 
 # 收尾：停掉服务。browser 命令可能把监听交给子进程，所以按端口再清一次。

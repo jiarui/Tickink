@@ -13,6 +13,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "tickink/library/links.hpp"
@@ -34,7 +35,7 @@ struct Parsed;
 }
 
 // 库接口的主版本。呈现插件的 requiresApi 要和它一致。
-inline constexpr int kApiVersion = 5;
+inline constexpr int kApiVersion = 6;
 
 // 一页最多多少篇：列表、聚合和追溯共用一个上限。
 inline constexpr int kMaxPageSize = 500;
@@ -77,6 +78,11 @@ struct DocRef {
     std::string id;
     std::string title;
 };
+
+// 一条查询的结果：活跃的那一支就是那个形状的领域类型。列表带全字段是 DocSummary 的一页，带紧凑行是 TraceRow 的一页；
+// 聚合、追溯（一批节点）、整条关系、投影、标题清单各是它们自己。线上按形状写出这一支自己的 JSON，不做超集。
+using QueryResult = std::variant<Page<std::shared_ptr<const DocSummary>>, Page<TraceRow>, Facets, std::vector<NodeTrace>,
+                                  RelationTrace, Projection, std::vector<DocRef>>;
 
 struct FolderInfo {
     std::string path;  // 相对集合根
@@ -169,48 +175,16 @@ public:
     std::optional<TypeDef> type(const std::string& name, bool refresh);
     // 集合不存在时抛 COLLECTION_NOT_FOUND。
     CollectionDef collection(const std::string& name, bool refresh);
-    // 条件都只是单篇文档自己的结构判断；按语义筛出来的编号集走 Query 上的 ids。
-    Page<std::shared_ptr<const DocSummary>> query(const Query& query, bool refresh);
-    // 聚合：每个维度用“除它自己以外的其余条件”计数，已选中的值也算进计数。
-    Facets facets(const Query& query, bool refresh);
-    // 一个集合里编号正常的文档，按编号排好。给界面的引用字段当候选值：一次取全，不分页。
-    // 编号不可用的文档（文件名不合规、编号重复）引用不了，不在里面。集合不存在时抛 COLLECTION_NOT_FOUND。
-    std::vector<DocRef> titles(const std::string& collection, bool refresh);
-    // 投影：指定类型的全部文档各带请求字段的值（没写的是空值，键不省略）和键在文件里的行号，加上指定关系
-    // 解析成功的原始边。调用方在这份结果上算语义结论、报文档问题，不再按字符串解析编号、也不再猜行号。
-    // 类型不存在抛 TYPE_NOT_FOUND；字段不存在、关系没写全或者不是引用字段抛 BAD_REQUEST。
-    Projection projection(const ProjectionRequest& request, bool refresh);
+    // 所有的文档集读都走这一个：列表、聚合、追溯、整条关系、投影、标题清单。形状由 Query 的参数推出来，
+    // 结果是那个形状的领域类型。读的时候现算，不建索引；只出原始的邻接和成员，不下判断。
+    QueryResult run(const Query& query, bool refresh);
+
     // 文档不存在时抛 DOC_NOT_FOUND。
     std::shared_ptr<const DocSummary> document(const DocId& id, bool refresh);
     // 读磁盘上此刻的正文和原始文件。
     DocumentContent readDocument(const DocId& id, bool refresh);
     // 渲染。markdown 为空时渲染磁盘上的正文。链接目标在渲染时解析：判断它是不是内部文档需要全库索引。
     Rendered render(const DocId& id, const std::optional<std::string>& markdown);
-    // 链接到这篇文档的文档：正文里用标准 Markdown 链接指着它的，不限类型和集合。文档不存在时抛 DOC_NOT_FOUND。
-    std::vector<std::shared_ptr<const DocSummary>> backlinks(const DocId& id, bool refresh = false);
-    // 追溯由快照上的只读视图 TraceService 现算，下面四个方法只取快照并转发。只出原始的邻接和成员：进展、覆盖、
-    // 成环、判断这些结论不在引擎里算，界面拿投影自己算。
-    // 一篇文档的追溯：上游、下游、相关各组，每组带篇数、第一页和找不到的编号，都在同一份快照里算出来。
-    // 读的时候现算，不建索引。文档不存在时抛 DOC_NOT_FOUND，pageSize 越界抛 BAD_REQUEST。
-    DocumentTrace trace(const DocId& id, int pageSize, bool refresh, TraceGrouping grouping = TraceGrouping::PerCollection);
-    // 一组节点的追溯，规则同一篇的追溯，都在同一份快照里算：顺序照请求，找不到的编号不在结果里。
-    // 一条关系在一个集合里只扫一遍，整批节点共用。pageSize 越界抛 BAD_REQUEST。
-    std::vector<NodeTrace> traces(const TraceRequest& request, bool refresh);
-    // 整条关系（一个类型的一个引用字段）：谁指向谁，按被指向的文档分组，带持有方的编号；另有指向不存在编号的引用。
-    // by 是那个类型的一个枚举字段时，每组再带持有方按它的分布。没有没设置的清单、没有被指向的清单、没有环。
-    // field 也可以是文件夹里的层级（kChildrenRelation）：在这个类型的每个集合里各自算，按上级分组，持有方是子项；
-    // 上级不在同一个集合里的文档进 missing。
-    // field 也可以是正文链接（kLinksRelation）：这个类型的文档正文里链到谁，目标不限类型和集合，按被链接的文档分组；
-    // missing 是正文里解析不到内部文档的链接，id 是写它的那一篇，ref 是正文里写的地址。
-    // missingOnly 为真时三种关系都只算并返回 missing，groups 是空的、不算分布：设置页查断链用，不必把整条邻接拉回来。
-    // 类型不存在抛 TYPE_NOT_FOUND；字段不存在或者不是引用字段、by 不是枚举字段抛 BAD_REQUEST。
-    RelationTrace relation(const std::string& type, const std::string& field, const std::optional<std::string>& by,
-                           bool refresh, bool missingOnly = false);
-    // 按编号取追溯里的行（和单篇追溯里的一样），顺序照请求；找不到的编号不在结果里。追溯视图展开一行时取要画的
-    // 那几十行：整条关系只给编号，行另取，关系响应里就不用每一行都带一遍。
-    // by 指定行上的状态取哪个枚举字段，由界面按类型声明挑（引擎不认识哪一个字段是状态）；文档的类型没有这个枚举字段时
-    // 那一行没有状态。
-    std::vector<TraceRow> traceRows(const std::vector<DocId>& ids, const std::optional<std::string>& by, bool refresh);
 
     // 新建：分配编号、写字段默认值和正文，用独占创建落盘。
     // body 给了就整篇用它做正文，没给才取类型的 bodyTemplate。正文不是合法的 UTF-8 抛 ENCODING_ERROR。

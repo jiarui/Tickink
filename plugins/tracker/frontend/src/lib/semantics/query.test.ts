@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ExtensionValue, FieldDef, FieldValue, TypeDef } from '../api/types';
-import { queryBodyOf } from '../api/queries';
-import { parseListState, withDefaultSort } from '../state/listState';
+import { parseListState } from '../state/listState';
 import { Semantics } from './evaluate';
 import type { Projection } from './projection';
 import { semanticQuery } from './query';
@@ -146,35 +145,5 @@ describe('semantic conditions on a list', () => {
     expect(semanticQuery(wideSemantics, conditionsOf('?unreferenced.task.subject=1'), 'task').elsewhere).toEqual([]);
     // 前提不满足的条件哪里都落不了：不在“别处”里，只是空集。
     expect(semanticQuery(semantics, conditionsOf('?unmet.task=1'), 'task').elsewhere).toEqual([]);
-  });
-});
-
-describe('the body of a query', () => {
-  it('carries the same conditions as the address, with lists as arrays, and the ids only when given', () => {
-    const state = withDefaultSort(
-      parseListState('?col=tasks&q=x&tag=a&tag=b&in.state=todo&in.state=doing&unset.due=1&other.priority=1&from.due=2026-01-01&folder=sub&page=2&unreferenced.task.requirement=1', 'tasks'),
-      [{ field: 'id', descending: true }],
-    );
-    expect(queryBodyOf(state)).toEqual({
-      collection: 'tasks',
-      q: 'x',
-      tag: ['a', 'b'],
-      // 条件按字段归在一起，字段按地址栏里的顺序。
-      conditions: [
-        { op: 'in', field: 'state', values: ['todo', 'doing'] },
-        { op: 'unset', field: 'due' },
-        { op: 'range', field: 'due', from: '2026-01-01', to: '' },
-        { op: 'other', field: 'priority' },
-      ],
-      folder: 'sub',
-      sort: ['-id'],
-      page: 2,
-    });
-    // 语义条件不在请求体的条件里；它算出的编号集是 ids，空数组也带上这个键。
-    const narrowed = queryBodyOf(state, []);
-    expect(narrowed.ids).toEqual([]);
-    expect(narrowed.conditions?.some((item) => item.op === 'in' && item.field === 'state')).toBe(true);
-    expect(queryBodyOf(state, ['T-1'], 50)).toMatchObject({ ids: ['T-1'], pageSize: 50 });
-    expect('ids' in queryBodyOf(state)).toBe(false);
   });
 });

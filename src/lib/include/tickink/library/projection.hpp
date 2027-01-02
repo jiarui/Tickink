@@ -13,18 +13,6 @@
 
 namespace tickink {
 
-// 投影请求：类型 → 要取的字段名，加上“类型.字段”写的关系清单。一次取齐语义层要用的字段值和原始边，
-// 调用方在这份结果上算结论、报问题，不再按字符串自己解析编号。
-struct ProjectionRequest {
-    // 只取声明的字段：投影是纯语义计算和行号定位用的，不是列表摘要，整篇的字段不跟着出来。
-    std::map<std::string, std::vector<std::string>> types;
-    std::vector<std::string> relations;
-    // 上次拿到的版本令牌（响应里的 version，原样带回）：给了而且引擎还覆盖得到，就只回这个版本之后变化的部分。
-    // 令牌不透明，只有一个引擎实例、同一段日志里的版本才认得出来；请求的字段和关系清单要和上次一样，
-    // 增量才对得上；清单变了就别带它。
-    std::optional<std::string> since;
-};
-
 // 一篇投影文档。fields 只含请求的字段，键不省略：文件里没写或者是空值时是空值，调用方统一按“缺失/空”处理。
 // fieldLines 只在文件里有这个键时才有：报文档问题时要填真实的行号。
 struct ProjectionDoc {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Facets, FieldDef, TypeDef } from '../api/types';
-import { buildQuery, buildSearch, expandRelative } from '../state/listState';
+import { buildSearch, expandRelative, filterParams } from '../state/listState';
 import { cardDistribution, cardDue, homeListState } from './distribution';
 
 // 照种子里带状态的文档的样子：类型启用了 trace/v1，生命周期字段从 done 和 dropped 推出来；到达算做完，取消算作废。
@@ -162,7 +162,7 @@ describe('homeListState', () => {
       sort: [],
       page: 1,
     });
-    expect(buildQuery(state).toString()).toBe('name=samples');
+    expect(filterParams(state).toString()).toBe('');
     expect(buildSearch(state)).toBe('?col=samples');
   });
 
@@ -170,8 +170,7 @@ describe('homeListState', () => {
     const state = homeListState('samples', [], [{ kind: 'overdue', field: 'due' }]);
     expect(buildSearch(state)).toBe('?col=samples&overdue.due=1');
     // 发给引擎的查询要按当天的日期展开，这一步不在地址栏上。
-    const query = buildQuery(expandRelative(state, '2026-12-31'));
-    expect(query.get('name')).toBe('samples');
+    const query = filterParams(expandRelative(state, '2026-12-31'));
     expect(query.get('to.due')).toBe('2026-12-30');
     expect(query.has('overdue.due')).toBe(false);
   });

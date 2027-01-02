@@ -163,7 +163,7 @@ powershell -ExecutionPolicy Bypass -File tools/measure-bench.ps1 `
 
 两个约束：
 
-- **生成的库必须和种子一致。** 种子改了类型或集合，`make-bench-library.py` 里的 `TYPE_YAML`、`COLLECTION_YAML` 和文档内容要跟着改，否则量出来的数字对应的不是真实的样子。入库的 `tools/bench-results.json` 是 2027-01-02 在开了优化的 Release 上量的那一轮（文件缓存的条目把配置的解析结果放到指针之后；杀毒空闲时量了三轮，取各项都落在低位的一轮，其余两轮的范围记在 `docs/design.md` 14.6；上一轮是 2027-01-01，工作集比它少 8.4 MB，其余各项在噪声以内），库是 `--criteria 200` 生成的 1 万篇基准库（11,231 篇，含 200 条准则和正文链接），量的时候引擎已经只剩结构（删掉了旧语义求值，`trace_cycles_ms` 一项没有了，换成了 `trace_links_ms`、`trace_missing_ms`、`backlinks_ms`、`projection_ms`、`query_ids_ms`）。更早的几轮（2026-12-13 到 12-20，M10 的库）只留在 `docs/adr/` 第 13 节的表里，和现在这一轮的库不一样，不能直接比。
+- **生成的库必须和种子一致。** 种子改了类型或集合，`make-bench-library.py` 里的 `TYPE_YAML`、`COLLECTION_YAML` 和文档内容要跟着改，否则量出来的数字对应的不是真实的样子。入库的 `tools/bench-results.json` 是 2027-01-02 在开了优化的 Release 上量的那一轮（文件缓存的条目把配置的解析结果放到指针之后，读接口收成一条查询之前；M39 之后的复跑记在 `docs/design.md` 14.6，没有换掉这一份；杀毒空闲时量了三轮，取各项都落在低位的一轮，其余两轮的范围记在 `docs/design.md` 14.6；上一轮是 2027-01-01，工作集比它少 8.4 MB，其余各项在噪声以内），库是 `--criteria 200` 生成的 1 万篇基准库（11,231 篇，含 200 条准则和正文链接），量的时候引擎已经只剩结构（删掉了旧语义求值，`trace_cycles_ms` 一项没有了，换成了 `trace_links_ms`、`trace_missing_ms`、`backlinks_ms`、`projection_ms`、`query_ids_ms`）。更早的几轮（2026-12-13 到 12-20，M10 的库）只留在 `docs/adr/` 第 13 节的表里，和现在这一轮的库不一样，不能直接比。
 - **数字只在 Windows Release 上作数。** Linux 上要用同一套脚本重量，不能套用；`measure-bench.ps1` 依赖 PowerShell 和 `Get-NetTCPConnection`，在 Linux 上不能直接跑。
 
 语义链路（投影、保存循环、TS 求值）另有两个脚本，都不经 PowerShell，JSON 重、看毫秒的接口要用它们量：

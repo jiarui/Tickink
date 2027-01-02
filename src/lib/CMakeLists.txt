@@ -10,12 +10,19 @@ add_library(tickink_lib STATIC
   src/library/library.cpp
   src/library/links.cpp
   src/library/paths.cpp
-  src/library/projection.cpp
-  src/library/query.cpp
+  src/library/query/catalog.cpp
+  src/library/query/evaluate.cpp
+  src/library/query/expand.cpp
+  src/library/query/facets.cpp
+  src/library/query/filter.cpp
+  src/library/query/projection.cpp
+  src/library/query/rows.cpp
+  src/library/query/scope.cpp
+  src/library/query/sync.cpp
+  src/library/query/trace.cpp
   src/library/scan.cpp
   src/library/tombstone.cpp
   src/library/type_loader.cpp
-  src/library/trace.cpp
   src/library/upload.cpp
   src/library/validate.cpp
   src/library/write.cpp

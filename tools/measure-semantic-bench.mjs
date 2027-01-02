@@ -6,10 +6,12 @@
 // 自己起服务（空闲端口、--no-open），量完停掉。库要先预热过、杀毒引擎要闲，否则数字不作数（见 dev_manual 第 6 节）。
 // 结果默认写到 build/semantic-bench.json，不入库。
 //
+// 文档集的读只有一个端点 POST /api/query，一条 Query 的参数推得出形状；下面按形状拼请求体。
+//
 // 量的四组：
-//   projection  POST /api/projection 取每个类型的全部字段和全部引用关系：取回、JSON.parse、和上一份逐片深比；
+//   projection  投影形状：取每个类型的全部字段和全部引用关系，取回、JSON.parse、和上一份逐片深比；
 //   save loop   PATCH（只改正文 / 只改 state）→ 重取投影 → 切片差分 → 带编号集查一页和计数，端到端；
-//   links       @links 的几个接口：整条关系、只取断链、单篇追溯、批量组头、backlinks；
+//   links       @links 的几种读：整条关系、只取断链、单篇追溯、批量组头、反向展开的列表；
 //   reference   重扫、PATCH 自身、列表页、整条 depends 关系，作参照。
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
@@ -19,6 +21,16 @@ import net from 'node:net';
 
 const kLang = 'zh-CN';
 const kSaveDocs = 6;
+// 拼查询的请求体，和前端 lib/query/build.ts 同一份清单。
+const scope = (collection) => ({ scope: { collection } });
+const whole = (expand) => ({ scope: { all: true }, expand: [expand], groupBy: ['target'], fields: 'ids' });
+const neighbourhood = (target, pageSize) => ({
+    scope: { all: true },
+    expand: [{ relation: '*', direction: 'both', target }],
+    groupBy: ['relation', 'collection'],
+    fields: 'compact',
+    pageSize,
+});
 // 一轮保存之后界面要在一眨眼内跟上，TS 求值还要叠在这条链路上：裸链路的中位数过不了这几条就是不过关。
 const kGate = { projectionMs: 150, saveLoopMs: 300, linksMs: 100 };
 
@@ -238,10 +250,15 @@ async function measure(base, rounds) {
             )
             .map((field) => field.name);
     const projectionRequest = {
-        types: Object.fromEntries(types.map((type) => [type.name, semanticFields(type)]).filter(([, fields]) => fields.length > 0)),
-        relations: types.flatMap((type) => type.fields.filter((field) => field.type === 'ref' || field.type === 'refs').map((field) => `${type.name}.${field.name}`)),
+        scope: {
+            types: types.map((type) => type.name).filter((name) => semanticFields(types.find((type) => type.name === name)).length > 0),
+        },
+        fields: Object.fromEntries(types.map((type) => [type.name, semanticFields(type)]).filter(([, fields]) => fields.length > 0)),
+        expand: types.flatMap((type) =>
+            type.fields.filter((field) => field.type === 'ref' || field.type === 'refs').map((field) => ({ relation: `${type.name}.${field.name}` })),
+        ),
     };
-    const projectionPath = '/api/projection';
+    const projectionPath = '/api/query';
     const projectionTimes = collector();
     let projection = (await timed(base, projectionPath, post(projectionRequest))).json;
     let index = indexProjection(projection);
@@ -303,11 +320,11 @@ async function measure(base, rounds) {
             const current = idSetsOf(next);
             const page = await timed(
                 base,
-                `/api/query/docs?lang=${kLang}`,
-                post({ collection: 'tasks', ids: current.open, page: 1, pageSize: 50, sort: ['-id'] }),
+                `/api/query?lang=${kLang}`,
+                post({ ...scope('tasks'), ids: current.open, page: 1, pageSize: 50, sort: ['-id'] }),
             );
             const t4 = performance.now();
-            const facets = await timed(base, '/api/query/facets', post({ collection: 'tasks', ids: current.blocked }));
+            const facets = await timed(base, '/api/query', post({ ...scope('tasks'), ids: current.blocked, groupBy: [] }));
             const t5 = performance.now();
             index = next;
             projection = refetched.json;
@@ -335,24 +352,23 @@ async function measure(base, rounds) {
     // ── links ──────────────────────────────────────────────────────────────────────────
     const links = collector();
     const batch = taskIds.filter((_, i) => i % Math.ceil(taskIds.length / 50) === 0).slice(0, 50);
-    const batchPath = `/api/doc/traces?${batch.map((id) => `id=${encodeURIComponent(id)}`).join('&')}`;
     const probe = saveDocs[0].id;
     const bytes = {};
     for (let i = 0; i < rounds; i++) {
-        for (const [name, path] of [
-            ['relation_ms', '/api/trace?relation=task.@links'],
-            ['relation_missing_ms', '/api/trace?relation=task.@links&missingOnly=1'],
-            ['doc_ms', `/api/doc/trace?id=${encodeURIComponent(probe)}&pageSize=50`],
-            ['batch_ms', batchPath],
-            ['backlinks_ms', `/api/doc/backlinks?id=${encodeURIComponent(probe)}`],
+        for (const [name, body] of [
+            ['relation_ms', whole({ relation: 'task.@links' })],
+            ['relation_missing_ms', whole({ relation: 'task.@links', missingOnly: true })],
+            ['doc_ms', neighbourhood([probe], 50)],
+            ['batch_ms', neighbourhood(batch, 0)],
+            ['backlinks_ms', { scope: { all: true }, expand: [{ relation: '@links', direction: 'reverse', target: [probe] }], sort: ['id'] }],
         ]) {
-            const fetched = await timed(base, path);
+            const fetched = await timed(base, '/api/query', post(body));
             links.add(name, fetched.total);
             bytes[name] = fetched.bytes;
         }
-        const whole = (await timed(base, '/api/trace?relation=task.@links')).json;
-        links.set('holders', whole.groups.reduce((sum, group) => sum + group.holders.length, 0));
-        links.set('missing', whole.missing.length);
+        const wholeRelation = (await timed(base, '/api/query', post(whole({ relation: 'task.@links' })))).json;
+        links.set('holders', wholeRelation.groups.reduce((sum, group) => sum + group.holders.length, 0));
+        links.set('missing', wholeRelation.missing.length);
     }
     links.set('bytes', bytes);
 
@@ -363,13 +379,13 @@ async function measure(base, rounds) {
         await sleep(2600);
         await timed(base, '/api/library?refresh=1');
         reference.add('rescan_ms', (await timed(base, '/api/library?refresh=1')).total);
-        reference.add('list_ms', (await timed(base, `/api/collection/docs?name=tasks&pageSize=50&lang=${kLang}`)).total);
-        reference.add('depends_relation_ms', (await timed(base, '/api/trace?relation=task.depends')).total);
+        reference.add('list_ms', (await timed(base, `/api/query?lang=${kLang}`, post({ ...scope('tasks'), pageSize: 50 }))).total);
+        reference.add('depends_relation_ms', (await timed(base, '/api/query', post(whole({ relation: 'task.depends' })))).total);
         reference.add(
             'page_without_ids_ms',
-            (await timed(base, `/api/query/docs?lang=${kLang}`, post({ collection: 'tasks', page: 1, pageSize: 50, sort: ['-id'] }))).total,
+            (await timed(base, `/api/query?lang=${kLang}`, post({ ...scope('tasks'), page: 1, pageSize: 50, sort: ['-id'] }))).total,
         );
-        reference.add('trace_doc_ms', (await timed(base, `/api/doc/trace?id=${encodeURIComponent(probe)}`)).total);
+        reference.add('trace_doc_ms', (await timed(base, '/api/query', post(neighbourhood([probe], 50)))).total);
     }
     reference.set('docs', docs);
 

@@ -8,14 +8,14 @@
 #include <vector>
 
 #include "tickink/frontmatter/document.hpp"
+#include "tickink/frontmatter/value.hpp"
+#include "tickink/library/library.hpp"
 #include "tickink/library/links.hpp"
+#include "tickink/library/validate.hpp"
 #include "tickink/model/trace.hpp"
+#include "tickink/model/types.hpp"
 
 namespace tickink {
-
-struct LibraryState;
-struct DocumentData;
-struct LibrarySkeleton;
 
 // 一个字段取值里的编号：单个值算一个，列表逐个算；空白的和重复的去掉，顺序照文件里的。
 std::vector<std::string> idsOf(const frontmatter::KeyBlock* block);
@@ -58,37 +58,31 @@ void forEachId(const frontmatter::KeyBlock* block, Fn&& fn) {
 // 一个类型的全部集合，按名字排。
 std::vector<std::string> collectionsOfType(const LibrarySkeleton& skeleton, const std::string& typeName);
 
-// 一条关系在持有方的每个集合里各扫一遍，合起来的指向。单篇的追溯和整条关系共用这一份扫描。
+// 一条关系在持有方的每个集合里各扫一遍，合起来的指向。单篇的追溯、整条关系和投影共用这一份扫描。
 // 只有原始邻接：作废不作废、有没有来源这些判断不在这里，由界面在投影上算。
 struct RelationScan {
     // 被指向的文档在快照里的下标 → 指向它的文档的下标，按集合、编号排。文件夹里的层级里被指的是上级。
     std::map<std::size_t, std::vector<std::size_t>> holders;
+    // 按扫描顺序的边：(持有方, 被指向方)。持有方按集合、快照顺序，目标照它文件里写的先后。投影的增量合并靠这个顺序。
+    std::vector<std::pair<std::size_t, std::size_t>> edges;
     std::vector<RelationTrace::Missing> missing;
 };
 
-// field 是关系所在的字段，为空是文件夹里的层级。
-RelationScan allPointings(const LibraryState& state, const TypeDef& type, const FieldDef* field);
+// field 是关系所在的字段，为空是文件夹里的层级。only 给了就只扫这些下标的文档（投影的增量），要排好序。
+RelationScan allPointings(const LibraryState& state, const TypeDef& type, const FieldDef* field,
+                          const std::vector<std::size_t>* only = nullptr);
 
-// 一份快照上的追溯只读视图：关系图和各组的结果都从快照现算，不改也不缓存快照。
-// Library 只负责取快照并转发；测试可以拿一份现成的快照直接用它，不必建整库。
-// 一个对象只在一个线程里用，一次请求建一个。
-class TraceService {
+// 一份快照上的查询只读视图：所有的读都从这里算，不改也不缓存快照。Library 只负责取快照并转发；
+// 测试可以拿一份现成的快照直接用它，不必建整库。一个对象只在一个线程里用，一次请求建一个。
+class QueryService {
 public:
     // links 是正文链接图的缓存（Library 持有的那一份）：用到时从它取这份快照的图，同一份快照上的请求共用；
-    // 不传时用到才在这份快照上现算。
-    explicit TraceService(std::shared_ptr<const LibraryState> snapshot, const LinkGraphCache* links = nullptr);
+    // 不传时用到才在这份快照上现算。log 是投影的版本日志：投影带 since 时据此只算变化的部分，不传时一律回整份。
+    explicit QueryService(std::shared_ptr<const LibraryState> snapshot, const LinkGraphCache* links = nullptr,
+                          const ProjectionLog* log = nullptr);
 
-    // 一组节点的追溯：顺序照请求，找不到的编号不在结果里；一条关系在一个集合里只扫一遍，整批节点共用。
-    // pageSize 越界抛 BAD_REQUEST。
-    std::vector<NodeTrace> traces(const TraceRequest& request) const;
-    // 一篇文档的追溯。文档不存在时抛 DOC_NOT_FOUND，pageSize 越界抛 BAD_REQUEST。
-    DocumentTrace trace(const DocId& id, int pageSize, TraceGrouping grouping = TraceGrouping::PerCollection) const;
-    // 整条关系。类型不存在抛 TYPE_NOT_FOUND；字段不存在或者不是引用字段、by 不是枚举字段抛 BAD_REQUEST。
-    // field 也可以是 kChildrenRelation（文件夹里的层级）或 kLinksRelation（正文链接）；missingOnly 时只算 missing。
-    RelationTrace relation(const std::string& type, const std::string& field, const std::optional<std::string>& by,
-                           bool missingOnly = false) const;
-    // 按编号取追溯里的行，顺序照请求；找不到的编号不在结果里。
-    std::vector<TraceRow> traceRows(const std::vector<DocId>& ids, const std::optional<std::string>& by) const;
+    // 一条查询。形状不对抛 BAD_REQUEST；类型、集合不存在的错按范围解析来；字段和关系的错在各条计划里。
+    QueryResult run(const Query& query) const;
 
 private:
     // 正文链接的图：有缓存就从缓存取这份快照的，没有就现建；都只在第一次用到时做。
@@ -96,6 +90,7 @@ private:
 
     std::shared_ptr<const LibraryState> state_;
     const LinkGraphCache* links_ = nullptr;
+    const ProjectionLog* log_ = nullptr;
     mutable std::shared_ptr<const LinkGraph> graph_;
 };
 

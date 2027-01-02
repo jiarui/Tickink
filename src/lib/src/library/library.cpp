@@ -7,12 +7,13 @@
 
 #include "tickink/library/links.hpp"
 #include "tickink/library/paths.hpp"
-#include "tickink/library/trace.hpp"
+#include "tickink/library/query.hpp"
 #include "tickink/library/validate.hpp"
 #include "tickink/model/issue.hpp"
 #include "tickink/model/utf8.hpp"
 #include "tickink/platform/file.hpp"
 #include "tickink/platform/path.hpp"
+
 
 namespace tickink {
 
@@ -145,27 +146,11 @@ Rendered Library::render(const DocId& id, const std::optional<std::string>& mark
 
 std::size_t Library::linkGraphBuilds() const { return linksCache_.builds(); }
 
-std::vector<std::shared_ptr<const DocSummary>> Library::backlinks(const DocId& id, bool refresh) {
+// 所有的文档集读都从这里走：取一份快照，交给快照上的只读评估器。链接图的缓存和投影的版本日志也交给它：
+// 同一份快照上的请求共用一份图，投影带 since 时据此只算变化的部分。
+QueryResult Library::run(const Query& query, bool refresh) {
     const std::shared_ptr<const LibraryState> state = fresh(refresh);
-    const auto it = state->skeleton->byId.find(id);
-    if (it == state->skeleton->byId.end()) {
-        throwError(errors::kDocNotFound, "document does not exist: " + id, {{"id", id}});
-    }
-    // 谁从正文链到这一篇，要看全库的正文：图按快照缓存，同一份快照只建一遍；来源不限类型和集合。
-    const std::shared_ptr<const LinkGraph> links = linksCache_.get(state);
-    std::vector<std::shared_ptr<const DocSummary>> out;
-    const std::vector<std::size_t>& sources = links->incoming[it->second];
-    // 图里的入向按快照顺序存；接口对外按 sortKey（前缀加补零序号）排，跨集合的来源也按编号先后列。
-    std::vector<std::size_t> ordered = sources;
-    std::sort(ordered.begin(), ordered.end(), [&](std::size_t a, std::size_t b) {
-        return state->docs[a]->sortKey < state->docs[b]->sortKey;
-    });
-    out.reserve(ordered.size());
-    for (const std::size_t i : ordered) {
-        const DocumentData& source = *state->docs[i];
-        out.push_back(summarizeDocument(source, state->type(source.typeName)));
-    }
-    return out;
+    return QueryService(state, &linksCache_, &projectionLog_).run(query);
 }
 
 std::filesystem::path Library::attachmentPath(const std::string& requested) {
@@ -205,29 +190,6 @@ std::filesystem::path Library::attachmentPath(const std::string& requested) {
         if (!within.empty() && *within.begin() != "..") return real;
     }
     throwError(errors::kPathInvalid, "attachment resolves outside the attachment directories", {{"path", requested}});
-}
-
-// 追溯的三个入口都把正文链接图的缓存交给 TraceService：同一份快照上的请求共用一份图，用到时才建。
-std::vector<NodeTrace> Library::traces(const TraceRequest& request, bool refresh) {
-    const std::shared_ptr<const LibraryState> state = fresh(refresh);
-    return TraceService(state, &linksCache_).traces(request);
-}
-
-DocumentTrace Library::trace(const DocId& id, int pageSize, bool refresh, TraceGrouping grouping) {
-    const std::shared_ptr<const LibraryState> state = fresh(refresh);
-    return TraceService(state, &linksCache_).trace(id, pageSize, grouping);
-}
-
-RelationTrace Library::relation(const std::string& typeName, const std::string& fieldName,
-                                const std::optional<std::string>& by, bool refresh, bool missingOnly) {
-    const std::shared_ptr<const LibraryState> state = fresh(refresh);
-    return TraceService(state, &linksCache_).relation(typeName, fieldName, by, missingOnly);
-}
-
-std::vector<TraceRow> Library::traceRows(const std::vector<DocId>& ids, const std::optional<std::string>& by,
-                                         bool refresh) {
-    const std::shared_ptr<const LibraryState> state = fresh(refresh);
-    return TraceService(state).traceRows(ids, by);
 }
 
 }  // namespace tickink

@@ -1,6 +1,6 @@
 // 问题汇总的纯逻辑：不发请求、不 import Svelte，接口函数全部经参数注入，方便在 Vitest 里用假接口核对。
 import { isAbort } from '../api/client';
-import type { QueryBody } from '../api/queries';
+import type { PageListQuery } from '../query/shapes';
 import type { Collection, DocSummary, Issue, LibraryInfo, PageResult, Presentations, TypeDef } from '../api/types';
 import { parseViews } from '../views/config';
 import { implementedViews } from './overview';
@@ -10,7 +10,7 @@ export interface LoadDocumentIssuesOptions {
   collections: Array<{ name: string; docErrors: number; docWarnings: number }>;
   lang: string;
   pageSize?: number;
-  fetchPage: (body: QueryBody, lang: string, refresh: boolean, signal?: AbortSignal) => Promise<PageResult>;
+  fetchPage: (query: PageListQuery, lang: string, refresh: boolean, signal?: AbortSignal) => Promise<PageResult>;
   signal?: AbortSignal;
   isCurrent?: () => boolean;
 }
@@ -86,7 +86,7 @@ export async function loadDocumentIssues(opts: LoadDocumentIssuesOptions): Promi
     const docs: DocSummary[] = [];
     let collected = 0;
     for (let page = 1; ; page += 1) {
-      const res = await opts.fetchPage({ collection: collection.name, hasIssues: true, page, pageSize }, opts.lang, false, opts.signal);
+      const res = await opts.fetchPage({ scope: { collection: collection.name }, hasIssues: true, page, pageSize }, opts.lang, false, opts.signal);
       docs.push(...res.items);
       collected += res.items.length;
       if (res.items.length === 0 || collected >= res.total || page >= 1000) break;

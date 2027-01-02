@@ -29,11 +29,16 @@ std::string projectionToJsonText(const Projection& projection);
 nlohmann::json toJson(const LibraryInfo& library, std::string_view lang);
 // 追溯：一篇文档的各组，和整条关系。行是紧凑的，不带字段和问题。
 nlohmann::json toJson(const TraceRow& row);
-// 按编号取的一批行，{"items": […]}：不分页，顺序照请求，找不到的编号不在里面。
-nlohmann::json toJson(const std::vector<TraceRow>& rows);
+// 一页：{"items": […], "total", "page", "pageSize"}。摘要带显示名，紧凑行不带。
+nlohmann::json toJson(const Page<std::shared_ptr<const DocSummary>>& page, std::string_view lang);
+nlohmann::json toJson(const Page<TraceRow>& page);
+// 聚合：{"total", "tags", "fields"}。
+nlohmann::json toJson(const Facets& facets);
+// 一条查询的结果：按形状写活跃的那一支自己的 JSON，和原来各个读端点的形状相同，不做超集。投影那支几 MB，
+// 走 projectionToJsonText 直接写正文；这里是给测试和小响应用的，会先建树。
+nlohmann::json toJson(const QueryResult& result, std::string_view lang);
 nlohmann::json toJson(const TraceGroup& group);
-nlohmann::json toJson(const DocumentTrace& trace);
-// 一批节点的追溯，{"items": [{"id", "groups"}]}：顺序照请求，找不到的编号不在里面。
+// 追溯形状的响应，{"items": [{"id", "groups"}]}：顺序照请求，找不到的编号不在里面。
 nlohmann::json toJson(const std::vector<NodeTrace>& traces);
 nlohmann::json toJson(const RelationTrace& trace);
 

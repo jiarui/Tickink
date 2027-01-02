@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { Issue, LibraryInfo, Presentations, TypeDef } from '../lib/api/types';
-  import { fetchPresentations, fetchRelation, fetchTraceRows, fetchTypes, queryDocs } from '../lib/api/queries';
+  import { fetchPresentations, fetchRelation, fetchTraceRows, fetchTypes, postQuery } from '../lib/api/queries';
   import { isAbort } from '../lib/api/client';
   import Banner from '../components/Banner.svelte';
   import IssueList from '../components/IssueList.svelte';
@@ -115,7 +115,13 @@
     docsLoadingFor = key;
     const isCurrent = () => !controller.signal.aborted && seq === docsSeq;
     documentIssues.setLoading(true);
-    loadDocumentIssues({ collections: info.collections, lang, fetchPage: queryDocs, signal: controller.signal, isCurrent })
+    loadDocumentIssues({
+      collections: info.collections,
+      lang,
+      fetchPage: (query, lang, refresh, signal) => postQuery(query, lang, refresh, signal),
+      signal: controller.signal,
+      isCurrent,
+    })
       .then((result) => {
         if (result.stale || !isCurrent()) return;
         docsLoadedFor = key;

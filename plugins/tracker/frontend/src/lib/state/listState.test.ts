@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   activeFilters,
-  buildQuery,
+  filterParams,
   buildSearch,
   clearFilters,
   clone,
@@ -54,13 +54,13 @@ describe('list state and the address bar', () => {
     expect(buildSearch(state)).toBe('?col=tasks');
   });
 
-  it('builds the API query with the collection name', () => {
+  it('builds the filter parameters without the collection', () => {
     const state = parseListState('?col=tasks&tag=x&page=2');
-    const query = buildQuery(state);
-    expect(query.get('name')).toBe('tasks');
+    const query = filterParams(state);
     expect(query.getAll('tag')).toEqual(['x']);
     expect(query.get('page')).toBe('2');
     expect(query.has('col')).toBe(false);
+    expect(query.has('name')).toBe(false);
   });
 
   it('toggles a value and drops an empty condition', () => {
@@ -169,8 +169,8 @@ describe('active filters', () => {
     expect(buildSearch(state)).toBe('?col=requirements&in.state=draft&unreferenced.task.requirement=1&unsourced.task.requirement=1');
     // 写两次只算一个；值不是 1 也算。
     expect(parseListState('?col=x&unreferenced.task.requirement=1&unreferenced.task.requirement=0').semantic).toHaveLength(1);
-    // 发给引擎的查询参数里没有它们：引擎不解释判断。
-    const query = buildQuery(state);
+    // 筛选参数里没有它们：引擎不解释判断，列表状态换成 Query 时它们不进条件。
+    const query = filterParams(state);
     expect(query.has('unreferenced.task.requirement')).toBe(false);
     expect(query.has('unsourced.task.requirement')).toBe(false);
     expect(query.has('in.state')).toBe(true);
@@ -262,7 +262,7 @@ describe('active filters', () => {
     // 同一个字段写了两条只留第一条；没有字段的前缀不算。
     expect(parseListState('?col=x&week.due=1&today.due=1').relative).toEqual([{ kind: 'week', field: 'due' }]);
     expect(parseListState('?col=x&week.=1').relative).toEqual([]);
-    const query = buildQuery(state);
+    const query = filterParams(state);
     expect(query.has('overdue.due')).toBe(false);
     expect(query.has('to.due')).toBe(false);
     expect(query.get('in.state')).toBe('todo');
@@ -279,7 +279,7 @@ describe('active filters', () => {
       { field: 'built', values: [], unset: false, other: false, from: '2026-12-31', to: '2026-12-31' },
     ]);
     expect(expanded.relative).toEqual([]);
-    const query = buildQuery(expanded);
+    const query = filterParams(expanded);
     expect(query.get('to.due')).toBe('2026-12-30');
     expect(query.has('from.due')).toBe(false);
     expect(query.get('from.start')).toBe('2026-12-31');
@@ -288,8 +288,8 @@ describe('active filters', () => {
     expect(query.get('to.end')).toBe('2026-12-31');
     // 过了一天再展开，区间跟着走；原状态不动，地址栏照旧写关键字。
     const tomorrow = expandRelative(state, '2027-01-01');
-    expect(buildQuery(tomorrow).get('to.due')).toBe('2026-12-31');
-    expect(buildQuery(tomorrow).get('to.start')).toBe('2027-01-07');
+    expect(filterParams(tomorrow).get('to.due')).toBe('2026-12-31');
+    expect(filterParams(tomorrow).get('to.start')).toBe('2027-01-07');
     expect(state.relative).toHaveLength(4);
     expect(buildSearch(state)).toBe(
       '?col=tasks&in.state=todo&overdue.due=1&week.start=1&month.end=1&today.built=1',
@@ -433,13 +433,13 @@ describe('view switching', () => {
     const base = parseListState('?col=tasks&q=x&in.state=todo&folder=stale');
     const nested = folderState(base, 'R-0002/R-0005');
     expect(nested.folder).toBe('R-0002/R-0005');
-    expect(buildQuery(nested).get('folder')).toBe('R-0002/R-0005');
-    expect(buildQuery(nested).has('unset.folder')).toBe(false);
+    expect(filterParams(nested).get('folder')).toBe('R-0002/R-0005');
+    expect(filterParams(nested).has('unset.folder')).toBe(false);
 
     // 集合根：没有子文件夹的文档。关键字和其余条件都带着。
     const root = folderState(base, null);
     expect(root.folder).toBeUndefined();
-    const query = buildQuery(root);
+    const query = filterParams(root);
     expect(query.get('unset.folder')).toBe('1');
     expect(query.has('folder')).toBe(false);
     expect(query.get('q')).toBe('x');

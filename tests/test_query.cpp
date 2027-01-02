@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "support/queries.hpp"
 #include "support/temp_dir.hpp"
 #include "tickink/library/library.hpp"
 #include "tickink/model/error.hpp"
@@ -31,10 +32,10 @@ void writeDocs(const test::TempDir& dir) {
 }
 
 std::vector<std::string> run(Library& library, Query query) {
-    query.collection = "tasks";
+    query.scope = Scope::collection("tasks");
     query.pageSize = 100;
     std::vector<std::string> out;
-    for (const auto& doc : library.query(query, true).items) out.push_back(doc->id);
+    for (const auto& doc : test::query(library, query, true).items) out.push_back(doc->id);
     return out;
 }
 
@@ -76,8 +77,8 @@ TEST_CASE("queries list a collection in id order") {
     Library library(dir.path);
 
     Query all;
-    all.collection = "tasks";
-    const Page<std::shared_ptr<const DocSummary>> page = library.query(all, true);
+    all.scope = Scope::collection("tasks");
+    const Page<std::shared_ptr<const DocSummary>> page = test::query(library, all, true);
     CHECK(page.total == 5);
     CHECK(page.page == 1);
     CHECK(page.pageSize == 50);  // 默认每页 50 条
@@ -188,24 +189,24 @@ TEST_CASE("pages are cut after sorting") {
     Library library(dir.path);
 
     Query query;
-    query.collection = "tasks";
+    query.scope = Scope::collection("tasks");
     query.pageSize = 2;
     for (int page = 1; page <= 2; ++page) {
         query.page = page;
-        const auto result = library.query(query, true);
+        const auto result = test::query(library, query, true);
         CHECK(result.total == 5);
         CHECK(result.page == page);
         REQUIRE(result.items.size() == 2);
     }
     // 最后一页只有剩下的那一条。
     query.page = 3;
-    CHECK(library.query(query, true).items.size() == 1);
+    CHECK(test::query(library, query, true).items.size() == 1);
     query.page = 4;
-    CHECK(library.query(query, true).items.empty());
+    CHECK(test::query(library, query, true).items.empty());
 
     query.pageSize = 4;
     query.page = 2;
-    CHECK(library.query(query, true).items.size() == 1);
+    CHECK(test::query(library, query, true).items.size() == 1);
 }
 
 TEST_CASE("facets count each dimension without that dimension's own filter") {
@@ -215,8 +216,8 @@ TEST_CASE("facets count each dimension without that dimension's own filter") {
     const char* kBackend = "\xE5\x90\x8E\xE7\xAB\xAF";  // 后端
 
     Query all;
-    all.collection = "tasks";
-    const Facets plain = library.facets(all, true);
+    all.scope = Scope::collection("tasks");
+    const Facets plain = test::facets(library, all, true);
     CHECK(plain.total == 5);
     REQUIRE(plain.tags.size() == 3);  // 按码位排序
     CHECK(plain.tags[0].value == "auth");
@@ -239,8 +240,8 @@ TEST_CASE("facets count each dimension without that dimension's own filter") {
 
     // 选中 todo 之后，state 自己的计数不变；别的维度按筛选后的范围算。
     Query todo = withCondition(Condition::Op::In, "state", "todo");
-    todo.collection = "tasks";
-    const Facets byState = library.facets(todo, true);
+    todo.scope = Scope::collection("tasks");
+    const Facets byState = test::facets(library, todo, true);
     CHECK(byState.total == 2);
     CHECK(facetCount(byState.fields[0].values, "todo") == 2);
     CHECK(facetCount(byState.fields[0].values, "done") == 1);
@@ -249,9 +250,9 @@ TEST_CASE("facets count each dimension without that dimension's own filter") {
 
     // 选中一个标签之后，其他标签的计数不会全变成 0。
     Query tag;
-    tag.collection = "tasks";
+    tag.scope = Scope::collection("tasks");
     tag.tags.push_back("frontend");
-    const Facets byTag = library.facets(tag, true);
+    const Facets byTag = test::facets(library, tag, true);
     CHECK(byTag.total == 2);
     CHECK(facetCount(byTag.tags, "frontend") == 2);
     CHECK(facetCount(byTag.tags, "auth") == 2);
@@ -269,8 +270,8 @@ TEST_CASE("string and single reference fields count their values for the filter 
     Library library(dir.path);
 
     Query all;
-    all.collection = "tasks";
-    const Facets plain = library.facets(all, true);
+    all.scope = Scope::collection("tasks");
+    const Facets plain = test::facets(library, all, true);
     // 取值按码位排序，只列出现过的；没写这个键的算未设置。
     const FieldFacet* assignee = facetOf(plain, "assignee");
     REQUIRE(assignee != nullptr);
@@ -290,8 +291,8 @@ TEST_CASE("string and single reference fields count their values for the filter 
 
     // 和别的维度一样：选中一个负责人之后，它自己的计数不变，别的维度按筛选后的范围算。
     Query alice = withCondition(Condition::Op::In, "assignee", "alice");
-    alice.collection = "tasks";
-    const Facets byAssignee = library.facets(alice, true);
+    alice.scope = Scope::collection("tasks");
+    const Facets byAssignee = test::facets(library, alice, true);
     CHECK(byAssignee.total == 2);
     CHECK(facetCount(facetOf(byAssignee, "assignee")->values, "bob") == 1);
     CHECK(facetOf(byAssignee, "parent")->unset == 0);
@@ -326,8 +327,8 @@ TEST_CASE("a strings field counts each of its values and filters by any of them"
     CHECK(library.document("T-0006", true)->hasErrors());
 
     Query all;
-    all.collection = "tasks";
-    const Facets facets = library.facets(all, true);
+    all.scope = Scope::collection("tasks");
+    const Facets facets = test::facets(library, all, true);
     const FieldFacet* facet = facetOf(facets, "assignee");
     REQUIRE(facet != nullptr);
     // 每一项各算一篇：一篇多人的任务，在每个人的计数里都有。同一篇里重复写的只算一次。
@@ -357,9 +358,9 @@ TEST_CASE("a strings field counts each of its values and filters by any of them"
 
     // 列表字段不能排序，也没有区间。
     const auto rejected = [&](Query query) {
-        query.collection = "tasks";
+        query.scope = Scope::collection("tasks");
         try {
-            library.query(query, false);
+            test::query(library, query, false);
             return false;
         } catch (const tickink::Error& e) {
             return e.code == errors::kBadRequest;
@@ -386,13 +387,13 @@ TEST_CASE("a strings field with too many distinct values stays out of facets") {
     };
 
     Query all;
-    all.collection = "tasks";
+    all.scope = Scope::collection("tasks");
 
     // 正好到上限：在，共有的那个人算在里面。
     test::TempDir exact;
     writeMany(exact, 99);
     Library atLimit(exact.path);
-    const Facets keptFacets = atLimit.facets(all, true);
+    const Facets keptFacets = test::facets(atLimit, all, true);
     const FieldFacet* kept = facetOf(keptFacets, "assignee");
     REQUIRE(kept != nullptr);
     CHECK(kept->values.size() == 100);
@@ -402,7 +403,7 @@ TEST_CASE("a strings field with too many distinct values stays out of facets") {
     test::TempDir over;
     writeMany(over, 100);
     Library pastLimit(over.path);
-    CHECK(facetOf(pastLimit.facets(all, true), "assignee") == nullptr);
+    CHECK(facetOf(test::facets(pastLimit, all, true), "assignee") == nullptr);
 }
 
 TEST_CASE("fields with too many distinct values and the title stay out of facets") {
@@ -416,13 +417,13 @@ TEST_CASE("fields with too many distinct values and the title stay out of facets
     };
 
     Query all;
-    all.collection = "tasks";
+    all.scope = Scope::collection("tasks");
 
     // 正好到上限：两项都在。标题从来都不聚合，哪怕只有 100 篇。
     test::TempDir exact;
     writeMany(exact, 100);
     Library atLimit(exact.path);
-    const Facets kept = atLimit.facets(all, true);
+    const Facets kept = test::facets(atLimit, all, true);
     CHECK(facetOf(kept, "assignee")->values.size() == 100);
     CHECK(facetOf(kept, "parent")->values.size() == 100);
     CHECK(facetOf(kept, "title") == nullptr);
@@ -431,7 +432,7 @@ TEST_CASE("fields with too many distinct values and the title stay out of facets
     test::TempDir over;
     writeMany(over, 201);
     Library pastLimit(over.path);
-    const Facets dropped = pastLimit.facets(all, true);
+    const Facets dropped = test::facets(pastLimit, all, true);
     CHECK(facetOf(dropped, "assignee") == nullptr);
     CHECK(facetOf(dropped, "parent") == nullptr);
     CHECK(facetOf(dropped, "state") != nullptr);
@@ -443,16 +444,16 @@ TEST_CASE("queries that do not fit the type are rejected") {
     Library library(dir.path);
 
     const auto rejects = [&](Query query) {
-        if (query.collection.empty()) query.collection = "tasks";
+        if (query.scope.kind == Scope::Kind::All) query.scope = Scope::collection("tasks");
         try {
-            library.query(query, false);
+            test::query(library, query, false);
             return false;
         } catch (const tickink::Error& e) {
             return e.code == errors::kBadRequest;
         }
     };
     Query query;
-    query.collection = "tasks";
+    query.scope = Scope::collection("tasks");
     CHECK(rejects(withCondition(Condition::Op::In, "nope", "x")));
     CHECK(rejects(withCondition(Condition::Op::Range, "assignee", "x")));  // 字符串没有区间
     CHECK(rejects(withCondition(Condition::Op::In, "depends", "T-0002")));  // 列表字段要用“含有”
@@ -483,8 +484,8 @@ TEST_CASE("queries that do not fit the type are rejected") {
 
     try {
         Query missing;
-        missing.collection = "nope";
-        library.query(missing, false);
+        missing.scope = Scope::collection("nope");
+        test::query(library, missing, false);
         FAIL("a missing collection must not be queried");
     } catch (const tickink::Error& e) {
         CHECK(e.code == errors::kCollectionNotFound);
@@ -545,9 +546,9 @@ TEST_CASE("other on an enum field is the catch-all next to the value lanes") {
 
     // 只对枚举字段成立：别的字段和系统列没有取值表可对。
     const auto rejects = [&](Query query) {
-        query.collection = "tasks";
+        query.scope = Scope::collection("tasks");
         try {
-            library.query(query, false);
+            test::query(library, query, false);
             return false;
         } catch (const tickink::Error& e) {
             return e.code == errors::kBadRequest;
@@ -595,8 +596,8 @@ TEST_CASE("unset is a plain structural condition: an empty field counts whatever
     Query narrowed = unset;
     narrowed.conditions.push_back(Condition{Condition::Op::In, "state", {"todo"}, {}, {}});
     CHECK((run(library, narrowed) == std::vector<std::string>{"T-0002", "T-0004"}));
-    unset.collection = "tasks";
-    const Facets facets = library.facets(unset, true);
+    unset.scope = Scope::collection("tasks");
+    const Facets facets = test::facets(library, unset, true);
     CHECK(facets.total == 3);
     const FieldFacet* state = facetOf(facets, "state");
     REQUIRE(state != nullptr);
@@ -620,7 +621,7 @@ TEST_CASE("hasIssues and an explicit id set narrow the list and the facets") {
 
     // 错误和警告都算。
     Query issues;
-    issues.collection = "tasks";
+    issues.scope = Scope::collection("tasks");
     issues.hasIssues = true;
     CHECK((run(library, issues) == std::vector<std::string>{"T-0002", "T-0003"}));
 
@@ -632,13 +633,13 @@ TEST_CASE("hasIssues and an explicit id set narrow the list and the facets") {
     // 分页照旧。
     issues.page = 2;
     issues.pageSize = 1;
-    const Page<std::shared_ptr<const DocSummary>> page = library.query(issues, true);
+    const Page<std::shared_ptr<const DocSummary>> page = test::query(library, issues, true);
     CHECK(page.total == 2);
     REQUIRE(page.items.size() == 1);
     CHECK(page.items[0]->id == "T-0003");
 
     // 聚合只在有问题的那些里算。
-    const Facets withIssues = library.facets(issues, true);
+    const Facets withIssues = test::facets(library, issues, true);
     CHECK(withIssues.total == 2);
     const FieldFacet* state = facetOf(withIssues, "state");
     REQUIRE(state != nullptr);
@@ -649,13 +650,13 @@ TEST_CASE("hasIssues and an explicit id set narrow the list and the facets") {
     // 编号集的三态：没带键不过滤；带了空集一篇都不命中，聚合也全是 0；带了非空的只命中集合里的。
     CHECK(run(library, Query{}).size() == 3);
     Query emptyIds;
-    emptyIds.collection = "tasks";
+    emptyIds.scope = Scope::collection("tasks");
     emptyIds.ids = std::vector<DocId>{};
     CHECK(run(library, emptyIds).empty());
-    CHECK(library.facets(emptyIds, true).total == 0);
+    CHECK(test::facets(library, emptyIds, true).total == 0);
 
     Query someIds;
-    someIds.collection = "tasks";
+    someIds.scope = Scope::collection("tasks");
     someIds.ids = std::vector<DocId>{"T-0001", "T-0003", "T-0099"};
     CHECK((run(library, someIds) == std::vector<std::string>{"T-0001", "T-0003"}));
 
@@ -671,17 +672,17 @@ TEST_CASE("hasIssues and an explicit id set narrow the list and the facets") {
 
     // 分页照旧。
     Query paged;
-    paged.collection = "tasks";
+    paged.scope = Scope::collection("tasks");
     paged.ids = std::vector<DocId>{"T-0003", "T-0001", "T-0002"};
     paged.pageSize = 1;
     paged.page = 2;
-    const Page<std::shared_ptr<const DocSummary>> secondPage = library.query(paged, true);
+    const Page<std::shared_ptr<const DocSummary>> secondPage = test::query(library, paged, true);
     CHECK(secondPage.total == 3);
     REQUIRE(secondPage.items.size() == 1);
     CHECK(secondPage.items[0]->id == "T-0002");
 
     // 聚合同样只在集合里算。
-    const Facets byIds = library.facets(someIds, true);
+    const Facets byIds = test::facets(library, someIds, true);
     CHECK(byIds.total == 2);
     const FieldFacet* byIdsState = facetOf(byIds, "state");
     REQUIRE(byIdsState != nullptr);
@@ -716,10 +717,10 @@ TEST_CASE("a list without sort keys pages through the matches in id order, also 
     const auto pages = [&](Library& lib, Query query) {
         std::vector<std::string> out;
         for (int page = 1;; ++page) {
-            query.collection = "tasks";
+            query.scope = Scope::collection("tasks");
             query.page = page;
             query.pageSize = 2;
-            const auto result = lib.query(query, false);
+            const auto result = test::query(lib, query, false);
             for (const auto& doc : result.items) out.push_back(doc->id);
             if (result.items.empty() || out.size() >= result.total) break;
         }
@@ -756,12 +757,12 @@ TEST_CASE("facets with several conditions at once still leave each dimension's o
     Library library(dir.path);
 
     Query query;
-    query.collection = "tasks";
+    query.scope = Scope::collection("tasks");
     query.tags.push_back("frontend");
     query.conditions.push_back(Condition{Condition::Op::In, "state", {"todo", "doing"}, {}, {}});
     query.conditions.push_back(Condition{Condition::Op::In, "priority", {"high", "medium"}, {}, {}});
     query.conditions.push_back(Condition{Condition::Op::In, "assignee", {"alice"}, {}, {}});
-    const Facets facets = library.facets(query, true);
+    const Facets facets = test::facets(library, query, true);
     REQUIRE(facetOf(facets, "state") != nullptr);
     REQUIRE(facetOf(facets, "priority") != nullptr);
     REQUIRE(facetOf(facets, "assignee") != nullptr);
@@ -787,10 +788,10 @@ TEST_CASE("facets keep counting each dimension when the conditions do not fit in
 
     // 七十条落在同一个字段上的条件，再加一条别的字段的：位掩码要用两个字才放得下。
     Query query;
-    query.collection = "tasks";
+    query.scope = Scope::collection("tasks");
     for (int i = 0; i < 70; ++i) query.conditions.push_back(Condition{Condition::Op::In, "state", {"todo"}, {}, {}});
     query.conditions.push_back(Condition{Condition::Op::In, "priority", {"high"}, {}, {}});
-    const Facets facets = library.facets(query, true);
+    const Facets facets = test::facets(library, query, true);
     REQUIRE(facetOf(facets, "state") != nullptr);
     REQUIRE(facetOf(facets, "priority") != nullptr);
     CHECK(facets.total == 1);

@@ -165,7 +165,7 @@ export interface Facets {
 // 追溯里的三个方向。
 export type TraceSide = 'upstream' | 'downstream' | 'related';
 
-// 追溯接口（GET /api/doc/trace）里的一行。紧凑的：只有编号、标题、类型、集合、子文件夹和有没有错误，不是整篇摘要。
+// 追溯形状的响应里的一行。紧凑的：只有编号、标题、类型、集合、子文件夹和有没有错误，不是整篇摘要。
 // 行上的状态、作废、判断和到了没到由 lib/semantics 按本轮的投影算（rowBadges），引擎不给。按编号取行时显式指定了
 // by 才有 value。
 export interface TraceRow {
@@ -265,17 +265,41 @@ export interface DocumentTrace {
   groups: TraceGroup[];
 }
 
-// 一批节点的追溯里的一项（GET /api/doc/traces）：只有组头，组里没有行。
+// 追溯形状的响应里的一项：一个节点和它的各组。pageSize 是 0 时只有组头，组里没有行。
 export interface NodeTrace {
   id: string;
   groups: TraceGroup[];
+}
+
+// 追溯形状的响应：一批节点，顺序照请求，找不到的编号不在里面。
+export interface NodeTracesResult {
+  items: NodeTrace[];
+}
+
+// 紧凑行的一页（列表形状带 fields: "compact"）：同 PageResult，行是 TraceRow。
+export interface TracePageResult {
+  items: TraceRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+// 引用字段的候选值：只有编号和标题。
+export interface TitleEntry {
+  id: string;
+  title: string;
+}
+
+// 标题清单形状的响应。
+export interface TitlesResult {
+  items: TitleEntry[];
 }
 
 // 按条件取的组（下游、子项、相关的对面那一头）怎么分：持有方的每个集合各一组，或者一条关系一组、入向的各项都列出来。
 // 面板读前者，追溯视图读后者；规则只有引擎里的一份。
 export type TraceGrouping = 'collection' | 'relation';
 
-// 整条关系（GET /api/trace）：谁指向谁，只有原始的邻接。relation 的 field 写引用字段名，或者 @children（文件夹里的层级），
+// 整条关系形状的响应：谁指向谁，只有原始的邻接。relation 的 field 写引用字段名，或者 @children（文件夹里的层级），
 // 或者 @links（正文链接，relation 写“<类型>.@links”：只列这一类文档链出去的）。未覆盖、无来源、不满足这些名单和环
 // 由 lib/semantics 按投影算，响应里没有。
 export interface RelationTrace {

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "support/describe.hpp"
+#include "support/queries.hpp"
 #include "support/temp_dir.hpp"
 #include "tickink/library/library.hpp"
 #include "tickink/model/document.hpp"
@@ -103,7 +104,7 @@ const char* const kDoc =
 // tasks 集合里 state 是某个取值的文档。
 Query withState(std::string_view state) {
     Query query;
-    query.collection = "tasks";
+    query.scope = Scope::collection("tasks");
     Condition condition;
     condition.field = "state";
     condition.values.emplace_back(state);
@@ -754,8 +755,8 @@ TEST_CASE("remove deletes the file and leaves a backup behind") {
     CHECK(catchError([&] { library.document("T-0001", true); })->code == errors::kDocNotFound);
     // 删除之后索引里也不能还留着它：作废缓存之后，重扫必须真的重建。
     Query query;
-    query.collection = "tasks";
-    CHECK(library.query(query, true).items.empty());
+    query.scope = Scope::collection("tasks");
+    CHECK(test::query(library, query, true).items.empty());
 
     // 再删一次：文档已经在索引里没有了，按不存在处理。
     CHECK(catchError([&] { library.remove("T-0001", doc->rev); })->code == errors::kDocNotFound);
@@ -1460,12 +1461,12 @@ TEST_CASE("a saved document is in the index right away, without a rescan") {
     CHECK(doc->title == "做完登录");
     CHECK(doc->field("state")->text == "done");
     CHECK(library.readDocument("T-0001", false).body == "\n正文\n");
-    CHECK(library.query(withState("done"), false).total == 1);
-    CHECK(library.query(withState("doing"), false).total == 0);
+    CHECK(test::query(library, withState("done"), false).total == 1);
+    CHECK(test::query(library, withState("doing"), false).total == 0);
 
     Query all;
-    all.collection = "tasks";
-    const Facets facets = library.facets(all, false);
+    all.scope = Scope::collection("tasks");
+    const Facets facets = test::facets(library, all, false);
     CHECK(countOf(facets, "state", "done") == 1);
     CHECK(countOf(facets, "state", "doing") == 0);
 
@@ -1478,8 +1479,8 @@ TEST_CASE("a saved document is in the index right away, without a rescan") {
     CHECK(library.document("T-0001", false)->rev == rev);
     CHECK(library.document("T-0001", false)->field("state")->text == "todo");
     CHECK(library.readDocument("T-0001", false).body == "## 新正文\n");
-    CHECK(library.query(withState("todo"), false).total == 1);
-    CHECK(countOf(library.facets(all, false), "state", "todo") == 1);
+    CHECK(test::query(library, withState("todo"), false).total == 1);
+    CHECK(countOf(test::facets(library, all, false), "state", "todo") == 1);
     const std::string swapped = test::describe(*library.document("T-0001", false));
 
     // 强制重扫读的是同一个文件：换进去的那一篇要和重新读出来的一模一样。
@@ -1570,13 +1571,13 @@ TEST_CASE("saves and rescans running together keep the index in step with the di
     // 读的线程强制重扫、再读一篇，和保存抢同一把重扫锁。读到的 rev 必须和盘上的内容对得上。
     const auto read = [&] {
         Query query;
-        query.collection = "tasks";
+        query.scope = Scope::collection("tasks");
         query.pageSize = 500;
         int number = 1;
         while (!done.load()) {
             try {
                 library.info(true);
-                if (library.query(query, false).total != static_cast<std::size_t>(kDocs)) ++failed;
+                if (test::query(library, query, false).total != static_cast<std::size_t>(kDocs)) ++failed;
                 const Library::DocumentContent content = library.readDocument(idOf(number), false);
                 if (revToString(hashContent(content.raw)) != content.data->rev) ++failed;
             } catch (const Error&) {

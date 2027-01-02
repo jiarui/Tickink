@@ -1,5 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include "support/queries.hpp"
+
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -144,7 +146,7 @@ TEST_CASE("references resolve globally by identity; of only states the expected 
 
     // 没写别的，parent 的 of 是 task；指向同类型另一个集合的文档照样有效，不报警告。
     CHECK(library.document("T-0001", true)->issues.empty());
-    const DocumentTrace from = library.trace("T-0001", 50, false);
+    const DocumentTrace from = test::trace(library, "T-0001", 50, false);
     std::vector<std::string> up;
     for (const TraceGroup& group : from.groups) {
         if (group.key != "up:parent") continue;
@@ -157,7 +159,7 @@ TEST_CASE("references resolve globally by identity; of only states the expected 
     const auto wrong = library.document("T-0002", true);
     REQUIRE(findIssue(wrong->issues, issue_code::kDocRefTypeMismatch) != nullptr);
     CHECK(findIssue(wrong->issues, issue_code::kDocRefNotFound) == nullptr);
-    const DocumentTrace mismatch = library.trace("T-0002", 50, false);
+    const DocumentTrace mismatch = test::trace(library, "T-0002", 50, false);
     bool checked = false;
     for (const TraceGroup& group : mismatch.groups) {
         if (group.key != "up:parent") continue;
@@ -221,7 +223,7 @@ TEST_CASE("documents and trace rows carry engine-computed number, parent and chi
     CHECK_FALSE(draft->canHaveChildren);
     CHECK(draft->childFolder.empty());
 
-    const DocumentTrace trace = library.trace("T-0001", 50, false);
+    const DocumentTrace trace = test::trace(library, "T-0001", 50, false);
     bool sawChild = false;
     for (const TraceGroup& group : trace.groups) {
         if (group.key != "down:@children") continue;
@@ -235,12 +237,12 @@ TEST_CASE("documents and trace rows carry engine-computed number, parent and chi
 
     // in.id 按身份键比，补零位数不同也命中。
     Query query;
-    query.collection = "tasks";
+    query.scope = Scope::collection("tasks");
     Condition condition;
     condition.field = "id";
     condition.values = {"T-1"};
     query.conditions.push_back(condition);
-    const Page<std::shared_ptr<const DocSummary>> page = library.query(query, false);
+    const Page<std::shared_ptr<const DocSummary>> page = test::query(library, query, false);
     REQUIRE(page.total == 1);
     CHECK(page.items[0]->id == "T-0001");
 }

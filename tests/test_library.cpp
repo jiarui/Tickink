@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "support/describe.hpp"
+#include "support/queries.hpp"
 #include "support/temp_dir.hpp"
 #include "tickink/library/library.hpp"
 #include "tickink/library/projection.hpp"
@@ -33,10 +34,10 @@ const Issue* find(const std::vector<Issue>& issues, std::string_view code) {
 
 std::vector<std::string> list(Library& library, const std::string& collection) {
     Query query;
-    query.collection = collection;
+    query.scope = Scope::collection(collection);
     query.pageSize = 500;
     std::vector<std::string> out;
-    for (const auto& doc : library.query(query, true).items) out.push_back(doc->id);
+    for (const auto& doc : test::query(library, query, true).items) out.push_back(doc->id);
     return out;
 }
 
@@ -267,12 +268,12 @@ TEST_CASE("titles list the documents a reference can point at, in number order")
     Library library(dir.path);
 
     // 文件名不合规、前缀不对的文档引用不了，不在候选值里。
-    const auto titles = library.titles("tasks", false);
+    const auto titles = test::titles(library, "tasks", false);
     REQUIRE(titles.size() == 2);
     CHECK(titles[0].id == "T-0001");
     CHECK(titles[0].title == "任务 T-0001");
     CHECK(titles[1].id == "T-0002");
-    CHECK_THROWS_AS(library.titles("nope", false), tickink::Error);
+    CHECK_THROWS_AS(test::titles(library, "nope", false), tickink::Error);
 }
 
 TEST_CASE("a reference to a document of another type is a warning, not an error") {
@@ -643,10 +644,10 @@ TEST_CASE("a tag that is written twice in one document counts once") {
 
     // 聚合里的数字和筛出来的篇数对得上：两篇都有 frontend。
     Query query;
-    query.collection = "tasks";
+    query.scope = Scope::collection("tasks");
     query.tags = {"frontend"};
-    CHECK(library.query(query, true).total == 2);
-    const Facets facets = library.facets(query, true);
+    CHECK(test::query(library, query, true).total == 2);
+    const Facets facets = test::facets(library, query, true);
     REQUIRE(facets.tags.size() == 2);
     CHECK(facets.tags[0].value == "auth");
     CHECK(facets.tags[0].count == 1);
@@ -836,11 +837,11 @@ TEST_CASE("the per-collection issue counts in the library info follow saves and 
     // 和按 hasIssues 查出来的清单对一遍：有错误的等于错误档，带问题的总数等于两档之和。
     const auto byList = [&](Library& lib) {
         Query query;
-        query.collection = "tasks";
+        query.scope = Scope::collection("tasks");
         query.hasIssues = true;
         std::size_t errors = 0;
         std::size_t all = 0;
-        const auto page = lib.query(query, true);
+        const auto page = test::query(lib, query, true);
         for (const auto& item : page.items) {
             ++all;
             if (item->hasErrors()) ++errors;
@@ -949,7 +950,7 @@ TEST_CASE("things that do not exist raise the documented errors") {
         CHECK(e.code == errors::kDocNotFound);
     }
     try {
-        library.backlinks("T-9999");
+        test::backlinks(library, "T-9999");
         FAIL("backlinks for a missing document must not be found");
     } catch (const tickink::Error& e) {
         CHECK(e.code == errors::kDocNotFound);
@@ -957,7 +958,7 @@ TEST_CASE("things that do not exist raise the documented errors") {
     // 没有人从正文链到它时是空的。
     dir.write("tasks/T-0001.md", test::task("T-0001"));
     REQUIRE(library.document("T-0001", true) != nullptr);
-    CHECK(library.backlinks("T-0001").empty());
+    CHECK(test::backlinks(library, "T-0001").empty());
 }
 
 TEST_CASE("body links are edges across types and collections, and a pure anchor stays on the page") {
@@ -997,7 +998,7 @@ TEST_CASE("body links are edges across types and collections, and a pure anchor 
     CHECK(withQuery.warnings.empty());
 
     // 上游一组：这一篇正文链到谁。正文写的是路径，没有 ids；不参与任何判断，没有分布。
-    const DocumentTrace from = library.trace("N-0001", 50, false);
+    const DocumentTrace from = test::trace(library, "N-0001", 50, false);
     const TraceGroup* up = groupOf(from, "up:@links");
     REQUIRE(up != nullptr);
     CHECK(up->kind == TraceGroup::Kind::Links);
@@ -1010,7 +1011,7 @@ TEST_CASE("body links are edges across types and collections, and a pure anchor 
     CHECK(up->missing.empty());
 
     // 下游一组：谁从正文链到这一篇，跨类型跨集合。
-    const DocumentTrace to = library.trace("T-0001", 50, false);
+    const DocumentTrace to = test::trace(library, "T-0001", 50, false);
     const TraceGroup* down = groupOf(to, "down:@links");
     REQUIRE(down != nullptr);
     CHECK(down->kind == TraceGroup::Kind::Links);
@@ -1027,12 +1028,12 @@ TEST_CASE("body links are edges across types and collections, and a pure anchor 
     REQUIRE(links != keys.end());
     CHECK(children < links);
     // 没有正文链接、也没有断链的文档不出这两组。
-    const DocumentTrace plain = library.trace("T-0002", 50, false);
+    const DocumentTrace plain = test::trace(library, "T-0002", 50, false);
     CHECK(groupOf(plain, "up:@links") == nullptr);
     CHECK(groupOf(plain, "down:@links") == nullptr);
 
     // 整条关系按被链接的文档分组，来源限定在那个类型里。
-    const RelationTrace relation = library.relation("note", kLinksRelation, std::nullopt, false);
+    const RelationTrace relation = test::relation(library, "note", kLinksRelation, std::nullopt, false);
     CHECK(relation.list);
     CHECK(relation.targetTypes.empty());
     REQUIRE(relation.groups.size() == 1);
@@ -1041,7 +1042,7 @@ TEST_CASE("body links are edges across types and collections, and a pure anchor 
     CHECK(relation.missing.empty());
 
     // 反向链接：正文链到 T-0001 的来源文档，重复的只列一次。
-    const auto backlinks = library.backlinks("T-0001");
+    const auto backlinks = test::backlinks(library, "T-0001");
     REQUIRE(backlinks.size() == 1);
     CHECK(backlinks[0]->id == "N-0001");
 
@@ -1050,7 +1051,7 @@ TEST_CASE("body links are edges across types and collections, and a pure anchor 
               "---\ntype: note\ntitle: 断的\n---\n见 [不存在](T-0099.md)、[打不开](../外面.md) 和 [外站](https://example.com)。\n");
     library.info(true);
     // 先接住再找：指进临时对象的话，语句一完就悬空。
-    const DocumentTrace brokenTrace = library.trace("N-0002", 50, false);
+    const DocumentTrace brokenTrace = test::trace(library, "N-0002", 50, false);
     const TraceGroup* broken = groupOf(brokenTrace, "up:@links");
     REQUIRE(broken != nullptr);
     CHECK(broken->items.empty());
@@ -1060,23 +1061,23 @@ TEST_CASE("body links are edges across types and collections, and a pure anchor 
     CHECK(broken->missingInfo[0].reason == "notFound");
     CHECK(broken->missingInfo[0].target.empty());
     CHECK(broken->missingInfo[1].ref == "../外面.md");
-    const RelationTrace whole = library.relation("note", kLinksRelation, std::nullopt, false);
+    const RelationTrace whole = test::relation(library, "note", kLinksRelation, std::nullopt, false);
     REQUIRE(whole.missing.size() == 2);
     CHECK(whole.missing[0].id == "N-0002");
     CHECK(whole.missing[0].ref == "T-0099.md");
     CHECK(whole.missing[0].reason == "notFound");
     CHECK(whole.missing[0].target.empty());
     // 只要断链的：groups 是空的，missing 照给。
-    const RelationTrace only = library.relation("note", kLinksRelation, std::nullopt, false, true);
+    const RelationTrace only = test::relation(library, "note", kLinksRelation, std::nullopt, false, true);
     CHECK(only.groups.empty());
     CHECK(only.missing.size() == 2);
-    const RelationTrace fieldOnly = library.relation("task", "depends", std::nullopt, false, true);
+    const RelationTrace fieldOnly = test::relation(library, "task", "depends", std::nullopt, false, true);
     CHECK(fieldOnly.groups.empty());
 
     // 目标删掉之后，指着它的正文链接是“已删除”，不是“找不到”。
     library.remove("T-0001", library.document("T-0001", true)->rev);
     library.info(true);
-    const DocumentTrace retiredTrace = library.trace("N-0001", 50, false);
+    const DocumentTrace retiredTrace = test::trace(library, "N-0001", 50, false);
     const TraceGroup* retired = groupOf(retiredTrace, "up:@links");
     REQUIRE(retired != nullptr);
     CHECK(retired->items.empty());
@@ -1096,7 +1097,7 @@ TEST_CASE("body links cache follows the collection rawHtml switch without touchi
 
     const auto sourceIds = [&](bool refresh) {
         std::vector<std::string> ids;
-        for (const auto& doc : library.backlinks("T-0001", refresh)) ids.push_back(doc->id);
+        for (const auto& doc : test::backlinks(library, "T-0001", refresh)) ids.push_back(doc->id);
         return ids;
     };
     // rawHtml=false 时 HTML 标签当普通文字，div 里的 Markdown 链接照样成边；与预览里能不能点开一致。
@@ -1122,7 +1123,7 @@ TEST_CASE("the body links graph is rebuilt only when a save touches the links") 
 
     const auto sources = [&] {
         std::vector<std::string> ids;
-        for (const auto& doc : library.backlinks("T-0002", false)) ids.push_back(doc->id);
+        for (const auto& doc : test::backlinks(library, "T-0002", false)) ids.push_back(doc->id);
         return ids;
     };
     const auto save = [&](const char* id, const Library::DocEdit& edit) {
@@ -1182,7 +1183,7 @@ TEST_CASE("backlinks orders cross-collection sources by sortKey") {
     Library library(dir.path);
 
     std::vector<std::string> ids;
-    for (const auto& doc : library.backlinks("T-0001")) ids.push_back(doc->id);
+    for (const auto& doc : test::backlinks(library, "T-0001")) ids.push_back(doc->id);
     CHECK(ids == std::vector<std::string>{"A-0001", "Z-0001", "Z-0002"});
 }
 
@@ -1197,7 +1198,7 @@ TEST_CASE("body links report ambiguous when two files share a document number") 
     dir.write("notes/N-0001.md", "---\ntype: note\ntitle: 备注\n---\n见 [撞号](T-0005.md)。\n");
     Library library(dir.path);
 
-    const DocumentTrace trace = library.trace("N-0001", 50, false);
+    const DocumentTrace trace = test::trace(library, "N-0001", 50, false);
     const TraceGroup* up = nullptr;
     for (const TraceGroup& group : trace.groups) {
         if (group.key == "up:@links") up = &group;
@@ -1222,10 +1223,10 @@ TEST_CASE("projection dedupes requested names, keeps dropped endpoints, and vali
     dir.write("tasks/T-0003.md", test::task("T-0003", "state: todo\n"));
     Library library(dir.path);
 
-    ProjectionRequest request;
+    test::ProjectionSpec request;
     request.types["task"] = {"state", "state", "title"};
     request.relations = {"task.deps", "task.deps"};
-    const Projection out = library.projection(request, true);
+    const Projection out = test::projection(library, request, true);
     REQUIRE(out.docs.size() == 3);
     // 字段去重后只剩 state、title 两项，字段和行号都不重复。
     CHECK(out.docs[0].fields.size() == 2);
@@ -1237,27 +1238,27 @@ TEST_CASE("projection dedupes requested names, keeps dropped endpoints, and vali
     const std::vector<std::pair<std::string, std::string>> expected = {{"T-0001", "T-0002"}, {"T-0002", "T-0003"}};
     CHECK(out.relations[0].edges == expected);
 
-    const auto errorCodeOf = [&](const ProjectionRequest& bad) {
+    const auto errorCodeOf = [&](const test::ProjectionSpec& bad) {
         try {
-            library.projection(bad, false);
+            test::projection(library, bad, false);
         } catch (const Error& e) {
             return e.code;
         }
         return std::string();
     };
-    ProjectionRequest unknownField = request;
+    test::ProjectionSpec unknownField = request;
     unknownField.types["task"] = {"nope"};
     CHECK(errorCodeOf(unknownField) == errors::kBadRequest);
-    ProjectionRequest nonRefRelation;
+    test::ProjectionSpec nonRefRelation;
     nonRefRelation.relations = {"task.state"};
     CHECK(errorCodeOf(nonRefRelation) == errors::kBadRequest);
-    ProjectionRequest childrenRelation;
+    test::ProjectionSpec childrenRelation;
     childrenRelation.relations = {"task.@children"};
     CHECK(errorCodeOf(childrenRelation) == errors::kBadRequest);
-    ProjectionRequest linksRelation;
+    test::ProjectionSpec linksRelation;
     linksRelation.relations = {"task.@links"};
     CHECK(errorCodeOf(linksRelation) == errors::kBadRequest);
-    ProjectionRequest unknownType;
+    test::ProjectionSpec unknownType;
     unknownType.types["ghost"] = {};
     CHECK(errorCodeOf(unknownType) == errors::kTypeNotFound);
 }

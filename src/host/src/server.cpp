@@ -347,9 +347,7 @@ struct HttpServer::Impl {
         server->Get("/api/presentations", [this](const httplib::Request& req, httplib::Response& res) {
             handlePresentations(req, res, plugins);
         });
-        for (const char* path : {"/api/ping", "/api/library", "/api/types", "/api/collection", "/api/collection/docs",
-                                 "/api/collection/facets", "/api/collection/titles", "/api/doc", "/api/doc/backlinks",
-                                 "/api/doc/trace", "/api/doc/traces", "/api/trace", "/api/trace/rows"}) {
+        for (const char* path : {"/api/ping", "/api/library", "/api/types", "/api/collection", "/api/doc"}) {
             server->Get(path, api);
         }
         server->Post("/api/render", api);
@@ -357,9 +355,7 @@ struct HttpServer::Impl {
         server->Post("/api/collection/folders", api);
         server->Post("/api/collections", api);
         server->Post("/api/files", api);
-        server->Post("/api/query/docs", api);
-        server->Post("/api/query/facets", api);
-        server->Post("/api/projection", api);
+        server->Post("/api/query", api);
         server->Patch("/api/doc", api);
         server->Post("/api/doc/move", api);
         server->Delete("/api/doc", api);

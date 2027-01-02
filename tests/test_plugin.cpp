@@ -1,5 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include "support/queries.hpp"
+
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -82,7 +84,7 @@ void expectSeedLoadsCleanly(const std::filesystem::path& lib) {
         CHECK(type.issues.empty());
     }
     for (const CollectionDef& collection : info.collections) {
-        for (const DocRef& ref : library.titles(collection.name, false)) {
+        for (const DocRef& ref : test::titles(library, collection.name, false)) {
             INFO(ref.id);
             // readDocument 按值返回，正文和摘要都是这个返回值自己的成员，先接住再读。
             const Library::DocumentContent content = library.readDocument(ref.id, false);

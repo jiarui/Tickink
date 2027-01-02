@@ -115,9 +115,11 @@ async function captureProjection(exe, name, staged) {
         const broken = configIssues.filter((issue) => issue.severity === 'error');
         if (broken.length > 0) throw new Error(`the staged library has structural issues: ${JSON.stringify(broken)}`);
         const isRef = (field) => field.type === 'ref' || field.type === 'refs';
-        const projection = await postJson(base, '/api/projection?refresh=1', {
-            types: Object.fromEntries(types.map((type) => [type.name, type.fields.map((field) => field.name)])),
-            relations: types.flatMap((type) => type.fields.filter(isRef).map((field) => `${type.name}.${field.name}`)),
+        // 投影是一条 Query 的形状：范围是全部类型，每个类型要全部字段，每条引用关系都要边。
+        const projection = await postJson(base, '/api/query?refresh=1', {
+            scope: { types: types.map((type) => type.name) },
+            fields: Object.fromEntries(types.map((type) => [type.name, type.fields.map((field) => field.name)])),
+            expand: types.flatMap((type) => type.fields.filter(isRef).map((field) => ({ relation: `${type.name}.${field.name}` }))),
         });
         out = { scenario: name, types, docs: projection.docs, relations: projection.relations };
     } finally {

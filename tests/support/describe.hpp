@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "tickink/library/library.hpp"
+#include "support/queries.hpp"
 
 namespace tickink::test {
 
@@ -71,10 +72,10 @@ inline std::string describe(const DocSummary& doc) {
 // 一个集合里的每一篇：id 和它的描述，按集合里的顺序。每次都强制重扫。
 inline std::vector<std::pair<std::string, std::string>> describeAll(Library& library, const std::string& collection) {
     Query query;
-    query.collection = collection;
+    query.scope = Scope::collection(collection);
     query.pageSize = 500;
     std::vector<std::pair<std::string, std::string>> out;
-    for (const auto& doc : library.query(query, true).items) out.emplace_back(doc->id, describe(*doc));
+    for (const auto& doc : test::query(library, query, true).items) out.emplace_back(doc->id, describe(*doc));
     return out;
 }
 

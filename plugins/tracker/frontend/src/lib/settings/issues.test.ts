@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { QueryBody } from '../api/queries';
+import type { PageListQuery } from '../query/shapes';
 import type { Collection, DocSummary, Issue, LibraryInfo, PageResult, Presentations, TypeDef } from '../api/types';
 import {
   collectDocumentIssues,
@@ -155,10 +155,10 @@ describe('loadDocumentIssues', () => {
   const dirty = (name: string) => ({ name, docErrors: 1, docWarnings: 0 });
   // 各集合之间没有依赖，一起发；快照由调用方保证是新的，一律不带强制重扫。
   it('pages a 503-doc collection with default pageSize 500 and never forces a rescan', async () => {
-    const calls: Array<{ body: QueryBody; lang: string; refresh: boolean }> = [];
+    const calls: Array<{ body: PageListQuery; lang: string; refresh: boolean }> = [];
     const items1 = Array.from({ length: 500 }, (_, i) => doc({ id: `T-${i}` }));
     const items2 = Array.from({ length: 3 }, (_, i) => doc({ id: `T-${i + 500}` }));
-    const fetchPage = async (body: QueryBody, lang: string, refreshFlag: boolean): Promise<PageResult> => {
+    const fetchPage = async (body: PageListQuery, lang: string, refreshFlag: boolean): Promise<PageResult> => {
       calls.push({ body, lang, refresh: refreshFlag });
       return body.page === 1 ? page(items1, 503, 1) : page(items2, 503, 2);
     };
@@ -168,20 +168,20 @@ describe('loadDocumentIssues', () => {
     expect(out.docs).toHaveLength(503);
     expect(out.docs[502].id).toBe('T-502');
     expect(calls).toEqual([
-      { body: { collection: 'tasks', hasIssues: true, page: 1, pageSize: 500 }, lang: 'zh-CN', refresh: false },
-      { body: { collection: 'tasks', hasIssues: true, page: 2, pageSize: 500 }, lang: 'zh-CN', refresh: false },
+      { body: { scope: { collection: 'tasks' }, hasIssues: true, page: 1, pageSize: 500 }, lang: 'zh-CN', refresh: false },
+      { body: { scope: { collection: 'tasks' }, hasIssues: true, page: 2, pageSize: 500 }, lang: 'zh-CN', refresh: false },
     ]);
   });
 
   it('starts every collection at once and keeps the collections in order', async () => {
     const started: string[] = [];
     const releases: Array<() => void> = [];
-    const fetchPage = async (body: QueryBody, _lang: string, refreshFlag: boolean): Promise<PageResult> => {
-      started.push(body.collection);
+    const fetchPage = async (body: PageListQuery, _lang: string, refreshFlag: boolean): Promise<PageResult> => {
+      started.push(body.scope.collection);
       expect(refreshFlag).toBe(false);
       // 第二个集合先放行：结果仍按请求的顺序排，不按回来的先后。
       await new Promise<void>((resolve) => releases.push(resolve));
-      const all = [doc({ id: body.collection + '1' })];
+      const all = [doc({ id: body.scope.collection + '1' })];
       return page(all, all.length, 1);
     };
     const pending = loadDocumentIssues({ collections: [dirty('a'), dirty('b'), dirty('c')], lang: 'en', fetchPage });
@@ -221,9 +221,9 @@ describe('loadDocumentIssues', () => {
 
   it('gives up with stale and no partial docs when the round is no longer current', async () => {
     let current = true;
-    const fetchPage = async (body: QueryBody): Promise<PageResult> => {
-      if (body.collection === 'tasks') current = false;
-      return page([doc({ id: body.collection })], 1, 1);
+    const fetchPage = async (body: PageListQuery): Promise<PageResult> => {
+      if (body.scope.collection === 'tasks') current = false;
+      return page([doc({ id: body.scope.collection })], 1, 1);
     };
     const out = await loadDocumentIssues({
       collections: [dirty('tasks'), dirty('notes')],
@@ -271,9 +271,9 @@ describe('loadDocumentIssues', () => {
   it('skips the collections whose two counts are both zero and asks only the ones with issue-bearing documents', async () => {
     // 库信息已经说了哪些集合没有带问题的文档：不为它们发那一串分页查询。只有警告的集合照样要取。
     const asked: string[] = [];
-    const fetchPage = async (body: QueryBody): Promise<PageResult> => {
-      asked.push(body.collection);
-      const all = [doc({ id: body.collection + '1' })];
+    const fetchPage = async (body: PageListQuery): Promise<PageResult> => {
+      asked.push(body.scope.collection);
+      const all = [doc({ id: body.scope.collection + '1' })];
       return page(all, all.length, 1);
     };
     const out = await loadDocumentIssues({
