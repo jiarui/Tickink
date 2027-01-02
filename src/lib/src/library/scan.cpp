@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <system_error>
 #include <unordered_map>
@@ -35,8 +36,10 @@ struct CachedFile {
     // 正文链接取决于内容和提取时的 rawHtml：两者都没变重扫才不重跑 md4c，rawHtml 变了链接要按新开关重抽。
     bool rawHtml = false;
     std::shared_ptr<const std::vector<std::string>> bodyLinks = noBodyLinks();
-    std::optional<TypeDef> type;
-    std::optional<CollectionConfig> collection;
+    // 类型文件和 collection.yaml 的解析结果放在指针后面。这一种条目是文档、类型、集合配置和墓碑共用的，
+    // 内嵌的话每一篇文档的条目都要替用不上的那几百字节空占着，一万篇就是好几兆。指针为空就是“不是这一种文件”。
+    std::unique_ptr<const TypeDef> type;
+    std::unique_ptr<const CollectionConfig> collection;
     std::string tombstoneHash;  // 墓碑文件的 rev= 后面的哈希；内容不对时为空，但文件仍然占着这个身份
 };
 
@@ -161,12 +164,12 @@ CachedFile parseType(ScanContext& ctx, const std::string& rel, const std::string
         type.name = name;
         type.file = rel;
         type.issues.push_back(Issue::error(issue_code::kTypeUnreadable, rel, 0, "cannot read file: " + errorText(ec)));
-        file.type = std::move(type);
+        file.type = std::make_unique<TypeDef>(std::move(type));
     } else {
         // 和文档一样记下内容哈希：最近窗口内的重扫靠它认出“没变”，否则类型文件刚写完的那两秒里每次重扫都要
         // 重新解析它、再把整个索引重建一遍。
         file.rev = hashContent(bytes);
-        file.type = loadType(name, bytes, rel);
+        file.type = std::make_unique<TypeDef>(loadType(name, bytes, rel));
     }
     ctx.collected.types[name] = *file.type;
     return file;
@@ -180,10 +183,10 @@ CachedFile parseCollection(ScanContext& ctx, const std::string& rel) {
         CollectionConfig config;
         config.issues.push_back(
             Issue::error(issue_code::kCollectionUnreadable, rel, 0, "cannot read file: " + errorText(ec)));
-        file.collection = std::move(config);
+        file.collection = std::make_unique<CollectionConfig>(std::move(config));
     } else {
         file.rev = hashContent(bytes);
-        file.collection = loadCollection(bytes, rel);
+        file.collection = std::make_unique<CollectionConfig>(loadCollection(bytes, rel));
     }
     return file;
 }
